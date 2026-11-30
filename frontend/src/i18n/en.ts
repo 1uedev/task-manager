@@ -2154,6 +2154,7 @@ export const en: Record<MessageKey, Message> = {
   'assist.copy': 'Copy',
   'assist.copied': 'The summary is on the clipboard.',
   'assist.copyFailed': 'Copying was not possible. Please select the text and copy it yourself.',
+  'assist.copyAgain': 'The summary was checked again in the meantime. Please copy it again.',
   'assist.invalid': 'The suggestion is no longer valid: {reason}',
   'assist.cancelled': 'Cancelled.',
   'assist.failed': 'No suggestion: {reason}',

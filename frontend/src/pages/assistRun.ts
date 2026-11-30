@@ -15,12 +15,16 @@ export type AssistPhase<S> =
 
 type Started = { readonly runId: string };
 
+// What overtook a check (TASK-144, H1): `check` when only a newer check of the same execution began, `run` when a later start,
+// a cancel, a reset or leaving the page came first.
+export type Overtaker = 'check' | 'run';
+
 // The answer of a check of a finished execution (TASK-143, F2): `overtaken` when a newer check, a later start, a reset or leaving
-// the page came first, else `checked` with the run as the server reads it now.
+// the page came first, else `checked` with the run as the server reads it now. `valid()` tells right before an effect whether
+// the check still is the newest one, `overtaker()` what came first when it no longer is (TASK-144).
 export type Recheck =
-  | { readonly kind: 'overtaken' }
-  | { readonly kind: 'checked'; readonly run: AiRun | null; readonly valid: () => boolean };
-const OVERTAKEN: Recheck = { kind: 'overtaken' };
+  | { readonly kind: 'overtaken'; readonly by: Overtaker }
+  | { readonly kind: 'checked'; readonly run: AiRun | null; readonly valid: () => boolean; readonly overtaker: () => Overtaker | null };
 type Finished<S> = { readonly started: S; readonly run: AiRun } | null;
 type Reason = (code: string | null | undefined) => string;
 type Translate = ReturnType<typeof useI18n>['t'];
@@ -94,16 +98,18 @@ export function useAssistRun<S extends Started>() {
     const shown = current.current;
     const mine = round.current;
     const check = ++checks.current;
-    const valid = () => mine === round.current && check === checks.current;
-    if (shown.kind !== 'done') return Promise.resolve({ kind: 'checked', run: null, valid });
+    const overtaker = (): Overtaker | null => (mine !== round.current ? 'run' : check !== checks.current ? 'check' : null);
+    const valid = () => overtaker() === null;
+    if (shown.kind !== 'done') return Promise.resolve({ kind: 'checked', run: null, valid, overtaker });
     return readAiRun(api, shown.started.runId).then((read): Recheck => {
-      if (!valid() || current.current !== shown) return OVERTAKEN;
+      const by = overtaker() ?? (current.current !== shown ? 'run' : null);
+      if (by !== null) return { kind: 'overtaken', by };
       if (read.kind !== 'ok') {
         setPhase({ kind: 'problem', problem: read.problem });
-        return { kind: 'checked', run: null, valid };
+        return { kind: 'checked', run: null, valid, overtaker };
       }
       setPhase({ kind: 'done', started: shown.started, run: read.data.value });
-      return { kind: 'checked', run: read.data.value, valid };
+      return { kind: 'checked', run: read.data.value, valid, overtaker };
     });
   }
 

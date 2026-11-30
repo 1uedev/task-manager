@@ -7,6 +7,7 @@ import {
 import { checkedContent, runText, usable, useAssistRun } from './assistRun.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { NoticeView, TextField, type Notice } from '../app/ui.tsx';
+import type { LoadWatchState } from '../app/hooks.ts';
 import { formatDateTime } from '../i18n/format.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
@@ -95,12 +96,22 @@ function points(value: unknown): Point[] {
 }
 
 
+// The marker of the hint to copy again (TASK-144, H1). It is shown only together with a summary that still counts, so it
+// disappears with the preview when the newer check refused the summary.
+const COPY_AGAIN: Notice = { kind: 'info', text: '' };
+
 // The summary of the ticket (rule 1): a preview of state and open points with their sources, to copy; nothing is stored.
-// `round` changes with every saved change of the ticket, its history or its customer and with every successful reload of the
-// helpdesk data or the service deadlines, also after a refused change (TASK-143, F1), and `ticket` with every successful load of
-// the ticket, also after a version conflict (TASK-142, F1); a shown summary is then checked again by the server, and once more
-// right before it is copied (TASK-141, F3).
-export function TicketAiSummary({ project, ticket, round }: { readonly project: Project; readonly ticket: Ticket; readonly round: number }) {
+// `round` changes with every saved change of the ticket, its history or its customer, `ticket` with every successful load of
+// the ticket, also after a version conflict (TASK-142, F1), and `sources()` counts every successful answer the helpdesk data,
+// the service deadlines or the portal conversation adopted, whatever started their load (TASK-144, F2). A shown summary is
+// checked again by the server once for all of these changes together, as soon as none of these parts still waits for an answer
+// (TASK-144, F1), and once more right before it is copied (TASK-141, F3).
+export function TicketAiSummary({ project, ticket, round, sources: sourceState }: {
+  readonly project: Project;
+  readonly ticket: Ticket;
+  readonly round: number;
+  readonly sources: () => LoadWatchState;
+}) {
   const { t, language } = useI18n();
   const { api } = useBrand();
   const problem = useAssistProblem();
@@ -109,10 +120,16 @@ export function TicketAiSummary({ project, ticket, round }: { readonly project: 
   const options = useAssistOptions(project, ticket);
   const { phase, start, cancel, recheck } = useAssistRun<AssistStarted>();
   const [notice, setNotice] = useState<Notice | null>(null);
-  const seen = useRef({ round, ticket });
+  // One copy at a time (TASK-144, F3): from the click until the clipboard answered.
+  const [copying, setCopying] = useState(false);
+  const copyingNow = useRef(false);
+  const seen = useRef({ round, ticket, answers: 0 });
   useEffect(() => {
-    if (seen.current.round === round && seen.current.ticket === ticket) return;
-    seen.current = { round, ticket };
+    const last = seen.current;
+    const { adopted: answers, settled } = sourceState();
+    if (last.round === round && last.ticket === ticket && last.answers === answers) return;
+    if (!settled) return;
+    seen.current = { round, ticket, answers };
     setNotice(null);
     void recheck();
   });
@@ -136,16 +153,38 @@ export function TicketAiSummary({ project, ticket, round }: { readonly project: 
   }
 
   async function copy() {
+    if (copyingNow.current) return;
+    copyingNow.current = true;
+    setCopying(true);
     setNotice(null);
-    // Copied is only what the server still confirms; an invalid summary shows its reason instead of the preview. A check that a
-    // newer one overtook copies nothing (TASK-143, F2).
-    const fresh = checkedContent(await recheck());
-    if (fresh === null) return;
     try {
-      await navigator.clipboard.writeText(plain(fresh));
-      setNotice({ kind: 'success', text: t('assist.copied') });
-    } catch {
-      setNotice({ kind: 'info', text: t('assist.copyFailed') });
+      // Copied is only what the server still confirms; an invalid summary shows its reason instead of the preview. A check that
+      // a newer one overtook copies nothing (TASK-143, F2); when an automatic check overtook it, the person learns that the
+      // summary was checked again and may copy it again (TASK-144, H1).
+      const check = await recheck();
+      if (check.kind === 'overtaken') {
+        if (check.by === 'check') setNotice(COPY_AGAIN);
+        return;
+      }
+      const fresh = check.valid() ? usable(check.run) : null;
+      if (fresh === null) {
+        if (check.overtaker() === 'check') setNotice(COPY_AGAIN);
+        return;
+      }
+      let copied = true;
+      try {
+        await navigator.clipboard.writeText(plain(fresh));
+      } catch {
+        copied = false;
+      }
+      // The notice belongs to the check that is still the newest one (TASK-144, F3); a check that began during the write decides
+      // anew, and the person may copy again.
+      const by = check.overtaker();
+      if (by === 'check') setNotice(COPY_AGAIN);
+      else if (by === null) setNotice(copied ? { kind: 'success', text: t('assist.copied') } : { kind: 'info', text: t('assist.copyFailed') });
+    } finally {
+      copyingNow.current = false;
+      setCopying(false);
     }
   }
 
@@ -177,8 +216,9 @@ export function TicketAiSummary({ project, ticket, round }: { readonly project: 
               {open.map((point, index) => <li key={index}>{point.text} <SourceLinks ids={point.sources} sources={sources} /></li>)}
             </ul>
           )}
-          <p className="actions"><button type="button" className="secondary" onClick={() => void copy()}>{t('assist.copy')}</button></p>
-          <NoticeView notice={notice} />
+          <p className="actions"><button type="button" className="secondary" disabled={copying} aria-busy={copying}
+            onClick={() => void copy()}>{t('assist.copy')}</button></p>
+          <NoticeView notice={notice === COPY_AGAIN ? { kind: 'info', text: t('assist.copyAgain') } : notice} />
         </div>
       )}
     </section>
