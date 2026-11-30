@@ -3,6 +3,7 @@ import type { ProblemInfo } from '../api/problem.ts';
 import {
   readRequirementAssist, startRequirementReview, type Requirement, type RequirementReviewSource, type RequirementReviewStarted,
 } from '../api/product.ts';
+import { clipboardBusy, useClipboardBusy, writeClipboard } from '../app/clipboard.ts';
 import { NoticeView, type Notice } from '../app/ui.tsx';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { useI18n } from '../i18n/I18nProvider.tsx';
@@ -52,6 +53,8 @@ export function RequirementAiReview({ requirement, onTakeOver }: {
   const { phase, start, cancel, recheck } = useAssistRun<RequirementReviewStarted>();
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  // One write of the AI assistance into the clipboard for the whole page (TASK-145, F1).
+  const writing = useClipboardBusy();
   useEffect(() => {
     let alive = true;
     setAllowed(null);
@@ -86,13 +89,10 @@ export function RequirementAiReview({ requirement, onTakeOver }: {
   }
 
   async function copy(finding: Finding) {
+    if (clipboardBusy()) return;
     setNotice(null);
-    try {
-      await navigator.clipboard.writeText(finding.suggestion ?? '');
-      setNotice({ kind: 'success', text: t('assist.review.copied') });
-    } catch {
-      setNotice({ kind: 'info', text: t('assist.copyFailed') });
-    }
+    const written = await writeClipboard(finding.suggestion ?? '');
+    setNotice(written === 'written' ? { kind: 'success', text: t('assist.review.copied') } : { kind: 'info', text: t('assist.copyFailed') });
   }
 
   return (
@@ -129,7 +129,8 @@ export function RequirementAiReview({ requirement, onTakeOver }: {
                         {proposal !== null && (
                           <button type="button" data-testid="requirement-ai-take" onClick={() => void takeOver(index)}>{t('assist.review.takeOver')}</button>
                         )}
-                        <button type="button" className="secondary" onClick={() => void copy(finding)}>{t('assist.review.copy')}</button>
+                        <button type="button" className="secondary" disabled={writing} aria-busy={writing}
+                          onClick={() => void copy(finding)}>{t('assist.review.copy')}</button>
                         {proposal === null && editable && <span className="hint" data-testid="requirement-ai-copy-only">{t('assist.review.onlyCopy')}</span>}
                       </span>
                     )}

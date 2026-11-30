@@ -189,6 +189,42 @@ describe('AI review of a requirement', () => {
     });
   }
 
+  test('one write into the clipboard at a time: the other proposals wait until it ended (TASK-145, F1)', async () => {
+    await withApp({ prepare: (backend) => prepareRequirement(backend), hash: detail }, async (page) => {
+      await page.evaluate(() => {
+        window.__writes = [];
+        window.__maxOpen = 0;
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text) => new Promise((resolve) => {
+          window.__writes.push({ text, resolve, done: false });
+          window.__maxOpen = Math.max(window.__maxOpen, window.__writes.filter((write) => !write.done).length);
+        }) } });
+      });
+      const end = (index) => page.evaluate((at) => {
+        window.__writes[at].done = true;
+        window.__writes[at].resolve();
+      }, index);
+      const panel = page.getByTestId('requirement-ai');
+      await panel.getByTestId('requirement-ai-start').click();
+      await panel.getByTestId('requirement-ai-finding').first().waitFor();
+      const copies = panel.getByRole('button', { name: 'Vorschlag kopieren' });
+      assert.equal(await copies.count(), 3);
+      await copies.first().click();
+      await page.waitForFunction(() => window.__writes.length === 1);
+      for (let index = 0; index < 3; index += 1) assert.equal(await copies.nth(index).isDisabled(), true, 'every copy waits for the open write');
+      await copies.nth(1).evaluate((button) => button.click());
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      assert.equal(await page.evaluate(() => window.__writes.length), 1, 'a disabled copy writes nothing');
+
+      await end(0);
+      await panel.getByText('Der Vorschlag ist in der Zwischenablage.').waitFor();
+      await copies.nth(1).click();
+      await page.waitForFunction(() => window.__writes.length === 2);
+      await end(1);
+      assert.deepEqual(await page.evaluate(() => window.__writes.map((write) => write.text)), ['innerhalb von 5 Minuten', 'Die Antwort nennt die Ticketnummer.']);
+      assert.equal(await page.evaluate(() => window.__maxOpen), 1, 'never two writes open at once');
+    });
+  });
+
   test('without ai.use or the right to edit no review or no take over is offered', async () => {
     await withApp({ prepare: (backend) => prepareRequirement(backend, { actions: ['requirement.read'] }), hash: detail }, async (page) => {
       await page.getByTestId('requirement-content').waitFor();
