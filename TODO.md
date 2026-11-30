@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 13 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-145](#task-145-befunde-f1-bis-f3-und-hinweis-h1-der-codex-nachprüfung-von-task-144-beheben) | Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-144 beheben | claude-20261130-aifix-08 | 2026-11-30 |
 
 ### Blockiert – BLOCKIERT
 
@@ -209,7 +211,28 @@ Gegenproben: Ohne die jeweilige Korrektur scheitert genau der zugehörige Test, 
 7. Gegenproben: Ohne das Warten auf ruhende Quellen scheitern „Gesehen“ und alle vier F2 Fälle; ohne gezählte übernommene Antworten die beiden Tests von TASK-143 zu F1; ohne Sperre und ohne Prüfung nach dem Schreiben die drei F3 Tests; ohne den Hinweis beide H1 Tests. Gefunden und behoben beim Testen: Mit einer Zahl aus dem React Zustand statt aus den Meldungen prüfte eine Darstellung gelegentlich zweimal, was den Test von TASK-142 zu F2 unregelmäßig scheitern ließ; sechs Wiederholungen danach grün.
 8. Läufe: `npm run verify` (107 Einheitentests), Browsertests ai-assist 37 (zweimal), ai-documents 10, ai 9, helpdesk 23, portal 21, sla 8, requirements 24, app 31 und wiki 42 grün; Repository Prüfungen und `python3 -m unittest` grün.
 
-**Nächster Schritt:** Codex Nachprüfung des Ergebnis PR nach dem Prüfauftrag, danach Holgers Abnahme von TASK-126, TASK-141, TASK-142, TASK-143 und TASK-144 zusammen.
+**Nächster Schritt:** Die Codex Nachprüfung (docs/REVIEW_TASK-144_PR-372.md) empfiehlt nachbessern; die Befunde F1 bis F3 und den Hinweis H1 behebt TASK-145. Danach Holgers Abnahme von TASK-126, TASK-141 bis TASK-145 zusammen.
+
+## TASK-145 Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-144 beheben
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261130-aifix-08 · **Aktualisiert:** 2026-11-30
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-HD-001; ACC-010; DEC-157, DEC-173, DEC-174, DEC-175, DEC-176, DEC-177; docs/REVIEW_TASK-144_PR-372.md; docs/AI_USE_CASES.md (Prüffall A09). **Abhängigkeiten:** TASK-144 auf main (PR #372). **Arbeitsstand:** Holger beauftragt am 30. November 2026 zur Codex Nachprüfung von TASK-144 (Empfehlung nachbessern) die Behebung „diesmal sehr akkurat“, gelesen als „F1 bis F3 und H1 als TASK-145“. Geplanter Branch claude/project-thread-av1na6, Entscheidung DEC-177, ohne Migration.
+
+**Umfang:** Behebung der Befunde F1 bis F3 und des Hinweises H1 aus docs/REVIEW_TASK-144_PR-372.md an der KI Zusammenfassung des Tickets, einer gemeinsamen Hilfe für die Zwischenablage, die auch das Kopieren eines Vorschlags an der Anforderung nutzt, den Texten, einem Unit Test und den Browsertests. Nicht Teil: eine serverseitige Idempotenz der Bestätigung (benannte Grenze von A11) und jede weitere Änderung an der Anforderungsprüfung.
+
+**Fachliche Regeln** (Vorschlag mit dem Auftrag bestätigt):
+1. F1: Solange ein Schreiben der KI Unterstützung in die Zwischenablage läuft, ist jedes „Kopieren“ der KI Unterstützung in der Anwendung gesperrt: an der Zusammenfassung, auch an einer nach einer Ablehnung (403) neu aufgebauten Ansicht und nach dem Wechsel zu einem anderen Ticket, und an den Vorschlägen einer Anforderung. Die Sperre endet erst mit dem Ende dieses Schreibens, gleich ob es gelang. Eine Zusammenfassung, die nicht mehr angezeigt wird, beginnt kein Schreiben mehr; wartet sie beim Neuaufbau noch auf ihre Prüfung, schreibt sie nichts und sperrt nichts. Gültigkeit und Meldung bleiben an Lauf und Prüfung der jeweiligen Zusammenfassung gebunden; eine Zusammenfassung, die nicht mehr angezeigt wird, meldet nichts. Nie sind zwei Schreibvorgänge zugleich offen. Browsertests für beide Wege mit ausstehendem Schreiben und für die Anforderung, Unit Test der Hilfe.
+2. F2: Von der ersten noch ungeprüften Änderung bis zur Antwort einer Prüfung, die nach ihr begann und noch die neueste ist, kennzeichnet die Vorschau, dass sie erneut geprüft wird. Wartet nach einer Änderung noch eine Quelle auf ihre Antwort, wird die Zusammenfassung spätestens 5 Sekunden nach dieser ersten Änderung mit den bis dahin übernommenen Antworten geprüft, auch wenn eine Anfrage noch offen ist. Übernimmt diese Anfrage später doch eine Antwort, folgt eine weitere Prüfung; scheitert sie, folgt keine. Normal endende Abfragen derselben Aktion bleiben zu einer Prüfung gebündelt. Browsertest mit dauerhaft offener Portalanfrage und erfolgreicher Helpdesk Antwort mit neuer Mail.
+3. F3: Der Hinweis zum erneuten Kopieren erscheint erst, wenn die neueste Prüfung desselben Laufs verwendbaren Inhalt bestätigt hat, und nie, solange die Vorschau als erneut geprüft gekennzeichnet ist. Lehnt die neueste Prüfung ab, erscheint er nicht und auch später nicht für dieses Kopieren; nach einem neuen Start, einem neuen Kopieren oder dem Verlassen der Seite ebenfalls nicht. Browsertest „ältere Antwort zuerst, neuere Prüfung lehnt ab“; die beiden Tests von TASK-144 prüfen zusätzlich, dass der Hinweis vor der Antwort der neueren Prüfung fehlt.
+4. H1: Der Sperrtest löst zwei unmittelbar aufeinanderfolgende Klickereignisse aus und erwartet genau eine Abfrage des Laufs und genau ein Schreiben.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Jeder Befund ist nach seiner Regel behoben und durch einen Test belegt, der ohne die Korrektur scheitert; jedes Szenario des Berichts ist als Test nachgestellt.
+2. Die Tests von TASK-142 bis TASK-144 bleiben grün und aussagekräftig.
+3. `npm run verify`, die Browsertests der KI, des Helpdesk, des Portals, der Servicefristen, der Anforderungen, des Wikis und der Anwendung und die Repository Prüfungen laufen grün.
+
+**Nächster Schritt:** Nach dem Merge der Reservierung umsetzen.
 ## TASK-127 KI Anforderungsprüfung und Wiki Überarbeitung (A16 Teil 3)
 
 **Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261117-ai-01 · **Aktualisiert:** 2026-11-27
