@@ -5,7 +5,7 @@ import {
   type Ticket, type TicketHelpdesk as HelpdeskView,
 } from '../api/product.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
-import { useLoad, useReloadNotice, useUnsavedGuard } from '../app/hooks.ts';
+import { useLoad, useUnsavedGuard, type LoadReport } from '../app/hooks.ts';
 import { NoticeView, SelectField, TextField, useProblemText, type Notice } from '../app/ui.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { formatBytes, formatDateTime } from '../i18n/format.ts';
@@ -17,21 +17,22 @@ import { AiDraft } from './TicketAi.tsx';
 
 // Customer, contact and the mails of a ticket (TASK-057). Each part follows the rules of its ticket field, which only the
 // server knows: a part without the read rule is not shown, and the choice is offered only with the write rules.
-export function TicketHelpdesk({ project, ticket, round, onChanged, onReloaded }: {
+export function TicketHelpdesk({ project, ticket, round, onChanged, onLoad, onPortalLoad }: {
   readonly project: Project;
   readonly ticket: Ticket;
   readonly round: number;
   // The history shows the change, so it is read again afterwards.
   readonly onChanged: () => void;
-  // A successful reload of this part, also after a refused change: the sources of a shown AI summary may have changed (TASK-143, F1).
-  readonly onReloaded?: () => void;
+  // Every load of the helpdesk data and of the portal conversation, whatever started it: a successful answer may change the
+  // sources of a shown AI summary (TASK-144).
+  readonly onLoad?: (report: LoadReport) => void;
+  readonly onPortalLoad?: (report: LoadReport) => void;
 }) {
   const { t, language } = useI18n();
   const { api } = useBrand();
   const text = useProblemText();
   const code = useHelpdeskCode();
-  const [view, load, replace] = useLoad(() => readTicketHelpdesk(api, project.id, ticket.number), [api, project.id, ticket.number, round]);
-  const reload = useReloadNotice(view, load, onReloaded);
+  const [view, reload, replace] = useLoad(() => readTicketHelpdesk(api, project.id, ticket.number), [api, project.id, ticket.number, round], onLoad);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [answers, setAnswers] = useState(0);
@@ -78,7 +79,7 @@ export function TicketHelpdesk({ project, ticket, round, onChanged, onReloaded }
           onChanged();
         }} />
       )}
-      {readable.has('mail') && <PortalThread project={project} ticket={ticket} round={round + answers} />}
+      {readable.has('mail') && <PortalThread project={project} ticket={ticket} round={round + answers} onLoad={onPortalLoad} />}
       {value.portalAnswerAllowed && (
         <PortalAnswer project={project} ticket={ticket} onSent={() => {
           setAnswers((count) => count + 1);
@@ -98,10 +99,15 @@ export function TicketHelpdesk({ project, ticket, round, onChanged, onReloaded }
 
 // The posts of the customer portal (TASK-076): posts of portal accounts and answers of the support through the portal, oldest
 // first, with the files a post carries. Shown with the read rule of the mails.
-function PortalThread({ project, ticket, round }: { readonly project: Project; readonly ticket: Ticket; readonly round: number }) {
+function PortalThread({ project, ticket, round, onLoad }: {
+  readonly project: Project;
+  readonly ticket: Ticket;
+  readonly round: number;
+  readonly onLoad: ((report: LoadReport) => void) | undefined;
+}) {
   const { t, language } = useI18n();
   const { api } = useBrand();
-  const [posts] = useLoad(() => listPortalPosts(api, project.id, ticket.number), [api, project.id, ticket.number, round]);
+  const [posts] = useLoad(() => listPortalPosts(api, project.id, ticket.number), [api, project.id, ticket.number, round], onLoad);
   if (posts.state !== 'ok' || posts.value.length === 0) return null;
   return (
     <>

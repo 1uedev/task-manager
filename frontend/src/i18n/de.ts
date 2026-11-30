@@ -2154,6 +2154,7 @@ export const de = {
   'assist.copy': 'Kopieren',
   'assist.copied': 'Die Zusammenfassung ist in der Zwischenablage.',
   'assist.copyFailed': 'Kopieren war nicht möglich. Bitte den Text markieren und selbst kopieren.',
+  'assist.copyAgain': 'Die Zusammenfassung wurde zwischendurch erneut geprüft. Bitte noch einmal kopieren.',
   'assist.invalid': 'Der Vorschlag gilt nicht mehr: {reason}',
   'assist.cancelled': 'Abgebrochen.',
   'assist.failed': 'Kein Vorschlag: {reason}',

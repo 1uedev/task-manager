@@ -336,6 +336,44 @@ describe('summary after a reload and overlapping checks (TASK-142)', () => {
   }
 });
 
+// Holds every GET of the ticket part whose path ends with `suffix`; its answer is taken from the backend only when the test
+// releases it, so it carries what changed meanwhile (TASK-144, F2).
+async function holdPart(page, backend, suffix) {
+  const held = [];
+  await page.route('**/api/v1/projects/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() !== 'GET' || !path.endsWith(suffix)) return route.fallback();
+    let release;
+    held.push(new Promise((resolve) => { release = resolve; }).then(() => {
+      const answer = backend.call(backend.ben, 'GET', path);
+      return route.fulfill({ status: answer.status, contentType: answer.status < 400 ? 'application/json' : 'application/problem+json',
+        body: JSON.stringify(answer.body) });
+    }));
+    held[held.length - 1].release = release;
+    await held[held.length - 1];
+  });
+  return held;
+}
+
+// A clipboard whose writes the test ends: each write waits until the test resolves or rejects it (TASK-144, F3).
+async function heldClipboard(page) {
+  await page.evaluate(() => {
+    window.__writes = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text) => new Promise((resolve, reject) => {
+      window.__writes.push({ text, resolve, reject, done: false });
+    }) } });
+  });
+  return {
+    count: () => page.evaluate(() => window.__writes.length),
+    end: (index, ok) => page.evaluate(([at, success]) => {
+      const write = window.__writes[at];
+      write.done = true;
+      if (success) write.resolve(); else write.reject(new Error('denied'));
+    }, [index, ok]),
+  };
+}
+
 // Ben may read the named fields of the ticket in a group of their own and change them in a second one; only the second one is
 // withdrawn later.
 const WRITE_GROUP = '00000000-0000-4000-8000-0000000143d1';
@@ -406,34 +444,28 @@ describe('summary after a reload of helpdesk or deadlines (TASK-143, F1)', () =>
 });
 
 describe('overtaken checks change nothing (TASK-143, F2)', () => {
-  for (const order of [['old', 'new'], ['new', 'old']]) {
-    test(`two valid checks of a copy write the clipboard once, answers in the order ${order.join(' then ')}`, async () => {
-      await withApp({ prepare: (backend) => withTicket(backend) }, async (page, backend) => {
-        await page.evaluate(() => {
-          window.__writes = [];
-          Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.__writes.push(text); } } });
-        });
-        const panel = page.getByTestId('ticket-ai-summary');
-        await panel.getByRole('button', { name: 'Zusammenfassen' }).click();
-        const copy = panel.getByTestId('assist-summary').getByRole('button', { name: 'Kopieren' });
-        await copy.waitFor();
-        const held = await holdRunReads(page, backend);
-        await copy.click();
-        await until(() => held.length === 1, 'the first check');
-        await copy.click();
-        await until(() => held.length === 2, 'the second check');
-        for (const which of order) {
-          const index = which === 'old' ? 0 : 1;
-          held[index].release();
-          await held[index];
-        }
-        await page.waitForFunction(() => window.__writes.length > 0);
-        await pause(300);
-        assert.equal(await page.evaluate(() => window.__writes.length), 1, 'only the newest check copies');
-        await panel.getByText('Die Zusammenfassung ist in der Zwischenablage.').waitFor();
+  test('a second click while a copy waits for its check does nothing, and the one check writes the clipboard once (TASK-144, F3)', async () => {
+    await withApp({ prepare: (backend) => withTicket(backend) }, async (page, backend) => {
+      await page.evaluate(() => {
+        window.__writes = [];
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.__writes.push(text); } } });
       });
+      const panel = page.getByTestId('ticket-ai-summary');
+      await panel.getByRole('button', { name: 'Zusammenfassen' }).click();
+      const copy = panel.getByTestId('assist-summary').getByRole('button', { name: 'Kopieren' });
+      await copy.waitFor();
+      const held = await holdRunReads(page, backend);
+      await copy.click();
+      await until(() => held.length === 1, 'the check of the copy');
+      assert.equal(await copy.isDisabled(), true, 'one copy at a time');
+      held[0].release();
+      await held[0];
+      await panel.getByText('Die Zusammenfassung ist in der Zwischenablage.').waitFor();
+      assert.equal(held.length, 1, 'no second check');
+      assert.equal(await page.evaluate(() => window.__writes.length), 1);
+      assert.equal(await copy.isDisabled(), false);
     });
-  }
+  });
 
   test('an older check of "Text ersetzen" never overwrites what the person corrected after the newer one', async () => {
     await withApp({ prepare: (backend) => withTicket(backend) }, async (page, backend) => {
@@ -780,4 +812,178 @@ describe('test stand-in of the assist routes (TASK-142)', () => {
     assert.deepEqual([refused.status, refused.body.code], [409, 'helpdesk.reply_no_contact']);
     assert.equal(backend.state.ai.contexts.length, 0);
   });
+});
+
+describe('one check per new source state (TASK-144, F1, F2)', () => {
+  test('"Gesehen" at a mail of the summary checks it once, and it stays valid (F1)', async () => {
+    await withApp({ prepare: (backend) => {
+      const prepared = withTicket(backend);
+      const answer = backend.addMail({ state: 'ticket', reason: null, ticketId: prepared.ticket.id, customerId: prepared.customer.id, contactId: prepared.contact.id,
+        fromAddress: 'lea@nordwerk.example', fromName: 'Lea Lang', mailboxId: MAILBOX, receivedAt: '2026-11-24T10:00:00.000Z', body: 'Noch eine Frage.',
+        joinedAt: '2026-11-24T10:00:00.000Z' });
+      return { ...prepared, answer };
+    } }, async (page, backend, { answer }) => {
+      const panel = page.getByTestId('ticket-ai-summary');
+      await panel.getByRole('button', { name: 'Zusammenfassen' }).click();
+      await panel.getByTestId('assist-summary').getByRole('button', { name: 'Kopieren' }).waitFor();
+      const before = reads(backend);
+      const section = page.getByTestId('ticket-helpdesk');
+      await section.locator(`li[data-mail="${answer.id}"]`).getByTestId('answer-seen').getByRole('button', { name: 'Gesehen' }).click();
+      await section.getByRole('status').filter({ hasText: 'Die Antwort ist als gesehen markiert.' }).waitFor();
+      await until(() => reads(backend) > before, 'the check after the reload');
+      await pause(400);
+      assert.ok(answer.seenAt, 'the answer is marked');
+      assert.equal(reads(backend), before + 1, 'exactly one more read of the execution');
+      assert.equal(await panel.getByTestId('assist-summary').count(), 1, 'the summary still counts');
+    });
+  });
+
+  const kinds = [
+    { name: 'a new mail', suffix: '/helpdesk', change: (backend, prepared) => laterMail(backend, prepared, 'Der Drucker piept jetzt auch.'),
+      shown: (page) => page.getByTestId('ticket-mails').getByText('Der Drucker piept jetzt auch.') },
+    { name: 'a new portal post', suffix: '/helpdesk/portal-posts', change: (backend, { ticket }) => backend.addPortalAnswer(ticket, 'Wir tauschen die Trommel.'),
+      shown: (page) => page.getByTestId('ticket-portal-posts').getByText('Wir tauschen die Trommel.') },
+    { name: 'a new priority', suffix: '/sla', change: (backend, { ticket }) => backend.state.sla.priorities.set(ticket.id, 'high'),
+      shown: (page) => page.getByTestId('ticket-priority').getByText('Hoch') },
+    { name: 'a reply that was sent meanwhile', suffix: '/helpdesk', change: (backend, { reply }) => Object.assign(reply, { state: 'sent', sentAt: new Date().toISOString(), version: 2 }),
+      shown: (page, { reply }) => page.locator(`li[data-reply="${reply.id}"]`).getByText(/vom Mailserver angenommen/) },
+  ];
+  for (const kind of kinds) {
+    test(`a change of the assignee reloads the sources, and ${kind.name} that only the late answer carries invalidates the summary (F2)`, async () => {
+      await withApp({ prepare: (backend) => {
+        const prepared = withTicket(backend);
+        withWrite(backend, ['assignee', 'priority']);
+        const reply = backend.addReply(prepared.ticket, { subject: 'Re: Drucker defekt', body: 'Ein Techniker kommt morgen.', state: 'pending' });
+        return { ...prepared, reply };
+      } }, async (page, backend, prepared) => {
+        const panel = page.getByTestId('ticket-ai-summary');
+        await panel.getByRole('button', { name: 'Zusammenfassen' }).click();
+        await panel.getByTestId('assist-summary').getByRole('button', { name: 'Kopieren' }).waitFor();
+        const before = reads(backend);
+        const held = await holdPart(page, backend, kind.suffix);
+
+        await page.getByLabel(/^Zuständig/).selectOption({ label: backend.anna.displayName });
+        await page.getByRole('button', { name: 'Änderungen speichern' }).click();
+        await page.getByText('Gespeichert.', { exact: true }).waitFor();
+        await until(() => held.length === 1, 'the reload of the source');
+        await pause(300);
+        assert.equal(reads(backend), before, 'no check while a source still waits for its answer');
+
+        kind.change(backend, prepared);
+        held[0].release();
+        await held[0];
+        await kind.shown(page, prepared).waitFor({ state: 'attached' });
+        await panel.getByTestId('assist-result').getByText(/^Der Vorschlag gilt nicht mehr: /).waitFor();
+        assert.equal(await panel.getByTestId('assist-summary').count(), 0, 'no preview of the summary of the old sources');
+        await pause(300);
+        assert.equal(reads(backend), before + 1, 'exactly one more read of the execution');
+      });
+    });
+  }
+});
+
+describe('copy and the newest check (TASK-144, F3, H1)', () => {
+  // A refused change of the priority reloads the deadlines without changing a source: the automatic check confirms the summary.
+  async function automaticCheck(page, backend) {
+    const sla = page.getByTestId('ticket-sla');
+    await sla.getByTestId('ticket-priority').getByRole('button', { name: 'Ändern' }).click();
+    withdraw(backend);
+    await sla.getByLabel('Priorität').selectOption({ label: 'Niedrig' });
+    await sla.getByText('Sie dürfen die Priorität dieses Tickets nicht ändern.').waitFor();
+  }
+  const COPY_AGAIN = 'Die Zusammenfassung wurde zwischendurch erneut geprüft. Bitte noch einmal kopieren.';
+
+  test('a write that fails after an automatic check began shows the hint to copy again, not its failure (F3)', async () => {
+    await withApp({ prepare: (backend) => {
+      const prepared = withTicket(backend);
+      withWrite(backend, ['priority']);
+      return prepared;
+    } }, async (page, backend) => {
+      const clipboard = await heldClipboard(page);
+      const panel = page.getByTestId('ticket-ai-summary');
+      await panel.getByRole('button', { name: 'Zusammenfassen' }).click();
+      const copy = panel.getByTestId('assist-summary').getByRole('button', { name: 'Kopieren' });
+      await copy.waitFor();
+      await copy.click();
+      await page.waitForFunction(() => window.__writes.length === 1);
+      assert.equal(await copy.isDisabled(), true, 'no second write while the first one runs');
+      const before = reads(backend);
+      await automaticCheck(page, backend);
+      await until(() => reads(backend) === before + 1, 'the automatic check');
+      await pause(200);
+
+      await clipboard.end(0, false);
+      await panel.getByText(COPY_AGAIN).waitFor();
+      assert.equal(await panel.getByText('Kopieren war nicht möglich', { exact: false }).count(), 0, 'no failure of an overtaken copy');
+      assert.equal(await copy.isDisabled(), false);
+      await copy.click();
+      await page.waitForFunction(() => window.__writes.length === 2);
+      await clipboard.end(1, true);
+      await panel.getByText('Die Zusammenfassung ist in der Zwischenablage.').waitFor();
+      assert.equal(await panel.getByText(COPY_AGAIN).count(), 0);
+    });
+  });
+
+  test('a new summary while the old one is written waits for that write and gets no notice of it (F3)', async () => {
+    await withApp({ prepare: (backend) => withTicket(backend) }, async (page, backend) => {
+      const clipboard = await heldClipboard(page);
+      const panel = page.getByTestId('ticket-ai-summary');
+      await panel.getByRole('button', { name: 'Zusammenfassen' }).click();
+      const copy = panel.getByTestId('assist-summary').getByRole('button', { name: 'Kopieren' });
+      await copy.waitFor();
+      await copy.click();
+      await page.waitForFunction(() => window.__writes.length === 1);
+
+      await panel.getByRole('button', { name: 'Neu zusammenfassen' }).click();
+      await until(() => backend.state.ai.runs.length === 2, 'the second execution');
+      await copy.waitFor();
+      assert.equal(await copy.isDisabled(), true, 'the new summary is not copied while the old one is written');
+      await clipboard.end(0, true);
+      await page.waitForFunction(() => !document.querySelector('[data-testid="assist-summary"] button')?.disabled);
+      await pause(200);
+      assert.equal(await panel.getByText('Die Zusammenfassung ist in der Zwischenablage.').count(), 0, 'no notice of the old copy');
+      assert.equal(await panel.getByText(COPY_AGAIN).count(), 0, 'no hint after a new start');
+      assert.equal(await clipboard.count(), 1);
+    });
+  });
+
+  for (const order of [['copy', 'automatic'], ['automatic', 'copy']]) {
+    test(`an automatic check that overtakes a copy leaves the hint to copy again, answers in the order ${order.join(' then ')} (H1)`, async () => {
+      await withApp({ prepare: (backend) => {
+        const prepared = withTicket(backend);
+        withWrite(backend, ['priority']);
+        return prepared;
+      } }, async (page, backend) => {
+        await page.evaluate(() => {
+          window.__writes = [];
+          Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.__writes.push(text); } } });
+        });
+        const panel = page.getByTestId('ticket-ai-summary');
+        await panel.getByRole('button', { name: 'Zusammenfassen' }).click();
+        const copy = panel.getByTestId('assist-summary').getByRole('button', { name: 'Kopieren' });
+        await copy.waitFor();
+        const held = await holdRunReads(page, backend);
+        await copy.click();
+        await until(() => held.length === 1, 'the check of the copy');
+        await automaticCheck(page, backend);
+        await until(() => held.length === 2, 'the automatic check');
+
+        for (const which of order) {
+          const index = which === 'copy' ? 0 : 1;
+          held[index].release();
+          await held[index];
+        }
+        await panel.getByText(COPY_AGAIN).waitFor();
+        assert.equal(await page.evaluate(() => window.__writes.length), 0, 'the overtaken copy wrote nothing');
+        assert.equal(await panel.getByTestId('assist-summary').count(), 1, 'the summary still counts');
+
+        await copy.click();
+        await until(() => held.length === 3, 'the check of the new copy');
+        held[2].release();
+        await held[2];
+        await panel.getByText('Die Zusammenfassung ist in der Zwischenablage.').waitFor();
+        assert.equal(await page.evaluate(() => window.__writes.length), 1);
+      });
+    });
+  }
 });

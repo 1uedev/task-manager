@@ -7,7 +7,7 @@ import {
   CUSTOM_PREFIX, customFieldsOf, formText, nextStatuses, parseViolation, requiredFor, sendValue, statusKeysOf, type CustomField,
 } from '../app/configuration.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
-import { useLoad, useUnsavedGuard } from '../app/hooks.ts';
+import { useLoad, useLoadWatch, useUnsavedGuard } from '../app/hooks.ts';
 import { hrefFor } from '../app/route.ts';
 import { useAccountName, useChoosable, useSession } from '../app/session.tsx';
 import { EmptyText, LoadedView, NoticeView, PageHead, SelectField, TextField, useProblemText, type Notice } from '../app/ui.tsx';
@@ -26,6 +26,9 @@ import { TagLabel, TagPicker, useTagProblemText } from './TagParts.tsx';
 import { statusName, typeName } from './ProjectPage.tsx';
 
 const FIELDS = ['title', 'description', 'type', 'status', 'assignee'] as const;
+// The parts of the ticket page whose loads carry sources of the AI summary (TASK-144): helpdesk data with mails and sent
+// replies, service deadlines with the priority, and the portal conversation.
+const SUMMARY_SOURCES = ['helpdesk', 'sla', 'portal'] as const;
 type Field = (typeof FIELDS)[number];
 type Draft = Record<Field, string>;
 // The text of every custom field control by field key.
@@ -125,9 +128,9 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
   const [members] = useLoad(() => listMembers(api, project.id), [api, project.id]);
   // Counts additions and removals of attachments, which change the history but not the version of the ticket (TASK-051).
   const [attachmentChanges, setAttachmentChanges] = useState(0);
-  // Successful reloads of the helpdesk data and the service deadlines, also after a refused change (TASK-143, F1): a shown AI
-  // summary is checked again afterwards.
-  const [sourceReloads, setSourceReloads] = useState(0);
+  // The loads of the parts whose content is a source of the AI summary (TASK-144): every adopted answer, whatever started the
+  // load, lets a shown summary be checked again once, as soon as none of these parts still waits for an answer.
+  const sources = useLoadWatch(SUMMARY_SOURCES);
   const readable = new Set(Object.keys(ticket.fields));
   const writable = new Set<string>(limited ? ticket.writableFields.filter((field) => field !== 'type' && field !== 'status'
     && !field.startsWith(CUSTOM_PREFIX)) : ticket.writableFields);
@@ -318,11 +321,12 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
           </form>
         </section>
         <div>
-          <TicketAiSummary key={`ai-${refusals}`} project={project} ticket={ticket} round={round + attachmentChanges + sourceReloads} />
+          <TicketAiSummary key={`ai-${refusals}`} project={project} ticket={ticket} round={round + attachmentChanges}
+            sources={sources.state} />
           <TicketSla key={`sla-${refusals}`} project={project} ticket={ticket} round={round + attachmentChanges} onChanged={() => setAttachmentChanges((value) => value + 1)}
-            onReloaded={() => setSourceReloads((value) => value + 1)} />
+            onLoad={sources.reports.sla} />
           <TicketHelpdesk key={`helpdesk-${refusals}`} project={project} ticket={ticket} round={round} onChanged={() => setAttachmentChanges((value) => value + 1)}
-            onReloaded={() => setSourceReloads((value) => value + 1)} />
+            onLoad={sources.reports.helpdesk} onPortalLoad={sources.reports.portal} />
           <TicketTime key={`time-${refusals}`} projectId={project.id} ticketNumber={ticket.number} round={round} />
           <TicketTags key={`tags-${refusals}`} project={project} ticket={ticket} round={round} />
           <TicketRequirements key={`requirements-${refusals}`} project={project} ticket={ticket} round={round} onChanged={() => setAttachmentChanges((value) => value + 1)} />

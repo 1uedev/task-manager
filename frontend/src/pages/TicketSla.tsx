@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { readTicketSla, setTicketPriority, SLA_PRIORITIES, type Project, type SlaClock, type SlaPriority, type Ticket } from '../api/product.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
-import { useLoad, useReloadNotice } from '../app/hooks.ts';
+import { useLoad, type LoadReport } from '../app/hooks.ts';
 import { NoticeView, SelectField, useProblemText, type Notice } from '../app/ui.tsx';
 import { de } from '../i18n/de.ts';
 import { formatDateTime } from '../i18n/format.ts';
@@ -18,19 +18,18 @@ export function durationParts(seconds: number): { hours: number; minutes: number
 
 // The priority and the deadlines of a ticket (TASK-068) with the reached escalation stages of the groups of the person (TASK-070). The server decides what is shown: the priority with the read rule
 // of `priority`, the deadlines only with the read rules of `priority` and `customer`; the choice only with the write rule.
-export function TicketSla({ project, ticket, round, onChanged, onReloaded }: {
+export function TicketSla({ project, ticket, round, onChanged, onLoad }: {
   readonly project: Project;
   readonly ticket: Ticket;
   readonly round: number;
   readonly onChanged: () => void;
-  // A successful reload of this part, also after a refused change: the sources of a shown AI summary may have changed (TASK-143, F1).
-  readonly onReloaded?: () => void;
+  // Every load of this part, whatever started it: a successful answer may change the sources of a shown AI summary (TASK-144).
+  readonly onLoad?: (report: LoadReport) => void;
 }) {
   const { t, language } = useI18n();
   const { api } = useBrand();
   const text = useProblemText();
-  const [view, load, replace] = useLoad(() => readTicketSla(api, project.id, ticket.number), [api, project.id, ticket.number, round]);
-  const reload = useReloadNotice(view, load, onReloaded);
+  const [view, reload, replace] = useLoad(() => readTicketSla(api, project.id, ticket.number), [api, project.id, ticket.number, round], onLoad);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
