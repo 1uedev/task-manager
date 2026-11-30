@@ -402,17 +402,12 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   const customFieldsOf = (projectId) => configurationOf(projectId).customFields ?? [];
   const requirementFieldsOf = (projectId) => state.configurations.get(projectId)?.configuration.requirementFields ?? [];
   // Custom fields follow the title rule here; the real rules per field are tested against the real backend. The assist context
-  // additionally honours a rule of its own per field (customFieldReadable below, TASK-142, F4).
+  // reads custom fields strictly by their own rule instead (customFieldReadable below, TASK-143, F3).
   const customReadable = (account, projectId) => readable(account, projectId).includes('title');
   const customWritable = (account, projectId) => writable(account, projectId).includes('title');
-  // One custom field as the field rules of the server read it (TASK-142, F4): a deny for `custom.<key>` hides it, an allow shows
-  // it, and without a rule of its own it follows the coarse rule above. The assist context reads custom fields only this way.
-  const customFieldReadable = (account, projectId, key) => {
-    const rules = groupsOf(account).flatMap((group) => group.fields).filter((rule) => (rule.resourceType ?? 'ticket') === 'ticket'
-      && rule.field === `custom.${key}` && rule.operation === 'read' && (rule.projectId === null || rule.projectId === projectId));
-    if (rules.some((rule) => rule.effect === 'deny')) return false;
-    return rules.some((rule) => rule.effect === 'allow') || customReadable(account, projectId);
-  };
+  // One custom field as the policy of the server reads it (TASK-143, F3): readable only with a matching allow rule for
+  // `custom.<key>` and without a matching deny rule. Without a rule of its own the field stays out; the title rule does not count.
+  const customFieldReadable = (account, projectId, key) => field(account, projectId, `custom.${key}`, 'read');
   const ticketView = (account, ticket) => {
     const shown = readable(account, ticket.projectId);
     const custom = customFieldsOf(ticket.projectId);

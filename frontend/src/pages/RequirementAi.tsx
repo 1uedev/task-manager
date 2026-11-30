@@ -8,7 +8,7 @@ import { useBrand } from '../brand/BrandProvider.tsx';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { useAiProblem, useAiReason } from './AiPage.tsx';
-import { runText, usable, useAssistRun } from './assistRun.ts';
+import { checkedContent, runText, usable, useAssistRun } from './assistRun.ts';
 import { findingsOf, proposalFor, type Finding, type Proposal } from './requirementProposal.ts';
 
 // The AI review of a requirement (TASK-127, rule 1): findings on the shown revision with passage, reason and proposal. A
@@ -75,8 +75,9 @@ export function RequirementAiReview({ requirement, onTakeOver }: {
 
   async function takeOver(index: number) {
     setNotice(null);
-    // Only what the server still confirms for the revision as it is now goes into the editor (prüffall A09).
-    const fresh = usable(await recheck());
+    // Only what the server still confirms for the revision as it is now goes into the editor (prüffall A09); a check that a newer
+    // one overtook takes nothing over (TASK-143, F2).
+    const fresh = checkedContent(await recheck());
     if (fresh === null) return;
     const finding = findingsOf(fresh)[index];
     const proposal = finding === undefined ? null : place(finding);

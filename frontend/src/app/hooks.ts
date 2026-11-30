@@ -30,6 +30,24 @@ export function useLoad<T>(load: () => Promise<Result<T>>, deps: readonly unknow
   return [state, reload, replace] as const;
 }
 
+// A reload of one part of a page whose successful answer the page has to learn about (TASK-143, F1): the returned function reloads
+// like `reload`, and once the answer of that reload arrived without a problem, `onReloaded` runs exactly once. A failed reload
+// reports nothing.
+export function useReloadNotice<T>(view: Loaded<T>, reload: () => void, onReloaded: (() => void) | undefined): () => void {
+  const waiting = useRef<Loaded<T> | null>(null);
+  const latest = useRef(view);
+  latest.current = view;
+  useEffect(() => {
+    if (waiting.current === null || view === waiting.current || view.state === 'loading') return;
+    waiting.current = null;
+    if (view.state === 'ok') onReloaded?.();
+  });
+  return () => {
+    waiting.current = latest.current;
+    reload();
+  };
+}
+
 // Unsaved input: leaving the page or the browser tab asks first, in the language of the interface.
 export function useUnsavedGuard(dirty: boolean): void {
   const { t } = useI18n();

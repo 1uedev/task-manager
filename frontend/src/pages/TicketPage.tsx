@@ -125,6 +125,9 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
   const [members] = useLoad(() => listMembers(api, project.id), [api, project.id]);
   // Counts additions and removals of attachments, which change the history but not the version of the ticket (TASK-051).
   const [attachmentChanges, setAttachmentChanges] = useState(0);
+  // Successful reloads of the helpdesk data and the service deadlines, also after a refused change (TASK-143, F1): a shown AI
+  // summary is checked again afterwards.
+  const [sourceReloads, setSourceReloads] = useState(0);
   const readable = new Set(Object.keys(ticket.fields));
   const writable = new Set<string>(limited ? ticket.writableFields.filter((field) => field !== 'type' && field !== 'status'
     && !field.startsWith(CUSTOM_PREFIX)) : ticket.writableFields);
@@ -315,9 +318,11 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
           </form>
         </section>
         <div>
-          <TicketAiSummary key={`ai-${refusals}`} project={project} ticket={ticket} round={round + attachmentChanges} />
-          <TicketSla key={`sla-${refusals}`} project={project} ticket={ticket} round={round + attachmentChanges} onChanged={() => setAttachmentChanges((value) => value + 1)} />
-          <TicketHelpdesk key={`helpdesk-${refusals}`} project={project} ticket={ticket} round={round} onChanged={() => setAttachmentChanges((value) => value + 1)} />
+          <TicketAiSummary key={`ai-${refusals}`} project={project} ticket={ticket} round={round + attachmentChanges + sourceReloads} />
+          <TicketSla key={`sla-${refusals}`} project={project} ticket={ticket} round={round + attachmentChanges} onChanged={() => setAttachmentChanges((value) => value + 1)}
+            onReloaded={() => setSourceReloads((value) => value + 1)} />
+          <TicketHelpdesk key={`helpdesk-${refusals}`} project={project} ticket={ticket} round={round} onChanged={() => setAttachmentChanges((value) => value + 1)}
+            onReloaded={() => setSourceReloads((value) => value + 1)} />
           <TicketTime key={`time-${refusals}`} projectId={project.id} ticketNumber={ticket.number} round={round} />
           <TicketTags key={`tags-${refusals}`} project={project} ticket={ticket} round={round} />
           <TicketRequirements key={`requirements-${refusals}`} project={project} ticket={ticket} round={round} onChanged={() => setAttachmentChanges((value) => value + 1)} />

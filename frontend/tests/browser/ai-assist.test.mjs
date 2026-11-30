@@ -250,11 +250,12 @@ function withTitleWrite(backend) {
 
 // Holds every later read of an execution: its answer is taken from the backend when the request arrives and handed to the
 // page only when the test releases it, so the test decides the order in which overlapping checks answer (TASK-142, F2).
-async function holdRunReads(page, backend) {
+// With `only` set, just the reads of that execution are held (TASK-143).
+async function holdRunReads(page, backend, { only = null } = {}) {
   const held = [];
   await page.route('**/api/v1/ai/runs/*', async (route) => {
     const request = route.request();
-    if (request.method() !== 'GET') return route.fallback();
+    if (request.method() !== 'GET' || (only !== null && !request.url().endsWith(`/ai/runs/${only}`))) return route.fallback();
     const answer = backend.call(backend.ben, 'GET', new URL(request.url()).pathname);
     let release;
     held.push(new Promise((resolve) => { release = resolve; }).then(() => route.fulfill({ status: answer.status,
@@ -333,6 +334,167 @@ describe('summary after a reload and overlapping checks (TASK-142)', () => {
       });
     });
   }
+});
+
+// Ben may read the named fields of the ticket in a group of their own and change them in a second one; only the second one is
+// withdrawn later.
+const WRITE_GROUP = '00000000-0000-4000-8000-0000000143d1';
+function withWrite(backend, fields) {
+  const rules = (operation) => fields.map((field) => ({ resourceType: 'ticket', field, projectId: backend.project.id, operation, effect: 'allow' }));
+  backend.state.groups.push({ id: '00000000-0000-4000-8000-0000000143d2', name: 'Lesen', members: [backend.ben.id], actions: [], fields: rules('read') });
+  backend.state.groups.push({ id: WRITE_GROUP, name: 'Schreiben', members: [backend.ben.id], actions: [{ action: 'ticket.edit', projectId: backend.project.id }],
+    fields: rules('write') });
+}
+function withdraw(backend) {
+  backend.state.groups = backend.state.groups.filter((group) => group.id !== WRITE_GROUP);
+}
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('summary after a reload of helpdesk or deadlines (TASK-143, F1)', () => {
+  test('a refused change of the customer reloads the helpdesk data with a new mail, and the shown summary is checked again', async () => {
+    await withApp({ prepare: (backend) => {
+      const prepared = withTicket(backend);
+      withWrite(backend, ['customer', 'contact']);
+      return prepared;
+    } }, async (page, backend, prepared) => {
+      const panel = page.getByTestId('ticket-ai-summary');
+      await panel.getByRole('button', { name: 'Zusammenfassen' }).click();
+      await panel.getByTestId('assist-summary').getByRole('button', { name: 'Kopieren' }).waitFor();
+      const section = page.getByTestId('ticket-helpdesk');
+      await section.getByRole('button', { name: 'Kunde ändern' }).click();
+      await section.getByRole('button', { name: 'Übernehmen' }).waitFor();
+      const before = reads(backend);
+      const mails = await section.getByTestId('ticket-mails').locator(':scope > li').count();
+
+      // Meanwhile a new mail of the customer arrives and Ben loses the right to change the customer.
+      laterMail(backend, prepared, 'Der Drucker piept jetzt auch.');
+      withdraw(backend);
+      await section.getByRole('button', { name: 'Übernehmen' }).click();
+      await until(() => backend.state.requests.some((request) => request.method === 'PUT' && request.path.endsWith('/helpdesk/customer')), 'the refused change');
+      await panel.getByTestId('assist-result').getByText(/^Der Vorschlag gilt nicht mehr: /).waitFor();
+      assert.equal(await panel.getByTestId('assist-summary').count(), 0, 'no preview of the summary of the old sources');
+      assert.equal(await section.getByTestId('ticket-mails').locator(':scope > li').count(), mails + 1, 'the reloaded helpdesk data shows the new mail');
+      assert.equal(reads(backend), before + 1, 'exactly one more read of the execution');
+    });
+  });
+
+  test('a refused change of the priority reloads the deadlines with the new priority, and the shown summary is checked again', async () => {
+    await withApp({ prepare: (backend) => {
+      const prepared = withTicket(backend);
+      withWrite(backend, ['priority']);
+      return prepared;
+    } }, async (page, backend, { ticket }) => {
+      const panel = page.getByTestId('ticket-ai-summary');
+      await panel.getByRole('button', { name: 'Zusammenfassen' }).click();
+      await panel.getByTestId('assist-summary').getByRole('button', { name: 'Kopieren' }).waitFor();
+      assert.match(backend.state.ai.contexts[0].sources[0].text, /^Priorität: normal$/m);
+      const sla = page.getByTestId('ticket-sla');
+      await sla.getByTestId('ticket-priority').getByRole('button', { name: 'Ändern' }).click();
+      const before = reads(backend);
+
+      // Anna sets the priority to high meanwhile, and Ben loses his write right.
+      backend.state.sla.priorities.set(ticket.id, 'high');
+      withdraw(backend);
+      await sla.getByLabel('Priorität').selectOption({ label: 'Niedrig' });
+      await sla.getByTestId('ticket-priority').getByText('Hoch').waitFor();
+      await panel.getByTestId('assist-result').getByText(/^Der Vorschlag gilt nicht mehr: /).waitFor();
+      assert.equal(await panel.getByTestId('assist-summary').count(), 0, 'no preview of the summary of the old priority');
+      assert.equal(backend.state.sla.priorities.get(ticket.id), 'high', 'the refused change changed nothing');
+      assert.equal(reads(backend), before + 1, 'exactly one more read of the execution');
+    });
+  });
+});
+
+describe('overtaken checks change nothing (TASK-143, F2)', () => {
+  for (const order of [['old', 'new'], ['new', 'old']]) {
+    test(`two valid checks of a copy write the clipboard once, answers in the order ${order.join(' then ')}`, async () => {
+      await withApp({ prepare: (backend) => withTicket(backend) }, async (page, backend) => {
+        await page.evaluate(() => {
+          window.__writes = [];
+          Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.__writes.push(text); } } });
+        });
+        const panel = page.getByTestId('ticket-ai-summary');
+        await panel.getByRole('button', { name: 'Zusammenfassen' }).click();
+        const copy = panel.getByTestId('assist-summary').getByRole('button', { name: 'Kopieren' });
+        await copy.waitFor();
+        const held = await holdRunReads(page, backend);
+        await copy.click();
+        await until(() => held.length === 1, 'the first check');
+        await copy.click();
+        await until(() => held.length === 2, 'the second check');
+        for (const which of order) {
+          const index = which === 'old' ? 0 : 1;
+          held[index].release();
+          await held[index];
+        }
+        await page.waitForFunction(() => window.__writes.length > 0);
+        await pause(300);
+        assert.equal(await page.evaluate(() => window.__writes.length), 1, 'only the newest check copies');
+        await panel.getByText('Die Zusammenfassung ist in der Zwischenablage.').waitFor();
+      });
+    });
+  }
+
+  test('an older check of "Text ersetzen" never overwrites what the person corrected after the newer one', async () => {
+    await withApp({ prepare: (backend) => withTicket(backend) }, async (page, backend) => {
+      const section = page.getByTestId('ticket-helpdesk');
+      await section.getByRole('button', { name: 'Dem Kunden antworten' }).click();
+      const form = section.getByTestId('reply-form');
+      const text = form.getByLabel('Text');
+      await text.fill('Mein eigener Anfang');
+      const draft = form.getByTestId('assist-draft-mail');
+      await draft.getByRole('button', { name: 'Entwurf mit KI' }).click();
+      const replace = draft.getByTestId('assist-replace').getByRole('button', { name: 'Text ersetzen' });
+      await replace.waitFor();
+      const held = await holdRunReads(page, backend);
+      await replace.click();
+      await until(() => held.length === 1, 'the first check');
+      await replace.click();
+      await until(() => held.length === 2, 'the second check');
+
+      held[1].release();
+      await held[1];
+      await draft.getByText('Der Entwurf steht im Textfeld.', { exact: false }).waitFor();
+      assert.equal(await text.inputValue(), 'Guten Tag,\nwir prüfen den Drucker heute noch.');
+      await text.fill('Guten Tag,\nder Techniker kommt morgen.');
+      held[0].release();
+      await held[0];
+      await pause(300);
+      assert.equal(await text.inputValue(), 'Guten Tag,\nder Techniker kommt morgen.', 'the correction of the person stays');
+    });
+  });
+
+  test('a new draft while "Text ersetzen" waits keeps its offer when the old check answers late', async () => {
+    await withApp({ prepare: (backend) => withTicket(backend) }, async (page, backend) => {
+      const section = page.getByTestId('ticket-helpdesk');
+      await section.getByRole('button', { name: 'Dem Kunden antworten' }).click();
+      const form = section.getByTestId('reply-form');
+      const text = form.getByLabel('Text');
+      await text.fill('Mein eigener Anfang');
+      const draft = form.getByTestId('assist-draft-mail');
+      await draft.getByRole('button', { name: 'Entwurf mit KI' }).click();
+      const offer = draft.getByTestId('assist-replace');
+      await offer.waitFor();
+      const [first] = backend.state.ai.runs;
+      const held = await holdRunReads(page, backend, { only: first.id });
+      await offer.getByRole('button', { name: 'Text ersetzen' }).click();
+      await until(() => held.length === 1, 'the check of the first draft');
+
+      // A second draft is started and offered while the check of the first one still waits.
+      backend.state.ai.draftAnswer = { body: 'Guten Tag,\nder zweite Entwurf.', questions: [], notes: [], sources: ['S2'] };
+      await draft.getByRole('button', { name: 'Entwurf mit KI' }).click();
+      await until(() => backend.state.ai.runs.length === 2, 'the second draft');
+      await offer.getByText('Der Entwurf liegt vor. Dein Text im Feld bleibt, bis du ihn ersetzt.').waitFor();
+      held[0].release();
+      await held[0];
+      await pause(300);
+      assert.equal(await offer.count(), 1, 'the offer of the second draft stays');
+      assert.equal(await text.inputValue(), 'Mein eigener Anfang', 'the old check inserts nothing');
+      await offer.getByRole('button', { name: 'Text ersetzen' }).click();
+      await draft.getByText('Der Entwurf steht im Textfeld.', { exact: false }).waitFor();
+      assert.equal(await text.inputValue(), 'Guten Tag,\nder zweite Entwurf.');
+    });
+  });
 });
 
 describe('draft of an answer', () => {
@@ -540,38 +702,56 @@ describe('test stand-in of the assist routes (TASK-142)', () => {
     for (const answer of unknownProject) assert.deepEqual([answer.status, answer.body.code], [404, 'project.not_found']);
   });
 
-  // A readable custom field and a secret one with a read deny for Ben, both filled at the ticket.
+  // Three custom fields filled at the ticket: `location` with a read allow for Ben, `secret` with an allow and a deny, `plain`
+  // without a rule of its own (TASK-143, F3: the title rule does not count).
+  const CUSTOM_GROUP = '00000000-0000-4000-8000-0000000142d1';
+  const customRule = (field, effect) => ({ resourceType: 'ticket', field, projectId: null, operation: 'read', effect });
   function withCustomFields(backend) {
     const prepared = withTicket(backend);
     backend.state.configurations.get(backend.project.id).configuration.customFields = [
       { key: 'location', name: 'Standort', type: 'text', required: false, active: true },
-      { key: 'secret', name: 'Geheim', type: 'text', required: false, active: true }];
-    prepared.ticket.custom = { location: 'Zweiter Stock', secret: 'INTERNAL_SECRET' };
-    const deny = { resourceType: 'ticket', field: 'custom.secret', projectId: backend.project.id, operation: 'read', effect: 'deny' };
-    backend.state.groups.push({ id: '00000000-0000-4000-8000-0000000142d1', name: 'Kein Geheimnis', members: [backend.ben.id], actions: [], fields: [deny] });
+      { key: 'secret', name: 'Geheim', type: 'text', required: false, active: true },
+      { key: 'plain', name: 'Ohne Regel', type: 'text', required: false, active: true }];
+    prepared.ticket.custom = { location: 'Zweiter Stock', secret: 'INTERNAL_SECRET', plain: 'OHNE_REGEL' };
+    backend.state.groups.push({ id: CUSTOM_GROUP, name: 'Eigene Felder', members: [backend.ben.id], actions: [],
+      fields: [customRule('custom.location', 'allow'), customRule('custom.secret', 'allow'), customRule('custom.secret', 'deny')] });
     return prepared;
   }
   const summarize = (backend, prepared, body = {}) =>
     backend.call(backend.ben, 'POST', `/api/v1/projects/${backend.project.id}/tickets/${prepared.ticket.number}/ai/summary`, body);
   const runOf = (backend, runId) => backend.call(backend.ben, 'GET', `/api/v1/ai/runs/${runId}`).body;
+  const rulesOf = (backend) => backend.state.groups.find((group) => group.id === CUSTOM_GROUP).fields;
 
-  test('custom fields reach the summary only after their own read rule, and a field withdrawn later invalidates it (F4, H1)', () => {
+  test('custom fields reach the summary only with an allow of their own and without a deny (F4, H1; TASK-143, F3)', () => {
     const backend = createBackend();
     const prepared = withCustomFields(backend);
-    const started = summarize(backend, prepared);
-    assert.equal(started.status, 202);
+    // The title stays readable for Ben, which no longer opens custom fields without a rule of their own.
+    assert.equal(summarize(backend, prepared).status, 202);
     const [context] = backend.state.ai.contexts;
-    assert.match(context.sources[0].text, /^Standort: Zweiter Stock$/m, 'a readable custom field goes along');
-    assert.doesNotMatch(context.sources[0].text, /INTERNAL_SECRET|Geheim/, 'a denied custom field stays out');
-    assert.equal(runOf(backend, started.body.runId).invalid, null);
-
-    // The read right of the readable field is withdrawn afterwards: the shown summary no longer counts.
-    backend.state.groups.find((group) => group.name === 'Kein Geheimnis').fields.push(
-      { resourceType: 'ticket', field: 'custom.location', projectId: backend.project.id, operation: 'read', effect: 'deny' });
-    const after = runOf(backend, started.body.runId);
-    assert.equal(after.invalid, 'ai.source_changed');
-    assert.equal(after.content, null);
+    assert.match(context.sources[0].text, /^Titel: /m, 'the title is readable');
+    assert.match(context.sources[0].text, /^Standort: Zweiter Stock$/m, 'a field with an allow goes along');
+    assert.doesNotMatch(context.sources[0].text, /INTERNAL_SECRET|Geheim/, 'a deny beside an allow keeps the field out');
+    assert.doesNotMatch(context.sources[0].text, /OHNE_REGEL|Ohne Regel/, 'a field without a rule of its own stays out');
   });
+
+  for (const [what, withdraw] of [
+    ['a deny added later', (backend) => rulesOf(backend).push(customRule('custom.location', 'deny'))],
+    ['the last allow removed later', (backend) => rulesOf(backend).splice(rulesOf(backend).findIndex((rule) => rule.field === 'custom.location'), 1)],
+  ]) {
+    test(`a custom field withdrawn by ${what} invalidates the summary (F4; TASK-143, F3)`, () => {
+      const backend = createBackend();
+      const prepared = withCustomFields(backend);
+      const started = summarize(backend, prepared);
+      assert.equal(started.status, 202);
+      assert.equal(runOf(backend, started.body.runId).invalid, null);
+      withdraw(backend);
+      const after = runOf(backend, started.body.runId);
+      assert.equal(after.invalid, 'ai.source_changed');
+      assert.equal(after.content, null);
+      assert.equal(summarize(backend, prepared).status, 202);
+      assert.doesNotMatch(backend.state.ai.contexts.at(-1).sources[0].text, /Zweiter Stock/, 'a new summary no longer reads the field');
+    });
+  }
 
   test('a missing language is German and another one is refused (H1)', () => {
     const backend = createBackend();
