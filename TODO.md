@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 11 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-143](#task-143-befunde-f1-bis-f3-und-hinweis-h1-der-codex-nachprüfung-von-task-142-beheben) | Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-142 beheben | claude-20261130-aifix-06 | 2026-11-30 |
 
 ### Blockiert – BLOCKIERT
 
@@ -148,7 +150,28 @@ Jeder neue Test scheitert ohne seine Korrektur (geprüft durch Zurücknehmen der
 5. H1: Dauerhafte Proben für fehlende Sprache, eigene Felder, Standardpriorität und einen Kontakt ohne Adresse.
 Gegenproben: Ohne die jeweilige Korrektur scheitert genau der zugehörige Test, ohne die Nummerierung der Prüfungen die Reihenfolge „alt, dann neu“. Gelaufen: `npm run verify` (107 Einheitentests), Browsertests ai-assist (21), ai-documents, ai, helpdesk, portal, requirements, wiki und app, Repository Prüfungen. Backend Tests nicht erneut, weil das Backend unverändert ist.
 
-**Nächster Schritt:** Codex Nachprüfung des Ergebnis PR nach dem Prüfauftrag, danach Holgers Abnahme von TASK-126, TASK-141 und TASK-142.
+**Nächster Schritt:** Die Codex Nachprüfung (docs/REVIEW_TASK-142_PR-368.md) empfiehlt nachbessern; die Befunde F1 bis F3 und den Hinweis H1 behebt TASK-143. Danach Holgers Abnahme von TASK-126, TASK-141, TASK-142 und TASK-143 zusammen.
+
+## TASK-143 Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-142 beheben
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261130-aifix-06 · **Aktualisiert:** 2026-11-30
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-HD-001; ACC-010; DEC-157, DEC-172, DEC-173, DEC-174, DEC-175; docs/REVIEW_TASK-142_PR-368.md; docs/AI_USE_CASES.md (Prüffall A09). **Abhängigkeiten:** TASK-142 auf main (PR #368). **Arbeitsstand:** Holger wählt am 30. November 2026 zur Codex Nachprüfung von TASK-142 (Empfehlung nachbessern) „F1 bis F3 und H1 als TASK-143“. Geplanter Branch claude/project-thread-av1na6, Entscheidung DEC-175, ohne Migration.
+
+**Umfang:** Behebung der Befunde F1 bis F3 und des Hinweises H1 aus docs/REVIEW_TASK-142_PR-368.md in der Oberfläche der KI am Ticket und an der Anforderung, in der gemeinsamen Laufsteuerung der KI Vorschläge, im Testersatz der Browsertests und in der Übergabe. Nicht Teil: eine serverseitige Idempotenz der Bestätigung; sie bleibt eine benannte Grenze von A11. Die grobe Abbildung eigener Felder an anderen Stellen des Testersatzes bleibt unverändert.
+
+**Fachliche Regeln** (Vorschlag mit der Wahl bestätigt):
+1. F1: Jedes erfolgreiche Neuladen der Helpdesk Angaben oder der Servicefristen am Ticket, auch nach einer abgelehnten Änderung, meldet der Ticketseite einen neuen Quellenstand; eine angezeigte Zusammenfassung wird danach einmal erneut beim Server geprüft. Browsertests für den Helpdesk mit neuer Mail und entzogenem Schreibrecht und für die Priorität mit entzogenem Schreibrecht.
+2. F2: Eine überholte Gültigkeitsprüfung endet mit einem eigenen Abbruchergebnis, nicht mit der Antwort der neuesten Prüfung. Aufrufer unterscheiden Abbruch und aktuelle Ablehnung; ein Abbruch ändert weder Anzeige noch Zwischenablage, Textfeld, Editor oder einen wartenden Entwurf. Laufnummer und Prüfnummer werden unmittelbar vor jeder Wirkung geprüft. Browsertests für zweimal gültig beim Kopieren, „Text ersetzen“ mit späterer eigener Korrektur, einen neuen Entwurf während eines wartenden Ersetzens und zwei verschiedene Vorschläge an der Anforderung. Die eigene Sequenz der Wiki Übernahme bleibt.
+3. F3: Der Testersatz übernimmt ein eigenes Feld in den Assist Kontext nur mit einer passenden Leseerlaubnis `custom.<key>`; ein Verbot geht vor, ohne eigene Erlaubnis bleibt das Feld draußen. Tests ohne Regel, mit Erlaubnis, mit Erlaubnis und Verbot und mit entfernter letzter Erlaubnis.
+4. H1: Die Übergabe benennt den Weg der Wiki Übernahme über `readWikiAiResult()` mit eigener Nummer.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Jeder Befund ist nach seiner Regel behoben und durch einen Test belegt, der ohne die Korrektur scheitert.
+2. Testersatz und Server stimmen für die Leseregel eigener Felder im Assist Kontext überein.
+3. `npm run verify`, die Browsertests der KI, des Helpdesk, des Portals, der Anforderungen und des Wikis und die Repository Prüfungen laufen grün.
+
+**Nächster Schritt:** Nach dem Merge der Reservierung umsetzen.
 ## TASK-127 KI Anforderungsprüfung und Wiki Überarbeitung (A16 Teil 3)
 
 **Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261117-ai-01 · **Aktualisiert:** 2026-11-27
