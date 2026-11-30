@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 13 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 14 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-145](#task-145-befunde-f1-bis-f3-und-hinweis-h1-der-codex-nachprüfung-von-task-144-beheben) | Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-144 beheben | claude-20261130-aifix-08 | 2026-11-30 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -57,6 +55,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-142](#task-142-befunde-f1-bis-f4-und-hinweis-h1-der-codex-nachprüfung-von-task-141-beheben) | Befunde F1 bis F4 und Hinweis H1 der Codex Nachprüfung von TASK-141 beheben | claude-20261127-aifix-05 | 2026-11-30 |
 | [TASK-143](#task-143-befunde-f1-bis-f3-und-hinweis-h1-der-codex-nachprüfung-von-task-142-beheben) | Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-142 beheben | claude-20261130-aifix-06 | 2026-11-30 |
 | [TASK-144](#task-144-befunde-f1-bis-f3-und-hinweis-h1-der-codex-nachprüfung-von-task-143-beheben) | Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-143 beheben | claude-20261130-aifix-07 | 2026-11-30 |
+| [TASK-145](#task-145-befunde-f1-bis-f3-und-hinweis-h1-der-codex-nachprüfung-von-task-144-beheben) | Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-144 beheben | claude-20261130-aifix-08 | 2026-11-30 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -215,7 +214,7 @@ Gegenproben: Ohne die jeweilige Korrektur scheitert genau der zugehörige Test, 
 
 ## TASK-145 Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-144 beheben
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261130-aifix-08 · **Aktualisiert:** 2026-11-30
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261130-aifix-08 · **Aktualisiert:** 2026-11-30
 
 **Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-HD-001; ACC-010; DEC-157, DEC-173, DEC-174, DEC-175, DEC-176, DEC-177; docs/REVIEW_TASK-144_PR-372.md; docs/AI_USE_CASES.md (Prüffall A09). **Abhängigkeiten:** TASK-144 auf main (PR #372). **Arbeitsstand:** Holger beauftragt am 30. November 2026 zur Codex Nachprüfung von TASK-144 (Empfehlung nachbessern) die Behebung „diesmal sehr akkurat“, gelesen als „F1 bis F3 und H1 als TASK-145“. Geplanter Branch claude/project-thread-av1na6, Entscheidung DEC-177, ohne Migration.
 
@@ -232,7 +231,19 @@ Gegenproben: Ohne die jeweilige Korrektur scheitert genau der zugehörige Test, 
 2. Die Tests von TASK-142 bis TASK-144 bleiben grün und aussagekräftig.
 3. `npm run verify`, die Browsertests der KI, des Helpdesk, des Portals, der Servicefristen, der Anforderungen, des Wikis und der Anwendung und die Repository Prüfungen laufen grün.
 
-**Nächster Schritt:** Nach dem Merge der Reservierung umsetzen.
+**Übergabe (2026-11-30, claude-20261130-aifix-08):** Ergebnis auf dem Branch claude/project-thread-av1na6 im Ergebnis PR, ohne Migration und ohne Änderung am Backend außer dem Absatz in backend/README.md. Abgleich mit docs/REVIEW_TASK-144_PR-372.md Punkt für Punkt:
+1. F1 (Regel 1): Neue Hilfe `frontend/src/app/clipboard.ts` mit einer Sperre für die ganze Seite: `writeClipboard` schreibt nur, wenn kein anderes Schreiben offen ist, und gibt die Sperre erst mit dem Ende des Schreibens frei, gleich ob es gelang; `useClipboardBusy` lässt jede Ansicht darauf reagieren. Die Sperre liegt außerhalb jeder Ansicht und übersteht deshalb den Neuaufbau nach einer Ablehnung (403) und den Wechsel des Tickets. „Kopieren“ der Zusammenfassung ist gesperrt, solange die eigene Kopie läuft oder irgendein Schreiben offen ist; das Kopieren eines Vorschlags an der Anforderung nutzt dieselbe Hilfe. Die Sperre deckt das offene Schreiben ab, nicht die Prüfung davor: Eine nicht mehr angezeigte Zusammenfassung beginnt kein Schreiben mehr, weil ihre Prüfung mit dem Verlassen als überholt endet, und sperrt deshalb nichts. Gültigkeit und Meldungen bleiben an Lauf und Prüfung der jeweiligen Ansicht gebunden.
+2. F1 Szenarien des Berichts als Browsertests: Ablehnung beim Speichern des Titels und Wechsel zu Ticket 1, jeweils mit offenem Schreiben der alten Ansicht; die neue Zusammenfassung ist gesperrt, startet weder Prüfung noch Schreiben, zeigt nichts von der alten Kopie und kopiert nach dem Ende des alten Schreibens; nie sind zwei Schreibvorgänge zugleich offen (gezählt im Testersatz der Zwischenablage). Dazu: eine Kopie, deren Prüfung beim Neuaufbau noch wartet, schreibt nach ihrer Antwort nichts und sperrt die neue Ansicht nicht; an der Anforderung sind alle Vorschläge gesperrt, solange ein Schreiben offen ist. Einheitentest der Hilfe in `tests/clipboard.test.ts`.
+3. F2 (Regel 2): `TicketAiSummary` merkt sich eine bemerkte Änderung und kennzeichnet die Vorschau („Der Stand des Tickets hat sich geändert. Die Zusammenfassung wird erneut geprüft.“, englisch „The ticket changed. The summary is being checked again.“), bis eine neuere Prüfung als neueste geantwortet hat und keine Quelle mehr erwartet wird. Wartet nach einer Änderung noch eine Quelle, prüft sie spätestens `SOURCES_WAIT_MS` (5 Sekunden) nach dieser ersten Änderung mit den bis dahin übernommenen Antworten. Übernimmt die offene Anfrage später eine Antwort, zählt das als neue Änderung mit einer weiteren Prüfung; scheitert sie, folgt keine. Normal endende Abfragen bleiben gebündelt, ein neuer Start übernimmt die bis dahin bemerkten Änderungen, die Wartezeit endet mit dem Verlassen der Seite.
+4. F2 Szenario des Berichts als Browsertest: dauerhaft offene Portalanfrage nach dem Speichern einer Zuständigkeit, während die Helpdesk Angaben eine neue Mail übernehmen; die Vorschau ist gekennzeichnet, nach 3 Sekunden gab es keine Abfrage, nach der Wartezeit genau eine, die Vorschau gilt nicht mehr und die Portalanfrage wartet weiter. Beantwortet sie später, folgt genau eine weitere Abfrage; scheitert sie mit 503, keine. „Gesehen“ prüft zusätzlich, dass die Kennzeichnung mit der bestätigenden Antwort endet, die vier Fälle von TASK-144, dass sie während des Wartens sichtbar ist.
+5. F3 (Regel 3): Jede Prüfung der Zusammenfassung merkt sich, was die neueste Prüfung geantwortet hat. Hat eine neuere Prüfung das Kopieren abgelöst, erscheint der Hinweis sofort, wenn sie verwendbaren Inhalt schon bestätigt hat, sonst erst mit dieser Bestätigung; hat sie abgelehnt, nie, auch nicht, wenn eine spätere Prüfung die Zusammenfassung wieder bestätigt. Solange die Vorschau als erneut geprüft gekennzeichnet ist, ist der Hinweis verborgen. Ein neuer Start und ein neues Kopieren verwerfen ihn.
+6. F3 Szenario des Berichts als Browsertest in beiden Reihenfolgen: gültige Antwort der Kopie und neuere, wegen der eigenen Prioritätsänderung abgelehnte Prüfung; zu keinem Zeitpunkt ein Hinweis, nichts in der Zwischenablage, und nach dem Zurücksetzen der Priorität bestätigt die nächste Prüfung die Zusammenfassung wieder ohne Hinweis. Die beiden H1 Tests von TASK-144 prüfen zusätzlich, dass der Hinweis vor der Antwort der neueren Prüfung fehlt und während einer weiteren wartenden Prüfung nach „Gesehen“ verborgen ist.
+7. H1 (Regel 4): Der Sperrtest löst zwei Klickereignisse unmittelbar nacheinander aus, bevor die Seite den ersten dargestellt hat, und erwartet genau eine Abfrage des Laufs und genau ein Schreiben. Beim Arbeiten gefunden: Der Test „a new summary while the old one is written …“ von TASK-144 wartete mit `document.querySelector('[data-testid="assist-summary"] button')` auf den ersten Knopf der Vorschau, das ist ein Quellenverweis und nie gesperrt; er wartet nun mit `click({ trial: true })` auf den Kopierknopf selbst.
+8. Gegenproben, je die Korrektur entfernt: ohne Seitensperre an der Zusammenfassung scheitern beide F1 Wege; ohne Sperre an der Anforderung deren Test; ohne Ablehnung eines zweiten Schreibens der Einheitentest; ohne die Prüfung nach der Wartezeit beide F2 Tests; ohne Kennzeichnung 9 von 11 Tests (F2, die vier Fälle von TASK-144, beide H1 Tests, F3 in der Reihenfolge alt dann neu); mit sofortigem Hinweis ohne die neueste Prüfung der F3 Test in der Reihenfolge neu dann alt; mit Hinweis trotz Kennzeichnung beide H1 Tests; ohne die Sperre der eigenen Kopie der Sperrtest; ohne das Überholen beim Verlassen der Test der wartenden Prüfung beim Neuaufbau.
+9. Läufe: `npm run verify` (109 Einheitentests), Browsertests ai-assist 44 (zweimal), ai-documents 11, ai 9, helpdesk 23, portal 21, sla 8, requirements 24, app 31 und wiki 42 grün; Repository Prüfungen und `python3 -m unittest` grün.
+10. Grenzen: Die serverseitige Idempotenz der Bestätigung bleibt eine benannte Grenze von A11. Die Sperre gilt für Schreibvorgänge der KI Unterstützung in die Zwischenablage, nicht für ein Kopieren durch den Browser selbst. Die Wartezeit von 5 Sekunden ist ein fester Wert der Oberfläche.
+
+**Nächster Schritt:** Codex Nachprüfung des Ergebnis PR nach dem Prüfauftrag, danach Holgers Abnahme von TASK-126 und TASK-141 bis TASK-145 zusammen.
 ## TASK-127 KI Anforderungsprüfung und Wiki Überarbeitung (A16 Teil 3)
 
 **Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261117-ai-01 · **Aktualisiert:** 2026-11-27
