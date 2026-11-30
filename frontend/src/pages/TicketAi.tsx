@@ -96,8 +96,9 @@ function points(value: unknown): Point[] {
 
 
 // The summary of the ticket (rule 1): a preview of state and open points with their sources, to copy; nothing is stored.
-// `round` changes with every saved change of the ticket, its history or its customer; a shown summary is then checked again by
-// the server, and once more right before it is copied (TASK-141, F3).
+// `round` changes with every saved change of the ticket, its history or its customer, and `ticket` with every successful load of
+// the ticket, also after a version conflict (TASK-142, F1); a shown summary is then checked again by the server, and once more
+// right before it is copied (TASK-141, F3).
 export function TicketAiSummary({ project, ticket, round }: { readonly project: Project; readonly ticket: Ticket; readonly round: number }) {
   const { t, language } = useI18n();
   const { api } = useBrand();
@@ -107,10 +108,10 @@ export function TicketAiSummary({ project, ticket, round }: { readonly project: 
   const options = useAssistOptions(project, ticket);
   const { phase, start, cancel, recheck } = useAssistRun<AssistStarted>();
   const [notice, setNotice] = useState<Notice | null>(null);
-  const seenRound = useRef(round);
+  const seen = useRef({ round, ticket });
   useEffect(() => {
-    if (seenRound.current === round) return;
-    seenRound.current = round;
+    if (seen.current.round === round && seen.current.ticket === ticket) return;
+    seen.current = { round, ticket };
     setNotice(null);
     void recheck();
   });

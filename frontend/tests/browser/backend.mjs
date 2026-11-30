@@ -401,9 +401,18 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   const configurationOf = (projectId) => state.configurations.get(projectId).configuration;
   const customFieldsOf = (projectId) => configurationOf(projectId).customFields ?? [];
   const requirementFieldsOf = (projectId) => state.configurations.get(projectId)?.configuration.requirementFields ?? [];
-  // Custom fields follow the title rule here; the real rules per field are tested against the real backend.
+  // Custom fields follow the title rule here; the real rules per field are tested against the real backend. The assist context
+  // additionally honours a rule of its own per field (customFieldReadable below, TASK-142, F4).
   const customReadable = (account, projectId) => readable(account, projectId).includes('title');
   const customWritable = (account, projectId) => writable(account, projectId).includes('title');
+  // One custom field as the field rules of the server read it (TASK-142, F4): a deny for `custom.<key>` hides it, an allow shows
+  // it, and without a rule of its own it follows the coarse rule above. The assist context reads custom fields only this way.
+  const customFieldReadable = (account, projectId, key) => {
+    const rules = groupsOf(account).flatMap((group) => group.fields).filter((rule) => (rule.resourceType ?? 'ticket') === 'ticket'
+      && rule.field === `custom.${key}` && rule.operation === 'read' && (rule.projectId === null || rule.projectId === projectId));
+    if (rules.some((rule) => rule.effect === 'deny')) return false;
+    return rules.some((rule) => rule.effect === 'allow') || customReadable(account, projectId);
+  };
   const ticketView = (account, ticket) => {
     const shown = readable(account, ticket.projectId);
     const custom = customFieldsOf(ticket.projectId);
@@ -900,6 +909,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (p.startsWith('/ai/')) return aiRoute(account, method, p, headers, query, body);
     const gitProject = p.match(/^\/projects\/([^/]+)\/git\/(repositories|candidates)(?:\/([^/]+))?$/);
     if (gitProject) return gitProjectRoute(account, method, gitProject[1], gitProject[2], gitProject[3], query, body);
+    // As the server: portal accounts are refused at the assist routes of a ticket before project or ticket is looked up, so a
+    // known ticket, an unknown number and an unknown project answer alike (TASK-142, F3).
+    if (account.kind === 'portal' && /^\/projects\/[^/]+\/tickets\/[^/]+\/ai(?:\/.*)?$/.test(p)) return problem(403, 'auth.forbidden');
     let match = p.match(/^\/projects\/([^/]+)(\/.*)?$/);
     if (match) {
       const item = state.projects.find((entry) => entry.id === match[1]);
@@ -3931,8 +3943,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         const priority = state.sla.priorities.get(ticket.id) ?? 'normal';
         line(de ? 'Priorität' : 'Priority', PRIORITY_NAMES[language][priority] ?? priority);
       }
-      if (customReadable(account, item.id)) {
-        for (const custom of customFieldsOf(item.id)) line(custom.name ?? custom.key, ticket.custom?.[custom.key]);
+      for (const custom of customFieldsOf(item.id)) {
+        if (customFieldReadable(account, item.id, custom.key)) line(custom.name ?? custom.key, ticket.custom?.[custom.key]);
       }
       if (field(account, item.id, 'description', 'read') && ticket.values.description?.trim()) {
         lines.push(`${de ? 'Beschreibung' : 'Description'}:\n${ticket.values.description.trim()}`);
@@ -3996,8 +4008,6 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     return { status: 202, body: { runId: run.id, language, sources: context.sources.map(({ id, kind, entryId, at, author }) => ({ id, kind, entryId, at, author })) } };
   }
   function assistRoute(account, item, ticket, method, tail, body) {
-    // As the server: portal accounts are refused before any object is read (TASK-141, F4).
-    if (account.kind === 'portal') return problem(403, 'auth.forbidden');
     if (tail === '/ai' && method === 'GET') {
       return ok({ summary: assistUsable(account, item.id, 'ticket_summary'), replyDraft: assistUsable(account, item.id, 'reply_draft') });
     }
@@ -4571,6 +4581,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     wikiSearchCall: (account, query) => wikiSearch(account, new URLSearchParams(query)),
     // Any GET of the API without a browser, as the person, for checks of the same answers as the server (TASK-110, F7).
     getCall: (account, path, query = '') => handle({ account }, 'GET', path, new URLSearchParams(query), {}, {}),
+    // Any request of the API without a browser, as the person (TASK-142): for the order of rights and lookups at a route.
+    call: (account, method, path, body = {}, query = '') => handle({ account }, method, path, new URLSearchParams(query), {}, body),
     // A prepared cycle of a ticket, as the server would report it (TASK-068).
     addCycle: (ticket, cycle) => sla.cycles.set(ticket.id, [...(sla.cycles.get(ticket.id) ?? []), cycle]),
     addReply: (ticket, extra = {}) => {
