@@ -5,7 +5,7 @@ import {
   type Ticket, type TicketHelpdesk as HelpdeskView,
 } from '../api/product.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
-import { useLoad, useUnsavedGuard } from '../app/hooks.ts';
+import { useLoad, useReloadNotice, useUnsavedGuard } from '../app/hooks.ts';
 import { NoticeView, SelectField, TextField, useProblemText, type Notice } from '../app/ui.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { formatBytes, formatDateTime } from '../i18n/format.ts';
@@ -17,18 +17,21 @@ import { AiDraft } from './TicketAi.tsx';
 
 // Customer, contact and the mails of a ticket (TASK-057). Each part follows the rules of its ticket field, which only the
 // server knows: a part without the read rule is not shown, and the choice is offered only with the write rules.
-export function TicketHelpdesk({ project, ticket, round, onChanged }: {
+export function TicketHelpdesk({ project, ticket, round, onChanged, onReloaded }: {
   readonly project: Project;
   readonly ticket: Ticket;
   readonly round: number;
   // The history shows the change, so it is read again afterwards.
   readonly onChanged: () => void;
+  // A successful reload of this part, also after a refused change: the sources of a shown AI summary may have changed (TASK-143, F1).
+  readonly onReloaded?: () => void;
 }) {
   const { t, language } = useI18n();
   const { api } = useBrand();
   const text = useProblemText();
   const code = useHelpdeskCode();
-  const [view, reload, replace] = useLoad(() => readTicketHelpdesk(api, project.id, ticket.number), [api, project.id, ticket.number, round]);
+  const [view, load, replace] = useLoad(() => readTicketHelpdesk(api, project.id, ticket.number), [api, project.id, ticket.number, round]);
+  const reload = useReloadNotice(view, load, onReloaded);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [answers, setAnswers] = useState(0);

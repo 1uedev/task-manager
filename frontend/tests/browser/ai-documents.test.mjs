@@ -60,6 +60,31 @@ const paragraph = (...content) => ({ type: 'paragraph', content });
 const text = (value, marks) => (marks ? { type: 'text', text: value, marks } : { type: 'text', text: value });
 const heading = (value) => ({ type: 'heading', attrs: { level: 2 }, content: [text(value)] });
 
+// Holds every read of an execution until the test releases it, so the test decides the order of overlapping checks (TASK-143).
+async function holdRunReads(page, backend) {
+  const held = [];
+  await page.route('**/api/v1/ai/runs/*', async (route) => {
+    const request = route.request();
+    if (request.method() !== 'GET') return route.fallback();
+    const answer = backend.call(backend.ben, 'GET', new URL(request.url()).pathname);
+    let release;
+    const done = new Promise((resolve) => { release = resolve; }).then(() => route.fulfill({ status: answer.status,
+      contentType: answer.status < 400 ? 'application/json' : 'application/problem+json', body: JSON.stringify(answer.body) }));
+    done.release = release;
+    held.push(done);
+    await done;
+  });
+  return held;
+}
+
+async function until(condition, what) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.fail(`timed out waiting for ${what}`);
+}
+
 describe('AI review of a requirement', () => {
   function prepareRequirement(backend, { status = 'draft', actions = ['requirement.read', 'requirement.edit', 'ai.use'] } = {}) {
     withModel(backend);
@@ -133,6 +158,36 @@ describe('AI review of a requirement', () => {
       assert.equal(await page.getByTestId('requirement-edit').count(), 0);
     });
   });
+
+  // Overlapping checks of two take overs (TASK-143, F2): only the newer one goes into the editor, whatever order the answers
+  // arrive in; the older one changes nothing.
+  for (const order of [['old', 'new'], ['new', 'old']]) {
+    test(`of two take overs only the newer one reaches the editor, answers in the order ${order.join(' then ')}`, async () => {
+      await withApp({ prepare: (backend) => prepareRequirement(backend), hash: detail }, async (page, backend) => {
+        const panel = page.getByTestId('requirement-ai');
+        await panel.getByTestId('requirement-ai-start').click();
+        const findings = panel.getByTestId('requirement-ai-finding');
+        await findings.first().waitFor();
+        const held = await holdRunReads(page, backend);
+        await findings.nth(0).getByTestId('requirement-ai-take').click();
+        await until(() => held.length === 1, 'the check of the title proposal');
+        await findings.nth(1).getByTestId('requirement-ai-take').click();
+        await until(() => held.length === 2, 'the check of the new criterion');
+        for (const which of order) {
+          const index = which === 'old' ? 0 : 1;
+          held[index].release();
+          await held[index];
+        }
+        const edit = page.getByTestId('requirement-edit');
+        await edit.getByText('Der Vorschlag der KI steht im Editor').waitFor();
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        assert.equal(await edit.getByLabel('Titel').inputValue(), 'Kunden erhalten zeitnah eine Antwort', 'the older title proposal stays out');
+        const criteria = edit.getByTestId('requirement-criterion');
+        assert.equal(await criteria.count(), 3, 'the newer proposal, the new criterion, is in the editor');
+        assert.equal(await criteria.nth(2).locator('textarea').inputValue(), 'Die Antwort nennt die Ticketnummer.');
+      });
+    });
+  }
 
   test('without ai.use or the right to edit no review or no take over is offered', async () => {
     await withApp({ prepare: (backend) => prepareRequirement(backend, { actions: ['requirement.read'] }), hash: detail }, async (page) => {

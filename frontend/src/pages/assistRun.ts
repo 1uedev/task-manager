@@ -14,6 +14,13 @@ export type AssistPhase<S> =
   | { readonly kind: 'problem'; readonly problem: ProblemInfo };
 
 type Started = { readonly runId: string };
+
+// The answer of a check of a finished execution (TASK-143, F2): `overtaken` when a newer check, a later start, a reset or leaving
+// the page came first, else `checked` with the run as the server reads it now.
+export type Recheck =
+  | { readonly kind: 'overtaken' }
+  | { readonly kind: 'checked'; readonly run: AiRun | null; readonly valid: () => boolean };
+const OVERTAKEN: Recheck = { kind: 'overtaken' };
 type Finished<S> = { readonly started: S; readonly run: AiRun } | null;
 type Reason = (code: string | null | undefined) => string;
 type Translate = ReturnType<typeof useI18n>['t'];
@@ -27,7 +34,6 @@ export function useAssistRun<S extends Started>() {
   const round = useRef(0);
   // Numbers every check of a finished execution (TASK-142, F2): only the answer of the newest one counts.
   const checks = useRef(0);
-  const newest = useRef<Promise<AiRun | null> | null>(null);
   useEffect(() => () => {
     round.current += 1;
   }, []);
@@ -79,36 +85,37 @@ export function useAssistRun<S extends Started>() {
     setPhase({ kind: 'idle' });
   }
 
-  // Reads the finished execution again and answers it, or null when nothing was finished, the reading failed or a later start
-  // or leaving the page overtook it. An answer that no longer counts comes without content and with its reason. Every check has
-  // a number of its own (TASK-142, F2): when a newer check began meanwhile, for example after a change of the sources, the older
-  // answer changes nothing and the caller gets the answer of the newest check instead, so an old suggestion is never used after
-  // a newer check refused it, whatever order the answers arrive in.
-  function recheck(): Promise<AiRun | null> {
+  // Reads the finished execution again. The answer is `checked` with the run, or with null when nothing was finished or the
+  // reading failed; an answer that no longer counts comes without content and with its reason. Every check has a number of its
+  // own (TASK-142, F2). A check that a newer check, a later start, a reset or leaving the page overtook ends as `overtaken`
+  // (TASK-143, F2): it changes nothing, and the caller does nothing with it either, neither display nor clipboard, text field,
+  // editor or a held draft. `valid()` tells the caller right before its own effect whether the check still is the newest one.
+  function recheck(): Promise<Recheck> {
     const shown = current.current;
-    if (shown.kind !== 'done') return Promise.resolve(null);
     const mine = round.current;
     const check = ++checks.current;
-    const answer = (async (): Promise<AiRun | null> => {
-      const read = await readAiRun(api, shown.started.runId);
-      if (mine !== round.current) return null;
-      if (check !== checks.current) return newest.current === null ? null : newest.current;
-      if (current.current !== shown) return null;
+    const valid = () => mine === round.current && check === checks.current;
+    if (shown.kind !== 'done') return Promise.resolve({ kind: 'checked', run: null, valid });
+    return readAiRun(api, shown.started.runId).then((read): Recheck => {
+      if (!valid() || current.current !== shown) return OVERTAKEN;
       if (read.kind !== 'ok') {
         setPhase({ kind: 'problem', problem: read.problem });
-        return null;
+        return { kind: 'checked', run: null, valid };
       }
       setPhase({ kind: 'done', started: shown.started, run: read.data.value });
-      return read.data.value;
-    })();
-    newest.current = answer;
-    return answer;
+      return { kind: 'checked', run: read.data.value, valid };
+    });
   }
 
   // Whether the phase is still the one shown: an answer that arrives later belongs to it only then.
   const stillShown = (phase: AssistPhase<S>) => current.current === phase;
 
   return { phase, start, cancel, reset, recheck, stillShown };
+}
+
+// The content of a check that is still the newest one and whose suggestion still counts, else null (TASK-143, F2).
+export function checkedContent(check: Recheck): Record<string, unknown> | null {
+  return check.kind === 'checked' && check.valid() ? usable(check.run) : null;
 }
 
 // The content of a suggestion that still counts, else null.

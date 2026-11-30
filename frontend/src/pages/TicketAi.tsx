@@ -4,7 +4,7 @@ import {
   readAssistOptions, startReplyDraft, startTicketSummary, type AssistChannel, type AssistOptions, type AssistSource, type AssistStarted,
   type Project, type Ticket,
 } from '../api/product.ts';
-import { runText, usable, useAssistRun } from './assistRun.ts';
+import { checkedContent, runText, usable, useAssistRun } from './assistRun.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { NoticeView, TextField, type Notice } from '../app/ui.tsx';
 import { formatDateTime } from '../i18n/format.ts';
@@ -96,7 +96,8 @@ function points(value: unknown): Point[] {
 
 
 // The summary of the ticket (rule 1): a preview of state and open points with their sources, to copy; nothing is stored.
-// `round` changes with every saved change of the ticket, its history or its customer, and `ticket` with every successful load of
+// `round` changes with every saved change of the ticket, its history or its customer and with every successful reload of the
+// helpdesk data or the service deadlines, also after a refused change (TASK-143, F1), and `ticket` with every successful load of
 // the ticket, also after a version conflict (TASK-142, F1); a shown summary is then checked again by the server, and once more
 // right before it is copied (TASK-141, F3).
 export function TicketAiSummary({ project, ticket, round }: { readonly project: Project; readonly ticket: Ticket; readonly round: number }) {
@@ -136,8 +137,9 @@ export function TicketAiSummary({ project, ticket, round }: { readonly project: 
 
   async function copy() {
     setNotice(null);
-    // Copied is only what the server still confirms; an invalid summary shows its reason instead of the preview.
-    const fresh = usable(await recheck());
+    // Copied is only what the server still confirms; an invalid summary shows its reason instead of the preview. A check that a
+    // newer one overtook copies nothing (TASK-143, F2).
+    const fresh = checkedContent(await recheck());
     if (fresh === null) return;
     try {
       await navigator.clipboard.writeText(plain(fresh));
@@ -224,10 +226,13 @@ export function AiDraft({ project, ticket, channel, body, onDraft }: {
     }
   }
 
-  // A held draft replaces the own text only on request and only while the server still confirms it (TASK-141, F3).
+  // A held draft replaces the own text only on request and only while the server still confirms it (TASK-141, F3). A check that
+  // a newer check, a new draft or discarding overtook changes neither the text field nor the held draft (TASK-143, F2).
   async function replace() {
     setNotice(null);
-    const fresh = usable(await recheck());
+    const check = await recheck();
+    if (check.kind === 'overtaken' || !check.valid()) return;
+    const fresh = usable(check.run);
     const text = fresh && typeof fresh.body === 'string' ? fresh.body : null;
     setPending(null);
     if (text === null) return;

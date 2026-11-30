@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 11 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 12 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-143](#task-143-befunde-f1-bis-f3-und-hinweis-h1-der-codex-nachprüfung-von-task-142-beheben) | Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-142 beheben | claude-20261130-aifix-06 | 2026-11-30 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -55,6 +53,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-140](#task-140-befunde-n1-bis-n6-und-hinweise-h1-und-h2-der-codex-prüfung-von-task-139-beheben) | Befunde N1 bis N6 und Hinweise H1 und H2 der Codex Prüfung von TASK-139 beheben | claude-20261125-opsfix-05 | 2026-11-26 |
 | [TASK-141](#task-141-befunde-f1-bis-f4-und-hinweise-h2-und-h3-der-codex-prüfung-von-task-126-beheben) | Befunde F1 bis F4 und Hinweise H2 und H3 der Codex Prüfung von TASK-126 beheben | claude-20261126-aifix-04 | 2026-11-26 |
 | [TASK-142](#task-142-befunde-f1-bis-f4-und-hinweis-h1-der-codex-nachprüfung-von-task-141-beheben) | Befunde F1 bis F4 und Hinweis H1 der Codex Nachprüfung von TASK-141 beheben | claude-20261127-aifix-05 | 2026-11-30 |
+| [TASK-143](#task-143-befunde-f1-bis-f3-und-hinweis-h1-der-codex-nachprüfung-von-task-142-beheben) | Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-142 beheben | claude-20261130-aifix-06 | 2026-11-30 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -154,7 +153,7 @@ Gegenproben: Ohne die jeweilige Korrektur scheitert genau der zugehörige Test, 
 
 ## TASK-143 Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-142 beheben
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261130-aifix-06 · **Aktualisiert:** 2026-11-30
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261130-aifix-06 · **Aktualisiert:** 2026-11-30
 
 **Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-HD-001; ACC-010; DEC-157, DEC-172, DEC-173, DEC-174, DEC-175; docs/REVIEW_TASK-142_PR-368.md; docs/AI_USE_CASES.md (Prüffall A09). **Abhängigkeiten:** TASK-142 auf main (PR #368). **Arbeitsstand:** Holger wählt am 30. November 2026 zur Codex Nachprüfung von TASK-142 (Empfehlung nachbessern) „F1 bis F3 und H1 als TASK-143“. Geplanter Branch claude/project-thread-av1na6, Entscheidung DEC-175, ohne Migration.
 
@@ -171,7 +170,14 @@ Gegenproben: Ohne die jeweilige Korrektur scheitert genau der zugehörige Test, 
 2. Testersatz und Server stimmen für die Leseregel eigener Felder im Assist Kontext überein.
 3. `npm run verify`, die Browsertests der KI, des Helpdesk, des Portals, der Anforderungen und des Wikis und die Repository Prüfungen laufen grün.
 
-**Nächster Schritt:** Nach dem Merge der Reservierung umsetzen.
+**Übergabe (2026-11-30, claude-20261130-aifix-06):** Ergebnis auf dem Branch claude/project-thread-av1na6 im Ergebnis PR, ohne Migration und ohne Änderung am Backend außer dem Absatz in backend/README.md.
+1. F1: Der neue Hook `useReloadNotice` in `app/hooks.ts` meldet ein erfolgreiches Neuladen genau einmal; `TicketHelpdesk` und `TicketSla` laden darüber neu, auch nach einer abgelehnten Änderung, und `TicketPage` zählt diese Meldungen in die Änderungsrunde von `TicketAiSummary`. Ein gescheitertes Neuladen meldet nichts. Browsertests „a refused change of the customer …“ (neue Mail, entzogenes Schreibrecht) und „a refused change of the priority …“ (Priorität von Anna, entzogenes Schreibrecht), jeweils mit genau einer weiteren Abfrage des Laufs.
+2. F2: `recheck()` in `assistRun.ts` liefert `overtaken`, wenn eine neuere Prüfung, ein späterer Start, das Zurücksetzen oder das Verlassen der Seite zuvorkam, sonst `checked` mit dem Lauf und `valid()`, das Lauf und Prüfnummer unmittelbar vor der Wirkung erneut vergleicht. `checkedContent()` gibt nur dann Inhalt. „Kopieren“ und „Übernehmen“ an der Anforderung schreiben nur mit `checkedContent()`, „Text ersetzen“ ändert bei einem Abbruch weder Textfeld noch wartenden Entwurf. Browsertests: zwei gültige Prüfungen beim Kopieren in beiden Reihenfolgen (genau ein Schreiben in die Zwischenablage), „Text ersetzen“ mit späterer eigener Korrektur, ein neuer Entwurf während eines wartenden Ersetzens und zwei Vorschläge an der Anforderung in beiden Reihenfolgen (`ai-documents`). Die Wiki Überarbeitung nutzt `useAssistRun` nur für Start, Abbruch und Zurücksetzen; „Übernehmen“ ruft dort nicht `recheck()`, sondern liest über `readWikiAiResult()` das in den aktuellen Entwurf eingesetzte Ergebnis und prüft dafür eine eigene Nummer `round` in `WikiAi.tsx` (H1). Diese Sequenz bleibt unverändert.
+3. F3: `customFieldReadable` im Testersatz verwendet die strenge Feldregel `field(…, 'read')` mit `custom.<key>` wie `Policy.field` des Servers: nur mit passender Erlaubnis und ohne Verbot; ohne eigene Regel bleibt das Feld draußen, die Regel des Titels zählt nicht. Proben ohne Regel, mit Erlaubnis, mit Erlaubnis und Verbot, mit nachträglichem Verbot und mit entfernter letzter Erlaubnis.
+4. Gegenproben: Mit der Logik von TASK-142 in `recheck()` scheitern alle sechs neuen Tests zu F2, ohne die Meldung von `useReloadNotice` beide Tests zu F1, mit der Rückfallregel des Titels die Proben ohne Regel und mit entfernter letzter Erlaubnis. Die Tests von TASK-142 bleiben grün.
+5. Läufe: `npm run verify` (107 Einheitentests), Browsertests ai-assist 29, ai-documents 10, ai 9, helpdesk 23, portal 21, sla 8, requirements 24, app 31 und wiki 42 grün; Repository Prüfungen und `python3 -m unittest` grün.
+
+**Nächster Schritt:** Codex Nachprüfung des Ergebnis PR nach dem Prüfauftrag, danach Holgers Abnahme von TASK-126, TASK-141, TASK-142 und TASK-143 zusammen.
 ## TASK-127 KI Anforderungsprüfung und Wiki Überarbeitung (A16 Teil 3)
 
 **Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261117-ai-01 · **Aktualisiert:** 2026-11-27
