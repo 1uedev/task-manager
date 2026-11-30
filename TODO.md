@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 10 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 11 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-142](#task-142-befunde-f1-bis-f4-und-hinweis-h1-der-codex-nachprüfung-von-task-141-beheben) | Befunde F1 bis F4 und Hinweis H1 der Codex Nachprüfung von TASK-141 beheben | claude-20261127-aifix-05 | 2026-11-27 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -54,6 +52,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-139](#task-139-befunde-f1-bis-f10-und-hinweise-h1-bis-h4-der-codex-prüfung-von-task-137-beheben) | Befunde F1 bis F10 und Hinweise H1 bis H4 der Codex Prüfung von TASK-137 beheben | claude-20261125-opsfix-04 | 2026-11-25 |
 | [TASK-140](#task-140-befunde-n1-bis-n6-und-hinweise-h1-und-h2-der-codex-prüfung-von-task-139-beheben) | Befunde N1 bis N6 und Hinweise H1 und H2 der Codex Prüfung von TASK-139 beheben | claude-20261125-opsfix-05 | 2026-11-26 |
 | [TASK-141](#task-141-befunde-f1-bis-f4-und-hinweise-h2-und-h3-der-codex-prüfung-von-task-126-beheben) | Befunde F1 bis F4 und Hinweise H2 und H3 der Codex Prüfung von TASK-126 beheben | claude-20261126-aifix-04 | 2026-11-26 |
+| [TASK-142](#task-142-befunde-f1-bis-f4-und-hinweis-h1-der-codex-nachprüfung-von-task-141-beheben) | Befunde F1 bis F4 und Hinweis H1 der Codex Nachprüfung von TASK-141 beheben | claude-20261127-aifix-05 | 2026-11-30 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -123,7 +122,7 @@ Jeder neue Test scheitert ohne seine Korrektur (geprüft durch Zurücknehmen der
 
 ## TASK-142 Befunde F1 bis F4 und Hinweis H1 der Codex Nachprüfung von TASK-141 beheben
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261127-aifix-05 · **Aktualisiert:** 2026-11-27
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261127-aifix-05 · **Aktualisiert:** 2026-11-30
 
 **Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-HD-001; ACC-010; DEC-157, DEC-172, DEC-174; docs/REVIEW_TASK-141_PR-363.md; docs/AI_USE_CASES.md (Prüffall A09). **Abhängigkeiten:** TASK-141 auf main (PR #363); TASK-127 auf main (PR #366), weil die gemeinsame Laufsteuerung `assistRun.ts` dort entstand. **Arbeitsstand:** Holger wählt am 27. November 2026 zur Codex Nachprüfung von TASK-141 (Empfehlung nachbessern) „F1 bis F4 und H1 als TASK-142“. Geplanter Branch claude/project-thread-av1na6, Entscheidung DEC-174, ohne Migration.
 
@@ -141,7 +140,15 @@ Jeder neue Test scheitert ohne seine Korrektur (geprüft durch Zurücknehmen der
 2. Testersatz und Server stimmen für die Assist Routen in Rechten, Feldregeln und Antworten überein.
 3. `npm run verify`, die Browsertests der KI, des Helpdesk und des Portals, die betroffenen Backend Tests und die Repository Prüfungen laufen grün.
 
-**Nächster Schritt:** Nach dem Merge der Reservierung umsetzen.
+**Übergabe (2026-11-30, claude-20261127-aifix-05):** Ergebnis auf dem Branch claude/project-thread-av1na6 im Ergebnis PR, ohne Migration und ohne Änderung am Backend.
+1. F1: `TicketAiSummary` prüft eine angezeigte Zusammenfassung erneut, sobald sich die Änderungsrunde oder das geladene Ticket ändert; jedes erfolgreiche Neuladen, auch nach einem Konflikt 412, liefert ein neues Ticket. Browsertest „summarize, a change of someone else, an own conflict 412 …“.
+2. F2: `useAssistRun` in `assistRun.ts` nummeriert jede erneute Prüfung. Die Antwort einer überholten Prüfung ändert nichts, der Aufrufer bekommt stattdessen die Antwort der neuesten; so übernimmt „Kopieren“, „Text ersetzen“ und „Übernehmen“ an Anforderung und Wikiseite nie einen Vorschlag, den eine neuere Prüfung abgelehnt hat. Zwei Browsertests halten die Antworten der beiden Prüfungen an und geben sie in beiden Reihenfolgen frei.
+3. F3: Der Testersatz lehnt Portalkonten an den drei Assist Routen eines Tickets vor der Suche nach Projekt und Ticket mit 403 `auth.forbidden` ab; interne Konten behalten 404 `ticket.not_found` und `project.not_found`. Probe über alle neun Kombinationen.
+4. F4: Der Testersatz übernimmt eigene Felder in den Assist Kontext nur nach ihrer Leseregel `custom.<key>`, ohne eigene Regel nach der bisherigen groben Regel des Titels; ein später entzogenes Feld entwertet die Zusammenfassung.
+5. H1: Dauerhafte Proben für fehlende Sprache, eigene Felder, Standardpriorität und einen Kontakt ohne Adresse.
+Gegenproben: Ohne die jeweilige Korrektur scheitert genau der zugehörige Test, ohne die Nummerierung der Prüfungen die Reihenfolge „alt, dann neu“. Gelaufen: `npm run verify` (107 Einheitentests), Browsertests ai-assist (21), ai-documents, ai, helpdesk, portal, requirements, wiki und app, Repository Prüfungen. Backend Tests nicht erneut, weil das Backend unverändert ist.
+
+**Nächster Schritt:** Codex Nachprüfung des Ergebnis PR nach dem Prüfauftrag, danach Holgers Abnahme von TASK-126, TASK-141 und TASK-142.
 ## TASK-127 KI Anforderungsprüfung und Wiki Überarbeitung (A16 Teil 3)
 
 **Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261117-ai-01 · **Aktualisiert:** 2026-11-27

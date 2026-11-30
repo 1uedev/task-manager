@@ -25,6 +25,9 @@ export function useAssistRun<S extends Started>() {
   const [phase, setPhaseState] = useState<AssistPhase<S>>({ kind: 'idle' });
   const current = useRef<AssistPhase<S>>(phase);
   const round = useRef(0);
+  // Numbers every check of a finished execution (TASK-142, F2): only the answer of the newest one counts.
+  const checks = useRef(0);
+  const newest = useRef<Promise<AiRun | null> | null>(null);
   useEffect(() => () => {
     round.current += 1;
   }, []);
@@ -77,19 +80,29 @@ export function useAssistRun<S extends Started>() {
   }
 
   // Reads the finished execution again and answers it, or null when nothing was finished, the reading failed or a later start
-  // or leaving the page overtook it. An answer that no longer counts comes without content and with its reason.
-  async function recheck(): Promise<AiRun | null> {
+  // or leaving the page overtook it. An answer that no longer counts comes without content and with its reason. Every check has
+  // a number of its own (TASK-142, F2): when a newer check began meanwhile, for example after a change of the sources, the older
+  // answer changes nothing and the caller gets the answer of the newest check instead, so an old suggestion is never used after
+  // a newer check refused it, whatever order the answers arrive in.
+  function recheck(): Promise<AiRun | null> {
     const shown = current.current;
-    if (shown.kind !== 'done') return null;
+    if (shown.kind !== 'done') return Promise.resolve(null);
     const mine = round.current;
-    const read = await readAiRun(api, shown.started.runId);
-    if (mine !== round.current || current.current !== shown) return null;
-    if (read.kind !== 'ok') {
-      setPhase({ kind: 'problem', problem: read.problem });
-      return null;
-    }
-    setPhase({ kind: 'done', started: shown.started, run: read.data.value });
-    return read.data.value;
+    const check = ++checks.current;
+    const answer = (async (): Promise<AiRun | null> => {
+      const read = await readAiRun(api, shown.started.runId);
+      if (mine !== round.current) return null;
+      if (check !== checks.current) return newest.current === null ? null : newest.current;
+      if (current.current !== shown) return null;
+      if (read.kind !== 'ok') {
+        setPhase({ kind: 'problem', problem: read.problem });
+        return null;
+      }
+      setPhase({ kind: 'done', started: shown.started, run: read.data.value });
+      return read.data.value;
+    })();
+    newest.current = answer;
+    return answer;
   }
 
   // Whether the phase is still the one shown: an answer that arrives later belongs to it only then.

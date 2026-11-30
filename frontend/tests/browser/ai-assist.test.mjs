@@ -241,6 +241,100 @@ describe('summary after a change of its sources (TASK-141)', () => {
   });
 });
 
+// Ben may also write the title, so his own save can meet a change of someone else.
+function withTitleWrite(backend) {
+  backend.state.groups.push({ id: '00000000-0000-4000-8000-0000000126d3', name: 'Titel', members: [backend.ben.id],
+    actions: [{ action: 'ticket.edit', projectId: backend.project.id }],
+    fields: [{ resourceType: 'ticket', field: 'title', projectId: backend.project.id, operation: 'write', effect: 'allow' }] });
+}
+
+// Holds every later read of an execution: its answer is taken from the backend when the request arrives and handed to the
+// page only when the test releases it, so the test decides the order in which overlapping checks answer (TASK-142, F2).
+async function holdRunReads(page, backend) {
+  const held = [];
+  await page.route('**/api/v1/ai/runs/*', async (route) => {
+    const request = route.request();
+    if (request.method() !== 'GET') return route.fallback();
+    const answer = backend.call(backend.ben, 'GET', new URL(request.url()).pathname);
+    let release;
+    held.push(new Promise((resolve) => { release = resolve; }).then(() => route.fulfill({ status: answer.status,
+      contentType: answer.status < 400 ? 'application/json' : 'application/problem+json', body: JSON.stringify(answer.body) })));
+    held[held.length - 1].release = release;
+    await held[held.length - 1];
+  });
+  return held;
+}
+
+async function until(condition, what) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.fail(`timed out waiting for ${what}`);
+}
+
+describe('summary after a reload and overlapping checks (TASK-142)', () => {
+  test('summarize, a change of someone else, an own conflict 412 and the new state of the ticket: the summary is checked again (F1)', async () => {
+    await withApp({ prepare: (backend) => {
+      const prepared = withTicket(backend);
+      withTitleWrite(backend);
+      return prepared;
+    } }, async (page, backend, { ticket }) => {
+      const panel = page.getByTestId('ticket-ai-summary');
+      await panel.getByRole('button', { name: 'Zusammenfassen' }).click();
+      await panel.getByTestId('assist-summary').getByRole('button', { name: 'Kopieren' }).waitFor();
+      const before = reads(backend);
+
+      // Someone else saves another title first; Ben's save with his old version meets the conflict and the page loads the ticket.
+      ticket.values.title = 'Drucker im Keller defekt';
+      ticket.version += 1;
+      await page.getByLabel(/^Titel/).fill('Drucker im zweiten Stock defekt');
+      await page.getByRole('button', { name: 'Änderungen speichern' }).click();
+      await page.getByRole('heading', { name: /Drucker im Keller defekt/ }).waitFor();
+      await panel.getByTestId('assist-result').getByText(/^Der Vorschlag gilt nicht mehr: /).waitFor();
+      assert.equal(await panel.getByTestId('assist-summary').count(), 0, 'no preview of the summary of the old state');
+      assert.ok(reads(backend) > before, 'the execution was read again after the reload');
+    });
+  });
+
+  for (const order of [['old', 'new'], ['new', 'old']]) {
+    test(`an older valid check never wins over a newer refusing one, answers in the order ${order.join(' then ')} (F2)`, async () => {
+      await withApp({ prepare: (backend) => {
+        const prepared = withTicket(backend);
+        withTitleWrite(backend);
+        return prepared;
+      } }, async (page, backend) => {
+        await page.evaluate(() => {
+          window.__copied = null;
+          Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.__copied = text; } } });
+        });
+        const panel = page.getByTestId('ticket-ai-summary');
+        await panel.getByRole('button', { name: 'Zusammenfassen' }).click();
+        const copy = panel.getByTestId('assist-summary').getByRole('button', { name: 'Kopieren' });
+        await copy.waitFor();
+        const held = await holdRunReads(page, backend);
+
+        // The check of the copy is answered as the sources were before the change, but arrives late.
+        await copy.click();
+        await until(() => held.length === 1, 'the check of the copy');
+        await page.getByLabel(/^Titel/).fill('Drucker im zweiten Stock defekt');
+        await page.getByRole('button', { name: 'Änderungen speichern' }).click();
+        await page.getByText('Gespeichert.', { exact: true }).waitFor();
+        await until(() => held.length === 2, 'the check after the change');
+
+        for (const which of order) {
+          const index = which === 'old' ? 0 : 1;
+          held[index].release();
+          await held[index];
+        }
+        await panel.getByTestId('assist-result').getByText(/^Der Vorschlag gilt nicht mehr: /).waitFor();
+        assert.equal(await panel.getByTestId('assist-summary').count(), 0, 'no preview after the newer refusal');
+        assert.equal(await page.evaluate(() => window.__copied), null, 'the old summary never reaches the clipboard');
+      });
+    });
+  }
+});
+
 describe('draft of an answer', () => {
   test('the draft goes into the text field, a changed text needs a new check and a double confirmation sends once', async () => {
     await withApp({ prepare: (backend) => withTicket(backend) }, async (page, backend, { mail }) => {
@@ -417,5 +511,93 @@ describe('draft of an answer', () => {
       await draft.getByText('Deine Tagesgrenze ist erreicht.', { exact: false }).waitFor();
       assert.equal(await section.getByLabel('Text').inputValue(), '');
     });
+  });
+});
+
+// The stand-in answers like the server, checked without a browser (TASK-142): every probe fails when its rule is taken out.
+describe('test stand-in of the assist routes (TASK-142)', () => {
+  const routes = (projectId, number) => [
+    ['GET', `/api/v1/projects/${projectId}/tickets/${number}/ai`, {}],
+    ['POST', `/api/v1/projects/${projectId}/tickets/${number}/ai/summary`, {}],
+    ['POST', `/api/v1/projects/${projectId}/tickets/${number}/ai/reply-draft`, { channel: 'mail' }],
+  ];
+  const UNKNOWN_PROJECT = '00000000-0000-4000-8000-0000000142f1';
+
+  test('portal accounts are refused with 403 before project or ticket is looked up; internal accounts keep 404 (F3)', () => {
+    const backend = createBackend();
+    const { ticket } = withTicket(backend);
+    const portal = { id: '00000000-0000-4000-8000-0000000142e1', username: 'lea.portal', displayName: 'Lea Lang', password: 'Portal-Passwort-1', active: true,
+      passwordChangeRequired: false, createdAt: '2026-11-02T08:00:00Z', kind: 'portal', organizationId: backend.state.helpdesk.customers[0].id, contactId: null };
+    backend.state.accounts.push(portal);
+    const answers = [[backend.project.id, ticket.number], [backend.project.id, 9999], [UNKNOWN_PROJECT, 1]]
+      .flatMap(([projectId, number]) => routes(projectId, number)).map(([method, path, body]) => backend.call(portal, method, path, body));
+    assert.equal(answers.length, 9);
+    for (const answer of answers) assert.deepEqual([answer.status, answer.body.code], [403, 'auth.forbidden']);
+
+    const unknownTicket = routes(backend.project.id, 9999).map(([method, path, body]) => backend.call(backend.ben, method, path, body));
+    for (const answer of unknownTicket) assert.deepEqual([answer.status, answer.body.code], [404, 'ticket.not_found']);
+    const unknownProject = routes(UNKNOWN_PROJECT, 1).map(([method, path, body]) => backend.call(backend.ben, method, path, body));
+    for (const answer of unknownProject) assert.deepEqual([answer.status, answer.body.code], [404, 'project.not_found']);
+  });
+
+  // A readable custom field and a secret one with a read deny for Ben, both filled at the ticket.
+  function withCustomFields(backend) {
+    const prepared = withTicket(backend);
+    backend.state.configurations.get(backend.project.id).configuration.customFields = [
+      { key: 'location', name: 'Standort', type: 'text', required: false, active: true },
+      { key: 'secret', name: 'Geheim', type: 'text', required: false, active: true }];
+    prepared.ticket.custom = { location: 'Zweiter Stock', secret: 'INTERNAL_SECRET' };
+    const deny = { resourceType: 'ticket', field: 'custom.secret', projectId: backend.project.id, operation: 'read', effect: 'deny' };
+    backend.state.groups.push({ id: '00000000-0000-4000-8000-0000000142d1', name: 'Kein Geheimnis', members: [backend.ben.id], actions: [], fields: [deny] });
+    return prepared;
+  }
+  const summarize = (backend, prepared, body = {}) =>
+    backend.call(backend.ben, 'POST', `/api/v1/projects/${backend.project.id}/tickets/${prepared.ticket.number}/ai/summary`, body);
+  const runOf = (backend, runId) => backend.call(backend.ben, 'GET', `/api/v1/ai/runs/${runId}`).body;
+
+  test('custom fields reach the summary only after their own read rule, and a field withdrawn later invalidates it (F4, H1)', () => {
+    const backend = createBackend();
+    const prepared = withCustomFields(backend);
+    const started = summarize(backend, prepared);
+    assert.equal(started.status, 202);
+    const [context] = backend.state.ai.contexts;
+    assert.match(context.sources[0].text, /^Standort: Zweiter Stock$/m, 'a readable custom field goes along');
+    assert.doesNotMatch(context.sources[0].text, /INTERNAL_SECRET|Geheim/, 'a denied custom field stays out');
+    assert.equal(runOf(backend, started.body.runId).invalid, null);
+
+    // The read right of the readable field is withdrawn afterwards: the shown summary no longer counts.
+    backend.state.groups.find((group) => group.name === 'Kein Geheimnis').fields.push(
+      { resourceType: 'ticket', field: 'custom.location', projectId: backend.project.id, operation: 'read', effect: 'deny' });
+    const after = runOf(backend, started.body.runId);
+    assert.equal(after.invalid, 'ai.source_changed');
+    assert.equal(after.content, null);
+  });
+
+  test('a missing language is German and another one is refused (H1)', () => {
+    const backend = createBackend();
+    const prepared = withTicket(backend);
+    assert.equal(summarize(backend, prepared).status, 202);
+    assert.equal(backend.state.ai.contexts[0].language, 'de');
+    assert.match(backend.state.ai.contexts[0].sources[0].text, /^Titel: /m, 'German labels');
+    const refused = summarize(backend, prepared, { language: 'fr' });
+    assert.deepEqual([refused.status, refused.body.code, refused.body.violations], [400, 'request.invalid', ['language.invalid']]);
+  });
+
+  test('a readable priority without a value of its own goes along as the default (H1)', () => {
+    const backend = createBackend();
+    const prepared = withTicket(backend);
+    backend.state.groups.push({ id: '00000000-0000-4000-8000-0000000142d2', name: 'Priorität', members: [backend.ben.id], actions: [],
+      fields: [{ resourceType: 'ticket', field: 'priority', projectId: backend.project.id, operation: 'read', effect: 'allow' }] });
+    assert.equal(summarize(backend, prepared).status, 202);
+    assert.match(backend.state.ai.contexts[0].sources[0].text, /^Priorität: normal$/m);
+  });
+
+  test('a mail draft for a contact without an address is refused (H1)', () => {
+    const backend = createBackend();
+    const prepared = withTicket(backend);
+    prepared.contact.addresses = [];
+    const refused = backend.call(backend.ben, 'POST', `/api/v1/projects/${backend.project.id}/tickets/${prepared.ticket.number}/ai/reply-draft`, { channel: 'mail' });
+    assert.deepEqual([refused.status, refused.body.code], [409, 'helpdesk.reply_no_contact']);
+    assert.equal(backend.state.ai.contexts.length, 0);
   });
 });
