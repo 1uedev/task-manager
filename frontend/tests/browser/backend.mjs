@@ -4151,9 +4151,12 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     // As the server: portal accounts are refused before any object is read.
     if (account.kind === 'portal') return problem(403, 'auth.forbidden');
     if (area === 'requirements') {
+      // As the server: the form of the request first, then whether the person may read the requirement, before anything of an
+      // execution is told (TASK-147, F7 and H1).
       const item = req.items.find((entry) => entry.id === id);
-      if (!item || !requirementAccess(account, item.projectId).read) return problem(404, 'requirement.not_found');
+      const hidden = !item || !requirementAccess(account, item.projectId).read;
       if (tail === '' && method === 'GET') {
+        if (hidden) return problem(404, 'requirement.not_found');
         const revision = Number(query.get('revision'));
         if (!requirementRevision(item, revision)) return problem(404, 'requirement.revision_not_found');
         return ok({ review: assistUsable(account, item.projectId, 'requirement_review') });
@@ -4164,6 +4167,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         if (body?.version != null && (!Number.isInteger(body.version) || body.version < 0)) violations.push('version.invalid');
         if (body?.language != null && !['de', 'en'].includes(body.language)) violations.push('language.invalid');
         if (violations.length > 0) return problem(400, 'request.invalid', { violations });
+        if (hidden) return problem(404, 'requirement.not_found');
         const context = reviewContext(account, item, body.revision, body.language ?? 'de');
         if (context.refused) return context.refused;
         // As the server: the current revision needs the version of the shown requirement (TASK-147, F2).
@@ -4177,10 +4181,11 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       }
       const takeover = tail.match(/^\/review\/([^/]+)$/);
       if (takeover && method === 'GET') {
-        // As the server (TASK-147, F3): the reading of the execution first, then current revision, version, requirement.edit,
-        // status and the write right of the field.
+        // As the server (TASK-147, F3): the field, the requirement, the reading of the execution, then current revision, version,
+        // requirement.edit, status and the write right of the field.
         const field = query.get('field');
         if (!['title', 'description', 'criteria'].includes(field)) return problem(400, 'request.invalid', { violations: ['field.invalid'] });
+        if (hidden) return problem(404, 'requirement.not_found');
         const run = ai.runs.find((entry) => entry.id === takeover[1] && entry.accountId === account.id);
         if (!run || run.useCase !== 'requirement_review' || run.objectId !== item.id) return problem(404, 'ai.run_not_found');
         const refused = assistRunRefusal(account, run);
@@ -4193,6 +4198,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         if (!access.writableFields.includes(field)) return problem(403, 'auth.forbidden');
         return ok({ revision: item.revision, version: item.version, field, content: run.content });
       }
+      if (hidden) return problem(404, 'requirement.not_found');
       return problem(404, 'resource.not_found');
     }
     const requested = query.get('language');

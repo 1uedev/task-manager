@@ -145,15 +145,19 @@ public class RequirementAssist {
     }
 
     /**
-     * The suggestion of a review for a take over into the editor of {@code field} (TASK-147, F3), after every check of a reading of
-     * {@code /api/v1/ai/runs/{id}}: 404 {@code ai.run_not_found} for an execution of another person, use case or requirement;
-     * 409 {@code assist.not_ready} while it runs, 409 with the code of a failed, cancelled or invalid one; then 409
-     * {@code assist.review_not_current} for a review of an older revision, 412 {@code requirement.version_conflict} when the
-     * requirement changed since the start, 403 {@code auth.forbidden} without {@code requirement.edit}, 409
-     * {@code requirement.discarded} at a discarded requirement and 403 {@code auth.forbidden} when the person may not write the
-     * field.
+     * The suggestion of a review for a take over into the editor of {@code field} (TASK-147, F3), in this order: 404
+     * {@code requirement.not_found} when the person may not read the requirement, before anything of the execution is told (as the
+     * result route of the wiki revision, F7); then every check of a reading of {@code /api/v1/ai/runs/{id}}: 404
+     * {@code ai.run_not_found} for an execution of another person, use case or requirement; 409 {@code assist.not_ready} while it
+     * runs, 409 with the code of a failed, cancelled or invalid one; then 409 {@code assist.review_not_current} for a review of an
+     * older revision, 412 {@code requirement.version_conflict} when the requirement changed since the start, 403
+     * {@code auth.forbidden} without {@code requirement.edit}, 409 {@code requirement.discarded} at a discarded requirement and 403
+     * {@code auth.forbidden} when the person may not write the field.
      */
     public Takeover takeover(AccessContext actor, UUID requirementId, UUID runId, String field) {
+        // Read before the execution: a version only grows, so a suggestion still valid afterwards that names this version was made
+        // for exactly the state read here.
+        RequirementReviews.Editing editing = read.execute(status -> requirements.editing(actor, requirementId));
         AiRuns.Suggestion suggestion = runs.suggestion(actor, runId);
         if (suggestion.useCase() != AiUseCase.REQUIREMENT_REVIEW || !OBJECT_KIND.equals(suggestion.objectKind())
                 || !requirementId.equals(suggestion.objectId())) {
@@ -172,7 +176,6 @@ public class RequirementAssist {
         if (references == null) {
             throw ApiProblemException.of(404, "ai.run_not_found");
         }
-        RequirementReviews.Editing editing = read.execute(status -> requirements.editing(actor, requirementId));
         if (references.revision() != editing.currentRevision()) {
             throw ApiProblemException.of(409, "assist.review_not_current");
         }

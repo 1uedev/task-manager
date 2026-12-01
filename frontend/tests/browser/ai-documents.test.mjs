@@ -373,6 +373,42 @@ test('H1: the stand in names sources like the server', () => {
   assert.deepEqual(sources.S3, ['Eigene Felder', 'Bereich: Portal\nDringend: ja\nNotiz: Zeile eins Zeile zwei']);
 });
 
+// TASK-147, F3 and H1: the case of AssistDocumentsApiTest.aTakeOverChecksTheCurrentStateAndTheRightsOnTheServer with the same
+// order: the form of the request, the requirement, the execution, then the rights to change exactly the field.
+test('F3 and H1: the take over route of the stand in checks in the order of the server', () => {
+  const backend = createBackend();
+  withModel(backend);
+  backend.nora.passwordChangeRequired = false;
+  grant(backend, [backend.ben], ['requirement.read', 'requirement.edit', 'ai.use'], { read: ALL, write: ['title', 'criteria'] });
+  backend.state.ai.reviewAnswer = { findings: [finding('unclear', 'zeitnah', 'innerhalb von 5 Minuten')] };
+  const item = backend.addRequirement(backend.ben, 'Kunden erhalten zeitnah eine Antwort');
+  const other = backend.addRequirement(backend.ben, 'Ein anderer Titel');
+  const start = (account, body) => backend.call(account, 'POST', `/api/v1/requirements/${item.id}/ai/review`, body);
+  const said = (answer) => (answer.status === 200 || answer.status === 202 ? String(answer.status)
+    : `${answer.status} ${answer.body.code === 'request.invalid' ? answer.body.violations[0] : answer.body.code}`);
+  const started = start(backend.ben, { revision: 1, version: item.version, language: 'de' });
+  assert.equal(started.status, 202, JSON.stringify(started.body));
+  const run = started.body.runId;
+  const outcome = (account, field, at = item) => said(backend.call(account, 'GET', `/api/v1/requirements/${at.id}/ai/review/${run}`, {}, `field=${field}`));
+
+  assert.equal(outcome(backend.ben, 'title'), '200');
+  assert.equal(outcome(backend.ben, 'criteria'), '200');
+  assert.equal(outcome(backend.ben, 'description'), '403 auth.forbidden', 'the field the person may not write');
+  assert.equal(outcome(backend.ben, 'owner'), '400 field.invalid');
+  assert.equal(outcome(backend.ben, 'title', other), '404 ai.run_not_found', 'another requirement');
+  assert.equal(outcome(backend.nora, 'title'), '404 requirement.not_found', 'the requirement before the execution');
+  assert.equal(outcome(backend.nora, 'owner'), '400 field.invalid', 'the field first');
+  assert.equal(said(start(backend.nora, { revision: 0 })), '400 revision.invalid', 'the form of the start first');
+  assert.equal(said(start(backend.nora, { revision: 1, version: item.version })), '404 requirement.not_found');
+  assert.equal(said(start(backend.ben, { revision: 1 })), '428 requirement.precondition_required');
+  assert.equal(said(start(backend.ben, { revision: 1, version: item.version + 7 })), '412 requirement.version_conflict');
+
+  for (const group of backend.state.groups.filter((entry) => entry.members.includes(backend.ben.id))) {
+    group.actions = group.actions.filter((rule) => rule.action !== 'requirement.read');
+  }
+  assert.equal(outcome(backend.ben, 'title'), '404 requirement.not_found', 'the owner of the run who may no longer read the requirement');
+});
+
 describe('AI revision of a wiki draft', () => {
   function prepareWiki(backend, { actions = ['wiki.read', 'wiki.edit', 'ai.use'] } = {}) {
     withModel(backend);
@@ -523,6 +559,10 @@ describe('AI revision of a wiki draft', () => {
     backend.nora.passwordChangeRequired = false;
     assert.equal(outcome(backend.nora, valid, 'de'), '404 wiki.page_not_found', 'a page the person may not see');
     assert.equal(outcome(backend.nora, valid, 'fr'), invalid, 'the code first, like the other routes of the wiki');
+    for (const group of backend.state.groups.filter((entry) => entry.members.includes(backend.ben.id))) {
+      group.actions = group.actions.filter((rule) => !['wiki.read', 'wiki.edit', 'wiki.publish'].includes(rule.action));
+    }
+    assert.equal(outcome(backend.ben, withoutAi, 'de'), '404 wiki.page_not_found', 'the owner of the run who may no longer see the page');
   });
 
   // H1: a section of only an image is a source, one of nothing but paragraphs without text is none, as on the server.

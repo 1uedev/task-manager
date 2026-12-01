@@ -49,13 +49,18 @@ info:
     aktuellen Entwurf einer Sprachfassung: an einem Abschnitt (eine Überschrift oben im Dokument bis zur nächsten) oder an
     der ganzen Fassung. Der Server übergibt einfaches Markdown, in dem Bilder als `[[IMAGE-n]]`, Links auf Wikiseiten als
     `[[LINK-n]]`, Blöcke ohne Markdown Form (Tabellen, Codeblöcke, verschachtelte Inhalte) als `[[BLOCK-n]]` und nicht
-    darstellbarer Text als `[[TEXT-n]]` stehen. Kein Bildpfad und keine Seitenkennung erreicht das Modell. Eine Antwort, die
-    einen Platzhalter verliert, verdoppelt, an eine falsche Stelle setzt oder einen neuen Link auf eine Wikiseite enthält,
-    beendet die Ausführung mit `ai.placeholders_changed` beziehungsweise `ai.invalid_output`. Das Ergebnis bringt der
-    Server über die eigene Route in die Form des Editors: Abschnitt vorher und nachher und der ganze Entwurf mit dem
-    überarbeiteten Abschnitt, geprüft wie ein Speichern. Die Seite ändert sich erst mit dem normalen Speichern des
-    Entwurfs; Veröffentlichen bleibt eine eigene Aktion. Jedes Lesen vergleicht den Fingerabdruck des Abschnitts; eine
-    Änderung in einem anderen Abschnitt entwertet nichts.
+    darstellbarer Text als `[[TEXT-n]]` stehen. Kein Bildpfad und keine Seitenkennung erreicht das Modell. Die Umwandlung
+    ist verlustfrei (TASK-147, F5): Eine unveränderte Antwort ergibt genau die Blöcke des Abschnitts; ein Block, der als
+    Markdown nicht genau zurückkommt (etwa ein leerer Absatz oder eine Markierung in anderer Reihenfolge), steht als
+    Platzhalter. Text der Quelle, der wie ein Platzhalter aussieht, wird nie einer (F6): Jede Zeichenfolge in
+    Platzhalterform zählt in der ganzen Antwort, auch in Codespannen und Linkzielen. Eine Antwort, die einen Platzhalter
+    verliert, verdoppelt, an eine falsche Stelle setzt oder einen neuen Link auf eine Wikiseite enthält, beendet die
+    Ausführung mit `ai.placeholders_changed` beziehungsweise `ai.invalid_output`; eine Antwort, die kein gültiges Dokument
+    des Editors ergibt, mit `ai.invalid_output` (F8). Das Ergebnis bringt der Server über die eigene Route in die Form des
+    Editors: Abschnitt vorher und nachher und der ganze Entwurf mit dem überarbeiteten Abschnitt, beim Abruf geprüft wie
+    ein Speichern (Bilder der Seite, Links auf Seiten desselben Projekts). Die Seite ändert sich erst mit dem normalen
+    Speichern des Entwurfs; Veröffentlichen bleibt eine eigene Aktion. Jedes Lesen vergleicht den Fingerabdruck des
+    Abschnitts, der auch die Blöcke selbst enthält; eine Änderung in einem anderen Abschnitt entwertet nichts.
 servers:
   - url: /api/v1
 security:
@@ -225,15 +230,17 @@ paths:
       operationId: getRequirementReviewTakeover
       summary: Vorschlag der Prüfung für die Übernahme in den Editor eines Felds
       description: |
-        Vor dem Öffnen des Editors (TASK-147, F3). Nach jeder Prüfung des Lesens wie `/ai/runs/{runId}`: Eine Ausführung
-        einer anderen Person, eines anderen Anwendungsfalls oder einer anderen Anforderung ist 404 `ai.run_not_found`; läuft
-        sie noch, 409 `assist.not_ready`; ist sie fehlgeschlagen, abgebrochen oder entwertet, 409 mit dem Code der Ausführung
-        oder dem Grund (`ai.source_changed`, ...). Danach in dieser Reihenfolge: eine Prüfung einer älteren Revision 409
-        `assist.review_not_current` (sie bleibt lesbar und kopierbar), eine seit dem Start geänderte Anforderung 412
-        `requirement.version_conflict`, ohne `requirement.edit` 403 `auth.forbidden`, eine verworfene Anforderung 409
-        `requirement.discarded`, ein Zielfeld `field`, das die Person nicht schreiben darf, 403 `auth.forbidden`. Ein
-        fehlendes oder unbekanntes `field` ist 400 mit `field.invalid`. Übernehmen darf die Oberfläche nur, wenn sie genau
-        `revision` und `version` der Antwort zeigt.
+        Vor dem Öffnen des Editors (TASK-147, F3), in dieser Reihenfolge: ein fehlendes oder unbekanntes `field` 400 mit
+        `field.invalid`; eine Anforderung, die die Person nicht lesen darf, 404 `requirement.not_found`, bevor etwas über
+        die Ausführung gesagt wird, auch für die Person, die sie begonnen hat. Dann nach jeder Prüfung des Lesens wie
+        `/ai/runs/{runId}`: Eine Ausführung einer anderen Person, eines anderen Anwendungsfalls oder einer anderen
+        Anforderung ist 404 `ai.run_not_found`; läuft sie noch, 409 `assist.not_ready`; ist sie fehlgeschlagen, abgebrochen
+        oder entwertet, 409 mit dem Code der Ausführung oder dem Grund (`ai.source_changed`, ...). Danach: eine Prüfung einer
+        älteren Revision 409 `assist.review_not_current` (sie bleibt lesbar und kopierbar), eine seit dem Start geänderte
+        Anforderung 412 `requirement.version_conflict`, ohne `requirement.edit` 403 `auth.forbidden`, eine verworfene
+        Anforderung 409 `requirement.discarded`, ein Zielfeld `field`, das die Person nicht schreiben darf, 403
+        `auth.forbidden`. Übernehmen darf die Oberfläche nur, wenn sie genau `revision` und `version` der Antwort zeigt und
+        der Befund genau eine sichtbare Stelle in einem Feld hat, das eine seiner Quellen nennt (F4).
       parameters:
         - name: field
           in: query
@@ -288,7 +295,8 @@ paths:
         Nummer ist 400 mit `section.invalid`. `goal` ist `shorter`, `clearer`, `factual` oder `custom` mit dem eigenen
         Ziel in `text` (höchstens 500 Zeichen). Das Modell schreibt in der Sprache der Fassung. Format des Vorschlags
         `wiki_revision`. Ohne `wiki.edit` 403 `auth.forbidden`, an einer archivierten Seite 409 `wiki.page_archived`,
-        ein leerer Abschnitt 409 `assist.no_sources`.
+        ein Abschnitt, dessen Blöcke alle Absätze ohne sichtbaren Text sind, 409 `assist.no_sources`; ein Abschnitt mit
+        einem Bild, einer Tabelle oder einem anderen Block ist eine Quelle (TASK-147, H1).
       requestBody:
         required: true
         content:
@@ -327,12 +335,17 @@ paths:
       operationId: getWikiRevisionResult
       summary: Ergebnis der Überarbeitung in der Form des Editors
       description: |
-        Nach jeder Prüfung des Lesens wie `/ai/runs/{runId}`. Eine Ausführung einer anderen Person, eines anderen
-        Anwendungsfalls, einer anderen Seite oder Sprachfassung ist 404 `ai.run_not_found`. Läuft sie noch, 409
-        `assist.not_ready`; ist sie fehlgeschlagen, abgebrochen oder entwertet, 409 mit dem Code der Ausführung oder dem
-        Grund (`ai.source_changed`, `ai.suggestion_expired`, `ai.placeholders_changed`, ...). Hat sich der Abschnitt seit dem
-        Start geändert, 409 `wiki.section_changed`. `revision` ist die Revision des aktuellen Entwurfs, in den das Ergebnis
-        eingesetzt wurde; übernehmen darf die Oberfläche nur, wenn sie genau diese Revision zeigt.
+        In dieser Reihenfolge (TASK-147, F7): eine ungültige Sprache 400 mit `language.invalid`; eine Seite, die die Person
+        nicht sehen darf, 404 `wiki.page_not_found`, auch für die Person, die die Ausführung begonnen hat; eine Ausführung
+        einer anderen Person, eines anderen Anwendungsfalls, einer anderen Seite oder einer anderen Sprachfassung als
+        `language` (ohne Angabe die Ausgangssprache) 404 `ai.run_not_found`, in jedem Zustand der Ausführung. Erst danach
+        der Zustand nach jeder Prüfung des Lesens wie `/ai/runs/{runId}`: Läuft sie noch, 409 `assist.not_ready`; ist sie
+        fehlgeschlagen, abgebrochen oder entwertet, 409 mit dem Code der Ausführung oder dem Grund (`ai.source_changed`,
+        `ai.suggestion_expired`, `ai.placeholders_changed`, ...). Hat sich der Abschnitt seit dem Start geändert, 409
+        `wiki.section_changed`; besteht der Entwurf mit dem Ergebnis die Prüfung eines Speicherns nicht, 409
+        `ai.invalid_output` (F8). `revision` ist die Revision des aktuellen Entwurfs, in den das Ergebnis eingesetzt wurde;
+        übernehmen darf die Oberfläche nur, wenn sie genau diese Revision zeigt und der Editor unmittelbar vor dem Einsetzen
+        noch den Stand des Klicks enthält (F1).
       responses:
         '200':
           description: Ergebnis

@@ -243,6 +243,27 @@ class WikiMarkdownTest {
         assertTrue(forced * 4 < total, "most paragraphs stay text: " + forced + " of " + total);
     }
 
+    /**
+     * A whole version of many blocks is written exactly and in bounded time: the checks alone and in pairs settle almost every
+     * block, so the check of the whole text runs only a few times (own counter review of TASK-147, F5).
+     */
+    @Test
+    void aLargeVersionIsWrittenExactlyInBoundedTime() {
+        Random random = new Random(1471);
+        List<JsonNode> blocks = new ArrayList<>();
+        while (blocks.size() < 1500) {
+            try {
+                blocks.addAll(normalized(JsonNodeFactory.instance.arrayNode().add(randomBlock(random, 0)).toString()));
+            } catch (WikiDocument.Invalid notTaken) {
+                // the generator also makes blocks the wiki does not take
+            }
+        }
+        long begin = System.nanoTime();
+        unchanged(blocks);
+        long millis = (System.nanoTime() - begin) / 1_000_000;
+        assertTrue(millis < 15_000, "1500 blocks took " + millis + " ms");
+    }
+
     private static final String[] PIECES = {"a", "Wort", " ", "  ", "#", "##", "*", "**", "_", "`", "[", "]", "(", ")", "\\", "-", "+", ">",
         "1.", "2)", "!", "~", "~~~", "```", "---", "|", "<b>", "ä", "\t", "[[IMAGE-1]]", "[[TEXT-2]]", "wiki:x", "x.", " #"};
     private static final String[] HREFS = {"https://example.org/a", "https://example.org/(x)", "https://example.org/[[IMAGE-1]]",

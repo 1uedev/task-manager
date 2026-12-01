@@ -521,8 +521,8 @@ class AssistDocumentsApiTest {
     }
 
     /**
-     * TASK-147, F2 and F3: the take over reads the suggestion once more and checks on the server, in this order, that its revision
-     * is the current one, that the version did not change, that the person has requirement.edit, that the requirement is not
+     * TASK-147, F2 and F3: the take over reads the suggestion once more and checks on the server, in this order, that the person may
+     * read the requirement, that its revision is the current one, that the version did not change, that the person has requirement.edit, that the requirement is not
      * discarded and that the target field is writable for the person. Each right is withdrawn on its own after the preview.
      */
     @Test
@@ -548,6 +548,18 @@ class AssistDocumentsApiTest {
         refused(takeover(setup.editor(), created, run, "title"), 404, "ai.run_not_found");
         Response other = requirement(setup.editor(), setup);
         refused(takeover(writer, other, run, "title"), 404, "ai.run_not_found");
+        // The requirement before anything of the execution (as the result route of the wiki, F7): a person who may not read it
+        // learns nothing of the run, the field is checked first.
+        Browser outsider = person();
+        refused(takeover(outsider, created, run, "title"), 404, "requirement.not_found");
+        refused(takeover(outsider, created, run, "owner"), 400, "request.invalid");
+        Browser lost = member(setup);
+        UUID reading = grant(lost.id, setup.project(), "requirement.read", "requirement.edit", "ai.use", "READ:*", "WRITE:title");
+        UUID own = runId(review(lost, created, 1));
+        finished(lost, own);
+        assertEquals(200, takeover(lost, created, own, "title").status());
+        leave(lost.id, reading);
+        refused(takeover(lost, created, own, "title"), 404, "requirement.not_found");
 
         leave(writer.id, title);
         refused(takeover(writer, created, run, "title"), 403, "auth.forbidden");
@@ -1093,8 +1105,11 @@ class AssistDocumentsApiTest {
         assertEquals("succeeded", finished(second, withoutAi).get("state").asString());
         MODEL.echo = false;
         leave(second.id, group);
-        grant(second.id, setup.project(), "wiki.read", "wiki.edit");
+        UUID withoutUse = grant(second.id, setup.project(), "wiki.read", "wiki.edit");
         assertEquals(List.of("409 ai.rights_changed", "409 ai.rights_changed", unknown, invalid), outcomes(second, page, withoutAi, "de", "en"));
+        // The owner of the run who may no longer see the page learns nothing of it either.
+        leave(second.id, withoutUse);
+        assertEquals("404 wiki.page_not_found", outcome(second, page, withoutAi, "de"));
 
         // Another page and a page the person may not see.
         assertEquals("404 ai.run_not_found", outcome(editor, new Page(page.target(), page.target(), page.image()), valid, "de"));
