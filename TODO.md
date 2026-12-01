@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 14 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-146](#task-146-befunde-f1-bis-f7-der-codex-prüfung-von-task-140-beheben) | Befunde F1 bis F7 der Codex Prüfung von TASK-140 beheben | claude-20261201-opsfix-06 | 2026-12-01 |
 
 ### Blockiert – BLOCKIERT
 
@@ -551,3 +553,27 @@ Gegenproben: Ohne die jeweilige Korrektur scheitert genau der zugehörige Test, 
 **Übergabe:** Umgesetzt auf claude/project-thread-elfpvq ohne Migration. N1: `tools/release/first-releasable` nennt den Merge von PR #360 (9de437d), den ersten Stand, dessen Workflow `Release` nur von Hand startet. `check-tag.sh` liest die Datei aus dem Stand von main und lehnt ein Tag auf einem älteren Commit ab, ebenso ein Tag, dessen eigener Workflow noch auf `push` oder `create` reagiert, und einen Stand von main ohne diese Datei; Gegenproben in `tests/test_release_tools.py` mit einem Commit davor und einem späteren Commit mit wieder eingeführtem Tag Auslöser. docs/INSTALL.md beschreibt die historischen Auslöser (TASK-132 bis TASK-137) und was bei einem Tag darauf zu tun ist. N2: Der Job `release` vergleicht den Commit des Tags in `origin` (auch annotiert) unmittelbar vor dem Anlegen, legt das Release als Entwurf an, vergleicht erneut, löscht den Entwurf bei Abweichung und veröffentlicht erst dann, mit einem letzten Vergleich danach. Die Funktion steht im Workflow von main, weil der Job den getaggten Stand auscheckt; der Test führt genau diesen Block gegen ein synthetisches Remote mit leichtem, annotiertem, unbekanntem und später umgesetztem Tag aus. Schritt 4 der Anleitung schaltet unveränderliche Releases ein. N3: `CONNECTION_ONLY` nennt nur noch Datenquelle, Adresse, Konto, Passwort, Treiber, Wiederholungen und Protokollierung; JDBC Eigenschaften und Kerberos Datei werden verglichen. ClassLoader und Plugins sind an das Image gebunden (der des Images oder der eingebettete Tomcat direkt darüber ohne eigene Ressourcen; Pluginklassen mit allen Einstellungen wie bei einer frischen Konfiguration). Vor jeder Prüfung muss die Verbindung genau den Suchpfad `public` haben. Gegenproben in `SchemaGuardSettingsTest` mit einem ClassLoader mit zusätzlicher Migration, einem geänderten Plugin, `jdbcProperties(currentSchema)` und Verbindungen mit `currentSchema` und `options`. N4: `unique_name` liest beim ersten Lauf ohne Zähler zusätzlich die Namen aller Sicherungen im Ziel (`restic snapshots`, auch Kandidaten) und bricht ohne Namen ab, wenn das Ziel nicht lesbar ist; Regression in `tests/test_backup_names.py` mit aufbewahrtem Punkt 10:00:00, `latest-point` 09:59:59 und Basis 08:00:00. N5: Die Rückkehr kontrolliert nur lesend vor `docker compose down`; der Archivblock bricht beim ersten Fehler ab, benennt ein Archiv erst nach `tar -tzf` und meldet nur bei beiden Erfolg; der Löschblock verlangt beide lesbaren Archive oder ausdrücklich `archive=nein`. `tests/test_return_blocks.py` führt die Blöcke der Anleitung mit Ersatz für Docker aus, die Updateprüfung mit echten Volumes, je mit gescheitertem erstem Archiv. N6: Die Regel trägt `--ctdir ORIGINAL`; die Anleitung beschreibt die Prüfung vom Proxy mit Antwortverkehr, einen größeren Abruf, den zweiten Rechner und den Zähler der Regel. Eine echte Firewall wurde nicht geändert; die Prüfung bleibt beim Betreiber. H1: `up_ports` wählt nur selbst gewählte Ports neu, auch neben einem festen (`tests/test_update_ports.py`). H2: `check-images.sh` lehnt mehrzeilige Werte ausdrücklich ab (`tests/test_check_images.py`). H3 ohne Änderung.
 
 **Nächster Schritt:** Codex Prüfung des Ergebnis PR; Holger richtet Umgebung `release`, Tag Regelsatz und unveränderliche Releases nach docs/INSTALL.md ein; danach Abnahme von TASK-132, TASK-136, TASK-137, TASK-139 und TASK-140 durch Holger.
+
+## TASK-146 Befunde F1 bis F7 der Codex Prüfung von TASK-140 beheben
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261201-opsfix-06 · **Aktualisiert:** 2026-12-01
+
+**Bezug:** REQ-OPS-004, REQ-OPS-005, REQ-OPS-006, REQ-SEC-001; ACC-008; DEC-162, DEC-166, DEC-167, DEC-170, DEC-171, DEC-178; docs/REVIEW_TASK-140_PR-364.md; docs/OPERATIONS.md (Prüffälle O01 und O11). **Abhängigkeiten:** TASK-140 auf main (PR #364). **Arbeitsstand:** Holger wählt am 1. Dezember 2026 zur Codex Prüfung von TASK-140 (Empfehlung nachbessern) „Alles beheben als TASK-146“. Geplanter Branch claude/project-thread-elfpvq, Entscheidung DEC-178, ohne Migration.
+
+**Umfang:** Behebung der Befunde F1 bis F7 aus docs/REVIEW_TASK-140_PR-364.md in der Rückkehr der Anleitung und ihren Prüfungen, der Tagprüfung und dem Workflow „Release“, der Schemaprüfung des Backends und dem Sicherungsdienst, mit docs/INSTALL.md und docs/BACKUP_RESTORE.md. N6, H1 bis H3 sind laut Bericht erledigt. Nicht Teil: Betriebsübersicht (TASK-133), Messung und Freigabe (TASK-134), eine tatsächliche Veröffentlichung, die Einrichtung in GitHub durch Holger.
+
+**Fachliche Regeln** (Vorschlag mit der Wahl bestätigt):
+1. F1: Jeder Sicherungsversuch der Rückkehr hat ein eigenes Verzeichnis oder eine eindeutige Laufkennung; der Löschblock gibt nur den vollständig geprüften Satz genau dieses Projekts und Versuchs frei. Gegenprobe mit zwei gültigen Altarchiven und einem gescheiterten neuen Versuch, die vor jedem Löschaufruf endet.
+2. F2: Die lesende Kontrolle von Projekt und Volumes steht am Anfang der Rückkehr, vor jedem Anhalten; ein falscher Projektname wird gegen den ganzen Ablauf geprüft, ohne dass etwas angehalten wird.
+3. F3: Die Tagprüfung wertet die Ereignisse des obersten `on` Felds strukturiert aus (Einzelwert, Liste und Blockform für `push` und `create`) und bricht ab, wenn die Workflow Datei nicht lesbar ist; die Anleitung prüft den Zielcommit vor dem Push des Tags und beschreibt die Rücknahme eines unveränderlichen Alt Releases in der richtigen Reihenfolge.
+4. F4: Die Unveränderlichkeit der Releases wird vor dem ersten Start eingerichtet und nach der Veröffentlichung über `.immutable` bestätigt; Meldungen und Rücknahmeweg nennen die bereits übertragenen Image Versionen.
+5. F5: Die Schemaprüfung vergleicht die wirksamen, für Migrationen maßgeblichen Einstellungen unabhängig vom Zustand interner Caches; die über `load()` geladene unveränderte Konfiguration ist ein Positivfall.
+6. F6: Flyway und seine Vergleichskonfiguration sind ausdrücklich an den ClassLoader des Images gebunden, ohne Ausnahme für einen ClassLoader des Webservers; der reguläre Start des gepackten Webprozesses ist Positivfall, ein abweichender Loader Negativfall.
+7. F7: Unter der Sperre erfasst der Sicherungsdienst zuerst den vollständigen Bestand einschließlich Kandidaten und übernimmt den höchsten Namen dauerhaft, erst danach bereinigt er Kandidaten; eine unvollständige Auflistung bricht die Vergabe ab. Beide Fälle über den Diensteinstieg geprüft. Die Übergabe nennt die Grenze von `current_schemas` aus dem Bericht.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. F1 bis F7 sind nach den Regeln behoben, mit den Gegenproben.
+2. Backend Tests, Lebenszyklusprüfung und die Workflows „Update“ und „Restore“ sind grün.
+3. docs/INSTALL.md, docs/BACKUP_RESTORE.md, TODO.md und DEC-178 entsprechen dem Code.
+
+**Nächster Schritt:** Umsetzung nach Merge der Reservierung.
