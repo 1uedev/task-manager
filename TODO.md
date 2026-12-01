@@ -30,7 +30,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
-| [TASK-147](#task-147-befunde-f1-bis-f9-und-hinweise-h1-und-h2-der-codex-prüfung-von-task-127-beheben) | Befunde F1 bis F9 und Hinweise H1 und H2 der Codex Prüfung von TASK-127 beheben | claude-20261201-aifix-09 | 2026-12-01 |
+| [TASK-147](#task-147-befunde-der-codex-prüfung-von-task-127-und-der-nachprüfung-von-task-145-beheben) | Befunde der Codex Prüfung von TASK-127 und der Nachprüfung von TASK-145 beheben | claude-20261201-aifix-09 | 2026-12-01 |
 
 ### Blockiert – BLOCKIERT
 
@@ -245,7 +245,7 @@ Gegenproben: Ohne die jeweilige Korrektur scheitert genau der zugehörige Test, 
 9. Läufe: `npm run verify` (109 Einheitentests), Browsertests ai-assist 44 (zweimal), ai-documents 11, ai 9, helpdesk 23, portal 21, sla 8, requirements 24, app 31 und wiki 42 grün; Repository Prüfungen und `python3 -m unittest` grün.
 10. Grenzen: Die serverseitige Idempotenz der Bestätigung bleibt eine benannte Grenze von A11. Die Sperre gilt für Schreibvorgänge der KI Unterstützung in die Zwischenablage, nicht für ein Kopieren durch den Browser selbst. Die Wartezeit von 5 Sekunden ist ein fester Wert der Oberfläche.
 
-**Nächster Schritt:** Codex Nachprüfung des Ergebnis PR nach dem Prüfauftrag, danach Holgers Abnahme von TASK-126 und TASK-141 bis TASK-145 zusammen.
+**Nächster Schritt:** Die Codex Nachprüfung (docs/REVIEW_TASK-145_PR-374.md) empfiehlt nachbessern; den Befund F1 und den Hinweis H1 behebt TASK-147 zusammen mit den Befunden zu TASK-127. Danach Holgers Abnahme von TASK-126, TASK-127 und TASK-141 bis TASK-147 zusammen.
 ## TASK-127 KI Anforderungsprüfung und Wiki Überarbeitung (A16 Teil 3)
 
 **Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261117-ai-01 · **Aktualisiert:** 2026-11-27
@@ -266,13 +266,13 @@ Gegenproben: Ohne die jeweilige Korrektur scheitert genau der zugehörige Test, 
 
 **Nächster Schritt:** Die Codex Prüfung (docs/REVIEW_TASK-127_PR-366.md) empfiehlt nachbessern; die Befunde F1 bis F9 und die Hinweise H1 und H2 behebt TASK-147. Danach Holgers Abnahme zusammen mit oder nach TASK-126 und TASK-141 bis TASK-145; TASK-128 bleibt blockiert, bis das Ergebnis auf main ist.
 
-## TASK-147 Befunde F1 bis F9 und Hinweise H1 und H2 der Codex Prüfung von TASK-127 beheben
+## TASK-147 Befunde der Codex Prüfung von TASK-127 und der Nachprüfung von TASK-145 beheben
 
 **Status:** IN ARBEIT · **Verantwortlich:** claude-20261201-aifix-09 · **Aktualisiert:** 2026-12-01
 
-**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002; ACC-010; DEC-173, DEC-179; docs/REVIEW_TASK-127_PR-366.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Abhängigkeiten:** TASK-127 auf main (PR #366); TASK-145 auf main (PR #374). **Arbeitsstand:** Holger wählt am 1. Dezember 2026 zur Codex Prüfung von TASK-127 (Empfehlung nachbessern) „Alles beheben als TASK-147“. Geplanter Branch claude/project-thread-av1na6, Entscheidung DEC-179, ohne Migration.
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002, REQ-HD-001; ACC-010; DEC-173, DEC-177, DEC-179; docs/REVIEW_TASK-127_PR-366.md; docs/REVIEW_TASK-145_PR-374.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Abhängigkeiten:** TASK-127 auf main (PR #366); TASK-145 auf main (PR #374). **Arbeitsstand:** Holger wählt am 1. Dezember 2026 zur Codex Prüfung von TASK-127 (Empfehlung nachbessern) „Alles beheben als TASK-147“. Am selben Morgen bittet er, zuverlässiger zu entwickeln, statt mehrfach nachzubessern; die zugleich eingegangene Codex Nachprüfung von TASK-145 (Empfehlung nachbessern, Befund F1 und Hinweis H1) wird deshalb ohne eigene Runde in TASK-147 mitgenommen, und der Merge dieser Reservierung durch Holger gibt diesen Umfang frei. Geplanter Branch claude/project-thread-av1na6, Entscheidung DEC-179, ohne Migration.
 
-**Umfang:** Behebung der Befunde F1 bis F9 und der Hinweise H1 und H2 aus docs/REVIEW_TASK-127_PR-366.md an der KI Anforderungsprüfung und der KI Wiki Überarbeitung: Module `assist`, `wiki` (Umwandlung `WikiMarkdown`, Port `WikiDrafts`), `requirements` (Port `RequirementReviews`) und, soweit für F7 nötig, der Port `AiRuns`; Vertrag contracts/assist.openapi.yaml, Oberfläche, Testersatz, Backend, Einheiten und Browsertests, backend/README.md. Nicht Teil: neue Anwendungsfälle, Freigabe, Statuswechsel oder Veröffentlichung durch KI, Übersetzung, Änderungen an der Ticketzusammenfassung und am Antwortentwurf.
+**Umfang:** Behebung der Befunde F1 bis F9 und der Hinweise H1 und H2 aus docs/REVIEW_TASK-127_PR-366.md an der KI Anforderungsprüfung und der KI Wiki Überarbeitung sowie des Befunds F1 und des Hinweises H1 aus docs/REVIEW_TASK-145_PR-374.md am Kopieren der KI Ticketzusammenfassung: Module `assist`, `wiki` (Umwandlung `WikiMarkdown`, Port `WikiDrafts`), `requirements` (Port `RequirementReviews`) und, soweit für F7 nötig, der Port `AiRuns`; Vertrag contracts/assist.openapi.yaml, Oberfläche, Testersatz, Backend, Einheiten und Browsertests, backend/README.md. Nicht Teil: neue Anwendungsfälle, Freigabe, Statuswechsel oder Veröffentlichung durch KI, Übersetzung, weitere Änderungen an der Ticketzusammenfassung und am Antwortentwurf, eine serverseitige Idempotenz der Bestätigung (benannte Grenze von A11).
 
 **Fachliche Regeln** (Vorschlag mit dem Auftrag bestätigt):
 1. F1: „Übernehmen“ der Wiki Überarbeitung setzt das Ergebnis erst ein, wenn unmittelbar davor der Editor noch genau den Stand beim Klick zeigt: dieselbe Basisrevision, kein Konflikt, kein laufendes Speichern, keine eigene ungespeicherte Eingabe in Titel, Inhalt oder Abgleich der Übersetzung und dasselbe Dokument. Sonst bleibt der Editor unverändert und eine Meldung nennt den Grund. Browsertest: Ergebnisabruf zurückhalten, im Editor schreiben, freigeben; die Eingabe bleibt.
@@ -286,10 +286,12 @@ Gegenproben: Ohne die jeweilige Korrektur scheitert genau der zugehörige Test, 
 9. F9: Vorschau und laufender Ergebnisabruf der Wiki Überarbeitung sind an Abschnitt, Ziel und eigenes Ziel ihrer Ausführung gebunden. Ändert die Person eine dieser Angaben, wird der Vergleich verworfen und ein laufender Abruf setzt nichts mehr ein. Browsertests für eine geänderte Auswahl bei sichtbarem Vergleich und bei zurückgehaltenem Abruf.
 10. H1: Der Testersatz bildet Quellen und Antworten wie der Server: eigene Felder mit angezeigter Bezeichnung und angezeigtem Wert, bei leerer Kriterienliste derselbe Hinweistext, ein Abschnitt nur aus Bild oder Platzhalter als vorhandene Quelle, und an der Ergebnisroute dieselbe Reihenfolge der Prüfungen einschließlich des Verlusts von `ai.use`.
 11. H2: Der Browsertest zu A04 wartet auf die Erfolgsmeldung des Speicherns und prüft danach If-Match, gespeicherte Revision, Entwurfsstatus und das Fortbestehen der letzten freigegebenen Revision.
+12. F1 der Nachprüfung von TASK-145: Das Kopieren der Ticketzusammenfassung folgt einem Zustandsmodell je Kopierversuch, das als Ganzes für alle Reihenfolgen von eigener Prüfantwort, Ende des Schreibens, automatischer Prüfung mit Ablehnung oder Bestätigung, neuem Kopieren, neuem Lauf und Verlassen der Seite festgelegt ist. Lehnt nach dem Beginn eines Kopierversuchs die jeweils neueste Prüfung desselben Laufs ab, ist der Hinweis zum erneuten Kopieren für diesen Versuch endgültig ausgeschlossen, auch wenn der Lauf danach wieder gültig wird und die eigene Prüfung oder das Schreiben erst danach endet. Ein neues Kopieren, ein neuer Lauf und das Verlassen der Seite beginnen mit eigenem Zustand. Die Entscheidung liegt in einer reinen Funktion, deren Einheitentest alle Reihenfolgen gegen ein unabhängig formuliertes Modell prüft; Browsertests für beide Reihenfolgen des Berichts.
+13. H1 der Nachprüfung von TASK-145: Die Browsertests der Wartezeit steuern die Uhr des Browsers und messen ab der ersten ungeprüften Änderung: Unmittelbar vor 5000 Millisekunden hat keine Gültigkeitsabfrage begonnen, bei 5000 Millisekunden genau eine, während die Portalanfrage offen bleibt.
 
 **Abnahmekriterien:** Vorschlag, zur Prüfung:
 1. Jeder Befund ist nach seiner Regel behoben und durch einen Test belegt, der ohne die Korrektur scheitert; jedes Szenario des Berichts ist als Test nachgestellt.
-2. Die Tests von TASK-127 und TASK-141 bis TASK-145 bleiben grün und aussagekräftig.
+2. Die Tests von TASK-127 und TASK-141 bis TASK-145 bleiben grün und aussagekräftig; die Browsertests helpdesk, portal und sla laufen ebenfalls grün.
 3. Die Backendtests der KI, des Assist Moduls, des Wikis und der Anforderungen mit Vertragstest, `npm run verify`, die Browsertests ai-documents, ai-assist, ai, wiki, requirements, requirementLinks und app und die Repository Prüfungen laufen grün.
 4. Jede Befundklasse ist grundsätzlich geschlossen, nicht nur das genannte Szenario: Die Übergabe listet je Befund alle Wege dieser Klasse in beiden Anwendungsfällen (etwa jeder Weg, auf dem ein Ergebnis der KI in Editor oder Zwischenablage gelangt, jede Stelle, an der Platzhalter geschrieben oder gelesen werden, jede Route mit Sprachfassung) mit dem Test, der ihn belegt, und der Gegenprobe.
 5. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte mit Gegenproben, Mutationen und Randfällen gegen den fertigen Stand; ihre Befunde sind behoben, bevor der PR zur Prüfung geht, und der Bericht liegt dem PR bei.
