@@ -113,7 +113,7 @@ public class WikiAssist {
             throw ApiProblemException.withViolations(400, "request.invalid", violations);
         }
         WikiDrafts.Section part = read.execute(status -> wiki.section(actor, pageId, language, revision, section));
-        if (part.text().isBlank()) {
+        if (part.empty()) {
             throw ApiProblemException.of(409, "assist.no_sources");
         }
         boolean de = !"en".equals(part.language());
@@ -121,18 +121,25 @@ public class WikiAssist {
             : (de ? "Abschnitt „" + part.heading() + "“" : "Section \"" + part.heading() + "\"");
         AiSource source = new AiSource("S1", label, part.text(), true);
         References references = new References(PURPOSE, part.language(), part.section(), part.heading(), part.fingerprint(), part.placeholders());
-        UUID run = runs.start(actor, new AiRequest(AiUseCase.WIKI_REVISION, de ? "de" : "en", part.projectId(), OBJECT_KIND, pageId,
+        // The language of the execution is the language version itself (the wiki has de and en, the languages of the model);
+        // the result route matches it against the version it names (TASK-147, F7).
+        UUID run = runs.start(actor, new AiRequest(AiUseCase.WIKI_REVISION, part.language(), part.projectId(), OBJECT_KIND, pageId,
             (long) part.revision(), goal(goal, custom, de), List.of(source), references, false));
         return new Started(run, part.language(), part.revision(), part.section(), part.heading());
     }
 
     /**
-     * The result of an execution of the person for this page and language version: 404 for another execution, 409
+     * The result of an execution of the person for this page and language version (TASK-147, F7): first the language like the
+     * other routes of the wiki (400 for an unknown code, without a code the source language of the page) and the page (404
+     * {@code wiki.page_not_found}), then the record of the execution, which must be one of the person, of this use case, this page
+     * and this language version, else 404 {@code ai.run_not_found} in every state; only then the state: 409
      * {@code assist.not_ready} while it runs, 409 with the code of a failed, cancelled or invalid one.
      */
     public Result result(AccessContext actor, UUID pageId, String language, UUID runId) {
+        String version = read.execute(status -> wiki.version(actor, pageId, language));
         AiRuns.Suggestion suggestion = runs.suggestion(actor, runId);
-        if (suggestion.useCase() != AiUseCase.WIKI_REVISION || !OBJECT_KIND.equals(suggestion.objectKind()) || !pageId.equals(suggestion.objectId())) {
+        if (suggestion.useCase() != AiUseCase.WIKI_REVISION || !OBJECT_KIND.equals(suggestion.objectKind()) || !pageId.equals(suggestion.objectId())
+                || !version.equals(suggestion.language())) {
             throw ApiProblemException.of(404, "ai.run_not_found");
         }
         if (suggestion.content() == null) {
@@ -145,7 +152,7 @@ public class WikiAssist {
             throw ApiProblemException.of(409, "cancelled".equals(suggestion.state()) ? "ai.cancelled" : "assist.not_ready");
         }
         References references = references(suggestion.references());
-        if (references == null || language != null && !language.equals(references.language())) {
+        if (references == null || !version.equals(references.language())) {
             throw ApiProblemException.of(404, "ai.run_not_found");
         }
         WikiDrafts.Revised revised = read.execute(status -> wiki.revise(actor, pageId, references.language(), references.section(),

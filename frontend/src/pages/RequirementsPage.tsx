@@ -922,6 +922,10 @@ function HistoryPanel({ requirement }: { readonly requirement: Requirement }) {
                   {shown.content.priority !== null && <p>{t('requirements.field.priority')}: {t(priorityKey(shown.content.priority))}</p>}
                   <ContentView content={shown.content} access={requirement.access} fields={shown.customFields} testId="requirement-revision-content" />
                   <div className="actions"><button type="button" className="secondary" onClick={() => setShown(null)}>{t('requirements.history.hide')}</button></div>
+                  {/* An older revision never changes: its review shows findings to copy, without a take over (TASK-147, F2). */}
+                  {shown.revision !== requirement.revision && (
+                    <RequirementAiReview key={`ai-history-${requirement.id}-${shown.revision}`} requirement={requirement} revision={shown.revision} />
+                  )}
                 </section>
               )}
               {value.revisions.length > 1 && (
@@ -1121,7 +1125,8 @@ function DetailView({ projectId, requirementId }: { readonly projectId: string; 
             {(mode === 'read' || mode === 'return' || mode === 'discard') && <ContentView content={content} access={access} fields={requirement.customFields} testId="requirement-content" />}
             {mode === 'read' && (
               <RequirementAiReview key={`ai-${requirement.id}-${requirement.version}`} requirement={requirement}
-                onTakeOver={(next) => { setNotice(null); setProposal(next); setMode('edit'); }} />
+                onTakeOver={(next) => { setNotice(null); setProposal(next); setMode('edit'); }}
+                onStale={() => { setNotice({ kind: 'info', text: t('assist.review.changed') }); retry(); }} />
             )}
             {mode === 'read' && <RequirementLinksPanel key={requirement.id} requirement={requirement} />}
             {mode === 'read' && <GitLinksPanel key={`git-${requirement.id}`} target={{ kind: 'requirement', id: requirement.id }} />}

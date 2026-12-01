@@ -2199,6 +2199,11 @@ export const de = {
   'assist.review.copied': 'Der Vorschlag ist in der Zwischenablage.',
   'assist.review.onlyCopy': 'Die Stelle ist nicht eindeutig zu finden oder nicht änderbar; der Vorschlag lässt sich nur kopieren.',
   'assist.review.gone': 'Dieser Vorschlag lässt sich nach der erneuten Prüfung nicht mehr übernehmen.',
+  'assist.review.changed': 'Die Anforderung wurde inzwischen geändert. Sie wird neu geladen; bitte erneut prüfen lassen.',
+  'assist.review.notCurrent': 'Diese Prüfung gehört zu einer älteren Revision. Ihre Vorschläge lassen sich nur kopieren.',
+  'assist.review.discarded': 'Die Anforderung ist verworfen. Der Vorschlag lässt sich nur kopieren.',
+  'assist.review.noWrite': 'Sie dürfen dieses Feld der Anforderung nicht ändern. Der Vorschlag lässt sich nur kopieren.',
+  'assist.review.older': 'Ältere Revision: Die aktuelle Revision ist {revision}. Befunde und Vorschläge lassen sich hier nur kopieren.',
   'assist.review.revisionGone': 'Diese Revision gibt es nicht mehr. Bitte die Anforderung neu laden.',
   'assist.review.inEditor': 'Der Vorschlag der KI steht im Editor und ist noch nicht gespeichert. Bitte prüfen und speichern.',
   'assist.wiki.title': 'KI Überarbeitung',
@@ -2223,6 +2228,7 @@ export const de = {
   'assist.wiki.discard': 'Verwerfen',
   'assist.wiki.taken': 'Die Überarbeitung steht im Editor und ist noch nicht gespeichert. Veröffentlichen bleibt ein eigener Schritt.',
   'assist.wiki.stale': 'Der Entwurf hat sich seit dem Start geändert. Bitte erneut überarbeiten lassen.',
+  'assist.wiki.changedMeanwhile': 'Der Editor hat sich nach dem Klick auf „In den Editor übernehmen“ geändert. Der Vorschlag wurde nicht eingesetzt.',
 } as const satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof de;

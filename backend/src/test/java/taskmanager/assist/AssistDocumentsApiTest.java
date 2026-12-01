@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.StreamSupport;
@@ -91,6 +92,9 @@ class AssistDocumentsApiTest {
     void reset() {
         MODEL.seen.clear();
         MODEL.answer = REVIEW;
+        MODEL.echo = false;
+        MODEL.gate.countDown();
+        MODEL.gate = new CountDownLatch(0);
     }
 
     @Value("${local.server.port}") int port;
@@ -106,6 +110,11 @@ class AssistDocumentsApiTest {
         final HttpServer server;
         final List<JsonNode> seen = new CopyOnWriteArrayList<>();
         volatile String answer = REVIEW;
+        /** Answers with exactly the text of the source S1 it was given, an unchanged revision (TASK-147, F5). */
+        volatile boolean echo;
+        /** A held answer: {@code entered} opens when the request arrived, the answer waits for {@code gate} (TASK-147, F7). */
+        volatile CountDownLatch entered = new CountDownLatch(1);
+        volatile CountDownLatch gate = new CountDownLatch(0);
 
         Model() {
             try {
@@ -135,8 +144,19 @@ class AssistDocumentsApiTest {
                 answer(exchange, Map.of("models", List.of(Map.of("name", "llama3.2:latest"))));
                 return;
             }
-            seen.add(JSON.readTree(raw));
-            answer(exchange, Map.of("message", Map.of("role", "assistant", "content", answer), "done", true, "done_reason", "stop",
+            JsonNode request = JSON.readTree(raw);
+            seen.add(request);
+            entered.countDown();
+            try {
+                if (!gate.await(15, TimeUnit.SECONDS)) {
+                    return;
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            String content = echo ? JSON.writeValueAsString(Map.of("text", source(request), "notes", List.of())) : answer;
+            answer(exchange, Map.of("message", Map.of("role", "assistant", "content", content), "done", true, "done_reason", "stop",
                 "prompt_eval_count", 100, "eval_count", 20));
         }
 
@@ -145,6 +165,36 @@ class AssistDocumentsApiTest {
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, bytes.length);
             exchange.getResponseBody().write(bytes);
+        }
+
+        /** The text of the source S1 as the frame of the AI foundation put it into the request. */
+        static String source(JsonNode request) {
+            for (JsonNode message : request.get("messages")) {
+                String text = message.get("content").asString();
+                int open = text.indexOf("<source id=\"S1\"");
+                if ("user".equals(message.get("role").asString()) && open >= 0) {
+                    int from = text.indexOf(">\n", open) + 2;
+                    return text.substring(from, text.indexOf("\n</source marker=", from));
+                }
+            }
+            throw new AssertionError("no source S1");
+        }
+
+        /** Label and text of every source the frame put into the request, by its identifier. */
+        static Map<String, List<String>> sources(JsonNode request) {
+            Map<String, List<String>> found = new LinkedHashMap<>();
+            for (JsonNode message : request.get("messages")) {
+                if (!"user".equals(message.get("role").asString())) {
+                    continue;
+                }
+                java.util.regex.Matcher source = java.util.regex.Pattern.compile(
+                    "<source id=\"(S[0-9]+)\" label=\"([^\"]*)\" marker=\"[^\"]*\">\n(.*?)\n</source marker=", java.util.regex.Pattern.DOTALL)
+                    .matcher(message.get("content").asString());
+                while (source.find()) {
+                    found.put(source.group(1), List.of(source.group(2), source.group(3)));
+                }
+            }
+            return found;
         }
 
         /** Everything the last request carried as text. */
@@ -401,11 +451,140 @@ class AssistDocumentsApiTest {
         return parts;
     }
 
+    /** Starts the review of the revision with the version of the given answer, as the interface does for what it shows. */
     private static Response review(Browser who, Response requirement, int revision) {
+        return reviewWith(who, requirement, revision, requirement.json().get("version").asLong());
+    }
+
+    private static Response reviewWith(Browser who, Response requirement, int revision, Long version) {
         Map<String, Object> body = new HashMap<>();
         body.put("revision", revision);
+        body.put("version", version);
         body.put("language", "de");
         return who.send("POST", path(requirement) + "/ai/review", body, null);
+    }
+
+    private static Response takeover(Browser who, Response requirement, UUID run, String field) {
+        return who.get(path(requirement) + "/ai/review/" + run + "?field=" + field);
+    }
+
+    private static void refused(Response response, int status, String code) {
+        assertEquals(status, response.status(), response.body());
+        assertEquals(code, response.code(), response.body());
+    }
+
+    /**
+     * TASK-147, F2: the start of the current revision names the version the person sees. Two states of the same draft revision
+     * are told apart; an older revision needs no version, and its review counts until a newer revision opens.
+     */
+    @Test
+    void theStartOfTheCurrentRevisionNamesTheShownVersion() throws InterruptedException {
+        Setup setup = setup();
+        Browser approver = member(setup, "requirement.read", "requirement.approve", "READ:*");
+        Response created = requirement(setup.editor(), setup);
+        long shown = created.json().get("version").asLong();
+        refused(reviewWith(setup.editor(), created, 1, null), 428, "requirement.precondition_required");
+
+        Response saved = setup.editor().send("PATCH", path(created), Map.of("title", "Kunden erhalten zeitnah eine Rückmeldung"), created.etag());
+        assertEquals(200, saved.status(), saved.body());
+        assertEquals(1, saved.json().get("revision").asInt(), "the same draft revision with a new content");
+        int calls = MODEL.seen.size();
+        refused(reviewWith(setup.editor(), created, 1, shown), 412, "requirement.version_conflict");
+        refused(reviewWith(setup.editor(), created, 1, shown + 7), 412, "requirement.version_conflict");
+        assertEquals(calls, MODEL.seen.size(), "no review of a state the person does not see");
+        Response started = review(setup.editor(), saved, 1);
+        assertEquals(saved.json().get("version").asLong(), started.json().get("version").asLong());
+        assertEquals("succeeded", finished(setup.editor(), runId(started)).get("state").asString());
+        assertTrue(MODEL.lastPrompt().contains("Kunden erhalten zeitnah eine Rückmeldung"));
+
+        Response submitted = setup.editor().send("POST", path(created) + "/submit", null, saved.etag());
+        Response approved = approver.send("POST", path(created) + "/approve", Map.of("revision", 1), submitted.etag());
+        assertEquals(200, approved.status(), approved.body());
+        Response second = setup.editor().send("PATCH", path(created), Map.of("title", "Kunden erhalten schnell eine Rückmeldung"), approved.etag());
+        assertEquals(2, second.json().get("revision").asInt());
+        Response older = reviewWith(setup.editor(), second, 1, null);
+        assertTrue(older.json().get("version").isNull(), "an older revision is bound to no version");
+        UUID olderRun = runId(older);
+        assertEquals(202, reviewWith(setup.editor(), second, 1, 999L).status(), "a version of an older revision is not evaluated");
+        assertFalse(finished(setup.editor(), olderRun).get("content").isNull());
+        assertTrue(MODEL.lastPrompt().contains("Kunden erhalten zeitnah eine Rückmeldung"), "the content of revision 1");
+
+        // A further save of revision 2 leaves revision 1 as it was; a new revision 3 makes its review invalid.
+        Response again = setup.editor().send("PATCH", path(created), Map.of("title", "Kunden erhalten sofort eine Rückmeldung"), second.etag());
+        assertEquals(2, again.json().get("revision").asInt());
+        assertFalse(setup.editor().get("/api/v1/ai/runs/" + olderRun).json().get("content").isNull());
+        Response submittedAgain = setup.editor().send("POST", path(created) + "/submit", null, again.etag());
+        Response approvedAgain = approver.send("POST", path(created) + "/approve", Map.of("revision", 2), submittedAgain.etag());
+        Response third = setup.editor().send("PATCH", path(created), Map.of("title", "Kunden erhalten bald eine Rückmeldung"), approvedAgain.etag());
+        assertEquals(3, third.json().get("revision").asInt());
+        assertEquals("ai.source_changed", setup.editor().get("/api/v1/ai/runs/" + olderRun).json().get("invalid").asString());
+    }
+
+    /**
+     * TASK-147, F2 and F3: the take over reads the suggestion once more and checks on the server, in this order, that the person may
+     * read the requirement, that its revision is the current one, that the version did not change, that the person has requirement.edit, that the requirement is not
+     * discarded and that the target field is writable for the person. Each right is withdrawn on its own after the preview.
+     */
+    @Test
+    void aTakeOverChecksTheCurrentStateAndTheRightsOnTheServer() throws InterruptedException {
+        Setup setup = setup();
+        Response created = requirement(setup.editor(), setup);
+        Browser writer = member(setup, "requirement.read", "ai.use", "READ:*");
+        UUID edit = grant(writer.id, setup.project(), "requirement.edit");
+        UUID title = grant(writer.id, setup.project(), "WRITE:title");
+        grant(writer.id, setup.project(), "WRITE:criteria");
+        UUID run = runId(review(writer, created, 1));
+        finished(writer, run);
+
+        Response taken = takeover(writer, created, run, "title");
+        assertEquals(200, taken.status(), taken.body());
+        assertEquals(1, taken.json().get("revision").asInt());
+        assertEquals(created.json().get("version").asLong(), taken.json().get("version").asLong());
+        assertEquals("title", taken.json().get("field").asString());
+        assertEquals("innerhalb von 5 Minuten", taken.json().get("content").get("findings").get(0).get("suggestion").asString());
+        refused(takeover(writer, created, run, "description"), 403, "auth.forbidden");
+        refused(takeover(writer, created, run, "owner"), 400, "request.invalid");
+        assertTrue(writer.get(path(created) + "/ai/review/" + run).violations().contains("field.invalid"));
+        refused(takeover(setup.editor(), created, run, "title"), 404, "ai.run_not_found");
+        Response other = requirement(setup.editor(), setup);
+        refused(takeover(writer, other, run, "title"), 404, "ai.run_not_found");
+        // The requirement before anything of the execution (as the result route of the wiki, F7): a person who may not read it
+        // learns nothing of the run, the field is checked first.
+        Browser outsider = person();
+        refused(takeover(outsider, created, run, "title"), 404, "requirement.not_found");
+        refused(takeover(outsider, created, run, "owner"), 400, "request.invalid");
+        Browser lost = member(setup);
+        UUID reading = grant(lost.id, setup.project(), "requirement.read", "requirement.edit", "ai.use", "READ:*", "WRITE:title");
+        UUID own = runId(review(lost, created, 1));
+        finished(lost, own);
+        assertEquals(200, takeover(lost, created, own, "title").status());
+        leave(lost.id, reading);
+        refused(takeover(lost, created, own, "title"), 404, "requirement.not_found");
+
+        leave(writer.id, title);
+        refused(takeover(writer, created, run, "title"), 403, "auth.forbidden");
+        assertEquals(200, takeover(writer, created, run, "criteria").status(), "only the withdrawn field is refused");
+        leave(writer.id, edit);
+        refused(takeover(writer, created, run, "criteria"), 403, "auth.forbidden");
+        Response read = writer.get("/api/v1/ai/runs/" + run);
+        assertFalse(read.json().get("content").isNull(), "reading and copying stay possible");
+
+        // Any later save makes the suggestion invalid, also one outside its sources (F2).
+        UUID second = runId(review(setup.editor(), created, 1));
+        finished(setup.editor(), second);
+        Response priority = setup.editor().send("PATCH", path(created), Map.of("priority", "high"), created.etag());
+        assertEquals(200, priority.status(), priority.body());
+        refused(takeover(setup.editor(), created, second, "title"), 409, "ai.source_changed");
+
+        // A review of an older revision is read only.
+        Browser approver = member(setup, "requirement.read", "requirement.approve", "READ:*");
+        Response submitted = setup.editor().send("POST", path(created) + "/submit", null, priority.etag());
+        Response approved = approver.send("POST", path(created) + "/approve", Map.of("revision", 1), submitted.etag());
+        Response next = setup.editor().send("PATCH", path(created), Map.of("title", "Kunden erhalten schnell eine Antwort"), approved.etag());
+        assertEquals(2, next.json().get("revision").asInt());
+        UUID older = runId(reviewWith(setup.editor(), next, 1, null));
+        finished(setup.editor(), older);
+        refused(takeover(setup.editor(), next, older, "title"), 409, "assist.review_not_current");
     }
 
     /**
@@ -506,6 +685,38 @@ class AssistDocumentsApiTest {
         Response empty = review(nothingReadable, created, 1);
         assertEquals(409, empty.status(), empty.body());
         assertEquals("assist.no_sources", empty.code());
+    }
+
+    /**
+     * TASK-147, H1: the sources of a review in one case the stand in of the browser tests repeats with the same expected texts
+     * (ai-documents.test.mjs, "H1: the stand in names sources like the server"): no criteria give the hint text, custom fields go
+     * with their shown name and their shown value, a select with the name of its option, a truth value as "ja", a text on one line.
+     */
+    @Test
+    void theSourcesNameCustomFieldsAndMissingCriteriaAsShown() throws InterruptedException {
+        Setup setup = setup();
+        Response current = setup.admin().get("/api/v1/projects/" + setup.project());
+        Map<String, Object> configuration = JSON.convertValue(current.json().get("configuration"),
+            new tools.jackson.core.type.TypeReference<Map<String, Object>>() { });
+        configuration.put("requirementFields", List.of(
+            Map.of("key", "area", "name", "Bereich", "type", "select", "required", false, "options", List.of(Map.of("key", "portal", "name", "Portal"))),
+            Map.of("key", "urgent", "name", "Dringend", "type", "boolean", "required", false),
+            Map.of("key", "note", "name", "Notiz", "type", "text", "required", false)));
+        Response configured = setup.admin().send("PUT", "/api/v1/projects/" + setup.project() + "/configuration", configuration, current.etag());
+        assertEquals(200, configured.status(), configured.body());
+        Browser editor = member(setup, "requirement.read", "requirement.edit", "ai.use", "READ:*", "WRITE:*", "READ:custom.area", "WRITE:custom.area",
+            "READ:custom.urgent", "WRITE:custom.urgent", "READ:custom.note", "WRITE:custom.note");
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("title", "Kunden erhalten zeitnah eine Antwort");
+        body.put("criteria", List.of());
+        body.put("customFields", Map.of("area", "portal", "urgent", true, "note", "Zeile eins\nZeile zwei"));
+        Response created = editor.send("POST", "/api/v1/requirements/projects/" + setup.project() + "/requirements", body, null);
+        assertEquals(201, created.status(), created.body());
+        Response started = review(editor, created, 1);
+        assertEquals("succeeded", finished(editor, runId(started)).get("state").asString());
+        Map<String, List<String>> sources = Model.sources(MODEL.seen.get(MODEL.seen.size() - 1));
+        assertEquals(List.of("Abnahmekriterien", "Es sind keine Abnahmekriterien erfasst."), sources.get("S2"));
+        assertEquals(List.of("Eigene Felder", "Bereich: Portal\nDringend: ja\nNotiz: Zeile eins Zeile zwei"), sources.get("S3"));
     }
 
     /**
@@ -690,6 +901,221 @@ class AssistDocumentsApiTest {
         JsonNode refused = finished(setup.editor(), added);
         assertEquals("failed", refused.get("state").asString(), refused.toString());
         assertEquals("ai.invalid_output", refused.get("code").asString());
+    }
+
+    private static Map<String, Object> orderedList(int start, String item) {
+        Map<String, Object> list = node("orderedList", node("listItem", paragraph(text(item, null))));
+        list.put("attrs", Map.of("start", start));
+        return list;
+    }
+
+    /**
+     * TASK-147, F5: every case of the report in one section. A model that gives back exactly the text it got gives exactly the
+     * section: the empty paragraph, two hard breaks with white space at the edge of a line, a heading that ends with "#" and two
+     * neighbouring lists numbered from 3 and 8 come back as they were, at the fetch and in the whole draft.
+     */
+    @Test
+    void anUnchangedAnswerGivesExactlyTheSection() throws InterruptedException {
+        Setup setup = setup();
+        Page page = page(setup);
+        String base = "/api/v1/wiki/pages/" + page.id();
+        Map<String, Object> content = node("doc", heading("Einleitung"), paragraph(text("Kurz.", null)), heading("Kapitel #"),
+            paragraph(text("Erste Zeile ", null), node("hardBreak"), node("hardBreak"), text("Dritte Zeile", null)), node("paragraph"),
+            orderedList(3, "drei"), orderedList(8, "acht"), paragraph(text("Siehe ", null), wikiLink(page.target())), image(page.image()),
+            heading("Ende"), paragraph(text("Schluss", null)));
+        Response saved = setup.editor().send("PUT", base + "/draft", Map.of("title", "Ablauf", "content", content), "\"2\"");
+        assertEquals(200, saved.status(), saved.body());
+        MODEL.echo = true;
+        UUID run = runId(revise(setup.editor(), page, 3, 2, "shorter", null));
+        assertEquals("succeeded", finished(setup.editor(), run).get("state").asString());
+        String source = Model.source(MODEL.seen.get(MODEL.seen.size() - 1));
+        assertTrue(source.startsWith("## Kapitel \\#\n\nErste Zeile \\\n\\\nDritte Zeile\n\n[[BLOCK-1]]\n\n3. drei\n\n[[BLOCK-2]]"), source);
+
+        Response result = setup.editor().get(base + "/ai/revision/" + run);
+        assertEquals(200, result.status(), result.body());
+        assertEquals(result.json().get("original"), result.json().get("revised"), "the unchanged answer is exactly the section");
+        assertEquals(saved.json().get("draft").get("content"), result.json().get("document"), "and the whole draft stays as it is");
+    }
+
+    /**
+     * TASK-147, F5 and prüffall A09: a change only the blocks of the section show, here an empty paragraph inserted into it, makes
+     * the suggestion invalid, at the reading of the execution and at the fetch.
+     */
+    @Test
+    void anEmptyParagraphInsertedIntoTheSectionMakesTheRevisionInvalid() throws InterruptedException {
+        Setup setup = setup();
+        Page page = page(setup);
+        String base = "/api/v1/wiki/pages/" + page.id();
+        MODEL.answer = answer("## Ablauf\n\nKurz, siehe [[LINK-1]].\n\n[[IMAGE-1]]\n");
+        UUID run = runId(revise(setup.editor(), page, 2, 2, "shorter", null));
+        assertEquals("succeeded", finished(setup.editor(), run).get("state").asString());
+        Map<String, Object> content = node("doc", heading("Einleitung"), paragraph(text("Dieser Text ist eine sehr lange und ausführliche Einleitung.", null)),
+            heading("Ablauf"), paragraph(text("Erst die Anfrage öffnen, dann alles prüfen, siehe ", null), wikiLink(page.target())),
+            node("paragraph"), image(page.image()), heading("Ende"), paragraph(text("Schluss", null)));
+        Response saved = setup.editor().send("PUT", base + "/draft", Map.of("title", "Ablauf", "content", content), "\"2\"");
+        assertEquals(200, saved.status(), saved.body());
+        assertEquals("ai.source_changed", setup.editor().get("/api/v1/ai/runs/" + run).json().get("invalid").asString());
+        Response stale = setup.editor().get(base + "/ai/revision/" + run);
+        assertEquals(409, stale.status(), stale.body());
+        assertEquals("ai.source_changed", stale.code());
+    }
+
+    /**
+     * A section with nothing but paragraphs without text is no source (409 {@code assist.no_sources}), as before the lossless
+     * writer turned an empty paragraph into a placeholder; a section of only an image is one (TASK-147, F5 and H1).
+     */
+    @Test
+    void aSectionWithoutTextIsNoSourceButAnImageIs() throws InterruptedException {
+        Setup setup = setup();
+        Page page = page(setup);
+        String base = "/api/v1/wiki/pages/" + page.id();
+        Map<String, Object> content = node("doc", heading("Leer"), node("paragraph"), paragraph(text("  ", null), node("hardBreak")),
+            heading("Bild"), image(page.image()));
+        Response saved = setup.editor().send("PUT", base + "/draft", Map.of("title", "Ablauf", "content", content), "\"2\"");
+        assertEquals(200, saved.status(), saved.body());
+        Response whole = revise(setup.editor(), page, 3, null, "shorter", null);
+        assertEquals(202, whole.status(), "the headings are text");
+        Response blank = setup.editor().send("PUT", base + "/draft", Map.of("title", "Ablauf", "content", node("doc", node("paragraph"),
+            paragraph(text(" ", null)))), "\"3\"");
+        assertEquals(200, blank.status(), blank.body());
+        Response empty = revise(setup.editor(), page, 4, null, "shorter", null);
+        assertEquals(409, empty.status(), empty.body());
+        assertEquals("assist.no_sources", empty.code());
+        Response onlyImage = setup.editor().send("PUT", base + "/draft", Map.of("title", "Ablauf", "content", node("doc", image(page.image()))),
+            "\"4\"");
+        assertEquals(200, onlyImage.status(), onlyImage.body());
+        MODEL.echo = true;
+        UUID run = runId(revise(setup.editor(), page, 5, null, "shorter", null));
+        assertEquals("succeeded", finished(setup.editor(), run).get("state").asString());
+        assertEquals("[[IMAGE-1]]", Model.source(MODEL.seen.get(MODEL.seen.size() - 1)));
+    }
+
+    /**
+     * TASK-147, F8: the end of the execution checks the document of the answer with the schema of the wiki and its addresses, so a
+     * link the wiki refuses ends it as failed; the fetch checks the merged draft like a save, with the images of the page and the
+     * links to pages of the project, here with references made invalid in the stored draft itself.
+     */
+    @Test
+    void theEndChecksTheSchemaAndTheFetchChecksLikeASave() throws InterruptedException {
+        Setup setup = setup();
+        Page page = page(setup);
+        String base = "/api/v1/wiki/pages/" + page.id();
+        MODEL.answer = answer("## Ablauf\n\nSiehe [[LINK-1]] und [Datei](ftp://example.org/datei).\n\n[[IMAGE-1]]\n");
+        UUID ftp = runId(revise(setup.editor(), page, 2, 2, "shorter", null));
+        JsonNode failed = finished(setup.editor(), ftp);
+        assertEquals("failed", failed.get("state").asString(), failed.toString());
+        assertEquals("ai.invalid_output", failed.get("code").asString());
+        Response refused = setup.editor().get(base + "/ai/revision/" + ftp);
+        assertEquals(409, refused.status(), refused.body());
+        assertEquals("ai.invalid_output", refused.code());
+
+        Response foreign = setup.editor().upload("/api/v1/wiki/pages/" + page.target() + "/images", PNG);
+        assertEquals(201, foreign.status(), foreign.body());
+        String unknownPage = UUID.randomUUID().toString();
+        MODEL.answer = answer("## Ablauf\n\nKurz, siehe [[LINK-1]].\n\n[[IMAGE-1]]\n");
+        for (String[] change : List.of(new String[] {page.image(), foreign.json().get("id").asString()},
+                new String[] {page.target().toString(), unknownPage})) {
+            jdbc.update("update wiki_revision set content = replace(content, ?, ?) where page_id = ? and revision = 2", change[0], change[1], page.id());
+            UUID run = runId(revise(setup.editor(), page, 2, 2, "shorter", null));
+            assertEquals("succeeded", finished(setup.editor(), run).get("state").asString(), "the end has no originals at hand");
+            Response fetched = setup.editor().get(base + "/ai/revision/" + run);
+            assertEquals(409, fetched.status(), fetched.body());
+            assertEquals("ai.invalid_output", fetched.code(), "the save would refuse the draft with " + change[1]);
+            jdbc.update("update wiki_revision set content = replace(content, ?, ?) where page_id = ? and revision = 2", change[1], change[0], page.id());
+        }
+        UUID valid = runId(revise(setup.editor(), page, 2, 2, "shorter", null));
+        assertEquals("succeeded", finished(setup.editor(), valid).get("state").asString());
+        assertEquals(200, setup.editor().get(base + "/ai/revision/" + valid).status(), "the same answer with valid references");
+    }
+
+    /** The answer of the result route for a language: the status and, for a problem, its code or first violation. */
+    private static String outcome(Browser who, Page page, UUID run, String language) {
+        Response response = who.get("/api/v1/wiki/pages/" + page.id() + "/ai/revision/" + run + (language == null ? "" : "?language=" + language));
+        if (response.status() == 200) {
+            return "200";
+        }
+        return response.status() + " " + (response.code().equals("request.invalid") ? response.violations().get(0) : response.code());
+    }
+
+    /** The outcomes for the language of the execution, no language, the other language and an unknown code, in this order. */
+    private static List<String> outcomes(Browser who, Page page, UUID run, String own, String other) {
+        return List.of(outcome(who, page, run, own), outcome(who, page, run, null), outcome(who, page, run, other), outcome(who, page, run, "fr"));
+    }
+
+    /**
+     * TASK-147, F7: the result route checks the language like the other routes of the wiki and matches page, language version and
+     * use case against the record of the execution before it looks at the state. Another language version is 404
+     * {@code ai.run_not_found} in every state, an unknown code 400, and without a code the route means the source language.
+     */
+    @Test
+    void theResultRouteMatchesTheLanguageVersionBeforeTheState() throws InterruptedException {
+        Setup setup = setup();
+        Page page = page(setup);
+        Browser editor = setup.editor();
+        String base = "/api/v1/wiki/pages/" + page.id();
+        Response english = editor.send("POST", base + "/languages", Map.of("language", "en"), null);
+        assertEquals(201, english.status(), english.body());
+        String unknown = "404 ai.run_not_found";
+        String invalid = "400 language.invalid";
+
+        // Running, then cancelled.
+        MODEL.entered = new CountDownLatch(1);
+        MODEL.gate = new CountDownLatch(1);
+        UUID held = runId(revise(editor, page, 2, 2, "shorter", null));
+        assertTrue(MODEL.entered.await(10, TimeUnit.SECONDS), "the model saw the held request");
+        assertEquals(List.of("409 assist.not_ready", "409 assist.not_ready", unknown, invalid), outcomes(editor, page, held, "de", "en"));
+        assertEquals(200, editor.send("DELETE", "/api/v1/ai/runs/" + held, null, null).status());
+        assertEquals("cancelled", finished(editor, held).get("state").asString());
+        MODEL.gate.countDown();
+        assertEquals(List.of("409 ai.cancelled", "409 ai.cancelled", unknown, invalid), outcomes(editor, page, held, "de", "en"));
+
+        // Failed.
+        MODEL.answer = answer("## Ablauf\n\nOhne Platzhalter.\n");
+        UUID failed = runId(revise(editor, page, 2, 2, "shorter", null));
+        assertEquals("failed", finished(editor, failed).get("state").asString());
+        assertEquals(List.of("409 ai.placeholders_changed", "409 ai.placeholders_changed", unknown, invalid),
+            outcomes(editor, page, failed, "de", "en"));
+
+        // Succeeded and valid, for the German and the English version.
+        MODEL.answer = answer("## Ablauf\n\nKurz, siehe [[LINK-1]].\n\n[[IMAGE-1]]\n");
+        UUID valid = runId(revise(editor, page, 2, 2, "shorter", null));
+        assertEquals("succeeded", finished(editor, valid).get("state").asString());
+        assertEquals(List.of("200", "200", unknown, invalid), outcomes(editor, page, valid, "de", "en"));
+        MODEL.echo = true;
+        Response startedEnglish = editor.send("POST", base + "/ai/revision?language=en", Map.of("revision", 1, "goal", "shorter"), null);
+        UUID inEnglish = runId(startedEnglish);
+        assertEquals("en", startedEnglish.json().get("language").asString());
+        assertEquals("succeeded", finished(editor, inEnglish).get("state").asString());
+        assertEquals(List.of("200", unknown, unknown, invalid), outcomes(editor, page, inEnglish, "en", "de"),
+            "without a code the route means the source language, German");
+        MODEL.echo = false;
+
+        // Succeeded and invalid after a save.
+        Response saved = editor.send("PUT", base + "/draft", Map.of("title", "Ablauf", "content", node("doc", heading("Einleitung"),
+            paragraph(text("Einleitung.", null)), heading("Ablauf"), paragraph(text("Neu, siehe ", null), wikiLink(page.target())),
+            image(page.image()), heading("Ende"), paragraph(text("Schluss", null)))), "\"2\"");
+        assertEquals(200, saved.status(), saved.body());
+        assertEquals(List.of("409 ai.source_changed", "409 ai.source_changed", unknown, invalid), outcomes(editor, page, valid, "de", "en"));
+
+        // Succeeded, then ai.use lost while the page stays visible and writable: the reason of the reading (H1).
+        Browser second = member(setup);
+        UUID group = grant(second.id, setup.project(), "wiki.read", "wiki.edit", "ai.use");
+        MODEL.echo = true;
+        UUID withoutAi = runId(revise(second, page, 3, 1, "shorter", null));
+        assertEquals("succeeded", finished(second, withoutAi).get("state").asString());
+        MODEL.echo = false;
+        leave(second.id, group);
+        UUID withoutUse = grant(second.id, setup.project(), "wiki.read", "wiki.edit");
+        assertEquals(List.of("409 ai.rights_changed", "409 ai.rights_changed", unknown, invalid), outcomes(second, page, withoutAi, "de", "en"));
+        // The owner of the run who may no longer see the page learns nothing of it either.
+        leave(second.id, withoutUse);
+        assertEquals("404 wiki.page_not_found", outcome(second, page, withoutAi, "de"));
+
+        // Another page and a page the person may not see.
+        assertEquals("404 ai.run_not_found", outcome(editor, new Page(page.target(), page.target(), page.image()), valid, "de"));
+        Browser outsider = person();
+        assertEquals("404 wiki.page_not_found", outcome(outsider, page, valid, "de"));
+        assertEquals(invalid, outcome(outsider, page, valid, "fr"), "the code first, like the other routes of the wiki");
     }
 
     /**

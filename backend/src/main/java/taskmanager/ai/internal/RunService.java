@@ -592,7 +592,8 @@ public class RunService implements AiRuns {
         Run run = view.run();
         JsonNode references = view.content() == null ? null
             : store.suggestion(runId).map(s -> JSON.readTree(s.sources()).path("references")).orElse(null);
-        return new Suggestion(run.useCase(), run.objectKind(), run.objectId(), run.state(), run.code(), view.content(), references, view.invalid());
+        return new Suggestion(run.useCase(), run.objectKind(), run.objectId(), run.language(), run.state(), run.code(), view.content(), references,
+            view.invalid());
     }
 
     /** Cancels an execution of the person that is still waiting or running; a finished one stays as it is. */

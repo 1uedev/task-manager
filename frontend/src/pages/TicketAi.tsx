@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useReducer, useRef, useState, type KeyboardEvent } from 'react';
 import type { ProblemInfo } from '../api/problem.ts';
 import {
   readAssistOptions, startReplyDraft, startTicketSummary, type AssistChannel, type AssistOptions, type AssistSource, type AssistStarted,
   type Project, type Ticket,
 } from '../api/product.ts';
 import { checkedContent, runText, usable, useAssistRun, type Recheck } from './assistRun.ts';
+import { copyAgain, copyStep, NO_COPY } from './copyAttempt.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { clipboardBusy, useClipboardBusy, writeClipboard } from '../app/clipboard.ts';
 import { NoticeView, TextField, type Notice } from '../app/ui.tsx';
@@ -100,9 +101,6 @@ function points(value: unknown): Point[] {
 // ticket before it is checked with what they adopted until then (TASK-145, F2).
 export const SOURCES_WAIT_MS = 5000;
 
-// What the newest check of the shown execution answered: still `pending`, or whether it confirmed `usable` content (TASK-145, F3).
-type Newest = 'pending' | 'usable' | 'unusable';
-
 // The summary of the ticket (rule 1): a preview of state and open points with their sources, to copy; nothing is stored.
 // `round` changes with every saved change of the ticket, its history or its customer, `ticket` with every successful load of
 // the ticket, also after a version conflict (TASK-142, F1), and `sources()` counts every successful answer the helpdesk data,
@@ -136,12 +134,10 @@ export function TicketAiSummary({ project, ticket, round, sources: sourceState }
   const latest = useRef({ round, ticket });
   latest.current = { round, ticket };
   const seen = useRef({ round, ticket, answers: 0 });
-  // The hint to copy again (TASK-144, H1) is shown only after the newest check of the same execution confirmed usable content
-  // (TASK-145, F3): `hintFor` holds the copy that waits for that answer, `copies` numbers the copies and starts.
-  const [copyAgain, setCopyAgain] = useState(false);
+  // The copy attempts of the shown execution as one state model (TASK-147, rule 12): the hint to copy again (TASK-144, H1)
+  // follows from the events of checks and copies alone, see copyAttempt.ts. `copies` numbers the attempts.
+  const [attempts, copyEvent] = useReducer(copyStep, NO_COPY);
   const copies = useRef(0);
-  const hintFor = useRef<number | null>(null);
-  const newest = useRef<Newest>('pending');
   useEffect(() => {
     const last = seen.current;
     const { adopted: answers, settled } = sourceState();
@@ -188,37 +184,19 @@ export function TicketAiSummary({ project, ticket, round, sources: sourceState }
   }
 
   // Every check of the shown summary goes through here. The answer of a check that is still the newest one ends the mark of a
-  // pending check unless a source is still awaited, and decides whether a copy that an automatic check overtook gets its hint.
+  // pending check unless a source is still awaited, and goes into the state of the copy attempts (TASK-147, rule 12).
   function check(): Promise<Recheck> {
-    newest.current = 'pending';
+    copyEvent({ kind: 'check' });
     return recheck().then((answer) => {
       if (answer.kind !== 'checked' || !answer.valid()) return answer;
-      const fine = usable(answer.run) !== null;
-      newest.current = fine ? 'usable' : 'unusable';
+      copyEvent({ kind: 'answer', usable: usable(answer.run) !== null });
       if (waiting.current === null) setChecking(false);
-      if (!fine) {
-        hintFor.current = null;
-        setCopyAgain(false);
-      } else if (hintFor.current !== null && hintFor.current === copies.current) {
-        hintFor.current = null;
-        setCopyAgain(true);
-      }
       return answer;
     });
   }
 
-  // A newer check of the same execution overtook the copy `mine`: the person learns to copy again only once the newest check
-  // confirmed usable content, at once when it already did, never when it refused (TASK-145, F3).
-  function hintAfterNewest(mine: number) {
-    if (copies.current !== mine) return;
-    if (newest.current === 'usable') setCopyAgain(true);
-    else if (newest.current === 'pending') hintFor.current = mine;
-  }
-
   function summarize() {
-    copies.current += 1;
-    hintFor.current = null;
-    setCopyAgain(false);
+    copyEvent({ kind: 'run' });
     setNotice(null);
     takeChanges();
     setChecking(false);
@@ -240,29 +218,30 @@ export function TicketAiSummary({ project, ticket, round, sources: sourceState }
     if (copyingNow.current || clipboardBusy()) return;
     copyingNow.current = true;
     const mine = ++copies.current;
-    hintFor.current = null;
+    copyEvent({ kind: 'copy', attempt: mine });
     setCopying(true);
     setNotice(null);
-    setCopyAgain(false);
     try {
       // Copied is only what the server still confirms; an invalid summary shows its reason instead of the preview. A check that
-      // a newer one overtook copies nothing (TASK-143, F2); when an automatic check overtook it, the person learns that the
-      // summary was checked again and may copy it again, once that check confirmed it (TASK-144, H1; TASK-145, F3).
+      // a newer one overtook copies nothing (TASK-143, F2); when a newer check overtook it, the state of the copy attempts says
+      // whether the person may copy again: once the newest check confirmed it, never after a refusal since the click (TASK-144,
+      // H1; TASK-145, F3; TASK-147, rule 12).
+      const overtakenNow = () => copyEvent({ kind: 'overtaken', attempt: mine });
       const answer = await check();
       if (answer.kind === 'overtaken') {
-        if (answer.by === 'check') hintAfterNewest(mine);
+        if (answer.by === 'check') overtakenNow();
         return;
       }
       const fresh = checkedContent(answer);
       if (fresh === null) {
-        if (answer.overtaker() === 'check') hintAfterNewest(mine);
+        if (answer.overtaker() === 'check') overtakenNow();
         return;
       }
       const written = await writeClipboard(plain(fresh));
       // The notice belongs to the check that is still the newest one (TASK-144, F3); a check that began during the write decides
-      // anew, and the person may copy again.
+      // anew.
       const by = answer.overtaker();
-      if (by === 'check') hintAfterNewest(mine);
+      if (by === 'check') overtakenNow();
       else if (by === null) setNotice(written === 'written' ? { kind: 'success', text: t('assist.copied') } : { kind: 'info', text: t('assist.copyFailed') });
     } finally {
       copyingNow.current = false;
@@ -301,7 +280,7 @@ export function TicketAiSummary({ project, ticket, round, sources: sourceState }
           )}
           <p className="actions"><button type="button" className="secondary" disabled={copying || writing} aria-busy={copying || writing}
             onClick={() => void copy()}>{t('assist.copy')}</button></p>
-          <NoticeView notice={copyAgain && !checking ? { kind: 'info', text: t('assist.copyAgain') } : notice} />
+          <NoticeView notice={copyAgain(attempts) && !checking ? { kind: 'info', text: t('assist.copyAgain') } : notice} />
         </div>
       )}
     </section>
