@@ -1628,6 +1628,49 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   const WIKI_KNOWN = new Set([...WIKI_BLOCKS, 'listItem', 'tableRow', 'tableHeader', 'tableCell', 'text', 'hardBreak']);
   const WIKI_TAGS = { paragraph: 'p', blockquote: 'blockquote', bulletList: 'ul', listItem: 'li', tableRow: 'tr', tableHeader: 'th', tableCell: 'td' };
   const WIKI_IMAGE = /^\/api\/v1\/wiki\/images\/([0-9a-f-]{36})$/;
+  // As the server stores a checked document (WikiDocument.check): the known attributes of each type in a fixed order, marks with
+  // their type once, a link with its href only, an image with its canonical path and alt. A save through the editor (which adds
+  // target, rel, class and title to a link) therefore stores an untouched section exactly as before (TASK-147, H1).
+  function wikiNormalize(content) {
+    const integer = (value, fallback) => (Number.isInteger(value) ? value : fallback);
+    const inline = (list, out) => {
+      const kept = (list ?? []).map((child) => {
+        if (child.type === 'hardBreak') return { type: 'hardBreak' };
+        const text = { type: 'text', text: child.text };
+        const seen = new Set();
+        const marks = (child.marks ?? []).filter((mark) => !seen.has(mark.type) && seen.add(mark.type))
+          .map((mark) => (mark.type === 'link' ? { type: 'link', attrs: { href: String(mark.attrs?.href ?? '').trim() } } : { type: mark.type }));
+        if (marks.length > 0) text.marks = marks;
+        return text;
+      });
+      if (kept.length > 0) out.content = kept;
+      return out;
+    };
+    const nested = (node, out) => ({ ...out, content: (node.content ?? []).map(block) });
+    const block = (node) => {
+      const attrs = node.attrs ?? {};
+      switch (node.type) {
+        case 'paragraph': return inline(node.content, { type: 'paragraph' });
+        case 'heading': return inline(node.content, { type: 'heading', attrs: { level: integer(attrs.level, 1) } });
+        case 'orderedList': return nested(node, { type: 'orderedList', attrs: { start: integer(attrs.start, 1) } });
+        case 'codeBlock': return inline(node.content, { type: 'codeBlock', attrs: { language: /^[a-z0-9+#-]{1,20}$/.test(attrs.language ?? '') ? attrs.language : null } });
+        case 'horizontalRule': return { type: 'horizontalRule' };
+        case 'tableHeader':
+        case 'tableCell': {
+          const colspan = integer(attrs.colspan, 1);
+          const colwidth = Array.isArray(attrs.colwidth) && attrs.colwidth.length === colspan ? [...attrs.colwidth] : null;
+          return nested(node, { type: node.type, attrs: { colspan, rowspan: integer(attrs.rowspan, 1), colwidth } });
+        }
+        case 'image': {
+          const id = WIKI_IMAGE.exec(attrs.src ?? '')?.[1];
+          return { type: 'image', attrs: { src: `/api/v1/wiki/images/${id}`, alt: String(attrs.alt ?? '').trim() } };
+        }
+        default: return nested(node, { type: node.type });
+      }
+    };
+    const blocks = (content?.content ?? []).map(block);
+    return { type: 'doc', content: blocks.length > 0 ? blocks : [{ type: 'paragraph' }] };
+  }
   function wikiCheck(content, pageId, projectId) {
     const violations = [];
     const images = [];
@@ -3022,7 +3065,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         const language = body.language ?? 'de';
         if (!WIKI_LANGUAGES.includes(language)) violations.push('language.invalid');
         if (violations.length > 0) return problem(400, 'request.invalid', { violations });
-        const page = addWikiPage(account, title, body.content ?? { type: 'doc', content: [{ type: 'paragraph' }] }, { parentId, projectId, language });
+        const page = addWikiPage(account, title, wikiNormalize(body.content ?? { type: 'doc', content: [{ type: 'paragraph' }] }), { parentId, projectId, language });
         return { ...wikiAnswer(account, page), status: 201 };
       }
     }
@@ -3080,7 +3123,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         sourceRevision = body.sourceRevision;
       }
       if (violations.length > 0) return problem(400, 'request.invalid', { violations });
-      const revision = { pageId: page.id, language: code, revision: variant.draftRevision + 1, title, content: body.content, savedAt: now(), savedBy: account.id,
+      const revision = { pageId: page.id, language: code, revision: variant.draftRevision + 1, title, content: wikiNormalize(body.content), savedAt: now(), savedBy: account.id,
         basedOn: variant.draftRevision, restoredFrom: null, sourceRevision };
       wiki.revisions.push(revision);
       variant.draftRevision = revision.revision;

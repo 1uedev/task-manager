@@ -763,7 +763,7 @@ Dritter Teil von Paket A16 (DEC-173, Regeln 1 und 2 in TODO.md, Prüffälle A04,
 - *Ergebnisroute (F7).* Erst Sprache (400), dann Sichtbarkeit der Seite (404 `wiki.page_not_found`), dann der Laufdatensatz mit Person, Anwendungsfall, Seite und Sprachfassung (404 `ai.run_not_found` in jedem Zustand), erst dann der Zustand. Die Sprache der Ausführung ist die Sprachfassung, nicht mehr die Sprache der Oberfläche.
 - *Wiki Übernahme (F1, F9).* Die Oberfläche übernimmt nur, wenn der Editor unmittelbar vor dem Einsetzen noch genau den Stand des Klicks zeigt; ein Wechsel von Abschnitt oder Ziel verwirft den gezeigten Vergleich und jedes noch laufende Lesen.
 - *Kopierversuch an der Zusammenfassung (TASK-145, F1).* Jeder Kopierversuch ist ein eigenes Zustandsmodell (`copyAttempt.ts`): Lehnt die neueste Prüfung ab, bittet die Oberfläche für diesen Versuch nie mehr darum, noch einmal zu kopieren; die Wartezeit von 5 Sekunden ist mit einer kontrollierten Uhr getestet.
-- *Testersatz (H1).* Der Testersatz der Browsertests nennt Quellen, Abschnitte ohne Text, die Reihenfolge der Prüfungen der Übernahme und der Ergebnisroute wie der Server; die Fälle stehen gleichlautend in `AssistDocumentsApiTest` und `ai-documents.test.mjs`.
+- *Testersatz (H1).* Der Testersatz der Browsertests nennt Quellen, Abschnitte ohne Text, die Reihenfolge der Prüfungen der Übernahme und der Ergebnisroute wie der Server und speichert Wikidokumente normalisiert wie `WikiDocument.check`; die Fälle stehen gleichlautend in `AssistDocumentsApiTest` und `ai-documents.test.mjs`.
 
 ## Suche (TASK-029)
 
