@@ -2223,4 +2223,5 @@ export const en: Record<MessageKey, Message> = {
   'assist.wiki.discard': 'Discard',
   'assist.wiki.taken': 'The revision is in the editor and not saved yet. Publishing stays a separate step.',
   'assist.wiki.stale': 'The draft changed since the start. Please let the AI revise it again.',
+  'assist.wiki.changedMeanwhile': 'The editor changed after the click on “Take over into the editor”. The suggestion was not inserted.',
 };

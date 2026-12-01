@@ -16,6 +16,10 @@ import { DiffView } from './WikiDiffView.tsx';
 // The AI revision of a wiki draft (TASK-127, rule 2): a section or the whole version of the saved draft with a goal. The result
 // is shown as a comparison of the section before and after; taking it over only puts the whole document the server assembled
 // into the editor, which then has an unsaved change. Saving works as before, publishing stays a separate action.
+//
+// TASK-147: the result goes into the editor only when, right before the insertion, the editor still shows exactly what it
+// showed at the click on "Übernehmen" (F1), and comparison and result belong to the section, goal and own goal they were
+// asked for: changing one of them drops both, also a result that is still being read (F9).
 
 const GOALS: readonly WikiRevisionGoal[] = ['shorter', 'clearer', 'factual', 'custom'];
 const PROBLEMS: Readonly<Record<string, MessageKey>> = {
@@ -43,7 +47,10 @@ export function sectionsOf(document: WikiDocument): { readonly section: number; 
   return blocks.map((block, index) => ({ section: index + 1, heading: plain(block).trim() }));
 }
 
-export function WikiAiRevision({ pageId, language, base, dirty, blocked, onTakeOver }: {
+/** What the editor shows when nothing of it is unsaved: the saved revision it builds on and its document as JSON. */
+export interface EditorShown { readonly revision: number; readonly document: string }
+
+export function WikiAiRevision({ pageId, language, base, dirty, blocked, shown, onTakeOver }: {
   readonly pageId: string;
   readonly language: WikiLanguage;
   /** The saved draft the editor shows; the revision works on it. */
@@ -51,6 +58,8 @@ export function WikiAiRevision({ pageId, language, base, dirty, blocked, onTakeO
   readonly dirty: boolean;
   /** A conflict or a running save. */
   readonly blocked: boolean;
+  /** Reads the editor as it is at this moment: null while a save runs, a conflict is open or own input is unsaved (F1). */
+  readonly shown: () => EditorShown | null;
   readonly onTakeOver: (document: WikiDocument) => void;
 }) {
   const { t } = useI18n();
@@ -83,6 +92,14 @@ export function WikiAiRevision({ pageId, language, base, dirty, blocked, onTakeO
   const chosen = section === '' ? null : Number(section);
   const run = phase.kind === 'done' ? phase.run : null;
 
+  // A changed section, goal or own goal drops the comparison and every answer still read for the earlier choice (F9).
+  function choose<T>(set: (value: T) => void): (value: T) => void {
+    return (value) => {
+      set(value);
+      if (phase.kind !== 'idle' || result !== null) discard();
+    };
+  }
+
   async function begin() {
     setNotice(null);
     setResult(null);
@@ -98,9 +115,12 @@ export function WikiAiRevision({ pageId, language, base, dirty, blocked, onTakeO
   }
 
   // The server reads the suggestion once more with every check and assembles it into the draft as it is now; only a result for
-  // exactly the revision the editor shows, without own unsaved input, goes into the editor.
+  // exactly the revision the editor shows, without own unsaved input, goes into the editor. What the editor showed at the click
+  // is compared once more right before the insertion: a save, a conflict, own input in title, content or alignment, or another
+  // document meanwhile leave the editor as it is (F1).
   async function takeOver() {
-    if (phase.kind !== 'done' || dirty || blocked) return;
+    const clicked = shown();
+    if (phase.kind !== 'done' || clicked === null || result === null || result.revision !== clicked.revision) return;
     setNotice(null);
     const mine = ++round.current;
     const read = await readWikiAiResult(api, pageId, language, phase.started.runId);
@@ -109,9 +129,13 @@ export function WikiAiRevision({ pageId, language, base, dirty, blocked, onTakeO
       setResult(null);
       return setNotice({ kind: 'info', text: problem(read.problem) });
     }
-    if (read.data.value.revision !== base.revision) {
+    if (read.data.value.revision !== clicked.revision) {
       setResult(null);
       return setNotice({ kind: 'info', text: t('assist.wiki.stale') });
+    }
+    const now = shown();
+    if (now === null || now.revision !== clicked.revision || now.document !== clicked.document) {
+      return setNotice({ kind: 'info', text: t('assist.wiki.changedMeanwhile') });
     }
     onTakeOver(read.data.value.document as unknown as WikiDocument);
     setResult(null);
@@ -131,13 +155,15 @@ export function WikiAiRevision({ pageId, language, base, dirty, blocked, onTakeO
     <section aria-labelledby="wiki-ai-title" className="card stack" data-testid="wiki-ai">
       <h3 id="wiki-ai-title">{t('assist.wiki.title')}</h3>
       <p className="hint">{t('assist.wiki.hint')}</p>
-      <SelectField label={t('assist.wiki.section')} value={section} onChange={setSection} disabled={phase.kind === 'running'}
+      <SelectField label={t('assist.wiki.section')} value={section} onChange={choose(setSection)} disabled={phase.kind === 'running'}
         options={[{ value: '', label: t('assist.wiki.whole') },
           ...sections.map((item) => ({ value: String(item.section), label: t('assist.wiki.sectionOption', { heading: item.heading }) }))]} />
-      <SelectField label={t('assist.wiki.goal')} value={goal} onChange={(value) => setGoal(value as WikiRevisionGoal)} disabled={phase.kind === 'running'}
+      <SelectField label={t('assist.wiki.goal')} value={goal} onChange={choose((value: string) => setGoal(value as WikiRevisionGoal))}
+        disabled={phase.kind === 'running'}
         options={GOALS.map((value) => ({ value, label: t(`assist.wiki.goal.${value}` as MessageKey) }))} />
       {goal === 'custom' && (
-        <TextField label={t('assist.wiki.own')} hint={t('assist.wiki.ownHint')} value={own} onChange={setOwn} maxLength={500} error={ownError} />
+        <TextField label={t('assist.wiki.own')} hint={t('assist.wiki.ownHint')} value={own} onChange={choose(setOwn)} maxLength={500} error={ownError}
+          disabled={phase.kind === 'running'} />
       )}
       {dirty && <p className="hint" data-testid="wiki-ai-dirty">{t('assist.wiki.dirty')}</p>}
       <p className="actions">

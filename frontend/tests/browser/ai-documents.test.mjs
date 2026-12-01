@@ -77,6 +77,8 @@ async function holdRunReads(page, backend) {
   return held;
 }
 
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function until(condition, what) {
   for (let attempt = 0; attempt < 200; attempt += 1) {
     if (condition()) return;
@@ -334,6 +336,143 @@ describe('AI revision of a wiki draft', () => {
       assert.equal(await page.evaluate(() => window.__xss), undefined, 'A15: nothing of the answer runs');
     });
   });
+
+  // Holds every read of a revision result until the test releases it.
+  async function holdResults(page, backend) {
+    const held = [];
+    await page.route('**/api/v1/wiki/pages/*/ai/revision/*', async (route) => {
+      const request = route.request();
+      if (request.method() !== 'GET') return route.fallback();
+      let release;
+      const done = new Promise((resolve) => { release = resolve; }).then(() => {
+        const url = new URL(request.url());
+        const answer = backend.call(backend.ben, 'GET', url.pathname, {}, url.search.slice(1));
+        return route.fulfill({ status: answer.status, contentType: answer.status < 400 ? 'application/json' : 'application/problem+json',
+          body: JSON.stringify(answer.body) });
+      });
+      done.release = release;
+      held.push(done);
+      await done;
+    });
+    return held;
+  }
+  const TAKEN = 'Die Überarbeitung steht im Editor und ist noch nicht gespeichert.';
+  const CHANGED = 'Der Editor hat sich nach dem Klick auf „In den Editor übernehmen“ geändert. Der Vorschlag wurde nicht eingesetzt.';
+  const STALE = 'Der Entwurf hat sich seit dem Start geändert. Bitte erneut überarbeiten lassen.';
+
+  // TASK-147, F1: what the editor shows is compared right before the insertion with what it showed at the click.
+  for (const change of ['types into the editor', 'changes the title', 'types and saves']) {
+    test(`a late result of the take over leaves the editor as it is when the person ${change} meanwhile (F1)`, async () => {
+      await withApp({ prepare: (backend) => prepareWiki(backend), hash: pageHash }, async (page, backend) => {
+        await page.getByTestId('wiki-edit-open').click();
+        const panel = page.getByTestId('wiki-ai');
+        await panel.getByLabel('Bereich').selectOption({ label: 'Abschnitt „Ablauf“' });
+        await panel.getByTestId('wiki-ai-start').click();
+        await panel.getByTestId('wiki-ai-result').waitFor();
+        const held = await holdResults(page, backend);
+        await panel.getByTestId('wiki-ai-take').click();
+        await until(() => held.length === 1, 'the read of the result');
+
+        const editor = page.locator('.ProseMirror');
+        if (change === 'changes the title') {
+          await page.getByLabel(/^Titel/).fill('Ablauf neu');
+        } else {
+          await editor.locator('p').last().click();
+          await page.keyboard.press('End');
+          await page.keyboard.type(' Eigene Eingabe');
+        }
+        if (change === 'types and saves') {
+          await page.getByTestId('wiki-save').click();
+          await page.getByTestId('wiki-save-state').getByText('Revision 2', { exact: false }).waitFor();
+        }
+        held[0].release();
+        await held[0];
+        await panel.getByText(change === 'types and saves' ? STALE : CHANGED).waitFor();
+        assert.equal(await panel.getByText(TAKEN).count(), 0);
+        assert.ok(!(await editor.textContent()).includes('Kurz:'), 'nothing of the result went into the editor');
+        if (change === 'changes the title') assert.equal(await page.getByLabel(/^Titel/).inputValue(), 'Ablauf neu');
+        else assert.ok((await editor.textContent()).includes('Schluss Eigene Eingabe'), 'the own input stays');
+        assert.equal(await page.getByTestId('wiki-save-state').getAttribute('data-dirty'), change === 'types and saves' ? 'false' : 'true');
+      });
+    });
+  }
+
+  test('a take over whose editor shows the same as at the click is inserted (F1, counter case)', async () => {
+    await withApp({ prepare: (backend) => prepareWiki(backend), hash: pageHash }, async (page, backend) => {
+      await page.getByTestId('wiki-edit-open').click();
+      const panel = page.getByTestId('wiki-ai');
+      await panel.getByTestId('wiki-ai-start').click();
+      await panel.getByTestId('wiki-ai-result').waitFor();
+      const held = await holdResults(page, backend);
+      await panel.getByTestId('wiki-ai-take').click();
+      await until(() => held.length === 1, 'the read of the result');
+      held[0].release();
+      await held[0];
+      await panel.getByText(TAKEN).waitFor();
+      assert.ok((await page.locator('.ProseMirror').textContent()).includes('Kurz:'));
+    });
+  });
+
+  // TASK-147, F9: comparison and result belong to the section, goal and own goal they were asked for.
+  for (const choice of ['section', 'goal', 'own goal']) {
+    const change = async (panel) => {
+      if (choice === 'section') await panel.getByLabel('Bereich').selectOption({ label: 'Abschnitt „Einleitung“' });
+      else if (choice === 'goal') await panel.getByLabel('Ziel', { exact: true }).selectOption({ label: 'Sachlicher' });
+      else await panel.getByLabel('Eigenes Ziel').fill('Für Einsteiger');
+    };
+    const ask = async (panel) => {
+      await panel.getByLabel('Bereich').selectOption({ label: 'Abschnitt „Ablauf“' });
+      if (choice === 'own goal') {
+        await panel.getByLabel('Ziel', { exact: true }).selectOption({ label: 'Eigenes Ziel' });
+        await panel.getByLabel('Eigenes Ziel').fill('Kürzer und freundlicher');
+      }
+      await panel.getByTestId('wiki-ai-start').click();
+    };
+
+    test(`a changed ${choice} drops the shown comparison, so the old result cannot be taken over (F9)`, async () => {
+      await withApp({ prepare: (backend) => prepareWiki(backend), hash: pageHash }, async (page) => {
+        await page.getByTestId('wiki-edit-open').click();
+        const panel = page.getByTestId('wiki-ai');
+        await ask(panel);
+        await panel.getByTestId('wiki-ai-result').waitFor();
+        await change(panel);
+        await panel.getByTestId('wiki-ai-result').waitFor({ state: 'detached' });
+        assert.equal(await panel.getByTestId('wiki-ai-take').count(), 0);
+        assert.ok(!(await page.locator('.ProseMirror').textContent()).includes('Kurz:'));
+      });
+    });
+
+    test(`a changed ${choice} while the result is read shows nothing of it, and a held take over inserts nothing (F9)`, async () => {
+      await withApp({ prepare: (backend) => prepareWiki(backend), hash: pageHash }, async (page, backend) => {
+        await page.getByTestId('wiki-edit-open').click();
+        const panel = page.getByTestId('wiki-ai');
+        const held = await holdResults(page, backend);
+        await ask(panel);
+        await until(() => held.length === 1, 'the read of the result after the run');
+        await change(panel);
+        held[0].release();
+        await held[0];
+        await pause(300);
+        assert.equal(await panel.getByTestId('wiki-ai-result').count(), 0, 'no comparison for the earlier choice');
+
+        await ask(panel);
+        await until(() => held.length === 2, 'the read of the second result');
+        held[1].release();
+        await held[1];
+        await panel.getByTestId('wiki-ai-result').waitFor();
+        await panel.getByTestId('wiki-ai-take').click();
+        await until(() => held.length === 3, 'the read of the take over');
+        await change(panel);
+        await panel.getByTestId('wiki-ai-result').waitFor({ state: 'detached' });
+        held[2].release();
+        await held[2];
+        await pause(300);
+        assert.equal(await panel.getByText(TAKEN).count(), 0);
+        assert.ok(!(await page.locator('.ProseMirror').textContent()).includes('Kurz:'), 'the held take over inserts nothing');
+        assert.equal(await page.getByTestId('wiki-save-state').getAttribute('data-dirty'), 'false');
+      });
+    });
+  }
 
   test('readers without wiki.edit and people without ai.use see no revision', async () => {
     await withApp({ prepare: (backend) => prepareWiki(backend, { actions: ['wiki.read', 'wiki.edit'] }), hash: pageHash }, async (page) => {
