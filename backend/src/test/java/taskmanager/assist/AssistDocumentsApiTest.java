@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.StreamSupport;
@@ -92,6 +93,8 @@ class AssistDocumentsApiTest {
         MODEL.seen.clear();
         MODEL.answer = REVIEW;
         MODEL.echo = false;
+        MODEL.gate.countDown();
+        MODEL.gate = new CountDownLatch(0);
     }
 
     @Value("${local.server.port}") int port;
@@ -109,6 +112,9 @@ class AssistDocumentsApiTest {
         volatile String answer = REVIEW;
         /** Answers with exactly the text of the source S1 it was given, an unchanged revision (TASK-147, F5). */
         volatile boolean echo;
+        /** A held answer: {@code entered} opens when the request arrived, the answer waits for {@code gate} (TASK-147, F7). */
+        volatile CountDownLatch entered = new CountDownLatch(1);
+        volatile CountDownLatch gate = new CountDownLatch(0);
 
         Model() {
             try {
@@ -140,6 +146,15 @@ class AssistDocumentsApiTest {
             }
             JsonNode request = JSON.readTree(raw);
             seen.add(request);
+            entered.countDown();
+            try {
+                if (!gate.await(15, TimeUnit.SECONDS)) {
+                    return;
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            }
             String content = echo ? JSON.writeValueAsString(Map.of("text", source(request), "notes", List.of())) : answer;
             answer(exchange, Map.of("message", Map.of("role", "assistant", "content", content), "done", true, "done_reason", "stop",
                 "prompt_eval_count", 100, "eval_count", 20));
@@ -163,6 +178,23 @@ class AssistDocumentsApiTest {
                 }
             }
             throw new AssertionError("no source S1");
+        }
+
+        /** Label and text of every source the frame put into the request, by its identifier. */
+        static Map<String, List<String>> sources(JsonNode request) {
+            Map<String, List<String>> found = new LinkedHashMap<>();
+            for (JsonNode message : request.get("messages")) {
+                if (!"user".equals(message.get("role").asString())) {
+                    continue;
+                }
+                java.util.regex.Matcher source = java.util.regex.Pattern.compile(
+                    "<source id=\"(S[0-9]+)\" label=\"([^\"]*)\" marker=\"[^\"]*\">\n(.*?)\n</source marker=", java.util.regex.Pattern.DOTALL)
+                    .matcher(message.get("content").asString());
+                while (source.find()) {
+                    found.put(source.group(1), List.of(source.group(2), source.group(3)));
+                }
+            }
+            return found;
         }
 
         /** Everything the last request carried as text. */
@@ -644,6 +676,38 @@ class AssistDocumentsApiTest {
     }
 
     /**
+     * TASK-147, H1: the sources of a review in one case the stand in of the browser tests repeats with the same expected texts
+     * (ai-documents.test.mjs, "H1: the stand in names sources like the server"): no criteria give the hint text, custom fields go
+     * with their shown name and their shown value, a select with the name of its option, a truth value as "ja", a text on one line.
+     */
+    @Test
+    void theSourcesNameCustomFieldsAndMissingCriteriaAsShown() throws InterruptedException {
+        Setup setup = setup();
+        Response current = setup.admin().get("/api/v1/projects/" + setup.project());
+        Map<String, Object> configuration = JSON.convertValue(current.json().get("configuration"),
+            new tools.jackson.core.type.TypeReference<Map<String, Object>>() { });
+        configuration.put("requirementFields", List.of(
+            Map.of("key", "area", "name", "Bereich", "type", "select", "required", false, "options", List.of(Map.of("key", "portal", "name", "Portal"))),
+            Map.of("key", "urgent", "name", "Dringend", "type", "boolean", "required", false),
+            Map.of("key", "note", "name", "Notiz", "type", "text", "required", false)));
+        Response configured = setup.admin().send("PUT", "/api/v1/projects/" + setup.project() + "/configuration", configuration, current.etag());
+        assertEquals(200, configured.status(), configured.body());
+        Browser editor = member(setup, "requirement.read", "requirement.edit", "ai.use", "READ:*", "WRITE:*", "READ:custom.area", "WRITE:custom.area",
+            "READ:custom.urgent", "WRITE:custom.urgent", "READ:custom.note", "WRITE:custom.note");
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("title", "Kunden erhalten zeitnah eine Antwort");
+        body.put("criteria", List.of());
+        body.put("customFields", Map.of("area", "portal", "urgent", true, "note", "Zeile eins\nZeile zwei"));
+        Response created = editor.send("POST", "/api/v1/requirements/projects/" + setup.project() + "/requirements", body, null);
+        assertEquals(201, created.status(), created.body());
+        Response started = review(editor, created, 1);
+        assertEquals("succeeded", finished(editor, runId(started)).get("state").asString());
+        Map<String, List<String>> sources = Model.sources(MODEL.seen.get(MODEL.seen.size() - 1));
+        assertEquals(List.of("Abnahmekriterien", "Es sind keine Abnahmekriterien erfasst."), sources.get("S2"));
+        assertEquals(List.of("Eigene Felder", "Bereich: Portal\nDringend: ja\nNotiz: Zeile eins Zeile zwei"), sources.get("S3"));
+    }
+
+    /**
      * Prüffall A09: every reading assembles the revision again for the reader. A save that changes the current revision, or the
      * loss of the read rule of a part it used, makes the review invalid.
      */
@@ -950,6 +1014,93 @@ class AssistDocumentsApiTest {
         UUID valid = runId(revise(setup.editor(), page, 2, 2, "shorter", null));
         assertEquals("succeeded", finished(setup.editor(), valid).get("state").asString());
         assertEquals(200, setup.editor().get(base + "/ai/revision/" + valid).status(), "the same answer with valid references");
+    }
+
+    /** The answer of the result route for a language: the status and, for a problem, its code or first violation. */
+    private static String outcome(Browser who, Page page, UUID run, String language) {
+        Response response = who.get("/api/v1/wiki/pages/" + page.id() + "/ai/revision/" + run + (language == null ? "" : "?language=" + language));
+        if (response.status() == 200) {
+            return "200";
+        }
+        return response.status() + " " + (response.code().equals("request.invalid") ? response.violations().get(0) : response.code());
+    }
+
+    /** The outcomes for the language of the execution, no language, the other language and an unknown code, in this order. */
+    private static List<String> outcomes(Browser who, Page page, UUID run, String own, String other) {
+        return List.of(outcome(who, page, run, own), outcome(who, page, run, null), outcome(who, page, run, other), outcome(who, page, run, "fr"));
+    }
+
+    /**
+     * TASK-147, F7: the result route checks the language like the other routes of the wiki and matches page, language version and
+     * use case against the record of the execution before it looks at the state. Another language version is 404
+     * {@code ai.run_not_found} in every state, an unknown code 400, and without a code the route means the source language.
+     */
+    @Test
+    void theResultRouteMatchesTheLanguageVersionBeforeTheState() throws InterruptedException {
+        Setup setup = setup();
+        Page page = page(setup);
+        Browser editor = setup.editor();
+        String base = "/api/v1/wiki/pages/" + page.id();
+        Response english = editor.send("POST", base + "/languages", Map.of("language", "en"), null);
+        assertEquals(201, english.status(), english.body());
+        String unknown = "404 ai.run_not_found";
+        String invalid = "400 language.invalid";
+
+        // Running, then cancelled.
+        MODEL.entered = new CountDownLatch(1);
+        MODEL.gate = new CountDownLatch(1);
+        UUID held = runId(revise(editor, page, 2, 2, "shorter", null));
+        assertTrue(MODEL.entered.await(10, TimeUnit.SECONDS), "the model saw the held request");
+        assertEquals(List.of("409 assist.not_ready", "409 assist.not_ready", unknown, invalid), outcomes(editor, page, held, "de", "en"));
+        assertEquals(200, editor.send("DELETE", "/api/v1/ai/runs/" + held, null, null).status());
+        assertEquals("cancelled", finished(editor, held).get("state").asString());
+        MODEL.gate.countDown();
+        assertEquals(List.of("409 ai.cancelled", "409 ai.cancelled", unknown, invalid), outcomes(editor, page, held, "de", "en"));
+
+        // Failed.
+        MODEL.answer = answer("## Ablauf\n\nOhne Platzhalter.\n");
+        UUID failed = runId(revise(editor, page, 2, 2, "shorter", null));
+        assertEquals("failed", finished(editor, failed).get("state").asString());
+        assertEquals(List.of("409 ai.placeholders_changed", "409 ai.placeholders_changed", unknown, invalid),
+            outcomes(editor, page, failed, "de", "en"));
+
+        // Succeeded and valid, for the German and the English version.
+        MODEL.answer = answer("## Ablauf\n\nKurz, siehe [[LINK-1]].\n\n[[IMAGE-1]]\n");
+        UUID valid = runId(revise(editor, page, 2, 2, "shorter", null));
+        assertEquals("succeeded", finished(editor, valid).get("state").asString());
+        assertEquals(List.of("200", "200", unknown, invalid), outcomes(editor, page, valid, "de", "en"));
+        MODEL.echo = true;
+        Response startedEnglish = editor.send("POST", base + "/ai/revision?language=en", Map.of("revision", 1, "goal", "shorter"), null);
+        UUID inEnglish = runId(startedEnglish);
+        assertEquals("en", startedEnglish.json().get("language").asString());
+        assertEquals("succeeded", finished(editor, inEnglish).get("state").asString());
+        assertEquals(List.of("200", unknown, unknown, invalid), outcomes(editor, page, inEnglish, "en", "de"),
+            "without a code the route means the source language, German");
+        MODEL.echo = false;
+
+        // Succeeded and invalid after a save.
+        Response saved = editor.send("PUT", base + "/draft", Map.of("title", "Ablauf", "content", node("doc", heading("Einleitung"),
+            paragraph(text("Einleitung.", null)), heading("Ablauf"), paragraph(text("Neu, siehe ", null), wikiLink(page.target())),
+            image(page.image()), heading("Ende"), paragraph(text("Schluss", null)))), "\"2\"");
+        assertEquals(200, saved.status(), saved.body());
+        assertEquals(List.of("409 ai.source_changed", "409 ai.source_changed", unknown, invalid), outcomes(editor, page, valid, "de", "en"));
+
+        // Succeeded, then ai.use lost while the page stays visible and writable: the reason of the reading (H1).
+        Browser second = member(setup);
+        UUID group = grant(second.id, setup.project(), "wiki.read", "wiki.edit", "ai.use");
+        MODEL.echo = true;
+        UUID withoutAi = runId(revise(second, page, 3, 1, "shorter", null));
+        assertEquals("succeeded", finished(second, withoutAi).get("state").asString());
+        MODEL.echo = false;
+        leave(second.id, group);
+        grant(second.id, setup.project(), "wiki.read", "wiki.edit");
+        assertEquals(List.of("409 ai.rights_changed", "409 ai.rights_changed", unknown, invalid), outcomes(second, page, withoutAi, "de", "en"));
+
+        // Another page and a page the person may not see.
+        assertEquals("404 ai.run_not_found", outcome(editor, new Page(page.target(), page.target(), page.image()), valid, "de"));
+        Browser outsider = person();
+        assertEquals("404 wiki.page_not_found", outcome(outsider, page, valid, "de"));
+        assertEquals(invalid, outcome(outsider, page, valid, "fr"), "the code first, like the other routes of the wiki");
     }
 
     /**

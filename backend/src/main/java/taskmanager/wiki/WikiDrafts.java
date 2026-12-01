@@ -34,6 +34,13 @@ public interface WikiDrafts {
     }
 
     /**
+     * The language version a request of the AI revision names, checked like the other routes of the wiki: an unknown code is 400
+     * {@code request.invalid} with {@code language.invalid}, a page the caller may not see 404 {@code wiki.page_not_found};
+     * without a code it is the source language of the page (TASK-147, F7).
+     */
+    String version(AccessContext actor, UUID pageId, String language);
+
+    /**
      * The section of the current draft. With {@code basedOn} the draft has to be at exactly that revision, else 412
      * {@code wiki.version_conflict}; an unknown section is 400 {@code section.invalid}; without {@code wiki.edit} 403.
      */

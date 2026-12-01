@@ -29,10 +29,12 @@ public interface AiRuns {
     Suggestion suggestion(AccessContext actor, UUID runId);
 
     /**
-     * A suggestion as {@link #suggestion} reads it: {@code code} is the code of a failed execution and {@code references} what the
-     * module kept with the start, there only together with {@code content}.
+     * A suggestion as {@link #suggestion} reads it: use case, object and {@code language} come from the record of the execution and
+     * are there in every state, so a module can match its route against them before it looks at the state (TASK-147, F7);
+     * {@code code} is the code of a failed execution and {@code references} what the module kept with the start, there only
+     * together with {@code content}.
      */
-    record Suggestion(AiUseCase useCase, String objectKind, UUID objectId, String state, String code, JsonNode content, JsonNode references,
-            String invalid) {
+    record Suggestion(AiUseCase useCase, String objectKind, UUID objectId, String language, String state, String code, JsonNode content,
+            JsonNode references, String invalid) {
     }
 }

@@ -892,6 +892,14 @@ public class WikiService implements WikiPages, WikiDrafts {
 
     @Override
     @Transactional
+    public String version(AccessContext actor, UUID pageId, String language) {
+        String requested = language(language);
+        WikiRepository.Page page = visiblePage(actor, pageId);
+        return requested == null ? page.language() : requested;
+    }
+
+    @Override
+    @Transactional
     public Section section(AccessContext actor, UUID pageId, String language, Integer basedOn, Integer section) {
         Drafted drafted = drafted(actor, pageId, language);
         if (basedOn != null && drafted.variant().draftRevision() != basedOn) {

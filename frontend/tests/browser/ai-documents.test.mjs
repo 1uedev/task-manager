@@ -128,10 +128,21 @@ describe('AI review of a requirement', () => {
       await edit.getByTestId('requirement-new-revision-hint').waitFor();
       assert.equal(await edit.getByTestId('requirement-save-state').getAttribute('data-dirty'), 'true');
       assert.equal(lastWrite(backend, /\/requirements\/[^/]+$/), undefined, 'nothing is saved before the person saves');
+      const version = item.version;
       await edit.getByTestId('requirement-save').click();
-      await edit.getByText('Revision 2').first().waitFor();
+      // TASK-147, H2: the message of the finished save, which the hint of the next revision above does not contain.
+      await page.getByText('Gespeichert. Revision 2 ist eröffnet, die Anforderung ist wieder im Entwurf.').waitFor();
+      const saved = lastWrite(backend, /\/requirements\/[^/]+$/);
+      assert.equal(saved.method, 'PATCH');
+      assert.equal(saved.ifMatch, `"${version}"`, 'the save names the version the editor showed');
+      assert.equal(bodyOf(saved).title, 'Kunden erhalten innerhalb von 5 Minuten eine Antwort');
       assert.equal(item.revision, 2, 'A04: the save of an approved requirement opens the next revision');
-      assert.equal(bodyOf(lastWrite(backend, /\/requirements\/[^/]+$/)).title, 'Kunden erhalten innerhalb von 5 Minuten eine Antwort');
+      assert.equal(item.status, 'draft', 'the requirement is a draft again');
+      assert.equal(item.approvedRevision, 1, 'the last approved revision stays');
+      const revisions = backend.state.requirements.revisions.filter((entry) => entry.requirementId === item.id);
+      assert.equal(revisions.find((entry) => entry.revision === 1).approvedBy, backend.anna.id);
+      assert.equal(revisions.find((entry) => entry.revision === 1).title, 'Kunden erhalten zeitnah eine Antwort', 'the approved revision is unchanged');
+      assert.equal(revisions.find((entry) => entry.revision === 2).title, 'Kunden erhalten innerhalb von 5 Minuten eine Antwort');
     });
   });
 
@@ -342,6 +353,26 @@ describe('AI review of a requirement', () => {
   });
 });
 
+// TASK-147, H1: the case of AssistDocumentsApiTest.theSourcesNameCustomFieldsAndMissingCriteriaAsShown with the same expected
+// texts: no criteria give the hint text, custom fields go with their shown name and shown value.
+test('H1: the stand in names sources like the server', () => {
+  const backend = createBackend();
+  withModel(backend);
+  const fields = ['area', 'urgent', 'note'].map((key) => `custom.${key}`);
+  grant(backend, [backend.ben], ['requirement.read', 'requirement.edit', 'ai.use'], { read: [...ALL, ...fields], write: [...ALL, ...fields] });
+  const configuration = backend.state.configurations.get(backend.project.id);
+  configuration.configuration.requirementFields = [
+    { key: 'area', name: 'Bereich', type: 'select', required: false, options: [{ key: 'portal', name: 'Portal' }] },
+    { key: 'urgent', name: 'Dringend', type: 'boolean', required: false },
+    { key: 'note', name: 'Notiz', type: 'text', required: false }];
+  const item = backend.addRequirement(backend.ben, 'Kunden erhalten zeitnah eine Antwort', { custom: { area: 'portal', urgent: true, note: 'Zeile eins\nZeile zwei' } });
+  const started = backend.call(backend.ben, 'POST', `/api/v1/requirements/${item.id}/ai/review`, { revision: 1, version: item.version, language: 'de' });
+  assert.equal(started.status, 202, JSON.stringify(started.body));
+  const sources = Object.fromEntries(backend.state.ai.contexts.at(-1).sources.map((source) => [source.id, [source.label, source.text]]));
+  assert.deepEqual(sources.S2, ['Abnahmekriterien', 'Es sind keine Abnahmekriterien erfasst.']);
+  assert.deepEqual(sources.S3, ['Eigene Felder', 'Bereich: Portal\nDringend: ja\nNotiz: Zeile eins Zeile zwei']);
+});
+
 describe('AI revision of a wiki draft', () => {
   function prepareWiki(backend, { actions = ['wiki.read', 'wiki.edit', 'ai.use'] } = {}) {
     withModel(backend);
@@ -436,6 +467,78 @@ describe('AI revision of a wiki draft', () => {
       await page.locator('.ProseMirror').getByText('<img src=x onerror="window.__xss=1">').waitFor();
       assert.equal(await page.evaluate(() => window.__xss), undefined, 'A15: nothing of the answer runs');
     });
+  });
+
+  // TASK-147, F7 and H1: the stand in answers the result route like the server, in the same order and with the same sequence of
+  // states as AssistDocumentsApiTest.theResultRouteMatchesTheLanguageVersionBeforeTheState. The outcomes are listed for the
+  // language of the execution, no language, the other language and an unknown code.
+  test('F7 and H1: the result route of the stand in matches the language version before the state, like the server', () => {
+    const backend = createBackend();
+    const { page, target } = prepareWiki(backend);
+    const path = `/api/v1/wiki/pages/${page.id}`;
+    const draft = (language) => backend.call(backend.ben, 'GET', path, {}, `language=${language}`).body.draft.revision;
+    const outcome = (account, run, language, at = page) => {
+      const answer = backend.call(account, 'GET', `/api/v1/wiki/pages/${at.id}/ai/revision/${run}`, {}, language ? `language=${language}` : '');
+      return answer.status === 200 ? '200' : `${answer.status} ${answer.body.code === 'request.invalid' ? answer.body.violations[0] : answer.body.code}`;
+    };
+    const outcomes = (run, own, other) => [outcome(backend.ben, run, own), outcome(backend.ben, run, null), outcome(backend.ben, run, other),
+      outcome(backend.ben, run, 'fr')];
+    const start = (section, language = 'de') => {
+      const answer = backend.call(backend.ben, 'POST', `${path}/ai/revision`, { revision: draft(language), section, goal: 'shorter' }, `language=${language}`);
+      assert.equal(answer.status, 202, JSON.stringify(answer.body));
+      return answer.body.runId;
+    };
+    assert.equal(backend.call(backend.ben, 'POST', `${path}/languages`, { language: 'en' }).status, 201);
+    const unknown = '404 ai.run_not_found';
+    const invalid = '400 language.invalid';
+
+    backend.state.ai.aiHold = true;
+    const held = start(2);
+    assert.deepEqual(outcomes(held, 'de', 'en'), ['409 assist.not_ready', '409 assist.not_ready', unknown, invalid], 'running');
+    assert.equal(backend.call(backend.ben, 'DELETE', `/api/v1/ai/runs/${held}`).body.state, 'cancelled');
+    assert.deepEqual(outcomes(held, 'de', 'en'), ['409 ai.cancelled', '409 ai.cancelled', unknown, invalid], 'cancelled');
+    backend.state.ai.aiHold = false;
+
+    backend.state.ai.aiFail = 'ai.placeholders_changed';
+    const failed = start(2);
+    assert.deepEqual(outcomes(failed, 'de', 'en'), ['409 ai.placeholders_changed', '409 ai.placeholders_changed', unknown, invalid], 'failed');
+    backend.state.ai.aiFail = null;
+
+    const valid = start(2);
+    assert.deepEqual(outcomes(valid, 'de', 'en'), ['200', '200', unknown, invalid], 'succeeded');
+    const english = start(null, 'en');
+    assert.deepEqual(outcomes(english, 'en', 'de'), ['200', unknown, unknown, invalid], 'without a code the route means the source language');
+
+    const revision = backend.state.wiki.revisions.findLast((entry) => entry.pageId === page.id && (entry.language ?? 'de') === 'de');
+    revision.content.content[3].content[0].text = 'Neu, siehe ';
+    assert.deepEqual(outcomes(valid, 'de', 'en'), ['409 ai.source_changed', '409 ai.source_changed', unknown, invalid], 'succeeded, then saved');
+
+    const withoutAi = start(1);
+    for (const group of backend.state.groups.filter((entry) => entry.members.includes(backend.ben.id))) {
+      group.actions = group.actions.filter((rule) => rule.action !== 'ai.use');
+    }
+    assert.deepEqual(outcomes(withoutAi, 'de', 'en'), ['409 ai.rights_changed', '409 ai.rights_changed', unknown, invalid], 'ai.use lost');
+
+    assert.equal(outcome(backend.ben, valid, 'de', target), unknown, 'another page');
+    backend.nora.passwordChangeRequired = false;
+    assert.equal(outcome(backend.nora, valid, 'de'), '404 wiki.page_not_found', 'a page the person may not see');
+    assert.equal(outcome(backend.nora, valid, 'fr'), invalid, 'the code first, like the other routes of the wiki');
+  });
+
+  // H1: a section of only an image is a source, one of nothing but paragraphs without text is none, as on the server.
+  test('H1: the stand in takes a section of only an image as a source', () => {
+    const backend = createBackend();
+    const { page } = prepareWiki(backend);
+    const path = `/api/v1/wiki/pages/${page.id}`;
+    const revision = backend.state.wiki.revisions.findLast((entry) => entry.pageId === page.id);
+    revision.content = { type: 'doc', content: [{ type: 'image', attrs: { src: '/api/v1/wiki/images/00000000-0000-4000-8000-000000000999', alt: '' } }] };
+    const draft = backend.call(backend.ben, 'GET', path).body.draft.revision;
+    assert.equal(backend.call(backend.ben, 'POST', `${path}/ai/revision`, { revision: draft, goal: 'shorter' }).status, 202);
+    assert.equal(backend.state.ai.contexts.at(-1).sources[0].text, '[[IMAGE-1]]');
+    revision.content = { type: 'doc', content: [{ type: 'paragraph' }, paragraph(text(' '))] };
+    const empty = backend.call(backend.ben, 'POST', `${path}/ai/revision`, { revision: draft, goal: 'shorter' });
+    assert.equal(empty.status, 409);
+    assert.equal(empty.body.code, 'assist.no_sources');
   });
 
   // Holds every read of a revision result until the test releases it.

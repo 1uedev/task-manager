@@ -4107,7 +4107,15 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       heading = assistPlain(all[from]).trim();
     }
     const blocks = all.slice(from, to);
-    return { code, revision: variant.draftRevision, all, from, to, heading, blocks, text: blocks.map(wikiPlain).join('\n').trim(),
+    // As the server (TASK-147, F5 and H1): the source is the text of the section with images and other blocks as placeholders,
+    // so a section of only an image is a source; only a section of nothing but paragraphs without text is none.
+    const counts = {};
+    const token = (kind) => `[[${kind}-${(counts[kind] = (counts[kind] ?? 0) + 1)}]]`;
+    const text = blocks.map((block) => (block.type === 'image' ? token('IMAGE')
+      : ['table', 'codeBlock'].includes(block.type) ? token('BLOCK') : wikiPlain(block).trim())).filter((part) => part !== '').join('\n\n');
+    const empty = blocks.every((block) => block.type === 'paragraph'
+      && (block.content ?? []).every((node) => node.type !== 'text' || node.text.trim() === ''));
+    return { code, revision: variant.draftRevision, all, from, to, heading, blocks, text, empty,
       fingerprint: JSON.stringify([page.id, code, section, blocks]) };
   }
   function wikiRevisionStillValid(account, run) {
@@ -4205,7 +4213,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       if (violations.length > 0) return problem(400, 'request.invalid', { violations });
       const part = wikiSection(account, page, requested, body.revision, body.section ?? null);
       if (part.refused) return part.refused;
-      if (part.text === '') return problem(409, 'assist.no_sources');
+      if (part.empty) return problem(409, 'assist.no_sources');
       const label = part.heading === null ? 'Ganze Seite' : `Abschnitt „${part.heading}“`;
       return assistDocumentStart(account, page.projectId, 'wiki_revision', 'wiki_page', page.id, part.revision, part.code,
         [{ id: 'S1', label, text: part.text }], body.goal === 'custom' ? own : body.goal, { text: part.text, notes: ['Gekürzt.'] },
@@ -4214,16 +4222,19 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     }
     const result = tail.match(/^\/revision\/([^/]+)$/);
     if (result && method === 'GET') {
+      // As the server (TASK-147, F7 and H1): the code and the page first (above), then the record of the execution with its use
+      // case, page and language version, where no code means the source language, in every state 404; then the state in the
+      // order of the reading of the server, the lost ai.use included.
+      const version = requested ?? page.language;
       const run = ai.runs.find((entry) => entry.id === result[1] && entry.accountId === account.id);
-      if (!run || run.useCase !== 'wiki_revision' || run.objectId !== page.id || (requested !== null && requested !== run.assist.language)) {
+      if (!run || run.useCase !== 'wiki_revision' || run.objectKind !== 'wiki_page' || run.objectId !== page.id || run.language !== version) {
         return problem(404, 'ai.run_not_found');
       }
-      if (run.state === 'queued' || run.state === 'running') return problem(409, 'assist.not_ready');
-      if (run.state !== 'succeeded') return problem(409, run.code ?? 'ai.cancelled');
-      if (ai.aiInvalid) return problem(409, ai.aiInvalid);
+      const refused = assistRunRefusal(account, run);
+      if (refused) return refused;
       const part = wikiSection(account, page, run.assist.language, null, run.assist.section);
-      if (part.refused) return problem(409, 'ai.source_changed');
-      if (part.fingerprint !== run.assist.fingerprint) return problem(409, 'ai.source_changed');
+      if (part.refused) return part.refused;
+      if (part.fingerprint !== run.assist.fingerprint) return problem(409, 'wiki.section_changed');
       const revised = wikiRevised(part.blocks);
       const document = { type: 'doc', content: [...part.all.slice(0, part.from), ...revised, ...part.all.slice(part.to)] };
       return ok({ revision: part.revision, section: run.assist.section, heading: run.assist.heading, original: { type: 'doc', content: part.blocks },
