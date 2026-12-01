@@ -151,6 +151,12 @@ function requirementStart(name, expected) {
   if (started.status === 202 && expected.labels) {
     const labels = backend.state.ai.contexts.at(-1).sources.map((source) => source.label);
     if (JSON.stringify(labels) !== JSON.stringify(expected.labels)) return { status: 599, body: { code: `labels ${JSON.stringify(labels)}` } };
+    // The start answer names every source with the text the model received (contract RequirementReviewSource, TASK-148, F4).
+    const said = backend.state.ai.contexts.at(-1).sources.map((source) => source.text);
+    const named = started.body.sources.map((source) => source.text);
+    if (!said.every((text) => typeof text === 'string' && text !== '') || JSON.stringify(said) !== JSON.stringify(named)) {
+      return { status: 599, body: { code: `texts ${JSON.stringify(said)} ${JSON.stringify(named)}` } };
+    }
   }
   return started;
 }

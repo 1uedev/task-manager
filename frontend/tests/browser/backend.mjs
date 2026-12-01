@@ -4,7 +4,7 @@
 
 import { createHash } from 'node:crypto';
 // The visible text of a document exactly as the server builds it, shared with the interface (TASK-148, F4 and F6).
-import { javaStrip, visibleText } from '../../src/pages/visibleText.ts';
+import { javaStrip as stripLikeJava, visibleText } from '../../src/pages/visibleText.ts';
 
 export const TOKEN = 'csrf-token-for-browser-tests-0001';
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000' + '1f15c4890000000d49444154789c6360f8cfc0f01f0005000201' + 'e2d1b0a50000000049454e44ae426082', 'hex');
@@ -1907,19 +1907,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   // Java Pattern without UNICODE_CHARACTER_CLASS: \s is only [ \t\n\x0B\f\r], (?i) folds ASCII only.
   const RT_EXTERNAL = /^(?:[Hh][Tt][Tt][Pp][Ss]?:\/\/[^ \t\n\u000b\f\r<>"]+|[Mm][Aa][Ii][Ll][Tt][Oo]:[^ \t\n\u000b\f\r<>"]+)$/;
   const RT_LANGUAGE = /^[a-z0-9+#-]{1,20}$/;
-  // Character.isWhitespace of Java, which String.strip and String.isBlank use: the space separators without the no break
-  // spaces U+00A0, U+2007 and U+202F, the line and paragraph separators and the controls \t to \r and U+001C to U+001F.
-  const rtWhitespace = (code) => (code >= 0x09 && code <= 0x0d) || (code >= 0x1c && code <= 0x20) || code === 0x1680
-    || (code >= 0x2000 && code <= 0x2006) || (code >= 0x2008 && code <= 0x200a) || code === 0x2028 || code === 0x2029
-    || code === 0x205f || code === 0x3000;
-  const javaStrip = (value) => {
-    const points = [...value];
-    let start = 0;
-    let end = points.length;
-    while (start < end && rtWhitespace(points[start].codePointAt(0))) start++;
-    while (end > start && rtWhitespace(points[end - 1].codePointAt(0))) end--;
-    return points.slice(start, end).join('');
-  };
+  // String.strip of Java (Character.isWhitespace at both ends): one implementation for the whole stand in, shared with the
+  // interface and held to the server by contracts/cases/visible-text.json (TASK-148, F6).
+  const javaStrip = (value) => stripLikeJava(value).text;
   class RichTextInvalid extends Error {}
   function richTextCheck(content) {
     const fail = (code) => { throw new RichTextInvalid(code); };
@@ -4100,14 +4090,14 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     const readable = (name) => access.readableFields.includes(name);
     const sources = [];
     const add = (label, text, part, criterion = null) => sources.push({ id: `S${sources.length + 1}`, label, text, part, criterion });
-    if (readable('title') && shown.title && javaStrip(shown.title).text !== '') add(de ? `Titel von ANF-${item.number}` : `Title of ANF-${item.number}`, javaStrip(shown.title).text, 'title');
+    if (readable('title') && shown.title && javaStrip(shown.title) !== '') add(de ? `Titel von ANF-${item.number}` : `Title of ANF-${item.number}`, javaStrip(shown.title), 'title');
     const description = readable('description') && shown.description ? visibleText(shown.description) : '';
     if (description !== '') add(de ? 'Beschreibung' : 'Description', description, 'description');
     if (readable('criteria')) {
-      if (shown.criteria.every((criterion) => javaStrip(criterion.text).text === '')) {
+      if (shown.criteria.every((criterion) => javaStrip(criterion.text) === '')) {
         add(de ? 'Abnahmekriterien' : 'Acceptance criteria', de ? 'Es sind keine Abnahmekriterien erfasst.' : 'No acceptance criteria are recorded.', 'criteria');
       }
-      for (const criterion of shown.criteria) if (javaStrip(criterion.text).text !== '') add(`${de ? 'Abnahmekriterium' : 'Acceptance criterion'} K${criterion.id}`, javaStrip(criterion.text).text, 'criterion', criterion.id);
+      for (const criterion of shown.criteria) if (javaStrip(criterion.text) !== '') add(`${de ? 'Abnahmekriterium' : 'Acceptance criterion'} K${criterion.id}`, javaStrip(criterion.text), 'criterion', criterion.id);
     }
     const shownValue = (field, value) => {
       if (field.type === 'boolean') return value === true || value === 'true' ? (de ? 'ja' : 'yes') : (de ? 'nein' : 'no');
@@ -4117,8 +4107,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     };
     const custom = requirementFieldsOf(item.projectId).filter((field) => readable(`custom.${field.key}`) && (shown.custom ?? {})[field.key] !== undefined
       && (shown.custom ?? {})[field.key] !== null).map((field) => [field.name, shownValue(field, shown.custom[field.key])])
-      .filter(([, value]) => value !== null && javaStrip(value).text !== '');
-    if (custom.length > 0) add(de ? 'Eigene Felder' : 'Custom fields', javaStrip(custom.map(([name, value]) => `${name}: ${javaStrip(value).text.replaceAll('\n', ' ')}`).join('\n')).text, 'fields');
+      .filter(([, value]) => value !== null && javaStrip(value) !== '');
+    if (custom.length > 0) add(de ? 'Eigene Felder' : 'Custom fields', javaStrip(custom.map(([name, value]) => `${name}: ${javaStrip(value).replaceAll('\n', ' ')}`).join('\n')), 'fields');
     const current = revision === item.revision;
     return { language: de ? 'de' : 'en', sources, current, version: item.version,
       fingerprint: JSON.stringify([revision, current, item.revision, current ? item.version : null, sources]) };

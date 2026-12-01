@@ -1275,7 +1275,7 @@ export type WikiRevisionResult = AssistTypes['schemas']['WikiRevisionResult'];
 export type WikiRevisionGoal = 'shorter' | 'clearer' | 'factual' | 'custom';
 const isReviewStarted = (v: unknown) => hasStrings(v, 'runId', 'language') && typeof (v as RequirementReviewStarted).revision === 'number'
   && (typeof (v as RequirementReviewStarted).version === 'number' || (v as RequirementReviewStarted).version === null)
-  && Array.isArray((v as RequirementReviewStarted).sources) && (v as RequirementReviewStarted).sources.every((s) => hasStrings(s, 'id', 'part'));
+  && Array.isArray((v as RequirementReviewStarted).sources) && (v as RequirementReviewStarted).sources.every((s) => hasStrings(s, 'id', 'part', 'text'));
 const isReviewTakeover = (v: unknown) => record(v) && typeof v.revision === 'number' && typeof v.version === 'number'
   && typeof v.field === 'string' && record(v.content);
 const isRevisionStarted = (v: unknown) => hasStrings(v, 'runId', 'language') && typeof (v as WikiRevisionStarted).revision === 'number';

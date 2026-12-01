@@ -79,6 +79,28 @@ async function holdRunReads(page, backend) {
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// TASK-148, F1: takes every start that matches as the server does at the click, but hands its answer to the page only when the
+// test releases it, so the test can change inputs while the start has not answered yet.
+async function holdStarts(page, backend, pattern, account = backend.ben) {
+  const held = [];
+  await page.route((url) => pattern.test(url.pathname), async (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.fallback();
+    const url = new URL(request.url());
+    backend.state.requests.push({ method: 'POST', path: url.pathname, query: url.search, ifMatch: null, csrf: null, type: 'application/json',
+      body: request.postDataBuffer(), user: account.username });
+    const answer = await backend.call(account, 'POST', url.pathname, request.postDataJSON(), url.search.slice(1));
+    let release;
+    const done = new Promise((resolve) => { release = resolve; }).then(() => route.fulfill({ status: answer.status,
+      contentType: answer.status < 400 ? 'application/json' : 'application/problem+json', body: JSON.stringify(answer.body) }));
+    done.release = release;
+    held.push(done);
+    await done;
+  });
+  return held;
+}
+const runReads = (backend) => backend.state.requests.filter((request) => request.method === 'GET' && /\/ai\/runs\/[^/]+$/.test(request.path)).length;
+
 async function until(condition, what) {
   for (let attempt = 0; attempt < 200; attempt += 1) {
     if (condition()) return;
@@ -222,6 +244,50 @@ describe('AI review of a requirement', () => {
     });
   }
 
+  // TASK-148, F1: the review is bound from the click on to requirement, revision, version and the language of the interface.
+  test('the start is locked from the click on, and a switch of the language while it waits drops it with its late answer (F1)', async () => {
+    await withApp({ prepare: (backend) => prepareRequirement(backend), hash: detail }, async (page, backend) => {
+      const panel = page.getByTestId('requirement-ai');
+      const starts = await holdStarts(page, backend, /\/ai\/review$/);
+      await panel.getByTestId('requirement-ai-start').click();
+      await until(() => starts.length === 1, 'the start');
+      await panel.getByText('Die KI arbeitet …').waitFor();
+      assert.equal(await panel.getByTestId('requirement-ai-start').isDisabled(), true, 'the start is locked until the execution ended');
+      await page.getByLabel('Sprache').selectOption('en');
+      await page.locator('[data-testid="requirement-ai"] [data-testid="requirement-ai-start"]:enabled').waitFor();
+      assert.equal(await panel.getByText('The AI is working …').count(), 0, 'the dropped execution is no longer shown as running');
+      starts[0].release();
+      await starts[0];
+      await pause(1000);
+      assert.equal(await panel.getByTestId('requirement-ai-finding').count(), 0, 'the late answer of the dropped start shows nothing');
+      assert.equal(runReads(backend), 0, 'the dropped execution is not read');
+
+      // Counter case: a new start in the new language is shown.
+      await panel.getByTestId('requirement-ai-start').click();
+      await until(() => starts.length === 2, 'the second start');
+      starts[1].release();
+      await panel.getByTestId('requirement-ai-finding').first().waitFor();
+      assert.equal(bodyOf(lastWrite(backend, /\/ai\/review$/)).language, 'en');
+    });
+  });
+
+  test('a switch of the language while the take over is checked inserts nothing (F1)', async () => {
+    await withApp({ prepare: (backend) => prepareRequirement(backend), hash: detail }, async (page, backend) => {
+      const panel = page.getByTestId('requirement-ai');
+      await panel.getByTestId('requirement-ai-start').click();
+      const findings = panel.getByTestId('requirement-ai-finding');
+      await findings.first().waitFor();
+      const held = await holdTakeovers(page, backend);
+      await findings.first().getByTestId('requirement-ai-take').click();
+      await until(() => held.length === 1, 'the check of the take over');
+      await page.getByLabel('Sprache').selectOption('en');
+      held[0].release();
+      await held[0];
+      await panel.getByText('This proposal can no longer be taken over after the new check.').waitFor();
+      assert.equal(await page.getByTestId('requirement-edit').count(), 0, 'the editor stays closed');
+    });
+  });
+
   test('one write into the clipboard at a time: the other proposals wait until it ended (TASK-145, F1)', async () => {
     await withApp({ prepare: (backend) => prepareRequirement(backend), hash: detail }, async (page) => {
       await page.evaluate(() => {
@@ -290,8 +356,11 @@ describe('AI review of a requirement', () => {
       backend.state.requirements.revisions.find((entry) => entry.requirementId === item.id).priority = 'high';
       item.version += 1;
       await findings.first().getByTestId('requirement-ai-take').click();
-      await panel.getByText('Der Vorschlag gilt nicht mehr: Die Quelle hat sich geändert.').waitFor();
+      // TASK-148, F3: a newer version is named as such (412) and the requirement is read again, before any other check.
+      await page.getByText('Die Anforderung wurde inzwischen geändert. Sie wird neu geladen; bitte erneut prüfen lassen.').waitFor();
       assert.equal(await page.getByTestId('requirement-edit').count(), 0);
+      await until(() => backend.state.requests.filter((request) => request.method === 'GET' && request.path === `/api/v1/requirements/${item.id}`).length >= 2,
+        'the requirement is read again');
     });
   });
 
@@ -714,6 +783,85 @@ describe('AI revision of a wiki draft', () => {
         assert.equal(await panel.getByText(TAKEN).count(), 0);
         assert.ok(!(await page.locator('.ProseMirror').textContent()).includes('Kurz:'), 'the held take over inserts nothing');
         assert.equal(await page.getByTestId('wiki-save-state').getAttribute('data-dirty'), 'false');
+      });
+    });
+  }
+
+  // TASK-148, F1: an execution is bound from the click on to page, language version, section, goal, own goal and base revision.
+  const controls = (panel) => [panel.getByLabel('Bereich'), panel.getByLabel('Ziel', { exact: true }), panel.getByLabel('Eigenes Ziel'),
+    panel.getByTestId('wiki-ai-start')];
+
+  test('from the click until the start answered the start and every choice are locked, and the start carries the choice of the click (F1)', async () => {
+    await withApp({ prepare: (backend) => prepareWiki(backend), hash: pageHash }, async (page, backend) => {
+      await page.getByTestId('wiki-edit-open').click();
+      const panel = page.getByTestId('wiki-ai');
+      const starts = await holdStarts(page, backend, /\/ai\/revision$/);
+      await panel.getByLabel('Bereich').selectOption({ label: 'Abschnitt „Ablauf“' });
+      await panel.getByLabel('Ziel', { exact: true }).selectOption({ label: 'Eigenes Ziel' });
+      await panel.getByLabel('Eigenes Ziel').fill('Kürzer und freundlicher');
+      await panel.getByTestId('wiki-ai-start').click();
+      await until(() => starts.length === 1, 'the start');
+      await panel.getByText('Die KI arbeitet …').waitFor();
+      for (const control of controls(panel)) assert.equal(await control.isDisabled(), true, 'locked while the start waits');
+      starts[0].release();
+      await panel.getByTestId('wiki-ai-result').waitFor();
+      const start = bodyOf(lastWrite(backend, /\/ai\/revision$/));
+      assert.deepEqual([start.revision, start.section, start.goal, start.text], [1, 2, 'custom', 'Kürzer und freundlicher']);
+      for (const control of controls(panel)) assert.equal(await control.isDisabled(), false, 'free again after the execution ended');
+    });
+  });
+
+  test('while the run is under way the start and every choice are locked (F1)', async () => {
+    await withApp({ prepare: (backend) => {
+      const prepared = prepareWiki(backend);
+      backend.state.ai.aiHold = true;
+      return prepared;
+    }, hash: pageHash }, async (page) => {
+      await page.getByTestId('wiki-edit-open').click();
+      const panel = page.getByTestId('wiki-ai');
+      await panel.getByLabel('Ziel', { exact: true }).selectOption({ label: 'Eigenes Ziel' });
+      await panel.getByLabel('Eigenes Ziel').fill('Für Einsteiger');
+      await panel.getByTestId('wiki-ai-start').click();
+      await panel.getByRole('button', { name: 'Abbrechen' }).waitFor();
+      for (const control of controls(panel)) assert.equal(await control.isDisabled(), true, 'locked while the run is under way');
+      await panel.getByRole('button', { name: 'Abbrechen' }).click();
+      await page.locator('[data-testid="wiki-ai"] [data-testid="wiki-ai-start"]:enabled').waitFor();
+    });
+  });
+
+  for (const phase of ['starting', 'running']) {
+    test(`a save of the draft while the execution is ${phase} drops it with its late answers (F1)`, async () => {
+      await withApp({ prepare: (backend) => prepareWiki(backend), hash: pageHash }, async (page, backend) => {
+        await page.getByTestId('wiki-edit-open').click();
+        const panel = page.getByTestId('wiki-ai');
+        const starts = phase === 'starting' ? await holdStarts(page, backend, /\/ai\/revision$/) : null;
+        backend.state.ai.aiHold = phase === 'running';
+        await panel.getByLabel('Bereich').selectOption({ label: 'Abschnitt „Ablauf“' });
+        await panel.getByTestId('wiki-ai-start').click();
+        if (starts) await until(() => starts.length === 1, 'the start');
+        else await panel.getByRole('button', { name: 'Abbrechen' }).waitFor();
+        await panel.getByText('Die KI arbeitet …').waitFor();
+        const editor = page.locator('.ProseMirror');
+        await editor.locator('p').last().click();
+        await page.keyboard.press('End');
+        await page.keyboard.type(' Eigene Eingabe');
+        await page.getByTestId('wiki-save').click();
+        await page.getByTestId('wiki-save-state').getByText('Revision 2', { exact: false }).waitFor();
+        await page.locator('[data-testid="wiki-ai"] [data-testid="wiki-ai-start"]:enabled').waitFor();
+        assert.equal(await panel.getByText('Die KI arbeitet …').count(), 0, 'the dropped execution is no longer shown');
+        const reads = runReads(backend);
+        if (starts) {
+          starts[0].release();
+          await starts[0];
+        } else {
+          Object.assign(backend.state.ai.runs.at(-1), { state: 'succeeded', finishedAt: new Date().toISOString() });
+        }
+        await pause(1500);
+        assert.equal(runReads(backend), phase === 'starting' ? 0 : reads, 'the dropped execution is no longer read');
+        assert.equal(backend.state.requests.filter((request) => request.method === 'GET' && /\/ai\/revision\//.test(request.path)).length, 0,
+          'no result of the dropped execution is read');
+        assert.equal(await panel.getByTestId('wiki-ai-result').count(), 0);
+        assert.ok((await editor.textContent()).includes('Schluss Eigene Eingabe') && !(await editor.textContent()).includes('Kurz:'));
       });
     });
   }

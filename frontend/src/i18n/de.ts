@@ -2228,6 +2228,7 @@ export const de = {
   'assist.wiki.discard': 'Verwerfen',
   'assist.wiki.taken': 'Die Überarbeitung steht im Editor und ist noch nicht gespeichert. Veröffentlichen bleibt ein eigener Schritt.',
   'assist.wiki.stale': 'Der Entwurf hat sich seit dem Start geändert. Bitte erneut überarbeiten lassen.',
+  'assist.wiki.choiceChanged': 'Seite, Sprachfassung, Abschnitt, Ziel oder gespeicherter Stand haben sich nach dem Start geändert. Der Vorschlag wurde nicht eingesetzt.',
   'assist.wiki.changedMeanwhile': 'Der Editor hat sich nach dem Klick auf „In den Editor übernehmen“ geändert. Der Vorschlag wurde nicht eingesetzt.',
 } as const satisfies Record<string, Message>;
 

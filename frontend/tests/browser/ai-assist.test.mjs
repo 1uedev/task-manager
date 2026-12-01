@@ -710,6 +710,77 @@ describe('draft of an answer', () => {
     });
   });
 
+  // TASK-148, F1: a draft is bound from the click on to ticket, channel and goal.
+  test('from the click until the draft ended the goal and the start are locked, and the start carries the goal of the click (F1)', async () => {
+    await withApp({ prepare: (backend) => withTicket(backend) }, async (page, backend) => {
+      const section = page.getByTestId('ticket-helpdesk');
+      await section.getByRole('button', { name: 'Dem Kunden antworten' }).click();
+      const form = section.getByTestId('reply-form');
+      const draft = form.getByTestId('assist-draft-mail');
+      const goal = draft.getByLabel('Ziel der Antwort (optional)');
+      const button = draft.getByRole('button', { name: 'Entwurf mit KI' });
+      const held = [];
+      await page.route((url) => url.pathname.endsWith('/ai/reply-draft'), async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        backend.state.requests.push({ method: 'POST', path: url.pathname, query: '', ifMatch: null, csrf: null, type: 'application/json',
+          body: request.postDataBuffer(), user: backend.ben.username });
+        const answer = await backend.call(backend.ben, 'POST', url.pathname, request.postDataJSON());
+        let release;
+        const done = new Promise((resolve) => { release = resolve; }).then(() => route.fulfill({ status: answer.status,
+          contentType: answer.status < 400 ? 'application/json' : 'application/problem+json', body: JSON.stringify(answer.body) }));
+        done.release = release;
+        held.push(done);
+        await done;
+      });
+      await goal.fill('Termin für morgen nennen');
+      await goal.press('Enter');
+      await until(() => held.length === 1, 'the start');
+      await draft.getByText('Die KI arbeitet …').waitFor();
+      assert.equal(await goal.isDisabled(), true, 'the goal is locked while the start waits');
+      assert.equal(await button.isDisabled(), true, 'the start is locked while the start waits');
+      await button.evaluate((element) => element.click());
+      await pause(200);
+      assert.equal(held.length, 1, 'a second click starts nothing');
+      held[0].release();
+      await draft.getByText('Der Entwurf steht im Textfeld.', { exact: false }).waitFor();
+      assert.equal(JSON.parse(posts(backend, '/ai/reply-draft')[0].body.toString('utf8')).goal, 'Termin für morgen nennen');
+      assert.equal(await goal.isDisabled(), false);
+    });
+  });
+
+  for (const moment of ['while the draft is offered', 'while "Text ersetzen" is checked']) {
+    test(`a changed goal ${moment} drops the held draft, and the own text stays (F1)`, async () => {
+      await withApp({ prepare: (backend) => withTicket(backend) }, async (page, backend) => {
+        const section = page.getByTestId('ticket-helpdesk');
+        await section.getByRole('button', { name: 'Dem Kunden antworten' }).click();
+        const form = section.getByTestId('reply-form');
+        const text = form.getByLabel('Text');
+        await text.fill('Mein eigener Anfang');
+        const draft = form.getByTestId('assist-draft-mail');
+        await draft.getByLabel('Ziel der Antwort (optional)').fill('Freundlich');
+        await draft.getByRole('button', { name: 'Entwurf mit KI' }).click();
+        const offer = draft.getByTestId('assist-replace');
+        await offer.waitFor();
+        let held = [];
+        if (moment !== 'while the draft is offered') {
+          held = await holdRunReads(page, backend);
+          await offer.getByRole('button', { name: 'Text ersetzen' }).click();
+          await until(() => held.length === 1, 'the check of the held draft');
+        }
+        await draft.getByLabel('Ziel der Antwort (optional)').fill('Sachlich');
+        await offer.waitFor({ state: 'detached' });
+        if (held.length > 0) {
+          held[0].release();
+          await held[0];
+        }
+        await pause(300);
+        assert.equal(await text.inputValue(), 'Mein eigener Anfang', 'nothing of the draft for the earlier goal goes into the field');
+        assert.equal(await draft.getByText('Der Entwurf steht im Textfeld.', { exact: false }).count(), 0);
+      });
+    });
+  }
+
   test('a refused start names its reason', async () => {
     await withApp({ prepare: (backend) => {
       const prepared = withTicket(backend);

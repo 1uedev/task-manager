@@ -4,7 +4,7 @@ import {
   readAssistOptions, startReplyDraft, startTicketSummary, type AssistChannel, type AssistOptions, type AssistSource, type AssistStarted,
   type Project, type Ticket,
 } from '../api/product.ts';
-import { checkedContent, runText, usable, useAssistRun, type Recheck } from './assistRun.ts';
+import { busy, checkedContent, runText, usable, useAssistRun, type Recheck } from './assistRun.ts';
 import { copyAgain, copyStep, NO_COPY } from './copyAttempt.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { clipboardBusy, useClipboardBusy, writeClipboard } from '../app/clipboard.ts';
@@ -121,8 +121,20 @@ export function TicketAiSummary({ project, ticket, round, sources: sourceState }
   const reason = useAiReason();
   const label = useSourceLabel();
   const options = useAssistOptions(project, ticket);
-  const { phase, start, cancel, recheck } = useAssistRun<AssistStarted>();
+  const { phase, start, cancel, reset, recheck } = useAssistRun<AssistStarted>();
   const [notice, setNotice] = useState<Notice | null>(null);
+  // TASK-148, F1: the execution is bound from the click on to the ticket and the language of the interface; a change of them
+  // while it is under way drops it. Later changes of the ticket are checked against the sources as before (TASK-141 to 147).
+  const inputs = `${project.id} ${ticket.number} ${language}`;
+  const bound = useRef<string | null>(null);
+  const underWay = useRef(false);
+  underWay.current = busy(phase);
+  useEffect(() => {
+    if (underWay.current && bound.current !== null && bound.current !== inputs) {
+      bound.current = null;
+      reset();
+    }
+  }, [inputs]);
   // One copy of this summary at a time, from the click until the clipboard answered (TASK-144, F3), and one write into the
   // clipboard for the whole page, also across a rebuild of this view (TASK-145, F1).
   const [copying, setCopying] = useState(false);
@@ -200,6 +212,7 @@ export function TicketAiSummary({ project, ticket, round, sources: sourceState }
     setNotice(null);
     takeChanges();
     setChecking(false);
+    bound.current = inputs;
     void start(() => startTicketSummary(api, project.id, ticket.number, language === 'en' ? 'en' : 'de'));
   }
 
@@ -254,13 +267,13 @@ export function TicketAiSummary({ project, ticket, round, sources: sourceState }
       <h2 id="ticket-ai-summary">{t('assist.summaryTitle')}</h2>
       <p className="hint">{t('assist.summaryHint')}</p>
       <p className="actions">
-        <button type="button" disabled={phase.kind === 'running'}
+        <button type="button" disabled={busy(phase)}
           onClick={summarize}>
           {t(content ? 'assist.summarizeAgain' : 'assist.summarize')}
         </button>
         {phase.kind === 'running' && <button type="button" className="secondary" onClick={() => void cancel()}>{t('assist.cancel')}</button>}
       </p>
-      {phase.kind === 'running' && <p role="status" className="hint">{t('assist.running')}</p>}
+      {busy(phase) && <p role="status" className="hint">{t('assist.running')}</p>}
       {phase.kind === 'problem' && <NoticeView notice={{ kind: 'info', text: problem(phase.problem) }} />}
       {run && runText(run, reason, t) !== null && <p role="status" className="mode-notice" data-testid="assist-result">{runText(run, reason, t)}</p>}
       {content && (
@@ -309,14 +322,32 @@ export function AiDraft({ project, ticket, channel, body, onDraft }: {
   // (TASK-141, F2).
   const current = useRef(body);
   current.current = body;
+  // TASK-148, F1: an execution is bound from the click on to the ticket, the channel and the goal. While it is under way the start
+  // and the goal are locked; a change of them drops it with its held draft, and right before the text goes into the field the
+  // inputs of the click are compared with the current ones.
+  const inputs = `${project.id} ${ticket.number} ${channel} ${goal.trim()}`;
+  const bound = useRef<string | null>(null);
+  const live = useRef(inputs);
+  live.current = inputs;
+  const kept = useRef(false);
+  kept.current = busy(phase) || pending !== null;
+  useEffect(() => {
+    if (kept.current && bound.current !== null && bound.current !== inputs) {
+      bound.current = null;
+      setPending(null);
+      reset();
+    }
+  }, [inputs]);
   if (options === null || !options.replyDraft) return null;
 
   async function draft() {
     setNotice(null);
     setPending(null);
     const trimmed = goal.trim();
+    const clicked = live.current;
+    bound.current = clicked;
     const result = await start(() => startReplyDraft(api, project.id, ticket.number, channel, trimmed === '' ? null : trimmed));
-    if (result === null) return;
+    if (result === null || bound.current !== clicked || live.current !== clicked) return;
     const content = usable(result.run);
     const text = content && typeof content.body === 'string' ? content.body : null;
     if (text === null) return;
@@ -332,8 +363,10 @@ export function AiDraft({ project, ticket, channel, body, onDraft }: {
   // a newer check, a new draft or discarding overtook changes neither the text field nor the held draft (TASK-143, F2).
   async function replace() {
     setNotice(null);
+    const clicked = bound.current;
+    if (clicked === null || live.current !== clicked) return;
     const check = await recheck();
-    if (check.kind === 'overtaken' || !check.valid()) return;
+    if (check.kind === 'overtaken' || !check.valid() || bound.current !== clicked || live.current !== clicked) return;
     const fresh = usable(check.run);
     const text = fresh && typeof fresh.body === 'string' ? fresh.body : null;
     setPending(null);
@@ -346,7 +379,7 @@ export function AiDraft({ project, ticket, channel, body, onDraft }: {
     // Enter in the goal starts the draft, never the check or the sending of the answer around it.
     if (event.key === 'Enter' && (event.target as HTMLElement).tagName === 'INPUT') {
       event.preventDefault();
-      if (phase.kind !== 'running') void draft();
+      if (!busy(phase)) void draft();
     }
   }
 
@@ -357,12 +390,12 @@ export function AiDraft({ project, ticket, channel, body, onDraft }: {
 
   return (
     <div className="assist-draft" data-testid={`assist-draft-${channel}`} onKeyDown={keys}>
-      <TextField label={t('assist.goal')} hint={t('assist.goalHint')} value={goal} onChange={setGoal} maxLength={500} />
+      <TextField label={t('assist.goal')} hint={t('assist.goalHint')} value={goal} onChange={setGoal} maxLength={500} disabled={busy(phase)} />
       <p className="actions">
-        <button type="button" className="secondary" disabled={phase.kind === 'running'} onClick={() => void draft()}>{t('assist.draft')}</button>
+        <button type="button" className="secondary" disabled={busy(phase)} onClick={() => void draft()}>{t('assist.draft')}</button>
         {phase.kind === 'running' && <button type="button" className="secondary" onClick={() => void cancel()}>{t('assist.cancel')}</button>}
       </p>
-      {phase.kind === 'running' && <p role="status" className="hint">{t('assist.running')}</p>}
+      {busy(phase) && <p role="status" className="hint">{t('assist.running')}</p>}
       {phase.kind === 'problem' && <NoticeView notice={{ kind: 'info', text: problem(phase.problem) }} />}
       {run && runText(run, reason, t) !== null && <p role="status" className="mode-notice" data-testid="assist-result">{runText(run, reason, t)}</p>}
       {pending !== null && (

@@ -9,7 +9,7 @@ import { useBrand } from '../brand/BrandProvider.tsx';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { useAiProblem, useAiReason } from './AiPage.tsx';
-import { runText, usable, useAssistRun } from './assistRun.ts';
+import { busy, runText, usable, useAssistRun } from './assistRun.ts';
 import { blocksOf, diffBlocks, type DocNode } from './wikiDiff.ts';
 import { DiffView } from './WikiDiffView.tsx';
 
@@ -20,6 +20,11 @@ import { DiffView } from './WikiDiffView.tsx';
 // TASK-147: the result goes into the editor only when, right before the insertion, the editor still shows exactly what it
 // showed at the click on "Übernehmen" (F1), and comparison and result belong to the section, goal and own goal they were
 // asked for: changing one of them drops both, also a result that is still being read (F9).
+//
+// TASK-148, F1: an execution is bound from the click on to every input its start is made of: page, language version, section,
+// goal, own goal and the base revision. From the click until it ended the start and the choices are locked; any change that is
+// still possible drops it with its start answer, its result and a running take over, and right before the insertion the inputs
+// of the click are compared with the current ones as well as the editor.
 
 const GOALS: readonly WikiRevisionGoal[] = ['shorter', 'clearer', 'factual', 'custom'];
 const PROBLEMS: Readonly<Record<string, MessageKey>> = {
@@ -46,6 +51,19 @@ export function sectionsOf(document: WikiDocument): { readonly section: number; 
   const blocks = ((document as DocNode).content ?? []).filter((block) => block.type === 'heading');
   return blocks.map((block, index) => ({ section: index + 1, heading: plain(block).trim() }));
 }
+
+/** The inputs an execution is bound to from the click on (TASK-148, F1). */
+interface Binding {
+  readonly pageId: string;
+  readonly language: WikiLanguage;
+  readonly section: string;
+  readonly goal: WikiRevisionGoal;
+  readonly own: string | null;
+  readonly revision: number;
+}
+
+const sameBinding = (a: Binding | null, b: Binding) => a !== null && a.pageId === b.pageId && a.language === b.language && a.section === b.section
+  && a.goal === b.goal && a.own === b.own && a.revision === b.revision;
 
 /** What the editor shows when nothing of it is unsaved: the saved revision it builds on and its document as JSON. */
 export interface EditorShown { readonly revision: number; readonly document: string }
@@ -75,6 +93,10 @@ export function WikiAiRevision({ pageId, language, base, dirty, blocked, shown, 
   const [result, setResult] = useState<WikiRevisionResult | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const round = useRef(0);
+  // The inputs of the click and the inputs as they are now (TASK-148, F1).
+  const bound = useRef<Binding | null>(null);
+  const live = useRef<Binding>({ pageId, language, section, goal, own: null, revision: base.revision });
+  live.current = { pageId, language, section, goal, own: goal === 'custom' ? own.trim() : null, revision: base.revision };
   useEffect(() => {
     let alive = true;
     setAllowed(null);
@@ -86,17 +108,25 @@ export function WikiAiRevision({ pageId, language, base, dirty, blocked, shown, 
       round.current += 1;
     };
   }, [api, pageId, language]);
+  // Another page, language version or base revision while an execution is under way drops it (TASK-148, F1); a result that is
+  // already shown stays as a stale comparison that cannot be taken over.
+  const drop = useRef<() => void>(() => undefined);
+  const underWay = useRef(false);
+  underWay.current = busy(phase);
+  useEffect(() => {
+    if (underWay.current && bound.current !== null && !sameBinding(bound.current, live.current)) drop.current();
+  }, [pageId, language, base.revision]);
   if (allowed !== true) return null;
 
   const sections = sectionsOf(base.content);
-  const chosen = section === '' ? null : Number(section);
   const run = phase.kind === 'done' ? phase.run : null;
 
-  // A changed section, goal or own goal drops the comparison and every answer still read for the earlier choice (F9).
+  // A changed section, goal or own goal drops the comparison and every answer still read for the earlier choice (F9), also while
+  // the start has not answered yet (TASK-148, F1).
   function choose<T>(set: (value: T) => void): (value: T) => void {
     return (value) => {
       set(value);
-      if (phase.kind !== 'idle' || result !== null) discard();
+      discard();
     };
   }
 
@@ -106,10 +136,13 @@ export function WikiAiRevision({ pageId, language, base, dirty, blocked, shown, 
     if (goal === 'custom' && own.trim() === '') return setOwnError(t('assist.wiki.ownMissing'));
     setOwnError(null);
     const mine = ++round.current;
-    const done = await start(() => startWikiRevision(api, pageId, language, base.revision, chosen, goal, goal === 'custom' ? own.trim() : null));
-    if (done === null || mine !== round.current || usable(done.run) === null) return;
-    const read = await readWikiAiResult(api, pageId, language, done.started.runId);
-    if (mine !== round.current) return;
+    const binding = live.current;
+    bound.current = binding;
+    const done = await start(() => startWikiRevision(api, binding.pageId, binding.language, binding.revision,
+      binding.section === '' ? null : Number(binding.section), binding.goal, binding.own));
+    if (done === null || mine !== round.current || !sameBinding(bound.current, live.current) || usable(done.run) === null) return;
+    const read = await readWikiAiResult(api, binding.pageId, binding.language, done.started.runId);
+    if (mine !== round.current || !sameBinding(bound.current, live.current)) return;
     if (read.kind !== 'ok') return setNotice({ kind: 'info', text: problem(read.problem) });
     setResult(read.data.value);
   }
@@ -120,10 +153,11 @@ export function WikiAiRevision({ pageId, language, base, dirty, blocked, shown, 
   // document meanwhile leave the editor as it is (F1).
   async function takeOver() {
     const clicked = shown();
-    if (phase.kind !== 'done' || clicked === null || result === null || result.revision !== clicked.revision) return;
+    const binding = bound.current;
+    if (phase.kind !== 'done' || clicked === null || result === null || result.revision !== clicked.revision || binding === null) return;
     setNotice(null);
     const mine = ++round.current;
-    const read = await readWikiAiResult(api, pageId, language, phase.started.runId);
+    const read = await readWikiAiResult(api, binding.pageId, binding.language, phase.started.runId);
     if (mine !== round.current) return;
     if (read.kind !== 'ok') {
       setResult(null);
@@ -137,6 +171,8 @@ export function WikiAiRevision({ pageId, language, base, dirty, blocked, shown, 
     if (now === null || now.revision !== clicked.revision || now.document !== clicked.document) {
       return setNotice({ kind: 'info', text: t('assist.wiki.changedMeanwhile') });
     }
+    // The inputs of the click once more right before the insertion (TASK-148, F1).
+    if (!sameBinding(binding, live.current) || bound.current !== binding) return setNotice({ kind: 'info', text: t('assist.wiki.choiceChanged') });
     onTakeOver(read.data.value.document as unknown as WikiDocument);
     setResult(null);
     reset();
@@ -145,33 +181,35 @@ export function WikiAiRevision({ pageId, language, base, dirty, blocked, shown, 
 
   function discard() {
     round.current += 1;
+    bound.current = null;
     setResult(null);
     setNotice(null);
     reset();
   }
+  drop.current = discard;
 
   const current = result !== null && result.revision === base.revision;
   return (
     <section aria-labelledby="wiki-ai-title" className="card stack" data-testid="wiki-ai">
       <h3 id="wiki-ai-title">{t('assist.wiki.title')}</h3>
       <p className="hint">{t('assist.wiki.hint')}</p>
-      <SelectField label={t('assist.wiki.section')} value={section} onChange={choose(setSection)} disabled={phase.kind === 'running'}
+      <SelectField label={t('assist.wiki.section')} value={section} onChange={choose(setSection)} disabled={busy(phase)}
         options={[{ value: '', label: t('assist.wiki.whole') },
           ...sections.map((item) => ({ value: String(item.section), label: t('assist.wiki.sectionOption', { heading: item.heading }) }))]} />
       <SelectField label={t('assist.wiki.goal')} value={goal} onChange={choose((value: string) => setGoal(value as WikiRevisionGoal))}
-        disabled={phase.kind === 'running'}
+        disabled={busy(phase)}
         options={GOALS.map((value) => ({ value, label: t(`assist.wiki.goal.${value}` as MessageKey) }))} />
       {goal === 'custom' && (
         <TextField label={t('assist.wiki.own')} hint={t('assist.wiki.ownHint')} value={own} onChange={choose(setOwn)} maxLength={500} error={ownError}
-          disabled={phase.kind === 'running'} />
+          disabled={busy(phase)} />
       )}
       {dirty && <p className="hint" data-testid="wiki-ai-dirty">{t('assist.wiki.dirty')}</p>}
       <p className="actions">
-        <button type="button" className="secondary" disabled={phase.kind === 'running' || dirty || blocked} data-testid="wiki-ai-start"
+        <button type="button" className="secondary" disabled={busy(phase) || dirty || blocked} data-testid="wiki-ai-start"
           onClick={() => void begin()}>{t('assist.wiki.start')}</button>
         {phase.kind === 'running' && <button type="button" className="secondary" onClick={() => void cancel()}>{t('assist.cancel')}</button>}
       </p>
-      {phase.kind === 'running' && <p role="status" className="hint">{t('assist.running')}</p>}
+      {busy(phase) && <p role="status" className="hint">{t('assist.running')}</p>}
       {phase.kind === 'problem' && <NoticeView notice={{ kind: 'info', text: problem(phase.problem) }} />}
       {run && runText(run, reason, t) !== null && <p role="status" className="mode-notice" data-testid="assist-result">{runText(run, reason, t)}</p>}
       {result !== null && (
