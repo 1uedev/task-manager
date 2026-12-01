@@ -32,6 +32,12 @@ import tools.jackson.databind.json.JsonMapper;
  * invalid (prüffall A09). Nothing here changes the requirement: a proposal goes only into the editor and is saved, with If-Match,
  * by the normal save, which follows the rules of the revisions (prüffall A04). The review never approves and never changes the
  * status.
+ *
+ * <p>TASK-147: the start of the current revision names the version of the requirement the person sees (F2); the digest covers that
+ * version and, for every revision, the number of the current revision, so a further save or a new revision makes the review
+ * invalid. A take over reads the execution once more and checks on the server that its revision is the current one at the same
+ * version, that the person has {@code requirement.edit}, that the requirement is not discarded and that the target field is
+ * writable for the person (F3).
  */
 @Service
 public class RequirementAssist {
@@ -59,14 +65,27 @@ public class RequirementAssist {
     public record SourceRef(String id, String part, Integer criterion) {
     }
 
-    /** A started review of one revision with the language it writes in and the sources it was given. */
-    public record Started(UUID runId, String language, int revision, List<SourceRef> sources) {
+    /**
+     * A started review of one revision with the language it writes in and the sources it was given; {@code version} is the version
+     * of the requirement it is bound to, null for an older revision, which never changes.
+     */
+    public record Started(UUID runId, String language, int revision, Long version, List<SourceRef> sources) {
+    }
+
+    /** The fields a proposal can go into: the title, the description or the acceptance criteria. */
+    public static final List<String> FIELDS = List.of("title", "description", "criteria");
+
+    /** What a take over may put into the editor: the suggestion of the execution for exactly this revision and version. */
+    public record Takeover(int revision, long version, String field, JsonNode content) {
     }
 
     /** The assembled sources of one start or check. */
-    record Context(UUID requirementId, UUID projectId, int revision, boolean current, String language, List<AiSource> sources,
-            List<SourceRef> refs) {
-        /** Purpose, language, requirement, revision, whether it is current, and every source with what it refers to. */
+    record Context(UUID requirementId, UUID projectId, int revision, boolean current, int currentRevision, long version, String language,
+            List<AiSource> sources, List<SourceRef> refs) {
+        /**
+         * Purpose, language, requirement, revision, whether it is current, the number of the current revision, for the current
+         * revision the version of the requirement, and every source with what it refers to.
+         */
         String digest() {
             List<String> parts = new ArrayList<>();
             parts.add(PURPOSE);
@@ -74,6 +93,8 @@ public class RequirementAssist {
             parts.add(requirementId.toString());
             parts.add(Integer.toString(revision));
             parts.add(Boolean.toString(current));
+            parts.add(Integer.toString(currentRevision));
+            parts.add(current ? Long.toString(version) : "");
             for (int i = 0; i < sources.size(); i++) {
                 parts.add(sources.get(i).id());
                 parts.add(sources.get(i).label());
@@ -85,8 +106,8 @@ public class RequirementAssist {
         }
     }
 
-    /** The references kept with the suggestion; never sent to the model. */
-    record References(String purpose, int revision, String language, String digest) {
+    /** The references kept with the suggestion; never sent to the model. {@code version} is null for an older revision. */
+    record References(String purpose, int revision, Long version, String language, String digest) {
     }
 
     /** Whether the person may start the review at the requirement now; a snapshot for the interface, never an authorization. */
@@ -97,26 +118,84 @@ public class RequirementAssist {
         }));
     }
 
-    /** Starts the review of the revision in {@code de} or {@code en}. */
-    public Started review(AccessContext actor, UUID requirementId, int revision, String requestedLanguage) {
+    /**
+     * Starts the review of the revision in {@code de} or {@code en}. For the current revision {@code version} is the version of the
+     * requirement the person sees: without it 428 {@code requirement.precondition_required}, with another one 412
+     * {@code requirement.version_conflict} (TASK-147, F2). An older revision never changes and needs no version.
+     */
+    public Started review(AccessContext actor, UUID requirementId, int revision, Long version, String requestedLanguage) {
         String language = "en".equals(requestedLanguage) ? "en" : "de";
         Context context = read.execute(status -> context(actor, requirementId, revision, language));
+        if (context.current()) {
+            if (version == null) {
+                throw ApiProblemException.of(428, "requirement.precondition_required");
+            }
+            if (version != context.version()) {
+                throw ApiProblemException.of(412, "requirement.version_conflict");
+            }
+        }
         if (context.sources().isEmpty()) {
             throw ApiProblemException.of(409, "assist.no_sources");
         }
-        References references = new References(PURPOSE, revision, language, context.digest());
+        Long bound = context.current() ? context.version() : null;
+        References references = new References(PURPOSE, revision, bound, language, context.digest());
         UUID run = runs.start(actor, new AiRequest(AiUseCase.REQUIREMENT_REVIEW, language, context.projectId(), OBJECT_KIND, requirementId,
             (long) revision, null, context.sources(), references, false));
-        return new Started(run, language, revision, context.refs());
+        return new Started(run, language, revision, bound, context.refs());
+    }
+
+    /**
+     * The suggestion of a review for a take over into the editor of {@code field} (TASK-147, F3), after every check of a reading of
+     * {@code /api/v1/ai/runs/{id}}: 404 {@code ai.run_not_found} for an execution of another person, use case or requirement;
+     * 409 {@code assist.not_ready} while it runs, 409 with the code of a failed, cancelled or invalid one; then 409
+     * {@code assist.review_not_current} for a review of an older revision, 412 {@code requirement.version_conflict} when the
+     * requirement changed since the start, 403 {@code auth.forbidden} without {@code requirement.edit}, 409
+     * {@code requirement.discarded} at a discarded requirement and 403 {@code auth.forbidden} when the person may not write the
+     * field.
+     */
+    public Takeover takeover(AccessContext actor, UUID requirementId, UUID runId, String field) {
+        AiRuns.Suggestion suggestion = runs.suggestion(actor, runId);
+        if (suggestion.useCase() != AiUseCase.REQUIREMENT_REVIEW || !OBJECT_KIND.equals(suggestion.objectKind())
+                || !requirementId.equals(suggestion.objectId())) {
+            throw ApiProblemException.of(404, "ai.run_not_found");
+        }
+        if (suggestion.content() == null) {
+            if (suggestion.invalid() != null) {
+                throw ApiProblemException.of(409, suggestion.invalid());
+            }
+            if (("failed".equals(suggestion.state()) || "refused".equals(suggestion.state())) && suggestion.code() != null) {
+                throw ApiProblemException.of(409, suggestion.code());
+            }
+            throw ApiProblemException.of(409, "cancelled".equals(suggestion.state()) ? "ai.cancelled" : "assist.not_ready");
+        }
+        References references = references(suggestion.references());
+        if (references == null) {
+            throw ApiProblemException.of(404, "ai.run_not_found");
+        }
+        RequirementReviews.Editing editing = read.execute(status -> requirements.editing(actor, requirementId));
+        if (references.revision() != editing.currentRevision()) {
+            throw ApiProblemException.of(409, "assist.review_not_current");
+        }
+        if (references.version() == null || references.version() != editing.version()) {
+            throw ApiProblemException.of(412, "requirement.version_conflict");
+        }
+        if (!editing.edit()) {
+            throw ApiProblemException.of(403, "auth.forbidden");
+        }
+        if ("discarded".equals(editing.status())) {
+            throw ApiProblemException.of(409, "requirement.discarded");
+        }
+        if (!editing.writable().contains(field)) {
+            throw ApiProblemException.of(403, "auth.forbidden");
+        }
+        return new Takeover(references.revision(), editing.version(), field, suggestion.content());
     }
 
     /** Whether a review still matches what the person may read of the revision now, checked in a transaction of its own. */
     boolean stillValid(AccessContext actor, UUID projectId, UUID objectId, String referencesJson) {
         try {
-            JsonNode node = JSON.readTree(referencesJson);
-            References references = new References(node.path("purpose").asString(), node.path("revision").asInt(-1),
-                node.path("language").asString(), node.path("digest").asString());
-            if (!PURPOSE.equals(references.purpose())) {
+            References references = references(JSON.readTree(referencesJson));
+            if (references == null) {
                 return false;
             }
             Context context = separate.execute(status -> context(actor, objectId, references.revision(), references.language()));
@@ -124,6 +203,16 @@ public class RequirementAssist {
         } catch (RuntimeException refused) {
             return false;
         }
+    }
+
+    private static References references(JsonNode node) {
+        if (node == null || !PURPOSE.equals(node.path("purpose").asString()) || !node.path("revision").isInt()
+                || !node.path("digest").isString()) {
+            return null;
+        }
+        JsonNode version = node.path("version");
+        return new References(PURPOSE, node.path("revision").asInt(), version.isIntegralNumber() ? version.asLong() : null,
+            node.path("language").asString(), node.path("digest").asString());
     }
 
     private Context context(AccessContext actor, UUID requirementId, int revision, String language) {
@@ -160,8 +249,8 @@ public class RequirementAssist {
         if (!fields.isEmpty()) {
             add(sources, refs, de ? "Eigene Felder" : "Custom fields", fields.toString().strip(), "fields", null);
         }
-        return new Context(review.id(), review.projectId(), review.revision(), review.current(), de ? "de" : "en", List.copyOf(sources),
-            List.copyOf(refs));
+        return new Context(review.id(), review.projectId(), review.revision(), review.current(), review.currentRevision(), review.version(),
+            de ? "de" : "en", List.copyOf(sources), List.copyOf(refs));
     }
 
     private static void add(List<AiSource> sources, List<SourceRef> refs, String label, String text, String part, Integer criterion) {

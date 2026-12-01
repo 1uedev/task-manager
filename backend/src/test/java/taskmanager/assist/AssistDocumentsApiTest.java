@@ -401,11 +401,128 @@ class AssistDocumentsApiTest {
         return parts;
     }
 
+    /** Starts the review of the revision with the version of the given answer, as the interface does for what it shows. */
     private static Response review(Browser who, Response requirement, int revision) {
+        return reviewWith(who, requirement, revision, requirement.json().get("version").asLong());
+    }
+
+    private static Response reviewWith(Browser who, Response requirement, int revision, Long version) {
         Map<String, Object> body = new HashMap<>();
         body.put("revision", revision);
+        body.put("version", version);
         body.put("language", "de");
         return who.send("POST", path(requirement) + "/ai/review", body, null);
+    }
+
+    private static Response takeover(Browser who, Response requirement, UUID run, String field) {
+        return who.get(path(requirement) + "/ai/review/" + run + "?field=" + field);
+    }
+
+    private static void refused(Response response, int status, String code) {
+        assertEquals(status, response.status(), response.body());
+        assertEquals(code, response.code(), response.body());
+    }
+
+    /**
+     * TASK-147, F2: the start of the current revision names the version the person sees. Two states of the same draft revision
+     * are told apart; an older revision needs no version, and its review counts until a newer revision opens.
+     */
+    @Test
+    void theStartOfTheCurrentRevisionNamesTheShownVersion() throws InterruptedException {
+        Setup setup = setup();
+        Browser approver = member(setup, "requirement.read", "requirement.approve", "READ:*");
+        Response created = requirement(setup.editor(), setup);
+        long shown = created.json().get("version").asLong();
+        refused(reviewWith(setup.editor(), created, 1, null), 428, "requirement.precondition_required");
+
+        Response saved = setup.editor().send("PATCH", path(created), Map.of("title", "Kunden erhalten zeitnah eine Rückmeldung"), created.etag());
+        assertEquals(200, saved.status(), saved.body());
+        assertEquals(1, saved.json().get("revision").asInt(), "the same draft revision with a new content");
+        int calls = MODEL.seen.size();
+        refused(reviewWith(setup.editor(), created, 1, shown), 412, "requirement.version_conflict");
+        refused(reviewWith(setup.editor(), created, 1, shown + 7), 412, "requirement.version_conflict");
+        assertEquals(calls, MODEL.seen.size(), "no review of a state the person does not see");
+        Response started = review(setup.editor(), saved, 1);
+        assertEquals(saved.json().get("version").asLong(), started.json().get("version").asLong());
+        assertEquals("succeeded", finished(setup.editor(), runId(started)).get("state").asString());
+        assertTrue(MODEL.lastPrompt().contains("Kunden erhalten zeitnah eine Rückmeldung"));
+
+        Response submitted = setup.editor().send("POST", path(created) + "/submit", null, saved.etag());
+        Response approved = approver.send("POST", path(created) + "/approve", Map.of("revision", 1), submitted.etag());
+        assertEquals(200, approved.status(), approved.body());
+        Response second = setup.editor().send("PATCH", path(created), Map.of("title", "Kunden erhalten schnell eine Rückmeldung"), approved.etag());
+        assertEquals(2, second.json().get("revision").asInt());
+        Response older = reviewWith(setup.editor(), second, 1, null);
+        assertTrue(older.json().get("version").isNull(), "an older revision is bound to no version");
+        UUID olderRun = runId(older);
+        assertEquals(202, reviewWith(setup.editor(), second, 1, 999L).status(), "a version of an older revision is not evaluated");
+        assertFalse(finished(setup.editor(), olderRun).get("content").isNull());
+        assertTrue(MODEL.lastPrompt().contains("Kunden erhalten zeitnah eine Rückmeldung"), "the content of revision 1");
+
+        // A further save of revision 2 leaves revision 1 as it was; a new revision 3 makes its review invalid.
+        Response again = setup.editor().send("PATCH", path(created), Map.of("title", "Kunden erhalten sofort eine Rückmeldung"), second.etag());
+        assertEquals(2, again.json().get("revision").asInt());
+        assertFalse(setup.editor().get("/api/v1/ai/runs/" + olderRun).json().get("content").isNull());
+        Response submittedAgain = setup.editor().send("POST", path(created) + "/submit", null, again.etag());
+        Response approvedAgain = approver.send("POST", path(created) + "/approve", Map.of("revision", 2), submittedAgain.etag());
+        Response third = setup.editor().send("PATCH", path(created), Map.of("title", "Kunden erhalten bald eine Rückmeldung"), approvedAgain.etag());
+        assertEquals(3, third.json().get("revision").asInt());
+        assertEquals("ai.source_changed", setup.editor().get("/api/v1/ai/runs/" + olderRun).json().get("invalid").asString());
+    }
+
+    /**
+     * TASK-147, F2 and F3: the take over reads the suggestion once more and checks on the server, in this order, that its revision
+     * is the current one, that the version did not change, that the person has requirement.edit, that the requirement is not
+     * discarded and that the target field is writable for the person. Each right is withdrawn on its own after the preview.
+     */
+    @Test
+    void aTakeOverChecksTheCurrentStateAndTheRightsOnTheServer() throws InterruptedException {
+        Setup setup = setup();
+        Response created = requirement(setup.editor(), setup);
+        Browser writer = member(setup, "requirement.read", "ai.use", "READ:*");
+        UUID edit = grant(writer.id, setup.project(), "requirement.edit");
+        UUID title = grant(writer.id, setup.project(), "WRITE:title");
+        grant(writer.id, setup.project(), "WRITE:criteria");
+        UUID run = runId(review(writer, created, 1));
+        finished(writer, run);
+
+        Response taken = takeover(writer, created, run, "title");
+        assertEquals(200, taken.status(), taken.body());
+        assertEquals(1, taken.json().get("revision").asInt());
+        assertEquals(created.json().get("version").asLong(), taken.json().get("version").asLong());
+        assertEquals("title", taken.json().get("field").asString());
+        assertEquals("innerhalb von 5 Minuten", taken.json().get("content").get("findings").get(0).get("suggestion").asString());
+        refused(takeover(writer, created, run, "description"), 403, "auth.forbidden");
+        refused(takeover(writer, created, run, "owner"), 400, "request.invalid");
+        assertTrue(writer.get(path(created) + "/ai/review/" + run).violations().contains("field.invalid"));
+        refused(takeover(setup.editor(), created, run, "title"), 404, "ai.run_not_found");
+        Response other = requirement(setup.editor(), setup);
+        refused(takeover(writer, other, run, "title"), 404, "ai.run_not_found");
+
+        leave(writer.id, title);
+        refused(takeover(writer, created, run, "title"), 403, "auth.forbidden");
+        assertEquals(200, takeover(writer, created, run, "criteria").status(), "only the withdrawn field is refused");
+        leave(writer.id, edit);
+        refused(takeover(writer, created, run, "criteria"), 403, "auth.forbidden");
+        Response read = writer.get("/api/v1/ai/runs/" + run);
+        assertFalse(read.json().get("content").isNull(), "reading and copying stay possible");
+
+        // Any later save makes the suggestion invalid, also one outside its sources (F2).
+        UUID second = runId(review(setup.editor(), created, 1));
+        finished(setup.editor(), second);
+        Response priority = setup.editor().send("PATCH", path(created), Map.of("priority", "high"), created.etag());
+        assertEquals(200, priority.status(), priority.body());
+        refused(takeover(setup.editor(), created, second, "title"), 409, "ai.source_changed");
+
+        // A review of an older revision is read only.
+        Browser approver = member(setup, "requirement.read", "requirement.approve", "READ:*");
+        Response submitted = setup.editor().send("POST", path(created) + "/submit", null, priority.etag());
+        Response approved = approver.send("POST", path(created) + "/approve", Map.of("revision", 1), submitted.etag());
+        Response next = setup.editor().send("PATCH", path(created), Map.of("title", "Kunden erhalten schnell eine Antwort"), approved.etag());
+        assertEquals(2, next.json().get("revision").asInt());
+        UUID older = runId(reviewWith(setup.editor(), next, 1, null));
+        finished(setup.editor(), older);
+        refused(takeover(setup.editor(), next, older, "title"), 409, "assist.review_not_current");
     }
 
     /**

@@ -161,6 +161,26 @@ describe('AI review of a requirement', () => {
     });
   });
 
+  // Holds every read of a take over (TASK-147, F3) until the test releases it.
+  async function holdTakeovers(page, backend) {
+    const held = [];
+    await page.route('**/api/v1/requirements/*/ai/review/*', async (route) => {
+      const request = route.request();
+      if (request.method() !== 'GET') return route.fallback();
+      let release;
+      const done = new Promise((resolve) => { release = resolve; }).then(() => {
+        const url = new URL(request.url());
+        const answer = backend.call(backend.ben, 'GET', url.pathname, {}, url.search.slice(1));
+        return route.fulfill({ status: answer.status, contentType: answer.status < 400 ? 'application/json' : 'application/problem+json',
+          body: JSON.stringify(answer.body) });
+      });
+      done.release = release;
+      held.push(done);
+      await done;
+    });
+    return held;
+  }
+
   // Overlapping checks of two take overs (TASK-143, F2): only the newer one goes into the editor, whatever order the answers
   // arrive in; the older one changes nothing.
   for (const order of [['old', 'new'], ['new', 'old']]) {
@@ -170,7 +190,7 @@ describe('AI review of a requirement', () => {
         await panel.getByTestId('requirement-ai-start').click();
         const findings = panel.getByTestId('requirement-ai-finding');
         await findings.first().waitFor();
-        const held = await holdRunReads(page, backend);
+        const held = await holdTakeovers(page, backend);
         await findings.nth(0).getByTestId('requirement-ai-take').click();
         await until(() => held.length === 1, 'the check of the title proposal');
         await findings.nth(1).getByTestId('requirement-ai-take').click();
@@ -226,6 +246,87 @@ describe('AI review of a requirement', () => {
       assert.equal(await page.evaluate(() => window.__maxOpen), 1, 'never two writes open at once');
     });
   });
+
+  // TASK-147, F2: the start names the version of the shown requirement, and a review belongs to exactly that version.
+  test('a start for a requirement someone else saved meanwhile is refused with 412 and the requirement is read again (F2)', async () => {
+    await withApp({ prepare: (backend) => prepareRequirement(backend), hash: detail }, async (page, backend, { item }) => {
+      const panel = page.getByTestId('requirement-ai');
+      await panel.getByTestId('requirement-ai-start').waitFor();
+      // Anna saved a new title in the same draft revision: version 2, still revision 1.
+      backend.state.requirements.revisions.find((entry) => entry.requirementId === item.id).title = 'Kunden erhalten zeitnah eine Rückmeldung';
+      item.version += 1;
+      await panel.getByTestId('requirement-ai-start').click();
+      await page.getByText('Die Anforderung wurde inzwischen geändert. Sie wird neu geladen; bitte erneut prüfen lassen.').waitFor();
+      await page.getByTestId('requirement-title').getByText('Kunden erhalten zeitnah eine Rückmeldung').waitFor();
+      assert.deepEqual([bodyOf(lastWrite(backend, /\/ai\/review$/)).revision, bodyOf(lastWrite(backend, /\/ai\/review$/)).version], [1, 1]);
+      assert.equal(backend.state.ai.runs.length, 0, 'no review of a content the person does not see');
+
+      await page.getByTestId('requirement-ai').getByTestId('requirement-ai-start').click();
+      await page.getByTestId('requirement-ai').getByTestId('requirement-ai-finding').first().waitFor();
+      assert.deepEqual([bodyOf(lastWrite(backend, /\/ai\/review$/)).revision, bodyOf(lastWrite(backend, /\/ai\/review$/)).version], [1, 2]);
+      const context = backend.state.ai.contexts.at(-1);
+      assert.equal(context.sources[0].text, 'Kunden erhalten zeitnah eine Rückmeldung', 'the review reads the content now shown');
+    });
+  });
+
+  test('a save of someone else after the review, also outside its sources, keeps the proposal out of the editor (F2)', async () => {
+    await withApp({ prepare: (backend) => prepareRequirement(backend), hash: detail }, async (page, backend, { item }) => {
+      const panel = page.getByTestId('requirement-ai');
+      await panel.getByTestId('requirement-ai-start').click();
+      const findings = panel.getByTestId('requirement-ai-finding');
+      await findings.first().waitFor();
+      // Anna changed only the priority: no source of the review changed, but the requirement has a new version.
+      backend.state.requirements.revisions.find((entry) => entry.requirementId === item.id).priority = 'high';
+      item.version += 1;
+      await findings.first().getByTestId('requirement-ai-take').click();
+      await panel.getByText('Der Vorschlag gilt nicht mehr: Die Quelle hat sich geändert.').waitFor();
+      assert.equal(await page.getByTestId('requirement-edit').count(), 0);
+    });
+  });
+
+  test('an older revision shown in the history can be reviewed; its findings are only copied (F2)', async () => {
+    await withApp({ prepare: (backend) => {
+      const prepared = prepareRequirement(backend, { status: 'approved' });
+      // Revision 2 is open as draft with another title; revision 1 is the approved one.
+      const first = backend.state.requirements.revisions.find((entry) => entry.requirementId === prepared.item.id);
+      backend.state.requirements.revisions.push({ ...structuredClone(first), revision: 2, title: 'Kunden erhalten schnell eine Antwort', approvedAt: null, approvedBy: null });
+      Object.assign(prepared.item, { revision: 2, status: 'draft', version: prepared.item.version + 1 });
+      return prepared;
+    }, hash: detail }, async (page, backend) => {
+      await page.getByTestId('requirement-history-open').click();
+      await page.locator('[data-testid="requirement-revision"][data-revision="1"]').getByTestId('requirement-revision-show').click();
+      const view = page.getByTestId('requirement-revision-view');
+      const panel = view.getByTestId('requirement-ai');
+      await panel.getByText('Prüft die gezeigte Revision 1').waitFor();
+      await panel.getByTestId('requirement-ai-older').getByText('Die aktuelle Revision ist 2.', { exact: false }).waitFor();
+      await panel.getByTestId('requirement-ai-start').click();
+      await panel.getByTestId('requirement-ai-finding').first().waitFor();
+      assert.deepEqual([bodyOf(lastWrite(backend, /\/ai\/review$/)).revision, bodyOf(lastWrite(backend, /\/ai\/review$/)).version], [1, null]);
+      assert.equal(backend.state.ai.contexts.at(-1).sources[0].text, 'Kunden erhalten zeitnah eine Antwort', 'the content of revision 1');
+      assert.equal(await panel.getByTestId('requirement-ai-take').count(), 0, 'no take over from an older revision');
+      assert.equal(await panel.getByRole('button', { name: 'Vorschlag kopieren' }).count(), 3);
+    });
+  });
+
+  // TASK-147, F3: the server checks the right to change before the editor opens; each right is withdrawn on its own.
+  for (const lost of ['requirement.edit', 'the write rule of the title']) {
+    test(`after ${lost} was withdrawn behind the preview the editor does not open (F3)`, async () => {
+      await withApp({ prepare: (backend) => prepareRequirement(backend), hash: detail }, async (page, backend) => {
+        const panel = page.getByTestId('requirement-ai');
+        await panel.getByTestId('requirement-ai-start').click();
+        const findings = panel.getByTestId('requirement-ai-finding');
+        await findings.first().waitFor();
+        const group = backend.state.groups.find((entry) => entry.members.includes(backend.ben.id) && entry.actions.some((rule) => rule.action === 'requirement.edit'));
+        if (lost === 'requirement.edit') group.actions = group.actions.filter((rule) => rule.action !== 'requirement.edit');
+        else group.fields = group.fields.filter((rule) => !(rule.field === 'title' && rule.operation === 'write'));
+        await findings.first().getByTestId('requirement-ai-take').click();
+        await panel.getByText('Sie dürfen dieses Feld der Anforderung nicht ändern. Der Vorschlag lässt sich nur kopieren.').waitFor();
+        assert.equal(await page.getByTestId('requirement-edit').count(), 0, 'the editor stays closed');
+        const takeover = backend.state.requests.findLast((request) => /\/ai\/review\/[^/]+$/.test(request.path));
+        assert.ok(takeover, 'the take over asked the server');
+      });
+    });
+  }
 
   test('without ai.use or the right to edit no review or no take over is offered', async () => {
     await withApp({ prepare: (backend) => prepareRequirement(backend, { actions: ['requirement.read'] }), hash: detail }, async (page) => {

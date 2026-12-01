@@ -3702,8 +3702,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       if (method === 'DELETE' && (run.state === 'queued' || run.state === 'running')) Object.assign(run, { state: 'cancelled', code: null, content: null, finishedAt: now() });
       // As the server: a suggestion that no longer counts comes without content and with its reason. A suggestion at a ticket is
       // checked against its sources as they are now (TASK-141, H2); `ai.aiInvalid` stands for the other reasons of the foundation.
-      const invalid = run.state !== 'succeeded' ? null : ai.aiInvalid ? ai.aiInvalid
-        : run.assist && !assistStillValid(account, run) ? 'ai.source_changed' : null;
+      const invalid = aiRunInvalid(account, run);
       const { assist, ...shown } = run;
       return ok({ ...shown, content: method === 'DELETE' || invalid ? null : run.content, invalid });
     }
@@ -3971,6 +3970,24 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   }
   const assistFingerprint = (purpose, ticket, context) => JSON.stringify([purpose, context.language, ticket.id,
     context.sources.map(({ id, kind, entryId, text }) => [id, kind, entryId, text]), context.binding]);
+  // Why a finished suggestion no longer counts for the reader, in the order of the reading of the server (TASK-147, H1): the other
+  // reasons of the foundation (`ai.aiInvalid`: expiry, configuration), then the lost ai.use of the project, then the guard of
+  // the use case.
+  function aiRunInvalid(account, run) {
+    if (run.state !== 'succeeded') return null;
+    if (ai.aiInvalid) return ai.aiInvalid;
+    if (run.assist && !may(account, 'ai.use', run.projectId)) return 'ai.rights_changed';
+    if (run.assist && !assistStillValid(account, run)) return 'ai.source_changed';
+    return null;
+  }
+  // The answer of a result route to an execution without usable suggestion, as the server: still running 409 assist.not_ready, a
+  // failed one 409 with its code, a cancelled one 409 ai.cancelled, an invalid one 409 with its reason; null for a usable one.
+  function assistRunRefusal(account, run) {
+    if (run.state === 'queued' || run.state === 'running') return problem(409, 'assist.not_ready');
+    if (run.state !== 'succeeded') return problem(409, run.code ?? 'ai.cancelled');
+    const invalid = aiRunInvalid(account, run);
+    return invalid ? problem(409, invalid) : null;
+  }
   // Whether a finished suggestion still counts for the reader, as the guards of the server decide it.
   function assistStillValid(account, run) {
     if (run.assist.kind === 'requirement') return reviewStillValid(account, run);
@@ -4028,6 +4045,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   // server the stand in does not write Markdown: `ai.wikiRevise` turns the blocks of the section into the revised blocks, by
   // default with "Kurz: " before the first text of each paragraph, so images and links stay. `ai.aiFail` stands for an answer the
   // server refuses, for example with `ai.placeholders_changed`.
+  // The sources follow the server (TASK-147, H1): the labels, the text for missing criteria and the custom fields in the order of
+  // the configuration with their shown name and shown value. The fingerprint covers the revision, whether it is current, the
+  // number of the current revision and, for the current revision, the version of the requirement (TASK-147, F2).
   function reviewContext(account, item, revision, language) {
     const access = requirementAccess(account, item.projectId);
     if (!access.read) return { refused: problem(404, 'requirement.not_found') };
@@ -4037,16 +4057,28 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     const readable = (name) => access.readableFields.includes(name);
     const sources = [];
     const add = (label, text, part, criterion = null) => sources.push({ id: `S${sources.length + 1}`, label, text, part, criterion });
-    if (readable('title') && shown.title?.trim()) add(de ? 'Titel' : 'Title', shown.title.trim(), 'title');
+    if (readable('title') && shown.title?.trim()) add(de ? `Titel von ANF-${item.number}` : `Title of ANF-${item.number}`, shown.title.trim(), 'title');
     const description = readable('description') && shown.description ? assistPlain(shown.description).trim() : '';
     if (description !== '') add(de ? 'Beschreibung' : 'Description', description, 'description');
     if (readable('criteria')) {
-      if (shown.criteria.every((criterion) => !criterion.text.trim())) add(de ? 'Abnahmekriterien' : 'Acceptance criteria', '-', 'criteria');
+      if (shown.criteria.every((criterion) => !criterion.text.trim())) {
+        add(de ? 'Abnahmekriterien' : 'Acceptance criteria', de ? 'Es sind keine Abnahmekriterien erfasst.' : 'No acceptance criteria are recorded.', 'criteria');
+      }
       for (const criterion of shown.criteria) if (criterion.text.trim()) add(`${de ? 'Abnahmekriterium' : 'Acceptance criterion'} K${criterion.id}`, criterion.text.trim(), 'criterion', criterion.id);
     }
-    const custom = Object.entries(shown.custom ?? {}).filter(([key, value]) => readable(`custom.${key}`) && String(value).trim() !== '');
-    if (custom.length > 0) add(de ? 'Eigene Felder' : 'Custom fields', custom.map(([key, value]) => `${key}: ${value}`).join('\n'), 'fields');
-    return { language: de ? 'de' : 'en', sources, fingerprint: JSON.stringify([revision, revision === item.revision, sources]) };
+    const shownValue = (field, value) => {
+      if (field.type === 'boolean') return value === true || value === 'true' ? (de ? 'ja' : 'yes') : (de ? 'nein' : 'no');
+      if (field.type === 'select') return (field.options ?? []).find((option) => option.key === value)?.name ?? String(value);
+      if (field.type === 'user') return state.accounts.find((entry) => entry.id === value)?.displayName ?? null;
+      return String(value);
+    };
+    const custom = requirementFieldsOf(item.projectId).filter((field) => readable(`custom.${field.key}`) && (shown.custom ?? {})[field.key] !== undefined
+      && (shown.custom ?? {})[field.key] !== null).map((field) => [field.name, shownValue(field, shown.custom[field.key])])
+      .filter(([, value]) => value !== null && value.trim() !== '');
+    if (custom.length > 0) add(de ? 'Eigene Felder' : 'Custom fields', custom.map(([name, value]) => `${name}: ${value.trim().replaceAll('\n', ' ')}`).join('\n'), 'fields');
+    const current = revision === item.revision;
+    return { language: de ? 'de' : 'en', sources, current, version: item.version,
+      fingerprint: JSON.stringify([revision, current, item.revision, current ? item.version : null, sources]) };
   }
   function reviewStillValid(account, run) {
     const item = req.items.find((entry) => entry.id === run.objectId);
@@ -4121,13 +4153,37 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       if (tail === '/review' && method === 'POST') {
         const violations = [];
         if (!Number.isInteger(body?.revision) || body.revision < 1) violations.push('revision.invalid');
+        if (body?.version != null && (!Number.isInteger(body.version) || body.version < 0)) violations.push('version.invalid');
         if (body?.language != null && !['de', 'en'].includes(body.language)) violations.push('language.invalid');
         if (violations.length > 0) return problem(400, 'request.invalid', { violations });
         const context = reviewContext(account, item, body.revision, body.language ?? 'de');
         if (context.refused) return context.refused;
+        // As the server: the current revision needs the version of the shown requirement (TASK-147, F2).
+        if (context.current && body.version == null) return problem(428, 'requirement.precondition_required');
+        if (context.current && body.version !== item.version) return problem(412, 'requirement.version_conflict');
+        const version = context.current ? item.version : null;
         return assistDocumentStart(account, item.projectId, 'requirement_review', 'requirement', item.id, body.revision, context.language, context.sources, null,
-          ai.reviewAnswer, { kind: 'requirement', revision: body.revision, language: context.language, fingerprint: context.fingerprint },
-          { language: context.language, revision: body.revision, sources: context.sources.map(({ id: source, part, criterion }) => ({ id: source, part, criterion })) });
+          ai.reviewAnswer, { kind: 'requirement', revision: body.revision, version, language: context.language, fingerprint: context.fingerprint },
+          { language: context.language, revision: body.revision, version,
+            sources: context.sources.map(({ id: source, part, criterion }) => ({ id: source, part, criterion })) });
+      }
+      const takeover = tail.match(/^\/review\/([^/]+)$/);
+      if (takeover && method === 'GET') {
+        // As the server (TASK-147, F3): the reading of the execution first, then current revision, version, requirement.edit,
+        // status and the write right of the field.
+        const field = query.get('field');
+        if (!['title', 'description', 'criteria'].includes(field)) return problem(400, 'request.invalid', { violations: ['field.invalid'] });
+        const run = ai.runs.find((entry) => entry.id === takeover[1] && entry.accountId === account.id);
+        if (!run || run.useCase !== 'requirement_review' || run.objectId !== item.id) return problem(404, 'ai.run_not_found');
+        const refused = assistRunRefusal(account, run);
+        if (refused) return refused;
+        const access = requirementAccess(account, item.projectId);
+        if (run.assist.revision !== item.revision) return problem(409, 'assist.review_not_current');
+        if (run.assist.version !== item.version) return problem(412, 'requirement.version_conflict');
+        if (!access.edit) return problem(403, 'auth.forbidden');
+        if (item.status === 'discarded') return problem(409, 'requirement.discarded');
+        if (!access.writableFields.includes(field)) return problem(403, 'auth.forbidden');
+        return ok({ revision: item.revision, version: item.version, field, content: run.content });
       }
       return problem(404, 'resource.not_found');
     }

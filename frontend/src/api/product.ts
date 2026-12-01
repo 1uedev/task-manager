@@ -1268,11 +1268,16 @@ export const startReplyDraft = (api: ServerApi, projectId: string, number: numbe
 
 export type RequirementReviewStarted = AssistTypes['schemas']['RequirementReviewStarted'];
 export type RequirementReviewSource = AssistTypes['schemas']['RequirementReviewSource'];
+export type RequirementReviewTakeover = AssistTypes['schemas']['RequirementReviewTakeover'];
+export type RequirementReviewField = RequirementReviewTakeover['field'];
 export type WikiRevisionStarted = AssistTypes['schemas']['WikiRevisionStarted'];
 export type WikiRevisionResult = AssistTypes['schemas']['WikiRevisionResult'];
 export type WikiRevisionGoal = 'shorter' | 'clearer' | 'factual' | 'custom';
 const isReviewStarted = (v: unknown) => hasStrings(v, 'runId', 'language') && typeof (v as RequirementReviewStarted).revision === 'number'
+  && (typeof (v as RequirementReviewStarted).version === 'number' || (v as RequirementReviewStarted).version === null)
   && Array.isArray((v as RequirementReviewStarted).sources) && (v as RequirementReviewStarted).sources.every((s) => hasStrings(s, 'id', 'part'));
+const isReviewTakeover = (v: unknown) => record(v) && typeof v.revision === 'number' && typeof v.version === 'number'
+  && typeof v.field === 'string' && record(v.content);
 const isRevisionStarted = (v: unknown) => hasStrings(v, 'runId', 'language') && typeof (v as WikiRevisionStarted).revision === 'number';
 const isRevisionResult = (v: unknown) => record(v) && typeof v.revision === 'number' && record(v.original) && record(v.revised)
   && record(v.document) && Array.isArray(v.notes);
@@ -1280,9 +1285,14 @@ const isRevisionResult = (v: unknown) => record(v) && typeof v.revision === 'num
 export const readRequirementAssist = (api: ServerApi, requirementId: string, revision: number) =>
   run(() => api.assist.GET('/requirements/{requirementId}/ai', { params: { path: { requirementId }, query: { revision } } }),
     one<{ review: boolean }>((v) => record(v) && typeof v.review === 'boolean'));
-export const startRequirementReview = (api: ServerApi, requirementId: string, revision: number, language: AiLanguage) =>
-  run(() => api.assist.POST('/requirements/{requirementId}/ai/review', { params: { path: { requirementId } }, body: { revision, language } }),
+/** `version` is the version of the shown requirement for its current revision, null for an older revision (TASK-147, F2). */
+export const startRequirementReview = (api: ServerApi, requirementId: string, revision: number, version: number | null, language: AiLanguage) =>
+  run(() => api.assist.POST('/requirements/{requirementId}/ai/review', { params: { path: { requirementId } }, body: { revision, version, language } }),
     one<RequirementReviewStarted>(isReviewStarted));
+/** The suggestion of a review for the take over into the editor of `field`, checked by the server (TASK-147, F3). */
+export const readRequirementTakeover = (api: ServerApi, requirementId: string, runId: string, field: RequirementReviewField) =>
+  run(() => api.assist.GET('/requirements/{requirementId}/ai/review/{runId}', { params: { path: { requirementId, runId }, query: { field } } }),
+    one<RequirementReviewTakeover>(isReviewTakeover));
 export const readWikiAssist = (api: ServerApi, pageId: string, language: WikiLanguage) =>
   run(() => api.assist.GET('/wiki/pages/{pageId}/ai', { params: { path: { pageId }, query: { language } } }),
     one<{ revision: boolean }>((v) => record(v) && typeof v.revision === 'boolean'));

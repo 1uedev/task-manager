@@ -115,8 +115,45 @@ export interface paths {
          *     Format des Vorschlags `requirement_review`. Eine unbekannte Revision ist 404 `requirement.revision_not_found`, eine
          *     Anforderung, die die Person nicht sehen darf, 404 `requirement.not_found`; ist nichts lesbar, 409
          *     `assist.no_sources`.
+         *
+         *     Für die aktuelle Revision nennt `version` die Version der Anforderung (ihr ETag), zu der die Anzeige gehört
+         *     (TASK-147, F2): ohne Angabe 428 `requirement.precondition_required`, bei einer anderen 412
+         *     `requirement.version_conflict`. Eine ältere Revision ändert sich nie und braucht keine Version; eine angegebene wird
+         *     dort nicht ausgewertet. Der Vorschlag ist an die Nummer der aktuellen Revision und, für die aktuelle Revision, an
+         *     diese Version gebunden: jedes spätere Speichern und jede neue Revision entwertet ihn (`ai.source_changed`).
          */
         post: operations["startRequirementReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/requirements/{requirementId}/ai/review/{runId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requirementId: components["parameters"]["RequirementId"];
+                runId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Vorschlag der Prüfung für die Übernahme in den Editor eines Felds
+         * @description Vor dem Öffnen des Editors (TASK-147, F3). Nach jeder Prüfung des Lesens wie `/ai/runs/{runId}`: Eine Ausführung
+         *     einer anderen Person, eines anderen Anwendungsfalls oder einer anderen Anforderung ist 404 `ai.run_not_found`; läuft
+         *     sie noch, 409 `assist.not_ready`; ist sie fehlgeschlagen, abgebrochen oder entwertet, 409 mit dem Code der Ausführung
+         *     oder dem Grund (`ai.source_changed`, ...). Danach in dieser Reihenfolge: eine Prüfung einer älteren Revision 409
+         *     `assist.review_not_current` (sie bleibt lesbar und kopierbar), eine seit dem Start geänderte Anforderung 412
+         *     `requirement.version_conflict`, ohne `requirement.edit` 403 `auth.forbidden`, eine verworfene Anforderung 409
+         *     `requirement.discarded`, ein Zielfeld `field`, das die Person nicht schreiben darf, 403 `auth.forbidden`. Ein
+         *     fehlendes oder unbekanntes `field` ist 400 mit `field.invalid`. Übernehmen darf die Oberfläche nur, wenn sie genau
+         *     `revision` und `version` der Antwort zeigt.
+         */
+        get: operations["getRequirementReviewTakeover"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -265,7 +302,23 @@ export interface components {
             /** @enum {string} */
             language: "de" | "en";
             revision: number;
+            /**
+             * Format: int64
+             * @description Die Version der Anforderung, an die die Prüfung gebunden ist; `null` für eine ältere Revision.
+             */
+            version: number | null;
             sources: components["schemas"]["RequirementReviewSource"][];
+        };
+        RequirementReviewTakeover: {
+            revision: number;
+            /** Format: int64 */
+            version: number;
+            /** @enum {string} */
+            field: "title" | "description" | "criteria";
+            /** @description Der Vorschlag im Format `requirement_review`, wie ihn `/ai/runs/{runId}` gerade liefert. */
+            content: {
+                [key: string]: unknown;
+            };
         };
         WikiRevisionStarted: {
             /** Format: uuid */
@@ -298,8 +351,9 @@ export interface components {
     responses: {
         /**
          * @description Problem nach RFC 9457. Codes dieses Bereichs: request.invalid (violations language.invalid, channel.invalid,
-         *     goal.invalid, revision.invalid, section.invalid), project.not_found, ticket.not_found, requirement.not_found,
-         *     requirement.revision_not_found, wiki.page_not_found, wiki.language_not_found, wiki.page_archived,
+         *     goal.invalid, revision.invalid, version.invalid, field.invalid, section.invalid), project.not_found, ticket.not_found,
+         *     requirement.not_found, requirement.revision_not_found, requirement.version_conflict (412),
+         *     requirement.precondition_required (428), requirement.discarded, assist.review_not_current, wiki.page_not_found, wiki.language_not_found, wiki.page_archived,
          *     wiki.version_conflict (412), wiki.section_changed, auth.forbidden, helpdesk.reply_no_contact,
          *     helpdesk.portal_no_customer, assist.no_sources, assist.not_ready, assist.busy (503), ai.run_not_found, die Gründe und
          *     Codes einer gelesenen Ausführung (ai.source_changed, ai.rights_changed, ai.suggestion_expired,
@@ -477,6 +531,8 @@ export interface operations {
             content: {
                 "application/json": {
                     revision: number;
+                    /** Format: int64 */
+                    version?: number | null;
                     /** @enum {string|null} */
                     language?: "de" | "en" | null;
                 };
@@ -497,7 +553,41 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            412: components["responses"]["Problem"];
+            428: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    getRequirementReviewTakeover: {
+        parameters: {
+            query: {
+                field: "title" | "description" | "criteria";
+            };
+            header?: never;
+            path: {
+                requirementId: components["parameters"]["RequirementId"];
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Vorschlag für die Übernahme */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequirementReviewTakeover"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            412: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };
     };

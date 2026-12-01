@@ -65,7 +65,7 @@ class AssistContractTest {
     @Test
     void everyMappedRouteIsDocumentedAndEveryDocumentedRouteExists() throws IOException {
         Set<String> mapped = mapped();
-        assertEquals(8, mapped.size(), mapped.toString());
+        assertEquals(9, mapped.size(), mapped.toString());
         assertEquals(mapped, documented());
     }
 }
