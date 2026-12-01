@@ -37,6 +37,11 @@ jobs:
           test "$(node --version)" = "v24.22.0"
           test "$(npm --version)" = "11.19.1"
           docker version
+      - name: Fetch Maven and its dependencies, repeated on a network failure of Maven Central
+        working-directory: qualification/backend
+        env:
+          MVNW_VERBOSE: "true"
+        run: ../../tools/ci/net-retry.sh ./mvnw --batch-mode --no-transfer-progress dependency:go-offline
       - name: Real PostgreSQL transactions, module checks and Java wire fixtures
         working-directory: qualification/backend
         run: |
@@ -44,7 +49,7 @@ jobs:
           ./mvnw --batch-mode --no-transfer-progress dependency:tree -DoutputFile=target/dependency-tree.txt
       - name: Locked frontend dependencies
         working-directory: qualification/frontend
-        run: npm ci --ignore-scripts
+        run: ../../tools/ci/net-retry.sh npm ci --ignore-scripts
       - name: Generate types, check errors, test Java fixtures and build React
         working-directory: qualification/frontend
         run: |

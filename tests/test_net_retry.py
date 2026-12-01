@@ -26,6 +26,10 @@ NETWORK = {
     "apt unable": "W: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/noble-backports/InRelease  Unable to connect to archive.ubuntu.com:80:",
     "timed out lower": "dial tcp 1.2.3.4:443: connect: connection timed out",
     "timed out upper": "java.net.ConnectException: Connection timed out",
+    "java connect": "java.net.SocketTimeoutException: Connect timed out",
+    "java read": "java.net.SocketTimeoutException: Read timed out",
+    "wget dns": "wget: unable to resolve host address 'repo.maven.apache.org'",
+    "wget 429": "HTTP request sent, awaiting response... 429 Too Many Requests",
     "refused": "curl: (7) Failed to connect to repo.example port 443: Connection refused",
     "reset": "read tcp 10.0.0.2:4711->1.2.3.4:443: read: connection reset by peer",
     "apt dns": "Temporary failure resolving 'archive.ubuntu.com'",
@@ -64,6 +68,7 @@ OTHER = {
     "maven 401": "status code: 401, reason phrase: Unauthorized (401)",
     "checksum": "Error: Failed to validate Maven distribution SHA-256, your Maven distribution might be compromised.",
     "dockerfile": "failed to solve: dockerfile parse error on line 3: unknown instruction: RUNN",
+    "wget quiet": "wget: Failed to fetch https://repo.maven.apache.org/maven2/x.zip",
 }
 
 
@@ -321,6 +326,44 @@ class EveryFetchIsRepeatedTest(unittest.TestCase):
                   if "node_modules" not in path.parts and ".github" not in path.parts
                   and re.search(r"^\s*image:\s*\"?[a-z0-9][^$\s]*@sha256:[0-9a-f]{64}", path.read_text(), re.M)}
         self.assertEqual(pinned - covered, set())
+
+
+class EveryDependencyFetchIsRepeatedTest(unittest.TestCase):
+    """Maven and npm in the workflows fetch from Maven Central and the npm registry: both go through net-retry.sh."""
+
+    def workflows(self):
+        return sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+
+    def test_every_npm_install_uses_the_helper(self):
+        found = 0
+        for path in self.workflows():
+            for line in path.read_text().splitlines():
+                if re.search(r"\bnpm (ci|install)\b", line.split("#", 1)[0]):
+                    found += 1
+                    self.assertIn("tools/ci/net-retry.sh npm ", line, f"{path.name}: {line.strip()}")
+        self.assertGreaterEqual(found, 2)
+
+    def test_maven_is_fetched_with_the_helper_before_its_first_use(self):
+        found = 0
+        for path in self.workflows():
+            lines = path.read_text().splitlines()
+            uses = [number for number, line in enumerate(lines) if "./mvnw" in line.split("#", 1)[0]]
+            if not uses:
+                continue
+            found += 1
+            first = uses[0]
+            self.assertRegex(lines[first], r"run: (\.\./)+tools/ci/net-retry\.sh \./mvnw .*dependency:go-offline$",
+                             path.name)
+            # The wrapper names the reason of a failed download (429, timeout) only in verbose mode.
+            step = "\n".join(lines[max(0, first - 4):first])
+            self.assertIn('MVNW_VERBOSE: "true"', step, path.name)
+        self.assertGreaterEqual(found, 2)
+
+    def test_the_wrapper_names_the_reason_only_when_verbose(self):
+        # Quiet, wget prints only "Failed to fetch", which is no network signature; verbose names the reason.
+        text = (ROOT / "backend" / "mvnw").read_text()
+        self.assertIn("__MVNW_QUIET_WGET=--quiet", text)
+        self.assertIn("[ \"${MVNW_VERBOSE-}\" != true ] || __MVNW_QUIET_WGET=''", text)
 
 
 if __name__ == "__main__":

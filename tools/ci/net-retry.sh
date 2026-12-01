@@ -18,8 +18,9 @@ for wait in "${waits[@]}"; do
 done
 
 # The signatures of a network failure of an external source, as apt, Maven, npm, curl, Java and Docker print them.
-signatures='Could not connect to |Unable to connect to |[Cc]onnection timed out|Connection refused|connection reset by peer|'
-signatures+='Temporary failure resolving|Could not resolve |no such host|Network is unreachable|No route to host|i/o timeout|TLS handshake timeout|'
+# The Maven wrapper prints the reason of a failed download with wget only when MVNW_VERBOSE is true.
+signatures='Could not connect to |Unable to connect to |[Cc]onnect(ion)? timed out|Read timed out|Connection refused|connection reset by peer|'
+signatures+='Temporary failure resolving|Could not resolve |unable to resolve host address|no such host|Network is unreachable|No route to host|i/o timeout|TLS handshake timeout|'
 signatures+='net/http: request canceled|unexpected EOF|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|socket hang up|'
 signatures+='HTTP response code: (429|502|503|504)|status code:? (429|502|503|504)|(429|502|503|504) (Too Many Requests|Bad Gateway|Service Unavailable|Gateway Time-?out)|'
 signatures+='toomanyrequests'
