@@ -609,6 +609,9 @@ guide_block() {
   grep -q '^  expected=task-manager ' "$work/block.sh" || fail "block $number of 'Rückkehr' does not name the installation"
   sed -i -e "s/^  expected=task-manager /  expected=$expected /" -e "s/^  point=NAME /  point=$point /" \
     -e 's/^  person="Name der Person"/  person="Updateprüfung"/' "$work/block.sh"
+  # Never in a condition: there the shell ignores "set -e" also inside the block, which would then go on after a failed
+  # command. The status of the block is left in block_status; guide_block itself always succeeds.
+  set +e
   (
     cd "$return_dir"
     # shellcheck disable=SC2329
@@ -630,7 +633,10 @@ guide_block() {
     # shellcheck source=/dev/null
     . "$work/block.sh"
   ) < /dev/null > "$log" 2>&1
+  block_status=$?
+  set -e
 }
+block_status=0
 state_of_installation() {
   { project_containers; docker volume ls -q --filter "label=com.docker.compose.project=$check_project" | sort; } \
     > "$work/installation-$1" || fail "the containers and volumes of this run could not be listed"
@@ -641,7 +647,8 @@ state_of_installation() {
 state_of_installation vorher
 blocks=$(python3 -I tools/update/guide_blocks.py docs/INSTALL.md Rückkehr | wc -l)
 for number in $(seq 1 "$blocks"); do
-  if guide_block "$number" another-installation "$results/return-wrong-$number.log"; then
+  guide_block "$number" another-installation "$results/return-wrong-$number.log"
+  if [ "$block_status" = 0 ]; then
     cat "$results/return-wrong-$number.log"; fail "block $number of 'Rückkehr' ran under a wrong name"
   fi
   grep -q "abgebrochen: Projekt $check_project statt another-installation, nichts geändert" "$results/return-wrong-$number.log" \
@@ -653,17 +660,20 @@ diff "$work/installation-vorher" "$work/installation-nachher" > /dev/null \
 [ -z "$(ls -A "$return_dir")" ] || fail "a block under a wrong name made an attempt directory"
 echo "F2: all $blocks blocks of 'Rückkehr' stop under a wrong name before they change anything; containers and volumes unchanged"
 
-guide_block 1 "$check_project" "$results/return-check.log" || { cat "$results/return-check.log"; fail "the check of the way back failed"; }
+guide_block 1 "$check_project" "$results/return-check.log"
+[ "$block_status" = 0 ] || { cat "$results/return-check.log"; fail "the check of the way back failed"; }
 grep -q "Kontrolle bestanden: $check_project" "$results/return-check.log" || fail "the check of the way back did not pass"
 state_of_installation kontrolle
 diff "$work/installation-vorher" "$work/installation-kontrolle" > /dev/null || fail "the check of the way back changed the installation"
-guide_block 2 "$check_project" "$results/return-stop.log" || { cat "$results/return-stop.log"; fail "the stop of the way back failed"; }
+guide_block 2 "$check_project" "$results/return-stop.log"
+[ "$block_status" = 0 ] || { cat "$results/return-stop.log"; fail "the stop of the way back failed"; }
 echo "Rückkehr steps 1 and 2: checked without a change, stopped"
 
 # Step 3: the operator puts back deploy/ and .env of the previous version, then the block checks the images.
 use_package "$work/package-previous"
 cp "$work/env.previous" "$work/env"
-guide_block 3 "$check_project" "$results/return-images.log" || { cat "$results/return-images.log"; fail "the images of the previous version were refused"; }
+guide_block 3 "$check_project" "$results/return-images.log"
+[ "$block_status" = 0 ] || { cat "$results/return-images.log"; fail "the images of the previous version were refused"; }
 # Only to show the refusal: the previous image against the database the next version left behind.
 dc up -d --wait db > /dev/null
 set +e
@@ -677,21 +687,25 @@ grep -q "newer than this image" "$results/start-previous.log" \
 echo "Rückkehr step 3: the package of the previous version; its image refuses the newer database, there is no way back through an older image"
 dc stop > /dev/null
 
-guide_block 4 "$check_project" "$results/restore.log" || { tail -30 "$results/restore.log"; fail "the restore of $point failed"; }
+guide_block 4 "$check_project" "$results/restore.log"
+[ "$block_status" = 0 ] || { tail -30 "$results/restore.log"; fail "the restore of $point failed"; }
 grep -q "point $point restored and proven" "$results/restore.log" || fail "the restore did not take $point"
 echo "Rückkehr step 4: point $point listed, restored and proven"
 
-guide_block 5 "$check_project" "$results/return-down.log" || { cat "$results/return-down.log"; fail "the containers were not removed"; }
+guide_block 5 "$check_project" "$results/return-down.log"
+[ "$block_status" = 0 ] || { cat "$results/return-down.log"; fail "the containers were not removed"; }
 # F1: two complete attempts, then a third whose first archive fails. The delete block takes only the newest attempt and
 # refuses it; the complete older ones never release a delete. A fourth complete attempt releases it.
 for attempt in 1 2; do
   [ "$attempt" = 1 ] || sleep 1
-  guide_block 6 "$check_project" "$results/archive-$attempt.log" || { cat "$results/archive-$attempt.log"; fail "archive attempt $attempt failed"; }
+  guide_block 6 "$check_project" "$results/archive-$attempt.log"
+  [ "$block_status" = 0 ] || { cat "$results/archive-$attempt.log"; fail "archive attempt $attempt failed"; }
   grep -q "beide Archive vollständig in gescheitert-" "$results/archive-$attempt.log" || fail "archive attempt $attempt reported no success"
 done
 sleep 1
 inject_archive_failure=1
-if guide_block 6 "$check_project" "$results/archive-failed.log"; then
+guide_block 6 "$check_project" "$results/archive-failed.log"
+if [ "$block_status" = 0 ]; then
   cat "$results/archive-failed.log"; fail "the archive block of the guide ended with success after a failed first archive"
 fi
 inject_archive_failure=
@@ -700,7 +714,8 @@ grep -q "beide Archive vollständig" "$results/archive-failed.log" && fail "the 
 newest=$(find "$return_dir" -mindepth 1 -maxdepth 1 -name 'gescheitert-*' -printf '%f\n' | sort | tail -n 1)
 [ ! -e "$return_dir/$newest/satz" ] && [ ! -e "$return_dir/$newest/files-data.tar.gz" ] \
   || fail "the failed attempt $newest went on after its first archive"
-if guide_block 7 "$check_project" "$results/delete-no-archive.log"; then
+guide_block 7 "$check_project" "$results/delete-no-archive.log"
+if [ "$block_status" = 0 ]; then
   fail "the delete block of the guide deleted after a failed newest attempt beside two complete ones"
 fi
 grep -q "der neueste Sicherungsversuch $newest ist nicht vollständig" "$results/delete-no-archive.log" \
@@ -710,27 +725,32 @@ for volume in db-data files-data; do
 done
 echo "F1: two complete attempts and a failed newest one: the delete block refuses, both volumes stay"
 sleep 1
-guide_block 6 "$check_project" "$results/archive.log" || { cat "$results/archive.log"; fail "the archive block of the guide failed"; }
+guide_block 6 "$check_project" "$results/archive.log"
+[ "$block_status" = 0 ] || { cat "$results/archive.log"; fail "the archive block of the guide failed"; }
 complete=$(sed -n 's/.*beide Archive vollständig in \(gescheitert-[0-9TZ]*\)$/\1/p' "$results/archive.log")
 [ -n "$complete" ] || { cat "$results/archive.log"; fail "the archive block reported no success"; }
 # The listing goes to a file first: grep -q ends early, and with pipefail the cut off tar would count as a failure.
 tar -tzf "$return_dir/$complete/db-data.tar.gz" > "$work/archive-list.txt" || fail "the archive of db-data cannot be read"
 grep -q "PG_VERSION" "$work/archive-list.txt" || fail "the archive of db-data holds no database"
-guide_block 7 "$check_project" "$results/delete.log" || { cat "$results/delete.log"; fail "the delete block of the guide failed"; }
+guide_block 7 "$check_project" "$results/delete.log"
+[ "$block_status" = 0 ] || { cat "$results/delete.log"; fail "the delete block of the guide failed"; }
 for volume in db-data files-data; do
   if docker volume inspect "${check_project}_$volume" > /dev/null 2>&1; then fail "${check_project}_$volume is still there"; fi
 done
 echo "Rückkehr step 5: archived per attempt in $complete, then the volumes deleted"
 
-guide_block 8 "$check_project" "$results/restore-place.log" || { cat "$results/restore-place.log"; fail "restore-place failed"; }
-if ! guide_block 9 "$check_project" "$results/after-restore.log"; then
+guide_block 8 "$check_project" "$results/restore-place.log"
+[ "$block_status" = 0 ] || { cat "$results/restore-place.log"; fail "restore-place failed"; }
+guide_block 9 "$check_project" "$results/after-restore.log"
+if [ "$block_status" != 0 ]; then
   cat "$results/after-restore.log"
   grep -q "missing or damaged" "$results/after-restore.log" && fail "after-restore found missing or damaged contents; do not start"
   fail "after-restore did not release the restore"
 fi
 grep -q "rights for the whole company\|company rights\|Unternehmen" "$results/after-restore.log" \
   || echo "note: after-restore printed no list of accounts with company rights"
-guide_block 10 "$check_project" "$results/return-start.log" || { cat "$results/return-start.log"; fail "the containers did not start"; }
+guide_block 10 "$check_project" "$results/return-start.log"
+[ "$block_status" = 0 ] || { cat "$results/return-start.log"; fail "the containers did not start"; }
 # The start may have taken new host ports (up_ports writes them into the env files of this run).
 https_port=$(sed -n 's/^TASK_MANAGER_HTTPS_BIND=127.0.0.1://p' "$work/env")
 http_port=$(sed -n 's/^TASK_MANAGER_HTTP_BIND=127.0.0.1://p' "$work/env")
