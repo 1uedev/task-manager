@@ -53,6 +53,7 @@ import tools.jackson.databind.json.JsonMapper;
  * call leaves the machine.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@org.springframework.context.annotation.Import(HeldStatements.class)
 class AssistDocumentsApiTest {
     private static final String DATABASE = freshDatabase();
     private static final String STRONG = "Correct-Horse-Battery-9";
@@ -569,12 +570,15 @@ class AssistDocumentsApiTest {
         Response read = writer.get("/api/v1/ai/runs/" + run);
         assertFalse(read.json().get("content").isNull(), "reading and copying stay possible");
 
-        // Any later save makes the suggestion invalid, also one outside its sources (F2).
+        // Any later save makes the suggestion invalid, also one outside its sources (F2); the take over answers 412.
         UUID second = runId(review(setup.editor(), created, 1));
         finished(setup.editor(), second);
         Response priority = setup.editor().send("PATCH", path(created), Map.of("priority", "high"), created.etag());
         assertEquals(200, priority.status(), priority.body());
-        refused(takeover(setup.editor(), created, second, "title"), 409, "ai.source_changed");
+        // TASK-148, F3: a changed version is told before the general invalidation, so the interface reads the requirement again.
+        refused(takeover(setup.editor(), created, second, "title"), 412, "requirement.version_conflict");
+        assertEquals("ai.source_changed", setup.editor().get("/api/v1/ai/runs/" + second).json().get("invalid").asString(),
+            "the general reading keeps its reason");
 
         // A review of an older revision is read only.
         Browser approver = member(setup, "requirement.read", "requirement.approve", "READ:*");
@@ -1185,5 +1189,484 @@ class AssistDocumentsApiTest {
             assertEquals(403, response.status(), response.body());
             assertEquals("auth.forbidden", response.code());
         }
+    }
+
+    // ---------------------------------------------------------------- TASK-148: shared catalog and concurrent reads
+
+    private static JsonNode catalog() {
+        try {
+            return JSON.readTree(java.nio.file.Files.readString(java.nio.file.Path.of("..", "contracts", "cases", "assist-routes.json")));
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The status and code of an answer next to what the catalog expects; null when they agree. */
+    private static String disagreement(String name, JsonNode expected, Response answer) {
+        int status = expected.get("status").asInt();
+        String code = expected.get("code").isNull() ? null : expected.get("code").asString();
+        String actual = answer.status() >= 400 ? answer.code() : null;
+        if (answer.status() == status && java.util.Objects.equals(code, actual)) {
+            JsonNode violations = expected.get("violations");
+            if (violations != null) {
+                List<String> wanted = new ArrayList<>();
+                violations.forEach(v -> wanted.add(v.asString()));
+                if (!wanted.equals(answer.violations())) {
+                    return name + ": violations " + answer.violations() + " instead of " + wanted;
+                }
+            }
+            return null;
+        }
+        return name + ": " + answer.status() + " " + actual + " instead of " + status + " " + code + " (" + answer.body() + ")";
+    }
+
+    private static Response current(Browser who, Response requirement) {
+        Response read = who.get(path(requirement));
+        assertEquals(200, read.status(), read.body());
+        return read;
+    }
+
+    private static Response saveTitle(Browser who, Response requirement, String title) {
+        Response saved = who.send("PATCH", path(requirement), Map.of("title", title), current(who, requirement).etag());
+        assertEquals(200, saved.status(), saved.body());
+        return saved;
+    }
+
+    private Response approveAndOpenRevision2(Setup setup, Response requirement) {
+        Browser approver = member(setup, "requirement.read", "requirement.approve", "READ:*");
+        Response submitted = setup.editor().send("POST", path(requirement) + "/submit", null, current(setup.editor(), requirement).etag());
+        assertEquals(200, submitted.status(), submitted.body());
+        Response approved = approver.send("POST", path(requirement) + "/approve", Map.of("revision", 1), submitted.etag());
+        assertEquals(200, approved.status(), approved.body());
+        Response next = saveTitle(setup.editor(), requirement, "Kunden erhalten schnell eine Antwort");
+        assertEquals(2, next.json().get("revision").asInt());
+        return next;
+    }
+
+    private void expire(UUID run) {
+        jdbc.update("update ai_suggestion set expires_at = now() - interval '1 minute' where run_id = ?", run);
+    }
+
+    /**
+     * TASK-148, F3 and F6: every case of the take over route of the requirement in contracts/cases/assist-routes.json, each from a
+     * fresh requirement and a person P whose rights stand in groups of their own, so each can be withdrawn alone. Revision and version
+     * are told before the general invalidation, rights, status and field rule after it.
+     */
+    @Test
+    void theTakeOverOfTheRequirementAnswersEveryCaseOfTheSharedCatalog() throws InterruptedException {
+        List<String> failures = new ArrayList<>();
+        for (JsonNode expected : catalog().get("takeover").get("requirement")) {
+            String name = expected.get("case").asString();
+            reset();
+            try {
+                String disagreement = disagreement(name, expected, requirementTakeover(name));
+                if (disagreement != null) {
+                    failures.add(disagreement);
+                }
+            } finally {
+                MODEL.gate.countDown();
+            }
+        }
+        assertEquals(List.of(), failures);
+    }
+
+    private Response requirementTakeover(String name) throws InterruptedException {
+        Setup setup = setup();
+        Response created = requirement(setup.editor(), setup);
+        Browser p = member(setup);
+        UUID read = grant(p.id, setup.project(), "requirement.read", "READ:description", "READ:criteria", "READ:priority", "READ:owner");
+        UUID titleRead = grant(p.id, setup.project(), "READ:title");
+        UUID edit = grant(p.id, setup.project(), "requirement.edit");
+        UUID write = grant(p.id, setup.project(), "WRITE:title");
+        UUID ai = grant(p.id, setup.project(), "ai.use");
+        Response shown = created;
+        int revision = 1;
+        switch (name) {
+            case "started_on_older_revision", "started_on_older_revision_and_saved" -> shown = approveAndOpenRevision2(setup, created);
+            case "started_on_discarded" -> {
+                Response discarded = setup.editor().send("POST", path(created) + "/discard", null, created.etag());
+                assertEquals(200, discarded.status(), discarded.body());
+                shown = discarded;
+            }
+            case "running" -> MODEL.gate = new CountDownLatch(1);
+            case "failed" -> MODEL.answer = "kein JSON";
+            default -> {
+            }
+        }
+        boolean current = revision == shown.json().get("revision").asInt();
+        UUID run = runId(reviewWith(p, shown, revision, current ? shown.json().get("version").asLong() : null));
+        if (!"running".equals(name)) {
+            finished(p, run);
+        }
+        switch (name) {
+            case "read_lost", "read_lost_and_unknown_field" -> leave(p.id, read);
+            case "title_saved", "started_on_older_revision_and_saved" -> saveTitle(setup.editor(), created, "Kunden erhalten bald eine Antwort");
+            case "priority_saved" -> {
+                Response saved = setup.editor().send("PATCH", path(created), Map.of("priority", "high"), current(setup.editor(), created).etag());
+                assertEquals(200, saved.status(), saved.body());
+            }
+            case "submitted" -> assertEquals(200, setup.editor().send("POST", path(created) + "/submit", null,
+                current(setup.editor(), created).etag()).status());
+            case "new_revision" -> approveAndOpenRevision2(setup, created);
+            case "discarded" -> assertEquals(200, setup.editor().send("POST", path(created) + "/discard", null,
+                current(setup.editor(), created).etag()).status());
+            case "title_read_rule_lost" -> leave(p.id, titleRead);
+            case "ai_use_lost" -> leave(p.id, ai);
+            case "expired" -> expire(run);
+            case "expired_and_saved" -> {
+                expire(run);
+                saveTitle(setup.editor(), created, "Kunden erhalten bald eine Antwort");
+            }
+            case "ai_use_lost_and_saved" -> {
+                leave(p.id, ai);
+                saveTitle(setup.editor(), created, "Kunden erhalten bald eine Antwort");
+            }
+            case "title_read_rule_lost_and_saved" -> {
+                leave(p.id, titleRead);
+                saveTitle(setup.editor(), created, "Kunden erhalten bald eine Antwort");
+            }
+            case "edit_lost" -> leave(p.id, edit);
+            case "write_rule_lost" -> leave(p.id, write);
+            case "edit_lost_and_title_read_rule_lost" -> {
+                leave(p.id, edit);
+                leave(p.id, titleRead);
+            }
+            case "edit_lost_and_saved" -> {
+                leave(p.id, edit);
+                saveTitle(setup.editor(), created, "Kunden erhalten bald eine Antwort");
+            }
+            case "unchanged", "unknown_field", "run_of_another_person", "run_of_another_requirement", "running", "failed",
+                "started_on_older_revision", "started_on_discarded" -> {
+            }
+            default -> throw new AssertionError("the server side does not know the case " + name);
+        }
+        Browser who = "run_of_another_person".equals(name) ? setup.editor() : p;
+        Response target = "run_of_another_requirement".equals(name) ? requirement(setup.editor(), setup) : created;
+        return takeover(who, target, run, name.endsWith("unknown_field") ? "owner" : "title");
+    }
+
+    /**
+     * TASK-148, F3 and F6: every case of the result route of the wiki revision in contracts/cases/assist-routes.json. The right to
+     * edit and the state of the page are read after the execution and told before the general invalidation.
+     */
+    @Test
+    void theResultRouteOfTheWikiAnswersEveryCaseOfTheSharedCatalog() throws InterruptedException {
+        List<String> failures = new ArrayList<>();
+        for (JsonNode expected : catalog().get("takeover").get("wiki")) {
+            String name = expected.get("case").asString();
+            reset();
+            try {
+                String disagreement = disagreement(name, expected, wikiResult(name));
+                if (disagreement != null) {
+                    failures.add(disagreement);
+                }
+            } finally {
+                MODEL.gate.countDown();
+            }
+        }
+        assertEquals(List.of(), failures);
+    }
+
+    private Response saveDraft(Browser who, Page page, Map<String, Object> document) {
+        String base = "/api/v1/wiki/pages/" + page.id();
+        Response read = who.get(base);
+        assertEquals(200, read.status(), read.body());
+        Response saved = who.send("PUT", base + "/draft", Map.of("title", "Ablauf", "content", document),
+            "\"" + read.json().get("draft").get("revision").asInt() + "\"");
+        assertEquals(200, saved.status(), saved.body());
+        return saved;
+    }
+
+    private Response wikiResult(String name) throws InterruptedException {
+        Setup setup = setup();
+        Page page = page(setup);
+        String base = "/api/v1/wiki/pages/" + page.id();
+        Browser p = member(setup);
+        UUID read = grant(p.id, setup.project(), "wiki.read");
+        UUID edit = grant(p.id, setup.project(), "wiki.edit");
+        UUID publish = grant(p.id, setup.project(), "wiki.publish");
+        UUID ai = grant(p.id, setup.project(), "ai.use");
+        if (name.startsWith("edit_lost") && !name.endsWith("unpublished")) {
+            // A reader without wiki.edit sees only a published page.
+            assertEquals(200, setup.editor().send("POST", base + "/publish", Map.of("revision", 2), "\"2\"").status());
+        }
+        MODEL.answer = answer("## Einleitung\n\nEine kurze Einleitung.\n");
+        if ("running".equals(name)) {
+            MODEL.gate = new CountDownLatch(1);
+        } else if ("failed".equals(name)) {
+            MODEL.answer = "kein JSON";
+        }
+        UUID run = runId(revise(p, page, 2, 1, "shorter", null));
+        if (!"running".equals(name)) {
+            finished(p, run);
+        }
+        Map<String, Object> sectionSaved = document("Eine andere Einleitung.", page.target(), page.image(), "Schluss");
+        switch (name) {
+            case "other_section_saved" -> saveDraft(setup.editor(), page,
+                document("Dieser Text ist eine sehr lange und ausführliche Einleitung.", page.target(), page.image(), "Schluss neu"));
+            case "published" -> assertEquals(200, setup.editor().send("POST", base + "/publish", Map.of("revision", 2), "\"2\"").status());
+            case "section_saved" -> saveDraft(setup.editor(), page, sectionSaved);
+            case "heading_inserted_before" -> saveDraft(setup.editor(), page, node("doc", heading("Vorwort"), paragraph(text("Neu.", null)),
+                heading("Einleitung"), paragraph(text("Dieser Text ist eine sehr lange und ausführliche Einleitung.", null)), heading("Ende"),
+                paragraph(text("Schluss", null))));
+            case "all_wiki_rights_lost" -> {
+                leave(p.id, read);
+                leave(p.id, edit);
+                leave(p.id, publish);
+            }
+            case "read_lost_edit_kept" -> leave(p.id, read);
+            case "edit_lost" -> leave(p.id, edit);
+            case "edit_lost_unpublished" -> {
+                // wiki.publish alone still opens the drafts.
+                leave(p.id, edit);
+                leave(p.id, publish);
+            }
+            case "archived" -> archive(setup, page);
+            case "archived_without_publish" -> {
+                leave(p.id, publish);
+                archive(setup, page);
+            }
+            case "ai_use_lost" -> leave(p.id, ai);
+            case "expired" -> expire(run);
+            case "edit_lost_and_section_saved" -> {
+                leave(p.id, edit);
+                saveDraft(setup.editor(), page, sectionSaved);
+            }
+            case "archived_and_section_saved" -> {
+                saveDraft(setup.editor(), page, sectionSaved);
+                archive(setup, page);
+            }
+            case "ai_use_lost_and_section_saved" -> {
+                leave(p.id, ai);
+                saveDraft(setup.editor(), page, sectionSaved);
+            }
+            case "unchanged", "unknown_language", "other_language", "run_of_another_person", "running", "failed" -> {
+            }
+            default -> throw new AssertionError("the server side does not know the case " + name);
+        }
+        Browser who = "run_of_another_person".equals(name) ? setup.editor() : p;
+        String language = switch (name) {
+            case "unknown_language" -> "?language=fr";
+            case "other_language" -> "?language=en";
+            default -> "";
+        };
+        return who.get(base + "/ai/revision/" + run + language);
+    }
+
+    private void archive(Setup setup, Page page) {
+        String base = "/api/v1/wiki/pages/" + page.id();
+        Response archived = setup.editor().send("POST", base + "/archive", Map.of("version", setup.editor().get(base).json().get("version").asLong()), null);
+        assertEquals(200, archived.status(), archived.body());
+    }
+
+    /**
+     * TASK-148, F6: every case of the start routes in contracts/cases/assist-routes.json: the form of the request before the
+     * object, the language before the page, the version before the section, and the labels of the sources in the language of
+     * the review or of the language version.
+     */
+    @Test
+    void theStartRoutesAnswerEveryCaseOfTheSharedCatalog() throws InterruptedException {
+        List<String> failures = new ArrayList<>();
+        JsonNode requests = catalog().get("requests");
+        for (JsonNode expected : requests.get("requirement")) {
+            String name = expected.get("case").asString();
+            reset();
+            String disagreement = disagreement(name, expected, requirementStart(name, expected));
+            if (disagreement != null) {
+                failures.add(disagreement);
+            }
+        }
+        for (JsonNode expected : requests.get("wiki")) {
+            String name = expected.get("case").asString();
+            reset();
+            String disagreement = disagreement(name, expected, wikiStart(name, expected));
+            if (disagreement != null) {
+                failures.add(disagreement);
+            }
+        }
+        assertEquals(List.of(), failures);
+    }
+
+    private static List<String> labels(JsonNode expected) {
+        List<String> labels = new ArrayList<>();
+        expected.get("labels").forEach(label -> labels.add(label.asString()));
+        return labels;
+    }
+
+    private static List<String> sentLabels() {
+        List<String> labels = new ArrayList<>();
+        Model.sources(MODEL.seen.get(MODEL.seen.size() - 1)).values().forEach(source -> labels.add(source.get(0)
+            .replace("&quot;", "\"").replace("&amp;", "&")));
+        return labels;
+    }
+
+    private Response requirementStart(String name, JsonNode expected) throws InterruptedException {
+        Setup setup = setup();
+        Response created = requirement(setup.editor(), setup);
+        Browser outsider = person();
+        Map<String, Object> body = new HashMap<>();
+        body.put("revision", 1);
+        body.put("version", created.json().get("version").asLong());
+        body.put("language", "de");
+        Browser who = setup.editor();
+        switch (name) {
+            case "empty_body_hidden_requirement" -> {
+                return outsider.send("POST", path(created) + "/ai/review", null, null);
+            }
+            case "unknown_language_hidden_requirement" -> {
+                body.put("language", "fr");
+                who = outsider;
+            }
+            case "hidden_requirement" -> who = outsider;
+            case "unknown_revision" -> body.put("revision", 7);
+            case "current_without_version" -> body.put("version", null);
+            case "current_with_older_version" -> {
+                saveTitle(setup.editor(), created, "Kunden erhalten bald eine Antwort");
+            }
+            case "without_ai_use" -> who = member(setup, "requirement.read", "READ:*");
+            case "english" -> body.put("language", "en");
+            case "german" -> {
+            }
+            default -> throw new AssertionError("the server side does not know the case " + name);
+        }
+        Response started = who.send("POST", path(created) + "/ai/review", body, null);
+        if (started.status() == 202 && expected.has("labels")) {
+            finished(who, runId(started));
+            if (!labels(expected).equals(sentLabels())) {
+                return new Response(599, JSON.writeValueAsString(Map.of("code", "labels " + sentLabels())), null);
+            }
+        }
+        return started;
+    }
+
+    private Response wikiStart(String name, JsonNode expected) throws InterruptedException {
+        Setup setup = setup();
+        Page page = page(setup);
+        String base = "/api/v1/wiki/pages/" + page.id();
+        String unknown = "/api/v1/wiki/pages/" + UUID.randomUUID();
+        Map<String, Object> body = new HashMap<>();
+        body.put("revision", 2);
+        body.put("section", 1);
+        body.put("goal", "shorter");
+        Browser who = setup.editor();
+        String route = base + "/ai/revision";
+        MODEL.echo = true;
+        try {
+            switch (name) {
+                case "empty_body_unknown_page" -> {
+                    return who.send("POST", unknown + "/ai/revision", null, null);
+                }
+                case "empty_own_goal_unknown_language_unknown_page" -> {
+                    body.put("goal", "custom");
+                    body.put("text", " ");
+                    route = unknown + "/ai/revision?language=fr";
+                }
+                case "unknown_language_unknown_page" -> route = unknown + "/ai/revision?language=fr";
+                case "unknown_page" -> route = unknown + "/ai/revision";
+                case "reader_without_edit" -> {
+                    // A reader sees only a published page.
+                    assertEquals(200, setup.editor().send("POST", base + "/publish", Map.of("revision", 2), "\"2\"").status());
+                    who = member(setup, "wiki.read", "ai.use");
+                }
+                case "archived" -> archive(setup, page);
+                case "missing_language_version" -> route = base + "/ai/revision?language=en";
+                case "older_revision" -> body.put("revision", 1);
+                case "older_revision_and_unknown_section" -> {
+                    body.put("revision", 1);
+                    body.put("section", 9);
+                }
+                case "unknown_section" -> body.put("section", 9);
+                case "without_ai_use" -> who = member(setup, "wiki.read", "wiki.edit");
+                case "german_section" -> {
+                }
+                case "english_section", "english_whole_page" -> {
+                    Response english = setup.editor().send("POST", base + "/languages", Map.of("language", "en"), null);
+                    assertEquals(201, english.status(), english.body());
+                    Response saved = setup.editor().send("PUT", base + "/draft?language=en", Map.of("title", "Process", "content",
+                        node("doc", heading("Introduction"), paragraph(text("A long introduction.", null)))), english.etag());
+                    assertEquals(200, saved.status(), saved.body());
+                    route = base + "/ai/revision?language=en";
+                    body.put("revision", saved.json().get("draft").get("revision").asInt());
+                    body.put("section", "english_section".equals(name) ? 1 : null);
+                }
+                default -> throw new AssertionError("the server side does not know the case " + name);
+            }
+            Response started = who.send("POST", route, body, null);
+            if (started.status() == 202 && expected.has("labels")) {
+                finished(who, runId(started));
+                if (!labels(expected).equals(sentLabels())) {
+                    return new Response(599, JSON.writeValueAsString(Map.of("code", "labels " + sentLabels())), null);
+                }
+            }
+            return started;
+        } finally {
+            MODEL.echo = false;
+        }
+    }
+
+    /**
+     * TASK-148, F2: a save committed after the start read the requirement and before it could read the content of the revision.
+     * The start reads version, current revision and content in one statement: it is held right after that statement, the save
+     * commits, and the start goes on. It names the version it read and sends only the content of exactly that version; the
+     * suggestion is then invalid because the requirement changed. Before the fix the start held after reading the requirement
+     * alone and then read the saved title for the old version.
+     */
+    @Test
+    void aSaveBetweenTheReadingsOfAStartNeverPairsTheNamedVersionWithNewerContent() throws Exception {
+        Setup setup = setup();
+        Response created = requirement(setup.editor(), setup);
+        HeldStatements.arm(sql -> sql.contains("from requirement r") && sql.contains("r.id = ?") && !sql.contains("for update")
+            && !sql.contains("for share"));
+        java.util.concurrent.CompletableFuture<Response> start = java.util.concurrent.CompletableFuture.supplyAsync(() -> review(setup.editor(), created, 1));
+        try {
+            HeldStatements.awaitHeld();
+            Response saved = setup.editor().send("PATCH", path(created), Map.of("title", "Kunden erhalten sofort eine Antwort"), created.etag());
+            assertEquals(200, saved.status(), saved.body());
+        } finally {
+            HeldStatements.release();
+        }
+        Response started = start.get(20, TimeUnit.SECONDS);
+        if (started.status() == 412) {
+            assertEquals("requirement.version_conflict", started.code());
+            return;
+        }
+        UUID run = runId(started);
+        assertEquals(created.json().get("version").asLong(), started.json().get("version").asLong());
+        assertEquals("succeeded", finished(setup.editor(), run).get("state").asString());
+        String prompt = MODEL.lastPrompt();
+        assertTrue(prompt.contains("Kunden erhalten zeitnah eine Antwort"), "the title of the named version");
+        assertFalse(prompt.contains("sofort"), "nothing of the save after the named version");
+        assertEquals("ai.source_changed", setup.editor().get("/api/v1/ai/runs/" + run).json().get("invalid").asString());
+    }
+
+    /**
+     * TASK-148, F2: the same for the wiki revision. The number of the draft revision and its content come from one statement; a
+     * save of the draft committed right after it leaves the start at the revision it named with exactly its content.
+     */
+    @Test
+    void aSaveOfTheDraftBetweenTheReadingsOfAStartNeverPairsTheBaseRevisionWithNewerContent() throws Exception {
+        Setup setup = setup();
+        Page page = page(setup);
+        MODEL.echo = true;
+        HeldStatements.arm(sql -> sql.contains("from wiki_variant v"));
+        java.util.concurrent.CompletableFuture<Response> start = java.util.concurrent.CompletableFuture.supplyAsync(() -> revise(setup.editor(), page, 2, 1,
+            "shorter", null));
+        try {
+            HeldStatements.awaitHeld();
+            saveDraft(setup.editor(), page, document("Eine andere Einleitung.", page.target(), page.image(), "Schluss"));
+        } finally {
+            HeldStatements.release();
+        }
+        Response started = start.get(20, TimeUnit.SECONDS);
+        if (started.status() == 412) {
+            assertEquals("wiki.version_conflict", started.code());
+            return;
+        }
+        UUID run = runId(started);
+        assertEquals(2, started.json().get("revision").asInt());
+        finished(setup.editor(), run);
+        String prompt = MODEL.lastPrompt();
+        assertTrue(prompt.contains("sehr lange und ausführliche Einleitung"), "the content of revision 2");
+        assertFalse(prompt.contains("Eine andere Einleitung"), "nothing of revision 3");
     }
 }

@@ -31,8 +31,9 @@ public interface AiRuns {
     /**
      * A suggestion as {@link #suggestion} reads it: use case, object and {@code language} come from the record of the execution and
      * are there in every state, so a module can match its route against them before it looks at the state (TASK-147, F7);
-     * {@code code} is the code of a failed execution and {@code references} what the module kept with the start, there only
-     * together with {@code content}.
+     * {@code code} is the code of a failed execution and {@code references} what the module kept with the start, there for every
+     * succeeded execution whose suggestion is still stored, also when {@code invalid} names a reason (TASK-148, F3), so the module
+     * can classify a changed revision or version before the general reason; they hold numbers and digests only.
      */
     record Suggestion(AiUseCase useCase, String objectKind, UUID objectId, String language, String state, String code, JsonNode content,
             JsonNode references, String invalid) {
