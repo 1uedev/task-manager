@@ -28,8 +28,10 @@ step() { echo; echo "== $*"; }
 step "Build the image"
 # IMAGE_CHECK_SKIP_BUILD=1 checks an image that was built before under the name task-manager:demo.
 if [ "${IMAGE_CHECK_SKIP_BUILD:-0}" != 1 ]; then
-  docker compose build app
+  tools/ci/net-retry.sh docker compose build app
 fi
+# The pinned external images (database, tools) are fetched with repetition on a network failure before any start.
+tools/ci/pull-pinned.sh compose.yaml
 
 step "The image holds no password and refuses to start without settings"
 if docker image inspect task-manager:demo --format '{{json .Config.Env}}' | grep -qi password; then

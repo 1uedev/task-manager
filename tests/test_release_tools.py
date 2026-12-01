@@ -122,7 +122,118 @@ class CheckTagTest(unittest.TestCase):
     def test_a_tagged_workflow_that_reacts_to_pushed_tags_is_refused(self):
         result = self.check("v1.0.6", self.push_again, reference=self.push_again)
         self.assertEqual(1, result.returncode)
-        self.assertIn("reacts to pushed tags", result.stderr)
+        self.assertIn("reacts to workflow_dispatch, push; only workflow_dispatch is allowed", result.stderr)
+
+    def state(self, files, gitlinks=()):
+        """A commit on top of main with the given workflow files (None removes one) and gitlinks in their place."""
+        git(self.directory, "checkout", "-q", "--detach", self.on_main)
+        workflows = Path(self.directory) / ".github" / "workflows"
+        for name, content in files.items():
+            if content is None:
+                (workflows / name).unlink()
+            else:
+                (workflows / name).write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+        git(self.directory, "add", "-A")
+        for name in gitlinks:
+            git(self.directory, "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},.github/workflows/{name}")
+        git(self.directory, "commit", "-q", "--allow-empty", "-m", "workflow shape")
+        commit = git(self.directory, "rev-parse", "HEAD")
+        git(self.directory, "checkout", "-q", "-f", "main")
+        return commit
+
+    def test_every_spelling_of_another_event_and_every_doubt_refuses_the_tag(self):
+        # TASK-146, F3 of the review of TASK-140: GitHub takes the events of the top level "on" as a single value, a
+        # list or a block; only exactly workflow_dispatch in block form passes, everything else and every doubt refuses.
+        jobs = "jobs:\n  release:\n    runs-on: ubuntu-24.04\n"
+        refused = {}
+        for event in ("push", "create"):
+            refused.update({
+                f"single {event}": f"on: {event}\n",
+                f"quoted single {event}": f"on: '{event}'\n",
+                f"flow list {event}": f"on: [{event}]\n",
+                f"flow list with dispatch {event}": f"on: [workflow_dispatch, {event}]\n",
+                f"block list {event}": f"on:\n  - workflow_dispatch\n  - {event}\n",
+                f"block {event}": f"on:\n  {event}:\n    tags: ['v*']\n",
+                f"block with dispatch {event}": f"on:\n  workflow_dispatch:\n  {event}:\n",
+                f"quoted block {event}": f'"on":\n  workflow_dispatch:\n  "{event}":\n',
+                f"flow mapping {event}": f"on: {{workflow_dispatch: {{}}, {event}: {{}}}}\n",
+                f"event with flow value {event}": f"on:\n  workflow_dispatch: {{}}\n  {event}: {{tags: [v1]}}\n",
+                f"true key {event}": f"true:\n  {event}:\non:\n  workflow_dispatch:\n",
+                f"yes key {event}": f"on:\n  workflow_dispatch:\nYes:\n  {event}:\n",
+                f"capital On {event}": f"On:\n  {event}:\non:\n  workflow_dispatch:\n",
+                f"second on {event}": f"on:\n  workflow_dispatch:\n{jobs}on:\n  {event}:\n",
+                f"quoted second on {event}": f"on:\n  workflow_dispatch:\n'on':\n  {event}:\n",
+                f"anchor {event}": f"x: &events\n  {event}:\non: *events\n",
+                f"merge key {event}": f"x: &events\n  {event}:\non:\n  workflow_dispatch:\n  <<: *events\n",
+                f"shallow second event {event}": f"on:\n    workflow_dispatch:\n  {event}:\n",
+                f"tab {event}": f"on:\n\tworkflow_dispatch:\n\t{event}:\n",
+                f"complex key {event}": f"? on\n: {event}\n",
+                f"second document {event}": f"on:\n  workflow_dispatch:\n---\non: {event}\n",
+                f"value and block {event}": f"on: {event}\n  workflow_dispatch:\n",
+                f"flow over lines {event}": f"on: {{{event}: {{}},\n  workflow_dispatch: }}\n",
+            })
+        refused.update({
+            "no on": jobs,
+            "empty on": "on:\n" + jobs,
+            "lone carriage return": "on:\r  workflow_dispatch:\n",
+            "no text": b"on:\n  workflow_dispatch:\n\xff\n",
+        })
+        for case, content in refused.items():
+            with self.subTest(case=case):
+                commit = self.state({"release.yml": content + (jobs if isinstance(content, str) else "")
+                                     if isinstance(content, str) else content})
+                result = self.check("v1.1.0", commit, reference=commit)
+                self.assertEqual(1, result.returncode, result.stdout)
+                self.assertIn("do not pass the check", result.stderr)
+                self.assertEqual("", result.stdout)
+
+    def test_the_one_accepted_shape_with_comments_quotes_and_line_ends(self):
+        for case, content in {
+                "plain": "on:\n  workflow_dispatch:\n    inputs:\n      tag:\n        type: string\n",
+                "comments": "# manual only\non: # started by hand\n  # nothing else\n  workflow_dispatch: # by Holger\n",
+                "quoted": '"on":\n  "workflow_dispatch":\n',
+                "document start": "---\nname: Release\non:\n  workflow_dispatch:\n",
+                "windows line ends": "on:\r\n  workflow_dispatch:\r\n"}.items():
+            with self.subTest(case=case):
+                commit = self.state({"release.yml": content + "jobs:\n  release:\n    runs-on: ubuntu-24.04\n"})
+                result = self.check("v1.2.0", commit, reference=commit)
+                self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_another_workflow_that_may_publish_or_a_read_error_refuses_the_tag(self):
+        base = "name: x\non: push\njobs: {}\n"
+        for case, files, gitlinks, reason in (
+                ("packages write", {"other.yml": base + "permissions:\n  packages: write\n"}, (), "may write packages"),
+                ("contents write flow", {"other.yml": base + "permissions: {contents: write}\n"}, (), "may write packages"),
+                ("quoted write", {"other.yml": base + "permissions:\n  'packages': 'write'\n"}, (), "may write"),
+                ("write all", {"other.yml": base + "permissions: write-all\n"}, (), "may write"),
+                ("job level write", {"other.yml": base + "permissions: {}\njobs:\n  a:\n    permissions:\n"
+                                     "      contents: write\n"}, (), "may write"),
+                ("default permissions", {"other.yml": base}, (), "leaves its permissions"),
+                ("no release workflow", {"release.yml": None}, (), "has no release workflow"),
+                ("unreadable release workflow", {"release.yml": None}, ("release.yml",), "has no release workflow"),
+                ("unreadable other workflow", {}, ("other.yml",), "do not pass the check")):
+            with self.subTest(case=case):
+                commit = self.state(files, gitlinks)
+                result = self.check("v1.3.0", commit, reference=commit)
+                self.assertEqual(1, result.returncode, result.stdout)
+                self.assertIn(reason, result.stderr)
+                self.assertEqual("", result.stdout)
+        commit = self.state({"other.yml": base + "permissions:\n  contents: read\n  packages: read\n"})
+        self.assertEqual(0, self.check("v1.3.1", commit, reference=commit).returncode)
+
+    def test_this_repository_passes_its_own_check(self):
+        # The workflows of the current state and of the earliest releasable state pass the structural check of
+        # check-tag.sh (read only, no tag is set); otherwise no tag on them could ever be released.
+        script = CHECK_TAG.read_text(encoding="utf-8")
+        check = script[script.index("<<'PY'") + len("<<'PY'"):script.index("\nPY\n")].split("\n", 1)[1]
+        first = (ROOT / "tools" / "release" / "first-releasable").read_text(encoding="utf-8").strip()
+        for commit in ("HEAD", first):
+            with self.subTest(commit=commit):
+                if subprocess.run(["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=ROOT).returncode != 0:
+                    self.skipTest("the earliest releasable state is not in this clone")
+                result = subprocess.run([sys.executable, "-I", "-", commit], input=check, cwd=ROOT, capture_output=True,
+                                        text=True)
+                self.assertEqual(0, result.returncode, result.stderr)
 
     def test_a_reference_without_the_earliest_releasable_state_is_refused(self):
         result = self.check("v1.0.7", self.first, reference=self.first)
@@ -220,6 +331,7 @@ class RemoteTagTest(unittest.TestCase):
         self.assertEqual("", self.remote("v9.9.9").stdout.strip())
 
     def test_the_release_is_a_draft_until_the_tag_was_compared_again(self):
+        # The order as text; ReleaseFlowTest runs the steps themselves.
         step = self.WORKFLOW[self.WORKFLOW.index("      - name: Create the release\n"):]
         order = [step.index(text) for text in (
             "same || {", 'gh release create "$TAG"', "if ! same; then", "gh release delete", "--draft=false",
@@ -227,6 +339,221 @@ class RemoteTagTest(unittest.TestCase):
         self.assertEqual(sorted(order), order)
         self.assertIn("--verify-tag --draft", step)
         self.assertIn("CHECKED: ${{ steps.tag.outputs.commit }}", step)
+
+
+def workflow_step(workflow, name):
+    """The shell of one step of a workflow, as GitHub runs it (the literal block without its indentation)."""
+    start = workflow.index(f"      - name: {name}\n")
+    run = workflow.index("        run: |\n", start) + len("        run: |\n")
+    lines = []
+    for line in workflow[run:].split("\n"):
+        if line.strip() and not line.startswith(" " * 10):
+            break
+        lines.append(line[10:])
+    script = "\n".join(lines)
+    assert "${{" not in script, f"the step {name} uses an expression in its shell"
+    return script
+
+
+RELEASE_DOCKER = r'''#!/usr/bin/env bash
+echo "docker $*" >> "$LOG"
+[ "docker $*" != "$MOVE_AT" ] || { git -C "$WORK" tag -f "$TAG" "$OTHER" > /dev/null && git -C "$WORK" push -q -f origin "refs/tags/$TAG"; }
+case "$1" in
+  login) cat > /dev/null ;;
+  push) [ "$2" != "$FAIL_PUSH" ] || exit 1 ;;
+  image) echo "${@: -1}" | sed -E 's/:[^:]*$//; s/$/@sha256:'"$(printf 'f%.0s' $(seq 64))"'/' ;;
+esac
+'''
+
+RELEASE_GH = r'''#!/usr/bin/env bash
+echo "gh $*" >> "$LOG"
+[ "gh $*" != "$MOVE_AT" ] || { git -C "$WORK" tag -f "$TAG" "$OTHER" > /dev/null && git -C "$WORK" push -q -f origin "refs/tags/$TAG"; }
+case "$1 $2" in
+  "release create") echo draft > "$STATE" ;;
+  "release delete") rm -f "$STATE" ;;
+  "release edit") echo published > "$STATE" ;;
+  "api repos/1uedev/task-manager/releases/tags/"*) echo "$IMMUTABLE" ;;
+  "api repos/1uedev/task-manager/releases?per_page=100")
+    [ ! -e "$STATE" ] || echo "draft=$([ "$(cat "$STATE")" = draft ] && echo true || echo false) immutable=$IMMUTABLE" ;;
+esac
+'''
+
+
+class PrePushBlockTest(unittest.TestCase):
+    """The block of docs/INSTALL.md that checks a tag before it is pushed (TASK-146, finding F3 of the review of TASK-140):
+    run as written against a remote whose main carries this check, with the version and the commit filled in."""
+
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / "tools" / "update"))
+        import guide_blocks
+        found = dict(guide_blocks.blocks((ROOT / "docs" / "INSTALL.md").read_text(encoding="utf-8"),
+                                         "Veröffentlichen einer Version"))
+        self.block = found["Tag prüfen, setzen und Lauf starten:"]
+        self.directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.directory)
+        self.origin = self.directory / "origin.git"
+        git(self.directory, "init", "-q", "--bare", "-b", "main", str(self.origin))
+        self.clone = self.directory / "clone"
+        git(self.directory, "clone", "-q", str(self.origin), str(self.clone))
+        workflows = self.clone / ".github" / "workflows"
+        workflows.mkdir(parents=True)
+        (workflows / "release.yml").write_text("on:\n  workflow_dispatch:\n", encoding="utf-8")
+        (self.clone / "tools" / "release").mkdir(parents=True)
+        shutil.copy(CHECK_TAG, self.clone / "tools" / "release" / "check-tag.sh")
+        git(self.clone, "checkout", "-q", "-b", "main")
+        git(self.clone, "add", "-A")
+        git(self.clone, "commit", "-q", "-m", "first releasable state")
+        self.first = git(self.clone, "rev-parse", "HEAD")
+        (self.clone / "tools" / "release" / "first-releasable").write_text(self.first + "\n", encoding="utf-8")
+        git(self.clone, "add", "-A")
+        git(self.clone, "commit", "-q", "-m", "name it")
+        self.on_main = git(self.clone, "rev-parse", "HEAD")
+        git(self.clone, "push", "-q", "origin", "main")
+        # A commit only on a side branch and one of main whose release workflow reacts to pushed tags.
+        git(self.clone, "checkout", "-q", "-b", "side")
+        git(self.clone, "commit", "-q", "--allow-empty", "-m", "side")
+        self.off_main = git(self.clone, "rev-parse", "HEAD")
+        git(self.clone, "checkout", "-q", "main")
+        (workflows / "release.yml").write_text("on: [workflow_dispatch, push]\n", encoding="utf-8")
+        git(self.clone, "commit", "-q", "-am", "push trigger")
+        self.push_trigger = git(self.clone, "rev-parse", "HEAD")
+        git(self.clone, "push", "-q", "origin", "main")
+
+    def run_block(self, tag, commit):
+        code = self.block.replace("tag=vX.Y.Z\n", f"tag={tag}\n").replace("commit=COMMIT\n", f"commit={commit}\n")
+        self.assertNotEqual(code, self.block)
+        environment = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.org", GIT_COMMITTER_NAME="t",
+                           GIT_COMMITTER_EMAIL="t@example.org", GIT_CONFIG_GLOBAL=os.devnull)
+        return subprocess.run(["sh", "-c", code], cwd=self.clone, env=environment, capture_output=True, text=True)
+
+    def remote_tags(self):
+        return git(self.clone, "ls-remote", "--tags", "origin")
+
+    def test_a_tag_that_passes_is_pushed(self):
+        result = self.run_block("v1.2.3", self.on_main)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn(f"1.2.3 {self.on_main}", result.stdout)
+        self.assertIn(f"{self.on_main}\trefs/tags/v1.2.3", self.remote_tags())
+
+    def test_a_refused_tag_is_deleted_and_never_pushed(self):
+        for tag, commit, reason in (("v1.2.4", self.off_main, "not on main"),
+                                    ("v1.2.5", self.push_trigger, "not a block of events"),
+                                    ("v1.2", self.on_main, "not a version")):
+            with self.subTest(reason=reason):
+                result = self.run_block(tag, commit)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(reason, result.stderr)
+                self.assertIn(f"abgebrochen: {tag} wird nicht gepusht", result.stderr)
+                self.assertEqual("", self.remote_tags())
+                self.assertEqual("", git(self.clone, "tag", "--list", tag))
+
+
+class ReleaseFlowTest(unittest.TestCase):
+    """The steps of the job "release" from the push of the images on, run as GitHub runs them with stand ins for docker
+    and gh and a real remote repository (TASK-146, finding F4 of the review of TASK-140)."""
+
+    WORKFLOW = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    STEPS = ("Functions of the tag comparison and the record of pushed images", "Publish both images", "Create the release")
+
+    def setUp(self):
+        self.directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.directory)
+        self.work = self.directory / "work"
+        self.work.mkdir()
+        git(self.work, "init", "-q", "-b", "main")
+        git(self.work, "commit", "-q", "--allow-empty", "-m", "built")
+        self.built = git(self.work, "rev-parse", "HEAD")
+        git(self.work, "commit", "-q", "--allow-empty", "-m", "other")
+        self.other = git(self.work, "rev-parse", "HEAD")
+        git(self.work, "tag", "v1.0.0", self.built)
+        git(self.directory, "clone", "-q", "--bare", str(self.work), "remote.git")
+        git(self.work, "remote", "add", "origin", str(self.directory / "remote.git"))
+        (self.work / "release").mkdir()
+        self.bin = self.directory / "bin"
+        self.bin.mkdir()
+        for name, text in (("docker", RELEASE_DOCKER), ("gh", RELEASE_GH), ("sleep", "#!/bin/sh\nexit 0\n")):
+            (self.bin / name).write_text(text)
+            (self.bin / name).chmod(0o755)
+        self.temp = self.directory / "runner"
+        self.temp.mkdir()
+
+    def release(self, move_at="", fail_push="", immutable="true"):
+        environment = dict(
+            os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", LOG=str(self.directory / "log"),
+            STATE=str(self.directory / "release-state"), WORK=str(self.work), OTHER=self.other, MOVE_AT=move_at,
+            FAIL_PUSH=fail_push, IMMUTABLE=immutable, RUNNER_TEMP=str(self.temp), GITHUB_REPOSITORY="1uedev/task-manager",
+            GITHUB_ACTOR="holger", GITHUB_OUTPUT=str(self.directory / "output"), APP_IMAGE="ghcr.io/1uedev/task-manager",
+            BACKUP_IMAGE="ghcr.io/1uedev/task-manager-backup", VERSION="1.0.0", TAG="v1.0.0", CHECKED=self.built,
+            REGISTRY_TOKEN="synthetic", GH_TOKEN="synthetic", GIT_CONFIG_GLOBAL=os.devnull)
+        failed = None
+        output = ""
+        for name in self.STEPS:
+            result = subprocess.run(["bash", "-e", "-c", workflow_step(self.WORKFLOW, name)], cwd=self.work,
+                                    env=environment, capture_output=True, text=True)
+            output += result.stdout + result.stderr
+            if result.returncode != 0:
+                failed = name
+                break
+        if failed:
+            way_back = subprocess.run(["bash", "-e", "-c", workflow_step(self.WORKFLOW, "Way back after a failure")],
+                                      cwd=self.work, env=environment, capture_output=True, text=True)
+            output += way_back.stdout + way_back.stderr
+        log = (self.directory / "log").read_text().splitlines() if (self.directory / "log").exists() else []
+        return failed, output, log
+
+    def test_a_run_with_a_steady_tag_publishes_an_immutable_release(self):
+        failed, output, log = self.release()
+        self.assertIsNone(failed, output)
+        self.assertIn("release v1.0.0 is published and immutable", output)
+        calls = [line.split(" --")[0] for line in log if line.startswith(("docker push", "gh release", "gh api"))]
+        self.assertEqual(["docker push ghcr.io/1uedev/task-manager:1.0.0", "docker push ghcr.io/1uedev/task-manager-backup:1.0.0",
+                          "gh release create v1.0.0", "gh release edit v1.0.0",
+                          "gh api repos/1uedev/task-manager/releases/tags/v1.0.0"], calls)
+
+    def test_a_tag_moved_before_the_push_pushes_nothing(self):
+        git(self.work, "tag", "-f", "v1.0.0", self.other)
+        git(self.work, "push", "-q", "-f", "origin", "refs/tags/v1.0.0")
+        failed, output, log = self.release()
+        self.assertEqual("Publish both images", failed)
+        self.assertIn("nothing is pushed or published", output)
+        self.assertFalse([line for line in log if line.startswith(("docker push", "docker login", "gh release"))], log)
+        self.assertNotIn("were pushed to ghcr.io", output)
+        self.assertNotIn("release v1.0.0 exists", output)
+
+    def test_every_failure_after_a_push_names_the_pushed_images_and_the_release(self):
+        app = "ghcr.io/1uedev/task-manager@sha256:" + "f" * 64
+        backup = "ghcr.io/1uedev/task-manager-backup@sha256:" + "f" * 64
+        for case, arguments, step, names, release in (
+                ("tag moved at the login", {"move_at": "docker login ghcr.io --username holger --password-stdin"},
+                 "Create the release", (app, backup), None),
+                ("tag moved after the pushes", {"move_at": "docker logout ghcr.io"}, "Create the release",
+                 (app, backup), None),
+                ("tag moved while the draft was made", {"move_at": "gh release create v1.0.0 --repo 1uedev/task-manager "
+                 "--verify-tag --draft --title Task Manager 1.0.0 --notes-file " + str(self.temp / "notes.md") + " release/"
+                 "digests-1.0.0.env"}, "Create the release", (app, backup), None),
+                ("tag moved during the publication", {"move_at": "gh release edit v1.0.0 --repo 1uedev/task-manager "
+                 "--draft=false"}, "Create the release", (app, backup), "draft=false immutable=true"),
+                ("published without immutability", {"immutable": "false"}, "Create the release", (app, backup),
+                 "draft=false immutable=false"),
+                ("second push failed", {"fail_push": "ghcr.io/1uedev/task-manager-backup:1.0.0"}, "Publish both images",
+                 (app, "ghcr.io/1uedev/task-manager-backup:1.0.0"), None)):
+            with self.subTest(case=case):
+                git(self.work, "tag", "-f", "v1.0.0", self.built)
+                git(self.work, "push", "-q", "-f", "origin", "refs/tags/v1.0.0")
+                for leftover in (self.directory / "log", self.directory / "release-state", self.temp / "pushed"):
+                    if leftover.exists():
+                        leftover.unlink()
+                failed, output, log = self.release(**arguments)
+                self.assertEqual(step, failed, output)
+                self.assertIn("were pushed to ghcr.io", output)
+                for name in names:
+                    self.assertIn(name, output)
+                if release:
+                    self.assertIn(f"release v1.0.0 exists ({release})", output)
+                else:
+                    self.assertNotIn("release v1.0.0 exists", output)
+                if case == "tag moved while the draft was made":
+                    self.assertIn("gh release delete v1.0.0 --repo 1uedev/task-manager --yes", log)
 
 
 class BundleTest(unittest.TestCase):

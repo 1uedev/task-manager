@@ -73,7 +73,7 @@ try_point() {
   [ -n "$data" ] || { log "point $point holds no write ahead log archive"; exit 1; }
   mv "$data" "$target/archive" || { log "the archive of $point could not be moved"; exit 1; }
 
-  base_id=$(restic --quiet snapshots --tag "base,base=$base" --json | { grep -o '"id":"[0-9a-f]\{64\}"' || true; } | head -n 1 | cut -d'"' -f4)
+  base_id=$(restic --quiet snapshots --tag "base,base=$base" --json | json_ids id | head -n 1)
   [ -n "$base_id" ] || { log "the base backup $base of point $point is not on the target"; exit 1; }
   restic --quiet restore "$base_id" --target "$target/base" > /dev/null \
     || { log "the base backup $base of point $point cannot be read"; exit 1; }

@@ -15,6 +15,7 @@ on:
       - deploy/db-roles.sql
       - deploy/restore-place.sh
       - tools/restore/**
+      - tools/ci/**
       - tools/demo/demo.py
       - backend/src/main/java/taskmanager/TaskManagerApplication.java
       - backend/src/main/java/taskmanager/operations/**
@@ -33,6 +34,7 @@ on:
       - deploy/db-roles.sql
       - deploy/restore-place.sh
       - tools/restore/**
+      - tools/ci/**
       - tools/demo/demo.py
       - backend/src/main/java/taskmanager/TaskManagerApplication.java
       - backend/src/main/java/taskmanager/operations/**

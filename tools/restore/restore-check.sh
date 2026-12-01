@@ -100,8 +100,10 @@ step "Build the images and set up the hosts"
 # A run kept with RESTORE_CHECK_KEEP=1 is removed first.
 dc down -v --remove-orphans > /dev/null 2>&1 || true
 if [ "${RESTORE_CHECK_SKIP_BUILD:-0}" != 1 ]; then
-  dc build app backup
+  tools/ci/net-retry.sh docker compose -f "$compose" --profile restored build app backup
 fi
+# The pinned external images (database, tools, SFTP) are fetched with repetition on a network failure before any start.
+tools/ci/pull-pinned.sh "$compose"
 dc create db app worker backup sftp mail > /dev/null 2>&1
 # The owners an operator sets once (docs/BACKUP_RESTORE.md, "Einrichten"): the archive belongs to the account of the
 # database, state and restore target to the account of the backup service, the file store to the account of the

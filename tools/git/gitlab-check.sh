@@ -92,8 +92,10 @@ mkdir -p "$GITLAB_CHECK_CERTS/ca" "$GITLAB_CHECK_CERTS/ssl"
 
 step "Build the image"
 if [ "${GITLAB_CHECK_SKIP_BUILD:-0}" != 1 ]; then
-  "${compose[@]}" build app
+  tools/ci/net-retry.sh "${compose[@]}" build app
 fi
+# The pinned external images (database, GitLab, tools) are fetched with repetition on a network failure before any start.
+tools/ci/pull-pinned.sh compose.yaml tools/git/compose.gitlab.yaml
 
 step "Start PostgreSQL, the task manager and GitLab (GitLab needs several minutes)"
 started=1
