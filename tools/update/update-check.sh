@@ -306,6 +306,9 @@ echo "older images: $old_image, $old_backup_image"
 echo "images of this change: $new_image, $new_backup_image"
 
 step "Install the older version with its template"
+# The pinned external images of both templates (database, proxy) are fetched with repetition on a network failure
+# before any start; the images of the application are local or were pulled by the workflow.
+tools/ci/pull-pinned.sh deploy/compose.yaml ${old_template:+"$old_template/compose.yaml"}
 use_old_template
 write_env "$old_digest" "$old_backup_digest"
 if [ "$old_has_migrate" = 1 ]; then
@@ -558,6 +561,7 @@ with zipfile.ZipFile(jar, "a") as archive:
                      "create table update_check_partial (id integer);\nselect 1 / 0;\n")
 PY
 printf 'FROM %s\nCOPY --chown=root:root --chmod=0444 app.jar /app/app.jar\n' "$UPDATE_CHECK_NEW_IMAGE" > "$work/next/Dockerfile"
+# net-retry: local (FROM the image of this change on this host, nothing is fetched)
 docker build --quiet --tag "$failing_image" "$work/next" > /dev/null
 next_image=$(image_id "$failing_image")
 

@@ -124,9 +124,9 @@ jobs:
           VERSION: ${{ steps.tag.outputs.version }}
           COMMIT: ${{ steps.tag.outputs.commit }}
         run: |
-          docker build --build-arg "TASK_MANAGER_VERSION=$VERSION" --build-arg "TASK_MANAGER_REVISION=$COMMIT" \
+          tools/ci/net-retry.sh docker build --build-arg "TASK_MANAGER_VERSION=$VERSION" --build-arg "TASK_MANAGER_REVISION=$COMMIT" \
             --tag "$APP_IMAGE:$VERSION" .
-          docker build --label "org.opencontainers.image.version=$VERSION" \
+          tools/ci/net-retry.sh docker build --label "org.opencontainers.image.version=$VERSION" \
             --label "org.opencontainers.image.revision=$COMMIT" \
             --label "org.opencontainers.image.source=https://github.com/1uedev/task-manager" \
             --tag "$BACKUP_IMAGE:$VERSION" deploy/backup

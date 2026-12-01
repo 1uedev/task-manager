@@ -19,6 +19,7 @@ on:
       - backend/src/main/resources/db/migration/V0066__*.sql
       - contracts/git.openapi.yaml
       - tools/git/**
+      - tools/ci/**
       - tools/demo/demo.py
       - Dockerfile
       - compose.yaml
