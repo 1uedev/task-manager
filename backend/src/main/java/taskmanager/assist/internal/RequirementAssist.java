@@ -61,8 +61,11 @@ public class RequirementAssist {
         this.separate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    /** What a source refers to: the title, the description, one criterion with its number or the custom fields. */
-    public record SourceRef(String id, String part, Integer criterion) {
+    /**
+     * What a source refers to: the title, the description, one criterion with its number or the custom fields, with exactly the
+     * text the model receives (TASK-148, F4), so the interface counts the occurrences of a passage in the same text.
+     */
+    public record SourceRef(String id, String part, Integer criterion, String text) {
     }
 
     /**
@@ -263,7 +266,7 @@ public class RequirementAssist {
     private static void add(List<AiSource> sources, List<SourceRef> refs, String label, String text, String part, Integer criterion) {
         String id = "S" + (sources.size() + 1);
         sources.add(new AiSource(id, label, text, true));
-        refs.add(new SourceRef(id, part, criterion));
+        refs.add(new SourceRef(id, part, criterion, text));
     }
 
     private String value(ProjectConfiguration.CustomField field, String value, boolean de) {

@@ -296,13 +296,18 @@ export interface components {
         };
         /**
          * @description Worauf sich eine Quelle der Prüfung bezieht: `title`, `description`, ein Kriterium `criterion` mit seiner Nummer,
-         *     `criteria` (keine Kriterien erfasst) oder `fields` (die lesbaren eigenen Felder).
+         *     `criteria` (keine Kriterien erfasst) oder `fields` (die lesbaren eigenen Felder). `text` ist genau der Text, den das
+         *     Modell als diese Quelle erhält, nach den Leseregeln der Person: Titel und Kriterien ohne Leerraum an beiden Enden, die
+         *     Beschreibung als sichtbarer Text mit Zeilenwechsel nach Blöcken, Listeneinträgen und Tabellenzellen und an harten
+         *     Umbrüchen, die eigenen Felder als Zeilen `Name: Wert` (TASK-148, F4). Die Oberfläche zählt darin die Vorkommen einer
+         *     Fundstelle.
          */
         RequirementReviewSource: {
             id: string;
             /** @enum {string} */
             part: "title" | "description" | "criterion" | "criteria" | "fields";
             criterion: number | null;
+            text: string;
         };
         RequirementReviewStarted: {
             /** Format: uuid */

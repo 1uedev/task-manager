@@ -3,6 +3,8 @@
 // and the appearance. All data is synthetic. Several browser contexts can share one backend, each with its own session.
 
 import { createHash } from 'node:crypto';
+// The visible text of a document exactly as the server builds it, shared with the interface (TASK-148, F4 and F6).
+import { javaStrip, visibleText } from '../../src/pages/visibleText.ts';
 
 export const TOKEN = 'csrf-token-for-browser-tests-0001';
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000' + '1f15c4890000000d49444154789c6360f8cfc0f01f0005000201' + 'e2d1b0a50000000049454e44ae426082', 'hex');
@@ -2530,8 +2532,6 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   // As the search (TASK-102): published revisions, drafts only with drafts=true and a draft right, archived pages only with
   // archived=true and wiki.publish, every language version on its own, one hit per page in the preferred language.
   // The text of a link to a wiki page is left out, a space keeps the words around it apart (as WikiDocument.plainText).
-  const wikiPlain = (node) => node.type === 'text' ? ((node.marks ?? []).some((mark) => mark.type === 'link' && /^wiki:/.test(mark.attrs?.href ?? '')) ? ' ' : node.text)
-    : node.type === 'hardBreak' ? '\n' : node.type === 'image' ? '' : (node.content ?? []).map(wikiPlain).join('') + (node.type === 'doc' ? '' : '\n');
   // Lower case as Java's toLowerCase(Locale.ROOT) on the server: only the sigma depends on its neighbours. Java decides a final
   // sigma within a word of the word break rules of the JDK, which are not those of Unicode (F4 of the Codex reviews of TASK-106
   // and TASK-107). Letters and numbers of the BMP are word characters, except the ideographs and kana the JDK lists apart;
@@ -2801,7 +2801,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         const number = drafts ? variant.draftRevision : variant.publishedRevision;
         if (number === null) continue;
         const revision = wikiRevision(page, number, code);
-        const body = wikiPlain(revision.content).trim();
+        const body = visibleText(revision.content);
         const titleTerms = searchWords(revision.title);
         const bodyTerms = indexWords(body);
         const has = (terms, word) => terms.some((term) => term.startsWith(word));
@@ -2998,7 +2998,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       if (owners.length > 0 && !(shown('owner') && owners.includes(item.ownerId))) continue;
       if (everApproved !== null && (item.approvedRevision !== null) !== (everApproved === 'true')) continue;
       if (custom.some(([field, value]) => !shown(`custom.${field}`) || String((revision.custom ?? {})[field] ?? '') !== value)) continue;
-      const description = revision.description ? wikiPlain(revision.description).trim() : '';
+      const description = revision.description ? visibleText(revision.description) : '';
       const texts = [...(shown('description') ? [['description', null, description]] : []),
         ...(shown('criteria') ? revision.criteria.map((criterion) => ['criteria', criterion.id, criterion.text]) : []),
         ...requirementFieldsOf(item.projectId).filter((entry) => ['text', 'longtext'].includes(entry.type) && shown(`custom.${entry.key}`))
@@ -4100,14 +4100,14 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     const readable = (name) => access.readableFields.includes(name);
     const sources = [];
     const add = (label, text, part, criterion = null) => sources.push({ id: `S${sources.length + 1}`, label, text, part, criterion });
-    if (readable('title') && shown.title?.trim()) add(de ? `Titel von ANF-${item.number}` : `Title of ANF-${item.number}`, shown.title.trim(), 'title');
-    const description = readable('description') && shown.description ? assistPlain(shown.description).trim() : '';
+    if (readable('title') && shown.title && javaStrip(shown.title).text !== '') add(de ? `Titel von ANF-${item.number}` : `Title of ANF-${item.number}`, javaStrip(shown.title).text, 'title');
+    const description = readable('description') && shown.description ? visibleText(shown.description) : '';
     if (description !== '') add(de ? 'Beschreibung' : 'Description', description, 'description');
     if (readable('criteria')) {
-      if (shown.criteria.every((criterion) => !criterion.text.trim())) {
+      if (shown.criteria.every((criterion) => javaStrip(criterion.text).text === '')) {
         add(de ? 'Abnahmekriterien' : 'Acceptance criteria', de ? 'Es sind keine Abnahmekriterien erfasst.' : 'No acceptance criteria are recorded.', 'criteria');
       }
-      for (const criterion of shown.criteria) if (criterion.text.trim()) add(`${de ? 'Abnahmekriterium' : 'Acceptance criterion'} K${criterion.id}`, criterion.text.trim(), 'criterion', criterion.id);
+      for (const criterion of shown.criteria) if (javaStrip(criterion.text).text !== '') add(`${de ? 'Abnahmekriterium' : 'Acceptance criterion'} K${criterion.id}`, javaStrip(criterion.text).text, 'criterion', criterion.id);
     }
     const shownValue = (field, value) => {
       if (field.type === 'boolean') return value === true || value === 'true' ? (de ? 'ja' : 'yes') : (de ? 'nein' : 'no');
@@ -4117,8 +4117,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     };
     const custom = requirementFieldsOf(item.projectId).filter((field) => readable(`custom.${field.key}`) && (shown.custom ?? {})[field.key] !== undefined
       && (shown.custom ?? {})[field.key] !== null).map((field) => [field.name, shownValue(field, shown.custom[field.key])])
-      .filter(([, value]) => value !== null && value.trim() !== '');
-    if (custom.length > 0) add(de ? 'Eigene Felder' : 'Custom fields', custom.map(([name, value]) => `${name}: ${value.trim().replaceAll('\n', ' ')}`).join('\n'), 'fields');
+      .filter(([, value]) => value !== null && javaStrip(value).text !== '');
+    if (custom.length > 0) add(de ? 'Eigene Felder' : 'Custom fields', javaStrip(custom.map(([name, value]) => `${name}: ${javaStrip(value).text.replaceAll('\n', ' ')}`).join('\n')).text, 'fields');
     const current = revision === item.revision;
     return { language: de ? 'de' : 'en', sources, current, version: item.version,
       fingerprint: JSON.stringify([revision, current, item.revision, current ? item.version : null, sources]) };
@@ -4129,7 +4129,6 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     const context = reviewContext(account, item, run.assist.revision, run.assist.language);
     return !context.refused && context.fingerprint === run.assist.fingerprint;
   }
-  const assistPlain = (node) => (node?.text ?? '') + (node?.content ?? []).map(assistPlain).join(node?.type === 'doc' ? '\n' : '');
   function wikiSection(account, page, language, basedOn, section) {
     const access = wikiAccess(account, page.projectId);
     if (!access.edit) return { refused: problem(403, 'auth.forbidden') };
@@ -4147,7 +4146,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       if (!Number.isInteger(section) || section < 1 || section > headings.length) return { refused: problem(400, 'request.invalid', { violations: ['section.invalid'] }) };
       from = headings[section - 1];
       to = section < headings.length ? headings[section] : all.length;
-      heading = assistPlain(all[from]).trim();
+      heading = visibleText({ type: 'doc', content: [all[from]] });
     }
     const blocks = all.slice(from, to);
     // As the server (TASK-147, F5 and H1): the source is the text of the section with images and other blocks as placeholders,
@@ -4155,7 +4154,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     const counts = {};
     const token = (kind) => `[[${kind}-${(counts[kind] = (counts[kind] ?? 0) + 1)}]]`;
     const text = blocks.map((block) => (block.type === 'image' ? token('IMAGE')
-      : ['table', 'codeBlock'].includes(block.type) ? token('BLOCK') : wikiPlain(block).trim())).filter((part) => part !== '').join('\n\n');
+      : ['table', 'codeBlock'].includes(block.type) ? token('BLOCK') : visibleText({ type: 'doc', content: [block] }))).filter((part) => part !== '').join('\n\n');
     const empty = blocks.every((block) => block.type === 'paragraph'
       && (block.content ?? []).every((node) => node.type !== 'text' || node.text.trim() === ''));
     return { code, revision: variant.draftRevision, all, from, to, heading, blocks, text, empty,
@@ -4220,22 +4219,24 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         return assistDocumentStart(account, item.projectId, 'requirement_review', 'requirement', item.id, body.revision, context.language, context.sources, null,
           ai.reviewAnswer, { kind: 'requirement', revision: body.revision, version, language: context.language, fingerprint: context.fingerprint },
           { language: context.language, revision: body.revision, version,
-            sources: context.sources.map(({ id: source, part, criterion }) => ({ id: source, part, criterion })) });
+            sources: context.sources.map(({ id: source, part, criterion, text: said }) => ({ id: source, part, criterion, text: said })) });
       }
       const takeover = tail.match(/^\/review\/([^/]+)$/);
       if (takeover && method === 'GET') {
-        // As the server (TASK-147, F3): the field, the requirement, the reading of the execution, then current revision, version,
-        // requirement.edit, status and the write right of the field.
+        // As the server (TASK-147, F3; TASK-148, F3): the field, the requirement, the record and the state of the execution, then
+        // a review started on an older revision 409 and a changed version or current revision 412 before the general
+        // invalidation, then requirement.edit, status and the write right of the field.
         const field = query.get('field');
         if (!['title', 'description', 'criteria'].includes(field)) return problem(400, 'request.invalid', { violations: ['field.invalid'] });
         if (hidden) return problem(404, 'requirement.not_found');
         const run = ai.runs.find((entry) => entry.id === takeover[1] && entry.accountId === account.id);
         if (!run || run.useCase !== 'requirement_review' || run.objectId !== item.id) return problem(404, 'ai.run_not_found');
-        const refused = assistRunRefusal(account, run);
-        if (refused) return refused;
+        if (run.state !== 'succeeded') return assistRunRefusal(account, run);
+        if (run.assist.version === null) return problem(409, 'assist.review_not_current');
+        if (run.assist.version !== item.version || run.assist.revision !== item.revision) return problem(412, 'requirement.version_conflict');
+        const invalid = aiRunInvalid(account, run);
+        if (invalid) return problem(409, invalid);
         const access = requirementAccess(account, item.projectId);
-        if (run.assist.revision !== item.revision) return problem(409, 'assist.review_not_current');
-        if (run.assist.version !== item.version) return problem(412, 'requirement.version_conflict');
         if (!access.edit) return problem(403, 'auth.forbidden');
         if (item.status === 'discarded') return problem(409, 'requirement.discarded');
         if (!access.writableFields.includes(field)) return problem(403, 'auth.forbidden');
@@ -4243,6 +4244,15 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       }
       if (hidden) return problem(404, 'requirement.not_found');
       return problem(404, 'resource.not_found');
+    }
+    // As the server (TASK-148, F6): the start checks the required values of its body before the language and the page.
+    if (tail === '/revision' && method === 'POST') {
+      const goals = ['shorter', 'clearer', 'factual', 'custom'];
+      const own = typeof body?.text === 'string' ? body.text.trim() : '';
+      const violations = [];
+      if (!Number.isInteger(body?.revision)) violations.push('revision.invalid');
+      if (!goals.includes(body?.goal) || (body.goal === 'custom' && (own === '' || own.length > 500))) violations.push('goal.invalid');
+      if (violations.length > 0) return problem(400, 'request.invalid', { violations });
     }
     const requested = query.get('language');
     if (requested !== null && !WIKI_LANGUAGES.includes(requested)) return problem(400, 'request.invalid', { violations: ['language.invalid'] });
@@ -4254,16 +4264,13 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       return ok({ revision: !part.refused && assistUsable(account, page.projectId, 'wiki_revision') });
     }
     if (tail === '/revision' && method === 'POST') {
-      const goals = ['shorter', 'clearer', 'factual', 'custom'];
       const own = typeof body?.text === 'string' ? body.text.trim() : '';
-      const violations = [];
-      if (!Number.isInteger(body?.revision)) violations.push('revision.invalid');
-      if (!goals.includes(body?.goal) || (body.goal === 'custom' && (own === '' || own.length > 500))) violations.push('goal.invalid');
-      if (violations.length > 0) return problem(400, 'request.invalid', { violations });
       const part = wikiSection(account, page, requested, body.revision, body.section ?? null);
       if (part.refused) return part.refused;
       if (part.empty) return problem(409, 'assist.no_sources');
-      const label = part.heading === null ? 'Ganze Seite' : `Abschnitt „${part.heading}“`;
+      // The label in the language of the version, as the server (TASK-148, F6).
+      const de = part.code !== 'en';
+      const label = part.heading === null ? (de ? 'Ganze Seite' : 'Whole page') : de ? `Abschnitt „${part.heading}“` : `Section “${part.heading}”`;
       return assistDocumentStart(account, page.projectId, 'wiki_revision', 'wiki_page', page.id, part.revision, part.code,
         [{ id: 'S1', label, text: part.text }], body.goal === 'custom' ? own : body.goal, { text: part.text, notes: ['Gekürzt.'] },
         { kind: 'wiki', language: part.code, section: body.section ?? null, heading: part.heading, fingerprint: part.fingerprint },
@@ -4279,8 +4286,13 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       if (!run || run.useCase !== 'wiki_revision' || run.objectKind !== 'wiki_page' || run.objectId !== page.id || run.language !== version) {
         return problem(404, 'ai.run_not_found');
       }
-      const refused = assistRunRefusal(account, run);
-      if (refused) return refused;
+      // TASK-148, F3: the state, then wiki.edit and the archive read after the execution, then the general invalidation.
+      if (run.state !== 'succeeded') return assistRunRefusal(account, run);
+      const access = wikiAccess(account, page.projectId);
+      if (!access.edit) return problem(403, 'auth.forbidden');
+      if (page.archived) return problem(409, 'wiki.page_archived');
+      const invalid = aiRunInvalid(account, run);
+      if (invalid) return problem(409, invalid);
       const part = wikiSection(account, page, run.assist.language, null, run.assist.section);
       if (part.refused) return part.refused;
       if (part.fingerprint !== run.assist.fingerprint) return problem(409, 'wiki.section_changed');

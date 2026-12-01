@@ -606,9 +606,18 @@ class AssistDocumentsApiTest {
         Response started = review(setup.editor(), created, 1);
         UUID run = runId(started);
         assertEquals(List.of("S1:title", "S2:description", "S3:criterion:1", "S4:criterion:2"), parts(started));
+        // TASK-148, F4: each source with exactly the text the model receives.
+        List<String> texts = new ArrayList<>();
+        started.json().get("sources").forEach(source -> texts.add(source.get("text").asString()));
+        assertEquals(List.of("Kunden erhalten zeitnah eine Antwort", "Der Support antwortet auf neue Anfragen.", "Die erste Antwort kommt zeitnah.",
+            "Die Kundschaft sieht den Status im Portal."), texts);
         assertEquals(1, started.json().get("revision").asInt());
         JsonNode result = finished(setup.editor(), run);
         assertEquals("succeeded", result.get("state").asString(), result.toString());
+        Map<String, List<String>> sent = Model.sources(MODEL.seen.get(MODEL.seen.size() - 1));
+        for (int i = 0; i < texts.size(); i++) {
+            assertEquals(texts.get(i), sent.get("S" + (i + 1)).get(1), "the text of S" + (i + 1) + " as the model received it");
+        }
         JsonNode finding = result.get("content").get("findings").get(0);
         assertEquals("not_measurable", finding.get("kind").asString());
         assertEquals("innerhalb von 5 Minuten", finding.get("suggestion").asString());

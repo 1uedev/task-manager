@@ -1,16 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findingsOf, proposalFor as place, starts, type Finding, type ReviewedContent, type ReviewSource } from '../src/pages/requirementProposal.ts';
+import { javaStrip, visibleText } from '../src/pages/visibleText.ts';
 
 // TASK-127, rule 1: a proposal of the review goes into the editor only where it belongs without doubt.
 const all = () => true;
-// The sources of the start: S1 title, S2 description, S3 and S4 the criteria K1 and K2. A finding names every source here unless a
-// test names its own ones (TASK-147, F4).
-const SOURCES: ReviewSource[] = [{ id: 'S1', part: 'title', criterion: null }, { id: 'S2', part: 'description', criterion: null },
-  { id: 'S3', part: 'criterion', criterion: 1 }, { id: 'S4', part: 'criterion', criterion: 2 }];
-const finding = (kind: string, location: string, suggestion: string | null, sources = ['S1', 'S2', 'S3', 'S4']): Finding =>
+// The sources of the start as the server builds them (TASK-148, F4): S1 the title, S2 the description as visible text, then one
+// source per criterion, each with exactly the text the model receives, and the custom fields when given. A finding names every
+// source here unless a test names its own ones (TASK-147, F4).
+function serverSources(shown: ReviewedContent, fields: string | null = null): ReviewSource[] {
+  const sources: ReviewSource[] = [];
+  const add = (part: string, criterion: number | null, text: string) => sources.push({ id: `S${sources.length + 1}`, part, criterion, text });
+  if (shown.title !== null && javaStrip(shown.title).text !== '') add('title', null, javaStrip(shown.title).text);
+  if (shown.description !== null && visibleText(shown.description) !== '') add('description', null, visibleText(shown.description));
+  for (const criterion of shown.criteria ?? []) if (javaStrip(criterion.text).text !== '') add('criterion', criterion.id, javaStrip(criterion.text).text);
+  if (fields !== null) add('fields', null, fields);
+  return sources;
+}
+const finding = (kind: string, location: string, suggestion: string | null, sources = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']): Finding =>
   ({ kind, location, reason: 'Grund', suggestion, sources });
-const proposalFor = (item: Finding, shown: ReviewedContent, writable: (field: string) => boolean) => place(item, shown, writable, SOURCES);
+const proposalFor = (item: Finding, shown: ReviewedContent, writable: (field: string) => boolean) => place(item, shown, writable, serverSources(shown));
 const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
 const content: ReviewedContent = {
   title: 'Kunden erhalten zeitnah eine Antwort',
@@ -67,15 +76,16 @@ test('overlapping occurrences count: "ana" stands twice in "Banana", so only cop
 
 test('the one occurrence must lie in a field a source of the finding names', () => {
   const shown: ReviewedContent = { title: 'Reaktionszeit messen', criteria: [{ id: 1, text: 'Reaktionszeit' }], description: null };
-  assert.equal(proposalFor(finding('unclear', 'messen', 'erfassen', ['S3']), shown, all), null, 'the criterion is the only source, the passage is in the title');
+  assert.equal(proposalFor(finding('unclear', 'messen', 'erfassen', ['S2']), shown, all), null, 'the criterion is the only source, the passage is in the title');
   assert.deepEqual(proposalFor(finding('unclear', 'messen', 'erfassen', ['S1']), shown, all), { kind: 'title', text: 'Reaktionszeit erfassen' });
   assert.equal(proposalFor(finding('unclear', 'bald', 'x', ['S4']), content, all), null, 'K2 is named, the passage stands in K1');
   assert.deepEqual(proposalFor(finding('unclear', 'bald', 'gleich', ['S3']), content, all), { kind: 'criterion', id: 1, text: 'Die erste Antwort kommt gleich.' });
   assert.equal(proposalFor(finding('unclear', 'freundlich', 'x', ['S1']), content, all), null, 'the description is not named');
   assert.equal(proposalFor(finding('unclear', 'zeitnah', 'x', []), content, all), null, 'no source, no place');
   assert.equal(proposalFor(finding('unclear', 'zeitnah', 'x', ['S9']), content, all), null, 'an unknown source names nothing');
-  const fields: ReviewSource[] = [{ id: 'S1', part: 'fields', criterion: null }];
-  assert.equal(place(finding('unclear', 'zeitnah', 'x', ['S1']), content, all, fields), null, 'custom fields are no place of the editor');
+  const fields: ReviewSource[] = [{ id: 'S1', part: 'fields', criterion: null, text: 'Kanal: zeitnah' }];
+  assert.equal(place(finding('unclear', 'zeitnah', 'x', ['S1']), { title: null, criteria: null, description: null }, all, fields), null,
+    'custom fields are no place of the editor');
 });
 
 test('occurrences across marks and text nodes count, and the replaced one lies inside one text node', () => {
@@ -104,4 +114,64 @@ test('occurrences across marks and text nodes count, and the replaced one lies i
 test('an unreadable field is no visible text and no place', () => {
   const hidden: ReviewedContent = { title: null, criteria: [{ id: 1, text: 'Antwort zeitnah' }], description: null };
   assert.deepEqual(proposalFor(finding('unclear', 'zeitnah', 'sofort'), hidden, all), { kind: 'criterion', id: 1, text: 'Antwort sofort' });
+});
+
+// ---------------------------------------------------------------- TASK-148, F4: counted in exactly the texts of the sources
+
+const list = (...items: string[]) => ({ type: 'bulletList', content: items.map((item) => ({ type: 'listItem', content: [paragraph(item)] })) });
+const cell = (text: string) => ({ type: 'tableCell', attrs: { colspan: 1, rowspan: 1, colwidth: null }, content: [paragraph(text)] });
+
+test('a multi line criterion and the same text over two list items of the description are two occurrences', () => {
+  const shown: ReviewedContent = { title: 'Messung', criteria: [{ id: 1, text: 'Wert\nmessen' }],
+    description: { type: 'doc', content: [list('Wert', 'messen')] } };
+  assert.equal(serverSources(shown)[1]!.text, 'Wert\nmessen', 'the server gives the list items as lines');
+  assert.equal(proposalFor(finding('unclear', 'Wert\nmessen', 'Wert erfassen', ['S3']), shown, all), null, 'only copying');
+  const alone: ReviewedContent = { ...shown, description: { type: 'doc', content: [list('Wert', 'zählen')] } };
+  assert.deepEqual(proposalFor(finding('unclear', 'Wert\nmessen', 'Wert erfassen', ['S3']), alone, all),
+    { kind: 'criterion', id: 1, text: 'Wert erfassen' });
+});
+
+test('text over paragraphs, table cells and hard breaks counts as one line break', () => {
+  const twice = (description: unknown) => proposalFor(finding('unclear', 'Kopf A\nKopf B', 'x', ['S3']),
+    { title: 'T', criteria: [{ id: 1, text: 'Kopf A\nKopf B' }], description }, all);
+  assert.equal(twice({ type: 'doc', content: [paragraph('Kopf A'), paragraph('Kopf B')] }), null, 'over two paragraphs');
+  assert.equal(twice({ type: 'doc', content: [{ type: 'table', content: [{ type: 'tableRow', content: [cell('Kopf A'), cell('Kopf B')] }] }] }), null,
+    'over two table cells');
+  assert.equal(twice({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Kopf A' }, { type: 'hardBreak' },
+    { type: 'text', text: 'Kopf B' }] }] }), null, 'over a hard break');
+  assert.deepEqual(twice({ type: 'doc', content: [paragraph('Kopf A Kopf B')] }), { kind: 'criterion', id: 1, text: 'x' }, 'a space is no line break');
+});
+
+test('an occurrence in a custom field counts, and a custom field is no place', () => {
+  const shown: ReviewedContent = { title: 'Antwort zeitnah', criteria: [], description: null };
+  const withFields = (fields: string) => place(finding('unclear', 'zeitnah', 'sofort'), shown, all, serverSources(shown, fields));
+  assert.equal(withFields('Kanal: Mail zeitnah'), null, 'the second occurrence stands in the custom fields');
+  assert.deepEqual(withFields('Kanal: Mail'), { kind: 'title', text: 'Antwort sofort' });
+  assert.equal(place(finding('unclear', 'Mail', 'Post'), shown, all, serverSources(shown, 'Kanal: Mail')), null, 'the only occurrence is in a custom field');
+});
+
+test('a field that no longer gives the text of its source is no place', () => {
+  const shown: ReviewedContent = { title: 'Antwort zeitnah', criteria: [{ id: 1, text: 'Kommt bald.' }],
+    description: { type: 'doc', content: [paragraph('Der Support antwortet.')] } };
+  const stale = serverSources({ ...shown, title: 'Antwort zeitnah und klar', criteria: [{ id: 1, text: 'Kommt bald, sicher.' }],
+    description: { type: 'doc', content: [paragraph('Der Support antwortet gern.')] } });
+  assert.equal(place(finding('unclear', 'zeitnah und', 'x'), shown, all, stale), null, 'title');
+  assert.equal(place(finding('unclear', 'bald, sicher', 'x'), shown, all, stale), null, 'criterion');
+  assert.equal(place(finding('unclear', 'antwortet gern', 'x'), shown, all, stale), null, 'description');
+});
+
+test('white space at the ends of a field is stripped as on the server, a no break space is kept', () => {
+  const shown: ReviewedContent = { title: '  Antwort zeitnah ', criteria: [{ id: 1, text: ' Kommt bald.' }], description: null };
+  assert.deepEqual(serverSources(shown).map((source) => source.text), ['Antwort zeitnah', ' Kommt bald.']);
+  assert.deepEqual(proposalFor(finding('unclear', 'zeitnah', 'sofort'), shown, all), { kind: 'title', text: '  Antwort sofort ' });
+  assert.deepEqual(proposalFor(finding('unclear', 'bald', 'gleich'), shown, all), { kind: 'criterion', id: 1, text: ' Kommt gleich.' });
+});
+
+test('a description with a left out link to a wiki page is searched in its visible text', () => {
+  const shown: ReviewedContent = { title: null, criteria: null, description: { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'siehe' }, { type: 'text', text: 'Geheim', marks: [{ type: 'link', attrs: { href: 'wiki:x' } }] }, { type: 'text', text: 'dort' }] }] } };
+  assert.equal(serverSources(shown)[0]!.text, 'siehe dort');
+  assert.equal(proposalFor(finding('unclear', 'Geheim', 'x'), shown, all), null, 'the left out text is no occurrence');
+  assert.equal(proposalFor(finding('unclear', 'siehe dort', 'x'), shown, all), null, 'the separator lies in no text node');
+  assert.match(JSON.stringify(proposalFor(finding('unclear', 'dort', 'hier'), shown, all)), /"text":"hier"/);
 });

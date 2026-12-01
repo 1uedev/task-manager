@@ -452,14 +452,19 @@ components:
           items: {$ref: '#/components/schemas/AssistSource'}
     RequirementReviewSource:
       type: object
-      required: [id, part, criterion]
+      required: [id, part, criterion, text]
       description: |
         Worauf sich eine Quelle der Prüfung bezieht: `title`, `description`, ein Kriterium `criterion` mit seiner Nummer,
-        `criteria` (keine Kriterien erfasst) oder `fields` (die lesbaren eigenen Felder).
+        `criteria` (keine Kriterien erfasst) oder `fields` (die lesbaren eigenen Felder). `text` ist genau der Text, den das
+        Modell als diese Quelle erhält, nach den Leseregeln der Person: Titel und Kriterien ohne Leerraum an beiden Enden, die
+        Beschreibung als sichtbarer Text mit Zeilenwechsel nach Blöcken, Listeneinträgen und Tabellenzellen und an harten
+        Umbrüchen, die eigenen Felder als Zeilen `Name: Wert` (TASK-148, F4). Die Oberfläche zählt darin die Vorkommen einer
+        Fundstelle.
       properties:
         id: {type: string, pattern: '^S[1-9][0-9]{0,3}$'}
         part: {type: string, enum: [title, description, criterion, criteria, fields]}
         criterion: {type: [integer, 'null'], minimum: 1}
+        text: {type: string}
     RequirementReviewStarted:
       type: object
       required: [runId, language, revision, version, sources]
