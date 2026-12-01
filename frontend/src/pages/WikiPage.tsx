@@ -16,7 +16,7 @@ import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { blocksOf, diffBlocks, type DiffEntry } from './wikiDiff.ts';
 import { DiffView } from './WikiDiffView.tsx';
-import { WikiAiRevision } from './WikiAi.tsx';
+import { WikiAiRevision, type EditorShown } from './WikiAi.tsx';
 import { WikiContent } from './WikiContent.tsx';
 import { useWikiEditor, WikiEditorContent, WikiToolbar } from './WikiEditor.tsx';
 
@@ -244,6 +244,17 @@ function EditorPanel({ page, links, onSaved, onClose }: {
   const dirty = useMemo(() => editor !== null && baseline !== null
     && (aligned || title !== base.title || JSON.stringify(editor.getJSON()) !== baseline), [editor, baseline, aligned, title, base.title, version]);
   useUnsavedGuard(dirty);
+  // The state of the panel as last rendered, read by the AI take over right before it inserts (TASK-147, F1). A save sets
+  // `busy` before its request and clears it only together with its outcome, so this never looks cleaner than the panel is.
+  const live = useRef({ busy, conflict, base, title, aligned, baseline });
+  live.current = { busy, conflict, base, title, aligned, baseline };
+  const shown = (): EditorShown | null => {
+    const now = live.current;
+    if (editor === null || now.baseline === null || now.busy || now.conflict !== null) return null;
+    const document = JSON.stringify(editor.getJSON());
+    if (now.aligned || now.title !== now.base.title || document !== now.baseline) return null;
+    return { revision: now.base.revision, document };
+  };
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -349,7 +360,7 @@ function EditorPanel({ page, links, onSaved, onClose }: {
           </div>
         </section>
       )}
-      <WikiAiRevision pageId={page.id} language={page.language} base={base} dirty={dirty} blocked={busy || conflict !== null}
+      <WikiAiRevision pageId={page.id} language={page.language} base={base} dirty={dirty} blocked={busy || conflict !== null} shown={shown}
         onTakeOver={(document) => {
           editor.commands.setContent(document);
           setVersion((value) => value + 1);

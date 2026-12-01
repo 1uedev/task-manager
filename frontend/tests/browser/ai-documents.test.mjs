@@ -77,6 +77,8 @@ async function holdRunReads(page, backend) {
   return held;
 }
 
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function until(condition, what) {
   for (let attempt = 0; attempt < 200; attempt += 1) {
     if (condition()) return;
@@ -126,10 +128,21 @@ describe('AI review of a requirement', () => {
       await edit.getByTestId('requirement-new-revision-hint').waitFor();
       assert.equal(await edit.getByTestId('requirement-save-state').getAttribute('data-dirty'), 'true');
       assert.equal(lastWrite(backend, /\/requirements\/[^/]+$/), undefined, 'nothing is saved before the person saves');
+      const version = item.version;
       await edit.getByTestId('requirement-save').click();
-      await edit.getByText('Revision 2').first().waitFor();
+      // TASK-147, H2: the message of the finished save, which the hint of the next revision above does not contain.
+      await page.getByText('Gespeichert. Revision 2 ist eröffnet, die Anforderung ist wieder im Entwurf.').waitFor();
+      const saved = lastWrite(backend, /\/requirements\/[^/]+$/);
+      assert.equal(saved.method, 'PATCH');
+      assert.equal(saved.ifMatch, `"${version}"`, 'the save names the version the editor showed');
+      assert.equal(bodyOf(saved).title, 'Kunden erhalten innerhalb von 5 Minuten eine Antwort');
       assert.equal(item.revision, 2, 'A04: the save of an approved requirement opens the next revision');
-      assert.equal(bodyOf(lastWrite(backend, /\/requirements\/[^/]+$/)).title, 'Kunden erhalten innerhalb von 5 Minuten eine Antwort');
+      assert.equal(item.status, 'draft', 'the requirement is a draft again');
+      assert.equal(item.approvedRevision, 1, 'the last approved revision stays');
+      const revisions = backend.state.requirements.revisions.filter((entry) => entry.requirementId === item.id);
+      assert.equal(revisions.find((entry) => entry.revision === 1).approvedBy, backend.anna.id);
+      assert.equal(revisions.find((entry) => entry.revision === 1).title, 'Kunden erhalten zeitnah eine Antwort', 'the approved revision is unchanged');
+      assert.equal(revisions.find((entry) => entry.revision === 2).title, 'Kunden erhalten innerhalb von 5 Minuten eine Antwort');
     });
   });
 
@@ -159,6 +172,26 @@ describe('AI review of a requirement', () => {
     });
   });
 
+  // Holds every read of a take over (TASK-147, F3) until the test releases it.
+  async function holdTakeovers(page, backend) {
+    const held = [];
+    await page.route('**/api/v1/requirements/*/ai/review/*', async (route) => {
+      const request = route.request();
+      if (request.method() !== 'GET') return route.fallback();
+      let release;
+      const done = new Promise((resolve) => { release = resolve; }).then(() => {
+        const url = new URL(request.url());
+        const answer = backend.call(backend.ben, 'GET', url.pathname, {}, url.search.slice(1));
+        return route.fulfill({ status: answer.status, contentType: answer.status < 400 ? 'application/json' : 'application/problem+json',
+          body: JSON.stringify(answer.body) });
+      });
+      done.release = release;
+      held.push(done);
+      await done;
+    });
+    return held;
+  }
+
   // Overlapping checks of two take overs (TASK-143, F2): only the newer one goes into the editor, whatever order the answers
   // arrive in; the older one changes nothing.
   for (const order of [['old', 'new'], ['new', 'old']]) {
@@ -168,7 +201,7 @@ describe('AI review of a requirement', () => {
         await panel.getByTestId('requirement-ai-start').click();
         const findings = panel.getByTestId('requirement-ai-finding');
         await findings.first().waitFor();
-        const held = await holdRunReads(page, backend);
+        const held = await holdTakeovers(page, backend);
         await findings.nth(0).getByTestId('requirement-ai-take').click();
         await until(() => held.length === 1, 'the check of the title proposal');
         await findings.nth(1).getByTestId('requirement-ai-take').click();
@@ -225,6 +258,87 @@ describe('AI review of a requirement', () => {
     });
   });
 
+  // TASK-147, F2: the start names the version of the shown requirement, and a review belongs to exactly that version.
+  test('a start for a requirement someone else saved meanwhile is refused with 412 and the requirement is read again (F2)', async () => {
+    await withApp({ prepare: (backend) => prepareRequirement(backend), hash: detail }, async (page, backend, { item }) => {
+      const panel = page.getByTestId('requirement-ai');
+      await panel.getByTestId('requirement-ai-start').waitFor();
+      // Anna saved a new title in the same draft revision: version 2, still revision 1.
+      backend.state.requirements.revisions.find((entry) => entry.requirementId === item.id).title = 'Kunden erhalten zeitnah eine Rückmeldung';
+      item.version += 1;
+      await panel.getByTestId('requirement-ai-start').click();
+      await page.getByText('Die Anforderung wurde inzwischen geändert. Sie wird neu geladen; bitte erneut prüfen lassen.').waitFor();
+      await page.getByTestId('requirement-title').getByText('Kunden erhalten zeitnah eine Rückmeldung').waitFor();
+      assert.deepEqual([bodyOf(lastWrite(backend, /\/ai\/review$/)).revision, bodyOf(lastWrite(backend, /\/ai\/review$/)).version], [1, 1]);
+      assert.equal(backend.state.ai.runs.length, 0, 'no review of a content the person does not see');
+
+      await page.getByTestId('requirement-ai').getByTestId('requirement-ai-start').click();
+      await page.getByTestId('requirement-ai').getByTestId('requirement-ai-finding').first().waitFor();
+      assert.deepEqual([bodyOf(lastWrite(backend, /\/ai\/review$/)).revision, bodyOf(lastWrite(backend, /\/ai\/review$/)).version], [1, 2]);
+      const context = backend.state.ai.contexts.at(-1);
+      assert.equal(context.sources[0].text, 'Kunden erhalten zeitnah eine Rückmeldung', 'the review reads the content now shown');
+    });
+  });
+
+  test('a save of someone else after the review, also outside its sources, keeps the proposal out of the editor (F2)', async () => {
+    await withApp({ prepare: (backend) => prepareRequirement(backend), hash: detail }, async (page, backend, { item }) => {
+      const panel = page.getByTestId('requirement-ai');
+      await panel.getByTestId('requirement-ai-start').click();
+      const findings = panel.getByTestId('requirement-ai-finding');
+      await findings.first().waitFor();
+      // Anna changed only the priority: no source of the review changed, but the requirement has a new version.
+      backend.state.requirements.revisions.find((entry) => entry.requirementId === item.id).priority = 'high';
+      item.version += 1;
+      await findings.first().getByTestId('requirement-ai-take').click();
+      await panel.getByText('Der Vorschlag gilt nicht mehr: Die Quelle hat sich geändert.').waitFor();
+      assert.equal(await page.getByTestId('requirement-edit').count(), 0);
+    });
+  });
+
+  test('an older revision shown in the history can be reviewed; its findings are only copied (F2)', async () => {
+    await withApp({ prepare: (backend) => {
+      const prepared = prepareRequirement(backend, { status: 'approved' });
+      // Revision 2 is open as draft with another title; revision 1 is the approved one.
+      const first = backend.state.requirements.revisions.find((entry) => entry.requirementId === prepared.item.id);
+      backend.state.requirements.revisions.push({ ...structuredClone(first), revision: 2, title: 'Kunden erhalten schnell eine Antwort', approvedAt: null, approvedBy: null });
+      Object.assign(prepared.item, { revision: 2, status: 'draft', version: prepared.item.version + 1 });
+      return prepared;
+    }, hash: detail }, async (page, backend) => {
+      await page.getByTestId('requirement-history-open').click();
+      await page.locator('[data-testid="requirement-revision"][data-revision="1"]').getByTestId('requirement-revision-show').click();
+      const view = page.getByTestId('requirement-revision-view');
+      const panel = view.getByTestId('requirement-ai');
+      await panel.getByText('Prüft die gezeigte Revision 1').waitFor();
+      await panel.getByTestId('requirement-ai-older').getByText('Die aktuelle Revision ist 2.', { exact: false }).waitFor();
+      await panel.getByTestId('requirement-ai-start').click();
+      await panel.getByTestId('requirement-ai-finding').first().waitFor();
+      assert.deepEqual([bodyOf(lastWrite(backend, /\/ai\/review$/)).revision, bodyOf(lastWrite(backend, /\/ai\/review$/)).version], [1, null]);
+      assert.equal(backend.state.ai.contexts.at(-1).sources[0].text, 'Kunden erhalten zeitnah eine Antwort', 'the content of revision 1');
+      assert.equal(await panel.getByTestId('requirement-ai-take').count(), 0, 'no take over from an older revision');
+      assert.equal(await panel.getByRole('button', { name: 'Vorschlag kopieren' }).count(), 3);
+    });
+  });
+
+  // TASK-147, F3: the server checks the right to change before the editor opens; each right is withdrawn on its own.
+  for (const lost of ['requirement.edit', 'the write rule of the title']) {
+    test(`after ${lost} was withdrawn behind the preview the editor does not open (F3)`, async () => {
+      await withApp({ prepare: (backend) => prepareRequirement(backend), hash: detail }, async (page, backend) => {
+        const panel = page.getByTestId('requirement-ai');
+        await panel.getByTestId('requirement-ai-start').click();
+        const findings = panel.getByTestId('requirement-ai-finding');
+        await findings.first().waitFor();
+        const group = backend.state.groups.find((entry) => entry.members.includes(backend.ben.id) && entry.actions.some((rule) => rule.action === 'requirement.edit'));
+        if (lost === 'requirement.edit') group.actions = group.actions.filter((rule) => rule.action !== 'requirement.edit');
+        else group.fields = group.fields.filter((rule) => !(rule.field === 'title' && rule.operation === 'write'));
+        await findings.first().getByTestId('requirement-ai-take').click();
+        await panel.getByText('Sie dürfen dieses Feld der Anforderung nicht ändern. Der Vorschlag lässt sich nur kopieren.').waitFor();
+        assert.equal(await page.getByTestId('requirement-edit').count(), 0, 'the editor stays closed');
+        const takeover = backend.state.requests.findLast((request) => /\/ai\/review\/[^/]+$/.test(request.path));
+        assert.ok(takeover, 'the take over asked the server');
+      });
+    });
+  }
+
   test('without ai.use or the right to edit no review or no take over is offered', async () => {
     await withApp({ prepare: (backend) => prepareRequirement(backend, { actions: ['requirement.read'] }), hash: detail }, async (page) => {
       await page.getByTestId('requirement-content').waitFor();
@@ -237,6 +351,62 @@ describe('AI review of a requirement', () => {
       assert.equal(await panel.getByTestId('requirement-ai-take').count(), 0, 'a reader may copy only');
     });
   });
+});
+
+// TASK-147, H1: the case of AssistDocumentsApiTest.theSourcesNameCustomFieldsAndMissingCriteriaAsShown with the same expected
+// texts: no criteria give the hint text, custom fields go with their shown name and shown value.
+test('H1: the stand in names sources like the server', () => {
+  const backend = createBackend();
+  withModel(backend);
+  const fields = ['area', 'urgent', 'note'].map((key) => `custom.${key}`);
+  grant(backend, [backend.ben], ['requirement.read', 'requirement.edit', 'ai.use'], { read: [...ALL, ...fields], write: [...ALL, ...fields] });
+  const configuration = backend.state.configurations.get(backend.project.id);
+  configuration.configuration.requirementFields = [
+    { key: 'area', name: 'Bereich', type: 'select', required: false, options: [{ key: 'portal', name: 'Portal' }] },
+    { key: 'urgent', name: 'Dringend', type: 'boolean', required: false },
+    { key: 'note', name: 'Notiz', type: 'text', required: false }];
+  const item = backend.addRequirement(backend.ben, 'Kunden erhalten zeitnah eine Antwort', { custom: { area: 'portal', urgent: true, note: 'Zeile eins\nZeile zwei' } });
+  const started = backend.call(backend.ben, 'POST', `/api/v1/requirements/${item.id}/ai/review`, { revision: 1, version: item.version, language: 'de' });
+  assert.equal(started.status, 202, JSON.stringify(started.body));
+  const sources = Object.fromEntries(backend.state.ai.contexts.at(-1).sources.map((source) => [source.id, [source.label, source.text]]));
+  assert.deepEqual(sources.S2, ['Abnahmekriterien', 'Es sind keine Abnahmekriterien erfasst.']);
+  assert.deepEqual(sources.S3, ['Eigene Felder', 'Bereich: Portal\nDringend: ja\nNotiz: Zeile eins Zeile zwei']);
+});
+
+// TASK-147, F3 and H1: the case of AssistDocumentsApiTest.aTakeOverChecksTheCurrentStateAndTheRightsOnTheServer with the same
+// order: the form of the request, the requirement, the execution, then the rights to change exactly the field.
+test('F3 and H1: the take over route of the stand in checks in the order of the server', () => {
+  const backend = createBackend();
+  withModel(backend);
+  backend.nora.passwordChangeRequired = false;
+  grant(backend, [backend.ben], ['requirement.read', 'requirement.edit', 'ai.use'], { read: ALL, write: ['title', 'criteria'] });
+  backend.state.ai.reviewAnswer = { findings: [finding('unclear', 'zeitnah', 'innerhalb von 5 Minuten')] };
+  const item = backend.addRequirement(backend.ben, 'Kunden erhalten zeitnah eine Antwort');
+  const other = backend.addRequirement(backend.ben, 'Ein anderer Titel');
+  const start = (account, body) => backend.call(account, 'POST', `/api/v1/requirements/${item.id}/ai/review`, body);
+  const said = (answer) => (answer.status === 200 || answer.status === 202 ? String(answer.status)
+    : `${answer.status} ${answer.body.code === 'request.invalid' ? answer.body.violations[0] : answer.body.code}`);
+  const started = start(backend.ben, { revision: 1, version: item.version, language: 'de' });
+  assert.equal(started.status, 202, JSON.stringify(started.body));
+  const run = started.body.runId;
+  const outcome = (account, field, at = item) => said(backend.call(account, 'GET', `/api/v1/requirements/${at.id}/ai/review/${run}`, {}, `field=${field}`));
+
+  assert.equal(outcome(backend.ben, 'title'), '200');
+  assert.equal(outcome(backend.ben, 'criteria'), '200');
+  assert.equal(outcome(backend.ben, 'description'), '403 auth.forbidden', 'the field the person may not write');
+  assert.equal(outcome(backend.ben, 'owner'), '400 field.invalid');
+  assert.equal(outcome(backend.ben, 'title', other), '404 ai.run_not_found', 'another requirement');
+  assert.equal(outcome(backend.nora, 'title'), '404 requirement.not_found', 'the requirement before the execution');
+  assert.equal(outcome(backend.nora, 'owner'), '400 field.invalid', 'the field first');
+  assert.equal(said(start(backend.nora, { revision: 0 })), '400 revision.invalid', 'the form of the start first');
+  assert.equal(said(start(backend.nora, { revision: 1, version: item.version })), '404 requirement.not_found');
+  assert.equal(said(start(backend.ben, { revision: 1 })), '428 requirement.precondition_required');
+  assert.equal(said(start(backend.ben, { revision: 1, version: item.version + 7 })), '412 requirement.version_conflict');
+
+  for (const group of backend.state.groups.filter((entry) => entry.members.includes(backend.ben.id))) {
+    group.actions = group.actions.filter((rule) => rule.action !== 'requirement.read');
+  }
+  assert.equal(outcome(backend.ben, 'title'), '404 requirement.not_found', 'the owner of the run who may no longer read the requirement');
 });
 
 describe('AI revision of a wiki draft', () => {
@@ -334,6 +504,219 @@ describe('AI revision of a wiki draft', () => {
       assert.equal(await page.evaluate(() => window.__xss), undefined, 'A15: nothing of the answer runs');
     });
   });
+
+  // TASK-147, F7 and H1: the stand in answers the result route like the server, in the same order and with the same sequence of
+  // states as AssistDocumentsApiTest.theResultRouteMatchesTheLanguageVersionBeforeTheState. The outcomes are listed for the
+  // language of the execution, no language, the other language and an unknown code.
+  test('F7 and H1: the result route of the stand in matches the language version before the state, like the server', () => {
+    const backend = createBackend();
+    const { page, target } = prepareWiki(backend);
+    const path = `/api/v1/wiki/pages/${page.id}`;
+    const draft = (language) => backend.call(backend.ben, 'GET', path, {}, `language=${language}`).body.draft.revision;
+    const outcome = (account, run, language, at = page) => {
+      const answer = backend.call(account, 'GET', `/api/v1/wiki/pages/${at.id}/ai/revision/${run}`, {}, language ? `language=${language}` : '');
+      return answer.status === 200 ? '200' : `${answer.status} ${answer.body.code === 'request.invalid' ? answer.body.violations[0] : answer.body.code}`;
+    };
+    const outcomes = (run, own, other) => [outcome(backend.ben, run, own), outcome(backend.ben, run, null), outcome(backend.ben, run, other),
+      outcome(backend.ben, run, 'fr')];
+    const start = (section, language = 'de') => {
+      const answer = backend.call(backend.ben, 'POST', `${path}/ai/revision`, { revision: draft(language), section, goal: 'shorter' }, `language=${language}`);
+      assert.equal(answer.status, 202, JSON.stringify(answer.body));
+      return answer.body.runId;
+    };
+    assert.equal(backend.call(backend.ben, 'POST', `${path}/languages`, { language: 'en' }).status, 201);
+    const unknown = '404 ai.run_not_found';
+    const invalid = '400 language.invalid';
+
+    backend.state.ai.aiHold = true;
+    const held = start(2);
+    assert.deepEqual(outcomes(held, 'de', 'en'), ['409 assist.not_ready', '409 assist.not_ready', unknown, invalid], 'running');
+    assert.equal(backend.call(backend.ben, 'DELETE', `/api/v1/ai/runs/${held}`).body.state, 'cancelled');
+    assert.deepEqual(outcomes(held, 'de', 'en'), ['409 ai.cancelled', '409 ai.cancelled', unknown, invalid], 'cancelled');
+    backend.state.ai.aiHold = false;
+
+    backend.state.ai.aiFail = 'ai.placeholders_changed';
+    const failed = start(2);
+    assert.deepEqual(outcomes(failed, 'de', 'en'), ['409 ai.placeholders_changed', '409 ai.placeholders_changed', unknown, invalid], 'failed');
+    backend.state.ai.aiFail = null;
+
+    const valid = start(2);
+    assert.deepEqual(outcomes(valid, 'de', 'en'), ['200', '200', unknown, invalid], 'succeeded');
+    const english = start(null, 'en');
+    assert.deepEqual(outcomes(english, 'en', 'de'), ['200', unknown, unknown, invalid], 'without a code the route means the source language');
+
+    const revision = backend.state.wiki.revisions.findLast((entry) => entry.pageId === page.id && (entry.language ?? 'de') === 'de');
+    revision.content.content[3].content[0].text = 'Neu, siehe ';
+    assert.deepEqual(outcomes(valid, 'de', 'en'), ['409 ai.source_changed', '409 ai.source_changed', unknown, invalid], 'succeeded, then saved');
+
+    const withoutAi = start(1);
+    for (const group of backend.state.groups.filter((entry) => entry.members.includes(backend.ben.id))) {
+      group.actions = group.actions.filter((rule) => rule.action !== 'ai.use');
+    }
+    assert.deepEqual(outcomes(withoutAi, 'de', 'en'), ['409 ai.rights_changed', '409 ai.rights_changed', unknown, invalid], 'ai.use lost');
+
+    assert.equal(outcome(backend.ben, valid, 'de', target), unknown, 'another page');
+    backend.nora.passwordChangeRequired = false;
+    assert.equal(outcome(backend.nora, valid, 'de'), '404 wiki.page_not_found', 'a page the person may not see');
+    assert.equal(outcome(backend.nora, valid, 'fr'), invalid, 'the code first, like the other routes of the wiki');
+    for (const group of backend.state.groups.filter((entry) => entry.members.includes(backend.ben.id))) {
+      group.actions = group.actions.filter((rule) => !['wiki.read', 'wiki.edit', 'wiki.publish'].includes(rule.action));
+    }
+    assert.equal(outcome(backend.ben, withoutAi, 'de'), '404 wiki.page_not_found', 'the owner of the run who may no longer see the page');
+  });
+
+  // H1: a section of only an image is a source, one of nothing but paragraphs without text is none, as on the server.
+  test('H1: the stand in takes a section of only an image as a source', () => {
+    const backend = createBackend();
+    const { page } = prepareWiki(backend);
+    const path = `/api/v1/wiki/pages/${page.id}`;
+    const revision = backend.state.wiki.revisions.findLast((entry) => entry.pageId === page.id);
+    revision.content = { type: 'doc', content: [{ type: 'image', attrs: { src: '/api/v1/wiki/images/00000000-0000-4000-8000-000000000999', alt: '' } }] };
+    const draft = backend.call(backend.ben, 'GET', path).body.draft.revision;
+    assert.equal(backend.call(backend.ben, 'POST', `${path}/ai/revision`, { revision: draft, goal: 'shorter' }).status, 202);
+    assert.equal(backend.state.ai.contexts.at(-1).sources[0].text, '[[IMAGE-1]]');
+    revision.content = { type: 'doc', content: [{ type: 'paragraph' }, paragraph(text(' '))] };
+    const empty = backend.call(backend.ben, 'POST', `${path}/ai/revision`, { revision: draft, goal: 'shorter' });
+    assert.equal(empty.status, 409);
+    assert.equal(empty.body.code, 'assist.no_sources');
+  });
+
+  // Holds every read of a revision result until the test releases it.
+  async function holdResults(page, backend) {
+    const held = [];
+    await page.route('**/api/v1/wiki/pages/*/ai/revision/*', async (route) => {
+      const request = route.request();
+      if (request.method() !== 'GET') return route.fallback();
+      let release;
+      const done = new Promise((resolve) => { release = resolve; }).then(() => {
+        const url = new URL(request.url());
+        const answer = backend.call(backend.ben, 'GET', url.pathname, {}, url.search.slice(1));
+        return route.fulfill({ status: answer.status, contentType: answer.status < 400 ? 'application/json' : 'application/problem+json',
+          body: JSON.stringify(answer.body) });
+      });
+      done.release = release;
+      held.push(done);
+      await done;
+    });
+    return held;
+  }
+  const TAKEN = 'Die Überarbeitung steht im Editor und ist noch nicht gespeichert.';
+  const CHANGED = 'Der Editor hat sich nach dem Klick auf „In den Editor übernehmen“ geändert. Der Vorschlag wurde nicht eingesetzt.';
+  const STALE = 'Der Entwurf hat sich seit dem Start geändert. Bitte erneut überarbeiten lassen.';
+
+  // TASK-147, F1: what the editor shows is compared right before the insertion with what it showed at the click.
+  for (const change of ['types into the editor', 'changes the title', 'types and saves']) {
+    test(`a late result of the take over leaves the editor as it is when the person ${change} meanwhile (F1)`, async () => {
+      await withApp({ prepare: (backend) => prepareWiki(backend), hash: pageHash }, async (page, backend) => {
+        await page.getByTestId('wiki-edit-open').click();
+        const panel = page.getByTestId('wiki-ai');
+        await panel.getByLabel('Bereich').selectOption({ label: 'Abschnitt „Ablauf“' });
+        await panel.getByTestId('wiki-ai-start').click();
+        await panel.getByTestId('wiki-ai-result').waitFor();
+        const held = await holdResults(page, backend);
+        await panel.getByTestId('wiki-ai-take').click();
+        await until(() => held.length === 1, 'the read of the result');
+
+        const editor = page.locator('.ProseMirror');
+        if (change === 'changes the title') {
+          await page.getByLabel(/^Titel/).fill('Ablauf neu');
+        } else {
+          await editor.locator('p').last().click();
+          await page.keyboard.press('End');
+          await page.keyboard.type(' Eigene Eingabe');
+        }
+        if (change === 'types and saves') {
+          await page.getByTestId('wiki-save').click();
+          await page.getByTestId('wiki-save-state').getByText('Revision 2', { exact: false }).waitFor();
+        }
+        held[0].release();
+        await held[0];
+        await panel.getByText(change === 'types and saves' ? STALE : CHANGED).waitFor();
+        assert.equal(await panel.getByText(TAKEN).count(), 0);
+        assert.ok(!(await editor.textContent()).includes('Kurz:'), 'nothing of the result went into the editor');
+        if (change === 'changes the title') assert.equal(await page.getByLabel(/^Titel/).inputValue(), 'Ablauf neu');
+        else assert.ok((await editor.textContent()).includes('Schluss Eigene Eingabe'), 'the own input stays');
+        assert.equal(await page.getByTestId('wiki-save-state').getAttribute('data-dirty'), change === 'types and saves' ? 'false' : 'true');
+      });
+    });
+  }
+
+  test('a take over whose editor shows the same as at the click is inserted (F1, counter case)', async () => {
+    await withApp({ prepare: (backend) => prepareWiki(backend), hash: pageHash }, async (page, backend) => {
+      await page.getByTestId('wiki-edit-open').click();
+      const panel = page.getByTestId('wiki-ai');
+      await panel.getByTestId('wiki-ai-start').click();
+      await panel.getByTestId('wiki-ai-result').waitFor();
+      const held = await holdResults(page, backend);
+      await panel.getByTestId('wiki-ai-take').click();
+      await until(() => held.length === 1, 'the read of the result');
+      held[0].release();
+      await held[0];
+      await panel.getByText(TAKEN).waitFor();
+      assert.ok((await page.locator('.ProseMirror').textContent()).includes('Kurz:'));
+    });
+  });
+
+  // TASK-147, F9: comparison and result belong to the section, goal and own goal they were asked for.
+  for (const choice of ['section', 'goal', 'own goal']) {
+    const change = async (panel) => {
+      if (choice === 'section') await panel.getByLabel('Bereich').selectOption({ label: 'Abschnitt „Einleitung“' });
+      else if (choice === 'goal') await panel.getByLabel('Ziel', { exact: true }).selectOption({ label: 'Sachlicher' });
+      else await panel.getByLabel('Eigenes Ziel').fill('Für Einsteiger');
+    };
+    const ask = async (panel) => {
+      await panel.getByLabel('Bereich').selectOption({ label: 'Abschnitt „Ablauf“' });
+      if (choice === 'own goal') {
+        await panel.getByLabel('Ziel', { exact: true }).selectOption({ label: 'Eigenes Ziel' });
+        await panel.getByLabel('Eigenes Ziel').fill('Kürzer und freundlicher');
+      }
+      await panel.getByTestId('wiki-ai-start').click();
+    };
+
+    test(`a changed ${choice} drops the shown comparison, so the old result cannot be taken over (F9)`, async () => {
+      await withApp({ prepare: (backend) => prepareWiki(backend), hash: pageHash }, async (page) => {
+        await page.getByTestId('wiki-edit-open').click();
+        const panel = page.getByTestId('wiki-ai');
+        await ask(panel);
+        await panel.getByTestId('wiki-ai-result').waitFor();
+        await change(panel);
+        await panel.getByTestId('wiki-ai-result').waitFor({ state: 'detached' });
+        assert.equal(await panel.getByTestId('wiki-ai-take').count(), 0);
+        assert.ok(!(await page.locator('.ProseMirror').textContent()).includes('Kurz:'));
+      });
+    });
+
+    test(`a changed ${choice} while the result is read shows nothing of it, and a held take over inserts nothing (F9)`, async () => {
+      await withApp({ prepare: (backend) => prepareWiki(backend), hash: pageHash }, async (page, backend) => {
+        await page.getByTestId('wiki-edit-open').click();
+        const panel = page.getByTestId('wiki-ai');
+        const held = await holdResults(page, backend);
+        await ask(panel);
+        await until(() => held.length === 1, 'the read of the result after the run');
+        await change(panel);
+        held[0].release();
+        await held[0];
+        await pause(300);
+        assert.equal(await panel.getByTestId('wiki-ai-result').count(), 0, 'no comparison for the earlier choice');
+
+        await ask(panel);
+        await until(() => held.length === 2, 'the read of the second result');
+        held[1].release();
+        await held[1];
+        await panel.getByTestId('wiki-ai-result').waitFor();
+        await panel.getByTestId('wiki-ai-take').click();
+        await until(() => held.length === 3, 'the read of the take over');
+        await change(panel);
+        await panel.getByTestId('wiki-ai-result').waitFor({ state: 'detached' });
+        held[2].release();
+        await held[2];
+        await pause(300);
+        assert.equal(await panel.getByText(TAKEN).count(), 0);
+        assert.ok(!(await page.locator('.ProseMirror').textContent()).includes('Kurz:'), 'the held take over inserts nothing');
+        assert.equal(await page.getByTestId('wiki-save-state').getAttribute('data-dirty'), 'false');
+      });
+    });
+  }
 
   test('readers without wiki.edit and people without ai.use see no revision', async () => {
     await withApp({ prepare: (backend) => prepareWiki(backend, { actions: ['wiki.read', 'wiki.edit'] }), hash: pageHash }, async (page) => {

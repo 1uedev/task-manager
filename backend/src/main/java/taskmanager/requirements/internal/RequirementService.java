@@ -344,7 +344,17 @@ public class RequirementService implements RequirementSources, RequirementReview
         return new Review(requirement.id(), requirement.projectId(), KEY_PREFIX + requirement.number(), revision.revision(),
             revision.revision() == requirement.currentRevision(), readable.contains("title") ? revision.title() : null, description,
             readable.contains("criteria") ? revision.criteria().stream().map(c -> new RequirementReviews.Criterion(c.id(), c.text())).toList() : null,
-            List.copyOf(fields));
+            List.copyOf(fields), requirement.version(), requirement.currentRevision());
+    }
+
+    /** What the caller may change at the requirement now, for the take over of a proposal of the AI review (TASK-147, F3). */
+    @Override
+    @Transactional
+    public Editing editing(AccessContext actor, UUID id) {
+        RequirementRepository.Requirement requirement = visible(actor, id);
+        Access access = access(actor, requirement.projectId());
+        return new Editing(requirement.id(), requirement.version(), requirement.currentRevision(), requirement.status(), access.edit(),
+            Set.copyOf(access.writable()));
     }
 
     /**

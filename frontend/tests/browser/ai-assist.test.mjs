@@ -59,11 +59,15 @@ function withTicket(backend, { aiUse = true, language = 'de' } = {}) {
   return { ticket, mail, customer, contact };
 }
 
-async function withApp({ prepare, as = BEN, locale = 'de-DE', path } = {}, body) {
+// With `clock` the time of the page runs on a clock the test can stop and move (TASK-147, rule 13); it runs on its own until then.
+async function withApp({ prepare, as = BEN, locale = 'de-DE', path, clock = false } = {}, body) {
   const backend = createBackend();
   const prepared = prepare(backend);
   const hash = path ? path(backend, prepared) : `#/projects/${backend.project.id}/tickets/${prepared.ticket.number}`;
-  const session = await open(browser, `${base()}${hash}`, { locale, setup: (context, page) => backend.install(context, page, { as }) });
+  const session = await open(browser, `${base()}${hash}`, { locale, setup: async (context, page) => {
+    if (clock) await page.clock.install();
+    await backend.install(context, page, { as });
+  } });
   try {
     await session.page.waitForSelector('.shell main h1');
     await body(session.page, backend, prepared);
@@ -1113,10 +1117,12 @@ describe('one write into the clipboard for the whole page (TASK-145, F1)', () =>
   });
 });
 
-describe('a source that does not answer (TASK-145, F2)', () => {
+describe('a source that does not answer (TASK-145, F2; TASK-147, rule 13)', () => {
+  // SOURCES_WAIT_MS in TicketAi.tsx.
+  const WAIT = 5000;
   for (const late of ['answers', 'fails']) {
-    test(`a hanging portal request holds the check of an adopted new mail at most for the wait, and a request that ${late} later is ${late === 'answers' ? 'checked once more' : 'not checked'}`, async () => {
-      await withApp({ prepare: (backend) => {
+    test(`a hanging portal request holds the check of an adopted new mail exactly for the wait on a controlled clock, and a request that ${late} later is ${late === 'answers' ? 'checked once more' : 'not checked'}`, async () => {
+      await withApp({ clock: true, prepare: (backend) => {
         const prepared = withTicket(backend);
         withWrite(backend, ['assignee']);
         return prepared;
@@ -1127,26 +1133,31 @@ describe('a source that does not answer (TASK-145, F2)', () => {
         const before = reads(backend);
         const held = await holdPart(page, backend, '/helpdesk/portal-posts');
 
-        // A new mail arrived; after the save the helpdesk data shows it while the portal conversation does not answer.
+        // A new mail arrived; after the save the helpdesk data shows it while the portal conversation does not answer. The time of
+        // the page stands still from before the save, so the first change that was not checked yet is noticed at that time.
         laterMail(backend, prepared, 'Der Drucker piept jetzt auch.');
         await page.getByLabel(/^Zuständig/).selectOption({ label: backend.anna.displayName });
-        const saved = Date.now();
+        await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
         await page.getByRole('button', { name: 'Änderungen speichern' }).click();
         await page.getByText('Gespeichert.', { exact: true }).waitFor();
         await page.getByTestId('ticket-mails').getByText('Der Drucker piept jetzt auch.').waitFor({ state: 'attached' });
         await until(() => held.length === 1, 'the portal request');
         await panel.getByTestId('assist-checking').getByText('Der Stand des Tickets hat sich geändert. Die Zusammenfassung wird erneut geprüft.').waitFor();
-        await pause(Math.max(0, saved + 3000 - Date.now()));
-        assert.equal(reads(backend), before, 'no check while the wait for the portal request lasts');
-        assert.equal(await panel.getByTestId('assist-summary').count(), 1, 'the preview stays, marked as checked again');
 
-        await until(() => reads(backend) === before + 1, 'the check after the wait');
-        assert.ok(Date.now() - saved >= 4000, 'the check waited for the portal request');
+        await page.clock.runFor(WAIT - 1);
+        await pause(300);
+        assert.equal(reads(backend), before, 'no check right before the end of the wait');
+        assert.equal(await panel.getByTestId('assist-summary').count(), 1, 'the preview stays, marked as checked again');
+        await page.clock.runFor(1);
+        await until(() => reads(backend) === before + 1, 'the check at the end of the wait');
+        await pause(300);
+        assert.equal(reads(backend), before + 1, 'exactly one check at the end of the wait');
+        assert.equal(held.length, 1, 'the portal request still waits');
+        await page.clock.resume();
         await panel.getByTestId('assist-result').getByText(/^Der Vorschlag gilt nicht mehr: /).waitFor();
         assert.equal(await panel.getByTestId('assist-summary').count(), 0, 'no preview of the summary of the old sources');
-        assert.equal(held.length, 1, 'the portal request still waits');
         await pause(300);
-        assert.equal(reads(backend), before + 1, 'exactly one check after the wait');
+        assert.equal(reads(backend), before + 1, 'no further check while the portal request waits');
 
         held[0].release(late === 'fails' ? { fail: true } : undefined);
         await held[0];
@@ -1211,6 +1222,84 @@ describe('the hint to copy again only after a confirming check (TASK-145, F3)', 
         await pause(300);
         assert.equal(await panel.getByText(COPY_AGAIN).count(), 0, 'no hint for a copy whose newest check refused');
         assert.equal(await panel.getByTestId('assist-checking').count(), 0);
+      });
+    });
+  }
+});
+
+describe('a refused copy gets no hint, also when it ends after a new confirmation (TASK-147, rule 12)', () => {
+  const COPY_AGAIN = 'Die Zusammenfassung wurde zwischendurch erneut geprüft. Bitte noch einmal kopieren.';
+  const COPIED = 'Die Zusammenfassung ist in der Zwischenablage.';
+
+  for (const held of ['check', 'failing write', 'successful write']) {
+    test(`the ${held} of a copy held over a refusal and the confirmation after the set back: no hint and no notice of that copy`, async () => {
+      await withApp({ prepare: (backend) => {
+        const prepared = withTicket(backend);
+        withWrite(backend, ['priority']);
+        return prepared;
+      } }, async (page, backend) => {
+        const clipboard = await heldClipboard(page);
+        const panel = page.getByTestId('ticket-ai-summary');
+        await panel.getByRole('button', { name: 'Zusammenfassen', exact: true }).click();
+        const copy = panel.getByTestId('assist-summary').getByRole('button', { name: 'Kopieren' });
+        await copy.waitFor();
+        const sla = page.getByTestId('ticket-sla');
+        const priority = async (label) => {
+          await sla.getByTestId('ticket-priority').getByRole('button', { name: 'Ändern' }).click();
+          await sla.getByLabel('Priorität').selectOption({ label });
+          await sla.getByText('Die Priorität wurde gespeichert.').waitFor();
+        };
+
+        // The copy waits either for its check or for its write into the clipboard.
+        let runs;
+        if (held === 'check') {
+          runs = await holdRunReads(page, backend);
+          await copy.click();
+          await until(() => runs.length === 1, 'the check of the copy');
+        } else {
+          await copy.click();
+          await page.waitForFunction(() => window.__writes.length === 1);
+          runs = await holdRunReads(page, backend);
+        }
+        const open = runs.length;
+
+        // Ben sets the priority to "Hoch": the newest check refuses the summary. He sets it back, and the next check confirms it.
+        await priority('Hoch');
+        await until(() => runs.length === open + 1, 'the refusing check');
+        runs[open].release();
+        await runs[open];
+        await panel.getByTestId('assist-result').getByText(/^Der Vorschlag gilt nicht mehr: /).waitFor();
+        await priority('Normal');
+        await until(() => runs.length === open + 2, 'the confirming check');
+        runs[open + 1].release();
+        await runs[open + 1];
+        await copy.waitFor();
+        assert.equal(await panel.getByTestId('assist-checking').count(), 0);
+
+        // Only now the copy ends: its check answers, or its write fails or succeeds.
+        if (held === 'check') {
+          runs[0].release();
+          await runs[0];
+        } else {
+          await clipboard.end(0, held === 'successful write');
+        }
+        await copy.click({ trial: true });
+        await pause(300);
+        assert.equal(await panel.getByText(COPY_AGAIN).count(), 0, 'no hint for a copy refused after its click');
+        assert.equal(await panel.getByText(COPIED).count(), 0, 'no notice of an overtaken copy');
+        assert.equal(await panel.getByText('Kopieren war nicht möglich', { exact: false }).count(), 0, 'no failure of an overtaken copy');
+        assert.equal(await clipboard.count(), held === 'check' ? 0 : 1, held === 'check' ? 'the overtaken check wrote nothing' : 'one write only');
+
+        // A new copy has a state of its own: it is checked, written and confirmed.
+        await copy.click();
+        await until(() => runs.length === open + 3, 'the check of the new copy');
+        runs[open + 2].release();
+        await runs[open + 2];
+        const writes = held === 'check' ? 0 : 1;
+        await page.waitForFunction((count) => window.__writes.length === count + 1, writes);
+        await clipboard.end(writes, true);
+        await panel.getByText(COPIED).waitFor();
+        assert.equal(await panel.getByText(COPY_AGAIN).count(), 0);
       });
     });
   }

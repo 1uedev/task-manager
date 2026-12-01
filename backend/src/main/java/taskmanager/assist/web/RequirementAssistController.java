@@ -14,10 +14,12 @@ import org.springframework.web.bind.annotation.RestController;
 import taskmanager.assist.internal.RequirementAssist;
 import taskmanager.permissions.AccessContext;
 import taskmanager.platform.ApiProblemException;
+import tools.jackson.databind.JsonNode;
 
 /**
  * The AI review of a requirement (TASK-127): whether the person may start it for a revision and the start. The execution is read
- * and cancelled through {@code /api/v1/ai/runs/{id}}; the answer of a start names what each source refers to.
+ * and cancelled through {@code /api/v1/ai/runs/{id}}; the answer of a start names what each source refers to. A take over into
+ * the editor reads the execution through its own route, which checks the current state and the rights to change (TASK-147, F3).
  */
 @RestController
 @RequestMapping("/api/v1/requirements/{requirementId}/ai")
@@ -36,10 +38,13 @@ class RequirementAssistController {
     record SourceBody(String id, String part, Integer criterion) {
     }
 
-    record StartedBody(UUID runId, String language, int revision, List<SourceBody> sources) {
+    record StartedBody(UUID runId, String language, int revision, Long version, List<SourceBody> sources) {
     }
 
-    record ReviewRequest(Integer revision, String language) {
+    record ReviewRequest(Integer revision, Long version, String language) {
+    }
+
+    record TakeoverBody(int revision, long version, String field, JsonNode content) {
     }
 
     @GetMapping
@@ -55,6 +60,9 @@ class RequirementAssistController {
         if (body == null || body.revision() == null || body.revision() < 1) {
             violations.add("revision.invalid");
         }
+        if (body != null && body.version() != null && body.version() < 0) {
+            violations.add("version.invalid");
+        }
         String language = body == null ? null : body.language();
         if (language != null && !List.of("de", "en").contains(language)) {
             violations.add("language.invalid");
@@ -62,8 +70,19 @@ class RequirementAssistController {
         if (!violations.isEmpty()) {
             throw ApiProblemException.withViolations(400, "request.invalid", violations);
         }
-        RequirementAssist.Started started = AssistRequests.retrying(() -> assist.review(actor, requirementId, body.revision(), language));
-        return ResponseEntity.accepted().body(new StartedBody(started.runId(), started.language(), started.revision(),
+        RequirementAssist.Started started = AssistRequests.retrying(() -> assist.review(actor, requirementId, body.revision(), body.version(),
+            language));
+        return ResponseEntity.accepted().body(new StartedBody(started.runId(), started.language(), started.revision(), started.version(),
             started.sources().stream().map(s -> new SourceBody(s.id(), s.part(), s.criterion())).toList()));
+    }
+
+    @GetMapping("/review/{runId}")
+    TakeoverBody takeover(@PathVariable UUID requirementId, @PathVariable UUID runId, @RequestParam(required = false) String field) {
+        AccessContext actor = requests.actor();
+        if (field == null || !RequirementAssist.FIELDS.contains(field)) {
+            throw ApiProblemException.withViolations(400, "request.invalid", List.of("field.invalid"));
+        }
+        RequirementAssist.Takeover takeover = AssistRequests.retrying(() -> assist.takeover(actor, requirementId, runId, field));
+        return new TakeoverBody(takeover.revision(), takeover.version(), takeover.field(), takeover.content());
     }
 }

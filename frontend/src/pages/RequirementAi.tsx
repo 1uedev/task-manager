@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ProblemInfo } from '../api/problem.ts';
 import {
-  readRequirementAssist, startRequirementReview, type Requirement, type RequirementReviewSource, type RequirementReviewStarted,
+  readRequirementAssist, readRequirementTakeover, startRequirementReview, type Requirement, type RequirementReviewSource,
+  type RequirementReviewStarted,
 } from '../api/product.ts';
 import { clipboardBusy, useClipboardBusy, writeClipboard } from '../app/clipboard.ts';
 import { NoticeView, type Notice } from '../app/ui.tsx';
@@ -9,16 +10,26 @@ import { useBrand } from '../brand/BrandProvider.tsx';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { useAiProblem, useAiReason } from './AiPage.tsx';
-import { checkedContent, runText, usable, useAssistRun } from './assistRun.ts';
-import { findingsOf, proposalFor, type Finding, type Proposal } from './requirementProposal.ts';
+import { runText, usable, useAssistRun } from './assistRun.ts';
+import { fieldOf, findingsOf, proposalFor, type Finding, type Proposal } from './requirementProposal.ts';
 
 // The AI review of a requirement (TASK-127, rule 1): findings on the shown revision with passage, reason and proposal. A
 // proposal goes only into the editor, after the server confirmed the suggestion once more; the AI approves nothing and changes
 // no status. Every text of the model is shown as text.
+//
+// TASK-147: the start names the version of the shown requirement for its current revision, and a proposal goes into the editor
+// only for exactly that version (F2). Before the editor opens, the server reads the suggestion once more and checks the current
+// revision and version, `requirement.edit`, the status and the write right of the target field (F3). In the history an older
+// revision can be reviewed; its findings can only be copied.
 
 const PROBLEMS: Readonly<Record<string, MessageKey>> = {
   'assist.no_sources': 'assist.noSources',
   'requirement.revision_not_found': 'assist.review.revisionGone',
+  'requirement.version_conflict': 'assist.review.changed',
+  'requirement.precondition_required': 'assist.review.changed',
+  'assist.review_not_current': 'assist.review.notCurrent',
+  'requirement.discarded': 'assist.review.discarded',
+  'auth.forbidden': 'assist.review.noWrite',
 };
 
 function useReviewProblem(): (problem: ProblemInfo) => string {
@@ -41,9 +52,14 @@ function useSourceLabel(): (source: RequirementReviewSource) => string {
 
 const writable = (requirement: Requirement, field: string) => (requirement.access.writableFields as readonly string[]).includes(field);
 
-export function RequirementAiReview({ requirement, onTakeOver }: {
+export function RequirementAiReview({ requirement, revision = requirement.revision, onTakeOver, onStale }: {
   readonly requirement: Requirement;
-  readonly onTakeOver: (proposal: Proposal) => void;
+  /** The shown revision: the current one, or an older one in the history, whose findings can only be copied. */
+  readonly revision?: number;
+  /** Absent: no take over into the editor. */
+  readonly onTakeOver?: (proposal: Proposal) => void;
+  /** The requirement changed since it was shown (412): it is read again. */
+  readonly onStale?: () => void;
 }) {
   const { t, language } = useI18n();
   const { api } = useBrand();
@@ -55,37 +71,67 @@ export function RequirementAiReview({ requirement, onTakeOver }: {
   const [notice, setNotice] = useState<Notice | null>(null);
   // One write of the AI assistance into the clipboard for the whole page (TASK-145, F1).
   const writing = useClipboardBusy();
+  // Numbers the take overs: only the newest one while this view is shown may open the editor.
+  const takes = useRef(0);
+  useEffect(() => () => {
+    takes.current += 1;
+  }, []);
+  const current = revision === requirement.revision;
   useEffect(() => {
     let alive = true;
     setAllowed(null);
-    void readRequirementAssist(api, requirement.id, requirement.revision).then((result) => {
+    void readRequirementAssist(api, requirement.id, revision).then((result) => {
       if (alive) setAllowed(result.kind === 'ok' && result.data.value.review);
     });
     return () => {
       alive = false;
     };
-  }, [api, requirement.id, requirement.revision]);
+  }, [api, requirement.id, revision]);
   if (allowed !== true) return null;
 
   const run = phase.kind === 'done' ? phase.run : null;
   const content = usable(run);
   const findings = findingsOf(content);
   const sources = phase.kind === 'done' || phase.kind === 'running' ? phase.started.sources : [];
-  // A proposal goes into the editor only for the current revision the person may change.
-  const editable = requirement.access.edit && requirement.status !== 'discarded' && phase.kind === 'done'
-    && phase.started.revision === requirement.revision;
-  const place = (finding: Finding) => (editable ? proposalFor(finding, requirement.content, (field) => writable(requirement, field)) : null);
+  // A proposal goes into the editor only for the current revision at exactly the shown version, which the person may change.
+  const editable = onTakeOver !== undefined && current && requirement.access.edit && requirement.status !== 'discarded' && phase.kind === 'done'
+    && phase.started.revision === requirement.revision && phase.started.version === requirement.version;
+  const place = (finding: Finding) => (editable ? proposalFor(finding, requirement.content, (field) => writable(requirement, field), sources) : null);
 
-  async function takeOver(index: number) {
+  // The start names the version of the shown requirement for the current revision; a newer one answers 412, and the
+  // requirement is read again (TASK-147, F2).
+  function begin() {
     setNotice(null);
-    // Only what the server still confirms for the revision as it is now goes into the editor (prüffall A09); a check that a newer
-    // one overtook takes nothing over (TASK-143, F2).
-    const fresh = checkedContent(await recheck());
-    if (fresh === null) return;
-    const finding = findingsOf(fresh)[index];
-    const proposal = finding === undefined ? null : place(finding);
-    if (proposal === null) return setNotice({ kind: 'info', text: t('assist.review.gone') });
-    onTakeOver(proposal);
+    takes.current += 1;
+    void start(async () => {
+      const started = await startRequirementReview(api, requirement.id, revision, current ? requirement.version : null, language === 'en' ? 'en' : 'de');
+      if (started.kind !== 'ok' && started.problem.status === 412) onStale?.();
+      return started;
+    });
+  }
+
+  async function takeOver(index: number, proposal: Proposal) {
+    if (phase.kind !== 'done' || onTakeOver === undefined) return;
+    setNotice(null);
+    const mine = ++takes.current;
+    const field = fieldOf(proposal);
+    const shown = { revision: requirement.revision, version: requirement.version };
+    // Only what the server still confirms for the revision as it is now, with the right to change exactly this field, goes into
+    // the editor (prüffall A09; TASK-147, F3); a newer take over or start, or leaving the view, takes nothing over.
+    const answer = await readRequirementTakeover(api, requirement.id, phase.started.runId, field);
+    if (mine !== takes.current) return;
+    if (answer.kind !== 'ok') {
+      // A newer version is read again and named by the page; any other refusal is named here, and the suggestion is read again.
+      if (answer.problem.status === 412 && onStale !== undefined) return onStale();
+      setNotice({ kind: 'info', text: problem(answer.problem) });
+      void recheck();
+      return;
+    }
+    const value = answer.data.value;
+    const finding = value.revision === shown.revision && value.version === shown.version ? findingsOf(value.content)[index] : undefined;
+    const fresh = finding === undefined ? null : place(finding);
+    if (fresh === null || fieldOf(fresh) !== field) return setNotice({ kind: 'info', text: t('assist.review.gone') });
+    onTakeOver(fresh);
   }
 
   async function copy(finding: Finding) {
@@ -98,16 +144,16 @@ export function RequirementAiReview({ requirement, onTakeOver }: {
   return (
     <section aria-labelledby="requirement-ai-title" className="panel" data-testid="requirement-ai">
       <h2 id="requirement-ai-title">{t('assist.review.title')}</h2>
-      <p className="hint">{t('assist.review.hint', { revision: requirement.revision })}</p>
+      <p className="hint">{t('assist.review.hint', { revision })}</p>
+      {!current && <p className="hint" data-testid="requirement-ai-older">{t('assist.review.older', { revision: requirement.revision })}</p>}
       <p className="actions">
-        <button type="button" disabled={phase.kind === 'running'} data-testid="requirement-ai-start"
-          onClick={() => { setNotice(null); void start(() => startRequirementReview(api, requirement.id, requirement.revision, language === 'en' ? 'en' : 'de')); }}>
+        <button type="button" disabled={phase.kind === 'running'} data-testid="requirement-ai-start" onClick={begin}>
           {t(content ? 'assist.review.again' : 'assist.review.start')}
         </button>
         {phase.kind === 'running' && <button type="button" className="secondary" onClick={() => void cancel()}>{t('assist.cancel')}</button>}
       </p>
       {phase.kind === 'running' && <p role="status" className="hint">{t('assist.running')}</p>}
-      {phase.kind === 'problem' && <NoticeView notice={{ kind: 'info', text: problem(phase.problem) }} />}
+      {phase.kind === 'problem' && !(phase.problem.status === 412 && onStale !== undefined) && <NoticeView notice={{ kind: 'info', text: problem(phase.problem) }} />}
       {run && runText(run, reason, t) !== null && <p role="status" className="mode-notice" data-testid="assist-result">{runText(run, reason, t)}</p>}
       {content && (
         <div data-testid="requirement-ai-findings" role="status">
@@ -127,7 +173,7 @@ export function RequirementAiReview({ requirement, onTakeOver }: {
                     {finding.suggestion !== null && (
                       <span className="actions">
                         {proposal !== null && (
-                          <button type="button" data-testid="requirement-ai-take" onClick={() => void takeOver(index)}>{t('assist.review.takeOver')}</button>
+                          <button type="button" data-testid="requirement-ai-take" onClick={() => void takeOver(index, proposal)}>{t('assist.review.takeOver')}</button>
                         )}
                         <button type="button" className="secondary" disabled={writing} aria-busy={writing}
                           onClick={() => void copy(finding)}>{t('assist.review.copy')}</button>
