@@ -900,7 +900,23 @@ public class WikiService implements WikiPages, WikiDrafts {
         Part part = part(drafted.document(), section);
         return new Section(drafted.page().id(), drafted.page().projectId(), drafted.language(), drafted.variant().draftRevision(), part.section(),
             part.heading(), part.text().markdown(), part.text().placeholders().stream().map(WikiMarkdown.Placeholder::token).toList(),
-            fingerprint(drafted, part));
+            fingerprint(drafted, part), part.blocks().stream().allMatch(WikiService::blankParagraph));
+    }
+
+    /** A paragraph with nothing but white space and hard breaks: what the revision could not work on. */
+    private static boolean blankParagraph(JsonNode block) {
+        if (!"paragraph".equals(block.get("type").asString())) {
+            return false;
+        }
+        JsonNode content = block.get("content");
+        if (content != null) {
+            for (JsonNode child : content) {
+                if ("text".equals(child.get("type").asString()) && !child.get("text").asString().isBlank()) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     @Override
@@ -921,14 +937,22 @@ public class WikiService implements WikiPages, WikiDrafts {
         part.all().subList(0, part.from()).forEach(merged::add);
         merged.addAll(revised);
         part.all().subList(part.to(), part.all().size()).forEach(merged::add);
+        WikiDocument original;
+        WikiDocument after;
         try {
-            WikiDocument original = WikiDocument.check(doc(JsonNodeFactory.instance.arrayNode().addAll(part.blocks())));
-            WikiDocument after = WikiDocument.check(doc(revised));
-            WikiDocument document = WikiDocument.check(doc(merged));
-            return new Revised(drafted.variant().draftRevision(), original.tree(), after.tree(), document.tree());
+            original = WikiDocument.check(doc(JsonNodeFactory.instance.arrayNode().addAll(part.blocks())));
+            after = WikiDocument.check(doc(revised));
         } catch (WikiDocument.Invalid invalid) {
             throw ApiProblemException.of(409, "ai.invalid_output");
         }
+        // The whole draft with the revised section, checked by the same checker as the save of the draft: the schema with its
+        // addresses, the images of the page and the links to pages of the project (TASK-147, F8).
+        List<String> violations = new ArrayList<>();
+        WikiDocument document = document(actor, drafted.page().projectId(), drafted.page().id(), doc(merged), violations);
+        if (!violations.isEmpty()) {
+            throw ApiProblemException.of(409, "ai.invalid_output");
+        }
+        return new Revised(drafted.variant().draftRevision(), original.tree(), after.tree(), document.tree());
     }
 
     private Drafted drafted(AccessContext actor, UUID pageId, String language) {
@@ -976,7 +1000,10 @@ public class WikiService implements WikiPages, WikiDrafts {
         return doc;
     }
 
-    /** Page, language, section, text and the original of every placeholder: changes whenever the section does. */
+    /**
+     * Page, language, section, the normalized blocks of the section, its text and the original of every placeholder: changes
+     * whenever the section does, also where only its blocks show it (TASK-147, F5).
+     */
     private static String fingerprint(Drafted drafted, Part part) {
         try {
             MessageDigest sha = MessageDigest.getInstance("SHA-256");
@@ -984,6 +1011,7 @@ public class WikiService implements WikiPages, WikiDrafts {
             parts.add(drafted.page().id().toString());
             parts.add(drafted.language());
             parts.add(part.section() == null ? "" : part.section().toString());
+            parts.add(JsonNodeFactory.instance.arrayNode().addAll(part.blocks()).toString());
             parts.add(part.text().markdown());
             for (WikiMarkdown.Placeholder placeholder : part.text().placeholders()) {
                 parts.add(placeholder.token());

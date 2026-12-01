@@ -7,9 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
+import java.util.regex.Matcher;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * TASK-127 (DEC-173, rule 2): the simple Markdown of the AI revision. Everything a section holds comes back unchanged when the
@@ -113,5 +118,282 @@ class WikiMarkdownTest {
         assertEquals(3, read.get(3).get("attrs").get("start").asInt());
         assertTrue(read.get(1).toString().contains("hardBreak"), "a line break inside a paragraph stays a break");
         WikiDocument.check(JSON.readTree("{\"type\":\"doc\",\"content\":" + read + "}"));
+    }
+
+    // ---------------------------------------------------------------- TASK-147, F5: the way there is lossless
+
+    /** The blocks of a document as the wiki stores them, normalized by its checker. */
+    private static List<JsonNode> normalized(String json) {
+        List<JsonNode> blocks = new ArrayList<>();
+        WikiDocument.check(JSON.readTree("{\"type\":\"doc\",\"content\":" + json + "}")).tree().get("content").forEach(blocks::add);
+        return blocks;
+    }
+
+    private static List<String> tokens(WikiMarkdown.Text text) {
+        return text.placeholders().stream().map(WikiMarkdown.Placeholder::token).toList();
+    }
+
+    /** An unchanged answer gives exactly the blocks of the source, at the fetch and at the end of the execution. */
+    private static WikiMarkdown.Text unchanged(List<JsonNode> blocks) {
+        WikiMarkdown.Text text = WikiMarkdown.write(blocks);
+        ArrayNode expected = JsonNodeFactory.instance.arrayNode().addAll(blocks);
+        assertEquals(expected, WikiMarkdown.read(text.markdown(), text.placeholders()), text.markdown());
+        assertNull(WikiMarkdown.problem(text.markdown(), tokens(text)), text.markdown());
+        int reserved = 0;
+        for (Matcher found = WikiMarkdown.RESERVED.matcher(text.markdown()); found.find(); ) {
+            reserved++;
+        }
+        assertEquals(text.placeholders().size(), reserved, "every string in placeholder form is one of the placeholders: " + text.markdown());
+        return text;
+    }
+
+    @Test
+    void everyCaseOfTheReportComesBackUnchangedWithAnIdenticalAnswer() {
+        // An empty paragraph between two others: it goes as a placeholder, its neighbours stay text.
+        WikiMarkdown.Text empty = unchanged(normalized("""
+            [{"type":"paragraph","content":[{"type":"text","text":"Davor"}]},{"type":"paragraph"},
+             {"type":"paragraph","content":[{"type":"text","text":"Danach"}]}]
+            """));
+        assertEquals("Davor\n\n[[BLOCK-1]]\n\nDanach", empty.markdown());
+        // A paragraph with two hard breaks one after the other and white space at the edges of its lines.
+        WikiMarkdown.Text breaks = unchanged(normalized("""
+            [{"type":"paragraph","content":[{"type":"text","text":"Erste Zeile "},{"type":"hardBreak"},{"type":"hardBreak"},
+              {"type":"text","text":"Dritte Zeile"}]}]
+            """));
+        assertEquals("Erste Zeile \\\n\\\nDritte Zeile", breaks.markdown(), "two breaks never leave an empty line");
+        unchanged(normalized("""
+            [{"type":"paragraph","content":[{"type":"text","text":"Eins"},{"type":"hardBreak"},{"type":"text","text":"  eingerückt"}]}]
+            """));
+        unchanged(normalized("""
+            [{"type":"blockquote","content":[{"type":"paragraph","content":[{"type":"text","text":"a"},{"type":"hardBreak"},{"type":"hardBreak"},
+              {"type":"text","text":"b"}]}]},
+             {"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"c"},
+              {"type":"hardBreak"},{"type":"hardBreak"},{"type":"text","text":"d"}]}]}]}]
+            """));
+        // A heading that ends with "#".
+        WikiMarkdown.Text heading = unchanged(normalized("""
+            [{"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"Kapitel #"}]},
+             {"type":"heading","attrs":{"level":1},"content":[{"type":"text","text":"C#"}]}]
+            """));
+        assertTrue(heading.placeholders().isEmpty(), "the heading stays text for the model: " + heading.markdown());
+        // Two neighbouring lists of the same kind, numbered from 3 and from 8, and two bullet lists.
+        WikiMarkdown.Text lists = unchanged(normalized("""
+            [{"type":"orderedList","attrs":{"start":3},"content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"drei"}]}]}]},
+             {"type":"orderedList","attrs":{"start":8},"content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"acht"}]}]}]},
+             {"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"x"}]}]}]},
+             {"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"y"}]}]}]}]
+            """));
+        assertEquals(2, lists.placeholders().size(), "one list of each pair goes as a placeholder: " + lists.markdown());
+        assertTrue(lists.markdown().contains("3. drei") && lists.markdown().contains("- x"), lists.markdown());
+    }
+
+    @Test
+    void marksInTheOrderOfTheEditorStayTextOtherOrdersAndEdgesBecomeTextPlaceholders() {
+        WikiMarkdown.Text editor = unchanged(normalized("""
+            [{"type":"paragraph","content":[{"type":"text","text":"fett verlinkt","marks":[{"type":"link","attrs":{"href":"https://example.org/a"}},
+              {"type":"bold"}]},{"type":"text","text":" und "},{"type":"text","text":"beides","marks":[{"type":"bold"},{"type":"italic"}]}]}]
+            """));
+        assertTrue(editor.placeholders().isEmpty(), editor.markdown());
+        WikiMarkdown.Text other = unchanged(normalized("""
+            [{"type":"paragraph","content":[{"type":"text","text":"verlinkt","marks":[{"type":"bold"},{"type":"link","attrs":{"href":"https://example.org/a"}}]},
+              {"type":"text","text":" und "},{"type":"text","text":" Rand ","marks":[{"type":"italic"}]}]}]
+            """));
+        assertEquals(List.of("[[TEXT-1]]", "[[TEXT-2]]"), tokens(other), other.markdown());
+        assertEquals("[[TEXT-1]] und [[TEXT-2]]", other.markdown(), "the paragraph itself stays text for the model");
+    }
+
+    @Test
+    void textOfTheSourceThatLooksLikeAPlaceholderNeverCountsAsOne() {
+        WikiMarkdown.Text text = unchanged(normalized("""
+            [{"type":"paragraph","content":[{"type":"text","text":"Schreibweise [[IMAGE-1]] und [[TEXT-12]]"}]},
+             {"type":"paragraph","content":[{"type":"text","text":"[[LINK-1]]","marks":[{"type":"code"}]}]},
+             {"type":"paragraph","content":[{"type":"text","text":"Ziel","marks":[{"type":"link","attrs":{"href":"https://example.org/[[BLOCK-1]]"}}]}]}]
+            """));
+        assertTrue(text.markdown().startsWith("Schreibweise \\[\\[IMAGE-1\\]\\]"), text.markdown());
+        assertEquals(List.of("[[TEXT-1]]", "[[TEXT-2]]"), tokens(text), "code and an address with that form go as placeholders");
+    }
+
+    /**
+     * Every document the wiki takes, written and read back unchanged, gives exactly its blocks (F5), the text holds no string in
+     * placeholder form but the placeholders (F6), and the check at the end of the execution takes it (F8). Random documents from
+     * the characters and structures Markdown gives a meaning to, with a fixed seed.
+     */
+    @Test
+    void randomDocumentsComeBackExactly() {
+        Random random = new Random(147);
+        int forced = 0;
+        int total = 0;
+        for (int round = 0; round < 3000; round++) {
+            ArrayNode content = JsonNodeFactory.instance.arrayNode();
+            int count = 1 + random.nextInt(6);
+            for (int i = 0; i < count; i++) {
+                content.add(randomBlock(random, 0));
+            }
+            List<JsonNode> blocks;
+            try {
+                blocks = normalized(content.toString());
+            } catch (WikiDocument.Invalid notTaken) {
+                continue;
+            }
+            WikiMarkdown.Text text = unchanged(blocks);
+            total += blocks.size();
+            forced += (int) text.placeholders().stream().filter(p -> p.block() && "paragraph".equals(p.node().path("type").asString())).count();
+        }
+        assertTrue(total > 5000, "enough blocks were tried: " + total);
+        assertTrue(forced * 4 < total, "most paragraphs stay text: " + forced + " of " + total);
+    }
+
+    private static final String[] PIECES = {"a", "Wort", " ", "  ", "#", "##", "*", "**", "_", "`", "[", "]", "(", ")", "\\", "-", "+", ">",
+        "1.", "2)", "!", "~", "~~~", "```", "---", "|", "<b>", "ä", "\t", "[[IMAGE-1]]", "[[TEXT-2]]", "wiki:x", "x.", " #"};
+    private static final String[] HREFS = {"https://example.org/a", "https://example.org/(x)", "https://example.org/[[IMAGE-1]]",
+        "mailto:hilfe@example.org", "https://example.org/a_b*c", "wiki:22222222-2222-2222-2222-222222222222", "https://example.org/a]b"};
+    private static final String[] MARKS = {"link", "bold", "code", "italic"};
+
+    private static ObjectNode randomBlock(Random random, int depth) {
+        JsonNodeFactory nodes = JsonNodeFactory.instance;
+        int kind = random.nextInt(depth > 1 ? 3 : 10);
+        ObjectNode block = nodes.objectNode();
+        switch (kind) {
+            case 0, 1, 2 -> {
+                block.put("type", "paragraph");
+                inlines(random, block, true);
+            }
+            case 3 -> {
+                block.put("type", "heading").putObject("attrs").put("level", 1 + random.nextInt(3));
+                inlines(random, block, random.nextInt(5) == 0);
+            }
+            case 4, 5 -> {
+                boolean ordered = kind == 5;
+                block.put("type", ordered ? "orderedList" : "bulletList");
+                if (ordered) {
+                    block.putObject("attrs").put("start", 1 + random.nextInt(10));
+                }
+                ArrayNode items = block.putArray("content");
+                for (int i = 0, n = 1 + random.nextInt(3); i < n; i++) {
+                    ArrayNode inner = items.addObject().put("type", "listItem").putArray("content");
+                    ObjectNode paragraph = inner.addObject().put("type", "paragraph");
+                    inlines(random, paragraph, true);
+                    if (random.nextInt(4) == 0) {
+                        inner.add(randomBlock(random, depth + 2).put("type", random.nextBoolean() ? "bulletList" : "orderedList"));
+                    }
+                }
+            }
+            case 6 -> {
+                block.put("type", "blockquote");
+                ArrayNode inner = block.putArray("content");
+                for (int i = 0, n = 1 + random.nextInt(2); i < n; i++) {
+                    inlines(random, inner.addObject().put("type", "paragraph"), true);
+                }
+            }
+            case 7 -> block.put("type", "horizontalRule");
+            case 8 -> block.put("type", "image").putObject("attrs").put("src", "/api/v1/wiki/images/11111111-1111-1111-1111-111111111111").put("alt", "Bild");
+            default -> {
+                block.put("type", "codeBlock").putObject("attrs").put("language", "text");
+                block.putArray("content").addObject().put("type", "text").put("text", "x [[BLOCK-1]] `y`");
+            }
+        }
+        if (("bulletList".equals(block.path("type").asString()) || "orderedList".equals(block.path("type").asString())) && !block.has("content")) {
+            ArrayNode items = block.putArray("content");
+            inlines(random, items.addObject().put("type", "listItem").putArray("content").addObject().put("type", "paragraph"), true);
+            if ("orderedList".equals(block.path("type").asString())) {
+                block.putObject("attrs").put("start", 1 + random.nextInt(3));
+            }
+        }
+        return block;
+    }
+
+    private static void inlines(Random random, ObjectNode block, boolean breaks) {
+        int count = random.nextInt(5);
+        if (count == 0) {
+            return;
+        }
+        ArrayNode content = block.putArray("content");
+        for (int i = 0; i < count; i++) {
+            if (breaks && random.nextInt(6) == 0) {
+                content.addObject().put("type", "hardBreak");
+                continue;
+            }
+            StringBuilder text = new StringBuilder();
+            for (int j = 0, n = 1 + random.nextInt(4); j < n; j++) {
+                text.append(PIECES[random.nextInt(PIECES.length)]);
+            }
+            ObjectNode node = content.addObject().put("type", "text").put("text", text.toString());
+            if (random.nextBoolean()) {
+                ArrayNode marks = node.putArray("marks");
+                List<String> chosen = new ArrayList<>();
+                for (String mark : MARKS) {
+                    if (random.nextInt(3) == 0) {
+                        chosen.add(mark);
+                    }
+                }
+                if (random.nextInt(4) == 0) {
+                    java.util.Collections.shuffle(chosen, random);
+                }
+                for (String mark : chosen) {
+                    ObjectNode m = marks.addObject().put("type", mark);
+                    if ("link".equals(mark)) {
+                        m.putObject("attrs").put("href", HREFS[random.nextInt(HREFS.length)]);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- TASK-147, F6 and F8: one catalog for the end and the fetch
+
+    private record Answer(String name, String text, String code) {
+    }
+
+    /**
+     * The source of every answer below: an image, a paragraph with a link to a wiki page and a code block. Each answer goes through
+     * the check at the end of the execution ({@code problem}) and through the reading at the fetch ({@code read} and the schema),
+     * and both must give the same code.
+     */
+    @Test
+    void theEndAndTheFetchJudgeEveryAnswerAlike() {
+        String json = "[" + IMAGE + ",{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Siehe \"}," + WIKI_LINK + "]},"
+            + "{\"type\":\"codeBlock\",\"attrs\":{\"language\":\"text\"},\"content\":[{\"type\":\"text\",\"text\":\"DEMO-42\"}]}]";
+        WikiMarkdown.Text source = WikiMarkdown.write(normalized(json));
+        assertEquals("[[IMAGE-1]]\n\nSiehe [[LINK-1]]\n\n[[BLOCK-1]]", source.markdown());
+        String changed = WikiMarkdown.PLACEHOLDERS_CHANGED;
+        List<Answer> catalog = List.of(
+            new Answer("unchanged", source.markdown(), null),
+            new Answer("moved and rewritten", "Kurz: **[[LINK-1]]**.\n\n[[BLOCK-1]]\n\n[[IMAGE-1]]", null),
+            new Answer("escaped look alike", "[[IMAGE-1]]\n\nSiehe [[LINK-1]] und \\[\\[IMAGE-2\\]\\]\n\n[[BLOCK-1]]", null),
+            new Answer("missing", "[[IMAGE-1]]\n\nSiehe dort\n\n[[BLOCK-1]]", changed),
+            new Answer("doubled", "[[IMAGE-1]]\n\n[[IMAGE-1]]\n\nSiehe [[LINK-1]]\n\n[[BLOCK-1]]", changed),
+            new Answer("new", "[[IMAGE-1]]\n\nSiehe [[LINK-1]] [[LINK-2]]\n\n[[BLOCK-1]]", changed),
+            new Answer("block inside a line", "Bild [[IMAGE-1]] hier\n\nSiehe [[LINK-1]]\n\n[[BLOCK-1]]", changed),
+            new Answer("block inside a quote", "> [[IMAGE-1]]\n\nSiehe [[LINK-1]]\n\n[[BLOCK-1]]", changed),
+            new Answer("block inside a heading", "## [[BLOCK-1]]\n\n[[IMAGE-1]]\n\nSiehe [[LINK-1]]", changed),
+            new Answer("new in inline code", "[[IMAGE-1]]\n\nSiehe [[LINK-1]] `[[IMAGE-2]]`\n\n[[BLOCK-1]]", changed),
+            new Answer("doubled in inline code", "[[IMAGE-1]]\n\nSiehe [[LINK-1]] `[[LINK-1]]`\n\n[[BLOCK-1]]", changed),
+            new Answer("new in a code block", "[[IMAGE-1]]\n\nSiehe [[LINK-1]]\n\n```\n[[IMAGE-9]]\n```\n\n[[BLOCK-1]]", changed),
+            new Answer("doubled in a code block", "[[IMAGE-1]]\n\nSiehe [[LINK-1]]\n\n```\n[[BLOCK-1]]\n```\n\n[[BLOCK-1]]", changed),
+            new Answer("in an address", "[[IMAGE-1]]\n\nSiehe [[LINK-1]] [hier](https://example.org/[[TEXT-1]])\n\n[[BLOCK-1]]", changed),
+            new Answer("half escaped", "[[IMAGE-1]]\n\nSiehe [[LINK-1]] \\[[IMAGE-1]]\n\n[[BLOCK-1]]", changed),
+            new Answer("long number", "[[IMAGE-1]]\n\nSiehe [[LINK-1]] [[TEXT-1234567]]\n\n[[BLOCK-1]]", changed),
+            new Answer("leading zero", "[[IMAGE-01]]\n\nSiehe [[LINK-1]]\n\n[[BLOCK-1]]", changed),
+            new Answer("new link to a wiki page", "[[IMAGE-1]]\n\nSiehe [[LINK-1]] [x](wiki:22222222-2222-2222-2222-222222222222)\n\n[[BLOCK-1]]",
+                "ai.invalid_output"),
+            new Answer("link the wiki refuses", "[[IMAGE-1]]\n\nSiehe [[LINK-1]] [x](ftp://example.org/datei)\n\n[[BLOCK-1]]", "ai.invalid_output"),
+            new Answer("script address", "[[IMAGE-1]]\n\nSiehe [[LINK-1]] [x](javascript:alert)\n\n[[BLOCK-1]]", "ai.invalid_output"),
+            new Answer("allowed address", "[[IMAGE-1]]\n\nSiehe [[LINK-1]] [Mail](mailto:hilfe@example.org)\n\n[[BLOCK-1]]", null));
+        for (Answer answer : catalog) {
+            assertEquals(answer.code(), WikiMarkdown.problem(answer.text(), tokens(source)), "end: " + answer.name());
+            String fetched;
+            try {
+                ArrayNode blocks = WikiMarkdown.read(answer.text(), source.placeholders());
+                ObjectNode doc = JsonNodeFactory.instance.objectNode().put("type", "doc");
+                doc.set("content", blocks);
+                WikiDocument.check(doc);
+                fetched = null;
+            } catch (WikiMarkdown.Invalid refused) {
+                fetched = refused.code();
+            } catch (WikiDocument.Invalid refused) {
+                fetched = "ai.invalid_output";
+            }
+            assertEquals(answer.code(), fetched, "fetch: " + answer.name());
+        }
     }
 }

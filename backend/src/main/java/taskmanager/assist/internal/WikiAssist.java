@@ -113,7 +113,7 @@ public class WikiAssist {
             throw ApiProblemException.withViolations(400, "request.invalid", violations);
         }
         WikiDrafts.Section part = read.execute(status -> wiki.section(actor, pageId, language, revision, section));
-        if (part.text().isBlank()) {
+        if (part.empty()) {
             throw ApiProblemException.of(409, "assist.no_sources");
         }
         boolean de = !"en".equals(part.language());

@@ -91,6 +91,7 @@ class AssistDocumentsApiTest {
     void reset() {
         MODEL.seen.clear();
         MODEL.answer = REVIEW;
+        MODEL.echo = false;
     }
 
     @Value("${local.server.port}") int port;
@@ -106,6 +107,8 @@ class AssistDocumentsApiTest {
         final HttpServer server;
         final List<JsonNode> seen = new CopyOnWriteArrayList<>();
         volatile String answer = REVIEW;
+        /** Answers with exactly the text of the source S1 it was given, an unchanged revision (TASK-147, F5). */
+        volatile boolean echo;
 
         Model() {
             try {
@@ -135,8 +138,10 @@ class AssistDocumentsApiTest {
                 answer(exchange, Map.of("models", List.of(Map.of("name", "llama3.2:latest"))));
                 return;
             }
-            seen.add(JSON.readTree(raw));
-            answer(exchange, Map.of("message", Map.of("role", "assistant", "content", answer), "done", true, "done_reason", "stop",
+            JsonNode request = JSON.readTree(raw);
+            seen.add(request);
+            String content = echo ? JSON.writeValueAsString(Map.of("text", source(request), "notes", List.of())) : answer;
+            answer(exchange, Map.of("message", Map.of("role", "assistant", "content", content), "done", true, "done_reason", "stop",
                 "prompt_eval_count", 100, "eval_count", 20));
         }
 
@@ -145,6 +150,19 @@ class AssistDocumentsApiTest {
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, bytes.length);
             exchange.getResponseBody().write(bytes);
+        }
+
+        /** The text of the source S1 as the frame of the AI foundation put it into the request. */
+        static String source(JsonNode request) {
+            for (JsonNode message : request.get("messages")) {
+                String text = message.get("content").asString();
+                int open = text.indexOf("<source id=\"S1\"");
+                if ("user".equals(message.get("role").asString()) && open >= 0) {
+                    int from = text.indexOf(">\n", open) + 2;
+                    return text.substring(from, text.indexOf("\n</source marker=", from));
+                }
+            }
+            throw new AssertionError("no source S1");
         }
 
         /** Everything the last request carried as text. */
@@ -807,6 +825,131 @@ class AssistDocumentsApiTest {
         JsonNode refused = finished(setup.editor(), added);
         assertEquals("failed", refused.get("state").asString(), refused.toString());
         assertEquals("ai.invalid_output", refused.get("code").asString());
+    }
+
+    private static Map<String, Object> orderedList(int start, String item) {
+        Map<String, Object> list = node("orderedList", node("listItem", paragraph(text(item, null))));
+        list.put("attrs", Map.of("start", start));
+        return list;
+    }
+
+    /**
+     * TASK-147, F5: every case of the report in one section. A model that gives back exactly the text it got gives exactly the
+     * section: the empty paragraph, two hard breaks with white space at the edge of a line, a heading that ends with "#" and two
+     * neighbouring lists numbered from 3 and 8 come back as they were, at the fetch and in the whole draft.
+     */
+    @Test
+    void anUnchangedAnswerGivesExactlyTheSection() throws InterruptedException {
+        Setup setup = setup();
+        Page page = page(setup);
+        String base = "/api/v1/wiki/pages/" + page.id();
+        Map<String, Object> content = node("doc", heading("Einleitung"), paragraph(text("Kurz.", null)), heading("Kapitel #"),
+            paragraph(text("Erste Zeile ", null), node("hardBreak"), node("hardBreak"), text("Dritte Zeile", null)), node("paragraph"),
+            orderedList(3, "drei"), orderedList(8, "acht"), paragraph(text("Siehe ", null), wikiLink(page.target())), image(page.image()),
+            heading("Ende"), paragraph(text("Schluss", null)));
+        Response saved = setup.editor().send("PUT", base + "/draft", Map.of("title", "Ablauf", "content", content), "\"2\"");
+        assertEquals(200, saved.status(), saved.body());
+        MODEL.echo = true;
+        UUID run = runId(revise(setup.editor(), page, 3, 2, "shorter", null));
+        assertEquals("succeeded", finished(setup.editor(), run).get("state").asString());
+        String source = Model.source(MODEL.seen.get(MODEL.seen.size() - 1));
+        assertTrue(source.startsWith("## Kapitel \\#\n\nErste Zeile \\\n\\\nDritte Zeile\n\n[[BLOCK-1]]\n\n3. drei\n\n[[BLOCK-2]]"), source);
+
+        Response result = setup.editor().get(base + "/ai/revision/" + run);
+        assertEquals(200, result.status(), result.body());
+        assertEquals(result.json().get("original"), result.json().get("revised"), "the unchanged answer is exactly the section");
+        assertEquals(saved.json().get("draft").get("content"), result.json().get("document"), "and the whole draft stays as it is");
+    }
+
+    /**
+     * TASK-147, F5 and prüffall A09: a change only the blocks of the section show, here an empty paragraph inserted into it, makes
+     * the suggestion invalid, at the reading of the execution and at the fetch.
+     */
+    @Test
+    void anEmptyParagraphInsertedIntoTheSectionMakesTheRevisionInvalid() throws InterruptedException {
+        Setup setup = setup();
+        Page page = page(setup);
+        String base = "/api/v1/wiki/pages/" + page.id();
+        MODEL.answer = answer("## Ablauf\n\nKurz, siehe [[LINK-1]].\n\n[[IMAGE-1]]\n");
+        UUID run = runId(revise(setup.editor(), page, 2, 2, "shorter", null));
+        assertEquals("succeeded", finished(setup.editor(), run).get("state").asString());
+        Map<String, Object> content = node("doc", heading("Einleitung"), paragraph(text("Dieser Text ist eine sehr lange und ausführliche Einleitung.", null)),
+            heading("Ablauf"), paragraph(text("Erst die Anfrage öffnen, dann alles prüfen, siehe ", null), wikiLink(page.target())),
+            node("paragraph"), image(page.image()), heading("Ende"), paragraph(text("Schluss", null)));
+        Response saved = setup.editor().send("PUT", base + "/draft", Map.of("title", "Ablauf", "content", content), "\"2\"");
+        assertEquals(200, saved.status(), saved.body());
+        assertEquals("ai.source_changed", setup.editor().get("/api/v1/ai/runs/" + run).json().get("invalid").asString());
+        Response stale = setup.editor().get(base + "/ai/revision/" + run);
+        assertEquals(409, stale.status(), stale.body());
+        assertEquals("ai.source_changed", stale.code());
+    }
+
+    /**
+     * A section with nothing but paragraphs without text is no source (409 {@code assist.no_sources}), as before the lossless
+     * writer turned an empty paragraph into a placeholder; a section of only an image is one (TASK-147, F5 and H1).
+     */
+    @Test
+    void aSectionWithoutTextIsNoSourceButAnImageIs() throws InterruptedException {
+        Setup setup = setup();
+        Page page = page(setup);
+        String base = "/api/v1/wiki/pages/" + page.id();
+        Map<String, Object> content = node("doc", heading("Leer"), node("paragraph"), paragraph(text("  ", null), node("hardBreak")),
+            heading("Bild"), image(page.image()));
+        Response saved = setup.editor().send("PUT", base + "/draft", Map.of("title", "Ablauf", "content", content), "\"2\"");
+        assertEquals(200, saved.status(), saved.body());
+        Response whole = revise(setup.editor(), page, 3, null, "shorter", null);
+        assertEquals(202, whole.status(), "the headings are text");
+        Response blank = setup.editor().send("PUT", base + "/draft", Map.of("title", "Ablauf", "content", node("doc", node("paragraph"),
+            paragraph(text(" ", null)))), "\"3\"");
+        assertEquals(200, blank.status(), blank.body());
+        Response empty = revise(setup.editor(), page, 4, null, "shorter", null);
+        assertEquals(409, empty.status(), empty.body());
+        assertEquals("assist.no_sources", empty.code());
+        Response onlyImage = setup.editor().send("PUT", base + "/draft", Map.of("title", "Ablauf", "content", node("doc", image(page.image()))),
+            "\"4\"");
+        assertEquals(200, onlyImage.status(), onlyImage.body());
+        MODEL.echo = true;
+        UUID run = runId(revise(setup.editor(), page, 5, null, "shorter", null));
+        assertEquals("succeeded", finished(setup.editor(), run).get("state").asString());
+        assertEquals("[[IMAGE-1]]", Model.source(MODEL.seen.get(MODEL.seen.size() - 1)));
+    }
+
+    /**
+     * TASK-147, F8: the end of the execution checks the document of the answer with the schema of the wiki and its addresses, so a
+     * link the wiki refuses ends it as failed; the fetch checks the merged draft like a save, with the images of the page and the
+     * links to pages of the project, here with references made invalid in the stored draft itself.
+     */
+    @Test
+    void theEndChecksTheSchemaAndTheFetchChecksLikeASave() throws InterruptedException {
+        Setup setup = setup();
+        Page page = page(setup);
+        String base = "/api/v1/wiki/pages/" + page.id();
+        MODEL.answer = answer("## Ablauf\n\nSiehe [[LINK-1]] und [Datei](ftp://example.org/datei).\n\n[[IMAGE-1]]\n");
+        UUID ftp = runId(revise(setup.editor(), page, 2, 2, "shorter", null));
+        JsonNode failed = finished(setup.editor(), ftp);
+        assertEquals("failed", failed.get("state").asString(), failed.toString());
+        assertEquals("ai.invalid_output", failed.get("code").asString());
+        Response refused = setup.editor().get(base + "/ai/revision/" + ftp);
+        assertEquals(409, refused.status(), refused.body());
+        assertEquals("ai.invalid_output", refused.code());
+
+        Response foreign = setup.editor().upload("/api/v1/wiki/pages/" + page.target() + "/images", PNG);
+        assertEquals(201, foreign.status(), foreign.body());
+        String unknownPage = UUID.randomUUID().toString();
+        MODEL.answer = answer("## Ablauf\n\nKurz, siehe [[LINK-1]].\n\n[[IMAGE-1]]\n");
+        for (String[] change : List.of(new String[] {page.image(), foreign.json().get("id").asString()},
+                new String[] {page.target().toString(), unknownPage})) {
+            jdbc.update("update wiki_revision set content = replace(content, ?, ?) where page_id = ? and revision = 2", change[0], change[1], page.id());
+            UUID run = runId(revise(setup.editor(), page, 2, 2, "shorter", null));
+            assertEquals("succeeded", finished(setup.editor(), run).get("state").asString(), "the end has no originals at hand");
+            Response fetched = setup.editor().get(base + "/ai/revision/" + run);
+            assertEquals(409, fetched.status(), fetched.body());
+            assertEquals("ai.invalid_output", fetched.code(), "the save would refuse the draft with " + change[1]);
+            jdbc.update("update wiki_revision set content = replace(content, ?, ?) where page_id = ? and revision = 2", change[1], change[0], page.id());
+        }
+        UUID valid = runId(revise(setup.editor(), page, 2, 2, "shorter", null));
+        assertEquals("succeeded", finished(setup.editor(), valid).get("state").asString());
+        assertEquals(200, setup.editor().get(base + "/ai/revision/" + valid).status(), "the same answer with valid references");
     }
 
     /**

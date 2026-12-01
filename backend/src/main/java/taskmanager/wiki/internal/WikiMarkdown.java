@@ -22,10 +22,23 @@ import tools.jackson.databind.node.ObjectNode;
  * the text of a link to a wiki page, {@code [[BLOCK-n]]} for a table, a code block or a list or quote of another structure, and
  * {@code [[TEXT-n]]} for a piece of text Markdown cannot hold. Reading the result back puts the original nodes in place of the
  * placeholders; a placeholder that is missing, repeated, unknown or moved from a block into a line refuses the result.
+ *
+ * <p>The way there is lossless (TASK-147, F5): the writer reads what it wrote back with the same reader, and every block that
+ * does not come back exactly, alone, next to its neighbour or in the whole text, goes to the model as a placeholder instead, so an
+ * unchanged answer gives exactly the blocks of the source. A hard break is written as a backslash at the end of the line.
+ *
+ * <p>The way back counts every string in the form of a placeholder in the whole answer, in code and code blocks as well (TASK-147,
+ * F6): each must be an insertion the reader allows at its place. Text of the source that looks like a placeholder is written so
+ * that it does not count as one, or goes as a placeholder itself. {@link #problem} checks an answer when the execution ends with
+ * stand ins for the originals, including the schema of the wiki and its allowed addresses (TASK-147, F8).
  */
 public final class WikiMarkdown {
     /** Every placeholder the writer can produce; anything else in this shape in a result is unknown. */
     public static final Pattern PLACEHOLDER = Pattern.compile("\\[\\[(IMAGE|LINK|BLOCK|TEXT)-([0-9]{1,6})\\]\\]");
+    /** The form of a placeholder with any number; every occurrence in an answer must be an insertion (TASK-147, F6). */
+    static final Pattern RESERVED = Pattern.compile("\\[\\[(?:IMAGE|LINK|BLOCK|TEXT)-[0-9]+\\]\\]");
+    /** The order of the marks of a text node as the editor keeps them (its schema): link, bold, code, italic. */
+    private static final List<String> MARK_ORDER = List.of("link", "bold", "code", "italic");
     /** A result whose placeholders differ from those of its source. */
     public static final String PLACEHOLDERS_CHANGED = "ai.placeholders_changed";
     private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
@@ -66,17 +79,71 @@ public final class WikiMarkdown {
 
     // ------------------------------------------------------------------------------------------------ writing
 
-    /** The Markdown of the blocks of a normalized document. */
+    /**
+     * The Markdown of the blocks of a normalized document, lossless (TASK-147, F5): {@code read(markdown, placeholders)} gives
+     * exactly {@code blocks}. Every block is checked alone, next to its neighbour and in the whole text; one that does not come back
+     * exactly is written as a placeholder instead, which always does.
+     */
     public static Text write(List<JsonNode> blocks) {
-        Writer writer = new Writer();
-        List<String> parts = new ArrayList<>();
-        for (JsonNode block : blocks) {
-            String part = writer.block(block);
-            if (part != null && !part.isBlank()) {
-                parts.add(part);
+        int count = blocks.size();
+        boolean[] whole = new boolean[count];
+        for (int i = 0; i < count; i++) {
+            whole[i] = difference(blocks, whole, i, i + 1) >= 0;
+        }
+        for (int i = 0; i + 1 < count; i++) {
+            if (!whole[i] && !whole[i + 1] && difference(blocks, whole, i, i + 2) >= 0) {
+                whole[i + 1] = true;
             }
         }
+        while (true) {
+            int at = difference(blocks, whole, 0, count);
+            if (at < 0) {
+                return written(blocks, whole, 0, count);
+            }
+            int chosen = -1;
+            for (int i = Math.min(at, count - 1); i >= 0 && chosen < 0; i--) {
+                chosen = whole[i] ? -1 : i;
+            }
+            for (int i = at + 1; i < count && chosen < 0; i++) {
+                chosen = whole[i] ? -1 : i;
+            }
+            if (chosen < 0) {
+                throw new IllegalStateException("placeholders alone always read back");
+            }
+            whole[chosen] = true;
+        }
+    }
+
+    /** The blocks from {@code from} up to {@code to}, those marked in {@code whole} as one placeholder each. */
+    private static Text written(List<JsonNode> blocks, boolean[] whole, int from, int to) {
+        Writer writer = new Writer();
+        List<String> parts = new ArrayList<>();
+        for (int i = from; i < to; i++) {
+            JsonNode block = blocks.get(i);
+            parts.add(whole[i] ? writer.placeholder("image".equals(block.get("type").asString()) ? "IMAGE" : "BLOCK", true, block)
+                : writer.block(block));
+        }
         return new Text(String.join("\n\n", parts), List.copyOf(writer.placeholders));
+    }
+
+    /**
+     * The first index from {@code from} at which the written blocks do not read back exactly, {@code -1} when all do. A text the
+     * reader refuses differs at its first block.
+     */
+    private static int difference(List<JsonNode> blocks, boolean[] whole, int from, int to) {
+        Text text = written(blocks, whole, from, to);
+        ArrayNode read;
+        try {
+            read = read(text.markdown(), text.placeholders());
+        } catch (Invalid refused) {
+            return from;
+        }
+        for (int i = 0; i < Math.max(read.size(), to - from); i++) {
+            if (i >= read.size() || i >= to - from || !read.get(i).equals(blocks.get(from + i))) {
+                return from + i;
+            }
+        }
+        return -1;
     }
 
     private static final class Writer {
@@ -97,7 +164,12 @@ public final class WikiMarkdown {
                     if (hasBreak(node)) {
                         yield placeholder("BLOCK", true, node);
                     }
-                    yield "#".repeat(node.get("attrs").get("level").asInt()) + " " + inline(node.get("content"), "");
+                    // A "#" at the end would read as the closing sequence of the heading: it stays text (TASK-147, F5).
+                    String line = inline(node.get("content"), "");
+                    if (line.endsWith("#")) {
+                        line = line.substring(0, line.length() - 1) + "\\#";
+                    }
+                    yield "#".repeat(node.get("attrs").get("level").asInt()) + " " + line;
                 }
                 case "paragraph" -> escapeLineStarts(inline(node.get("content"), ""), "");
                 case "bulletList", "orderedList" -> simpleList(node) ? list(node, 0) : placeholder("BLOCK", true, node);
@@ -133,7 +205,10 @@ public final class WikiMarkdown {
             return String.join("\n>\n", paragraphs);
         }
 
-        /** The inline content; a line break continues on a new line with {@code prefix}. */
+        /**
+         * The inline content; a hard break is a backslash at the end of the line and continues on a new line with {@code prefix},
+         * so two breaks one after the other never leave an empty line that would end the block (TASK-147, F5).
+         */
         String inline(JsonNode content, String prefix) {
             if (content == null) {
                 return "";
@@ -143,7 +218,7 @@ public final class WikiMarkdown {
             for (int i = 0; i < nodes.size(); i++) {
                 JsonNode node = nodes.get(i);
                 if ("hardBreak".equals(node.get("type").asString())) {
-                    out.append('\n').append(prefix);
+                    out.append("\\\n").append(prefix);
                     continue;
                 }
                 String wiki = wikiHref(node);
@@ -169,7 +244,11 @@ public final class WikiMarkdown {
             return out.toString();
         }
 
-        /** The text of one node with its marks, or {@code null} when Markdown cannot hold it. */
+        /**
+         * The text of one node with its marks, or {@code null} when Markdown cannot hold it exactly (TASK-147, F5, F6): marks in
+         * another order than the editor keeps them, emphasis with white space at its edges, code with a backtick, code or an
+         * address with a string in the form of a placeholder, and an address the link syntax cannot hold.
+         */
         private static String text(JsonNode node) {
             String value = node.get("text").asString();
             if (value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
@@ -181,53 +260,40 @@ public final class WikiMarkdown {
             String href = null;
             JsonNode marks = node.get("marks");
             if (marks != null) {
+                int rank = -1;
                 for (JsonNode mark : marks) {
-                    switch (mark.get("type").asString()) {
+                    String type = mark.get("type").asString();
+                    int next = MARK_ORDER.indexOf(type);
+                    if (next <= rank) {
+                        return null;
+                    }
+                    rank = next;
+                    switch (type) {
                         case "bold" -> bold = true;
                         case "italic" -> italic = true;
                         case "code" -> code = true;
-                        case "link" -> href = mark.get("attrs").get("href").asString();
-                        default -> {
-                            return null;
-                        }
+                        default -> href = mark.get("attrs").get("href").asString();
                     }
                 }
             }
-            if (code && value.indexOf('`') >= 0) {
+            if (code && (value.indexOf('`') >= 0 || RESERVED.matcher(value).find()
+                    || href != null && (value.indexOf('[') >= 0 || value.indexOf(']') >= 0))) {
                 return null;
             }
-            if (href != null && (href.indexOf(')') >= 0 || href.indexOf('(') >= 0 || href.chars().anyMatch(Character::isWhitespace))) {
+            if (href != null && (href.indexOf(')') >= 0 || href.indexOf('(') >= 0 || href.chars().anyMatch(Character::isWhitespace)
+                    || RESERVED.matcher(href).find())) {
                 return null;
             }
-            // Emphasis around white space at its edges would not read back as emphasis: the white space goes outside.
-            String lead = "";
-            String trail = "";
-            String core = value;
-            if (bold || italic) {
-                int from = 0;
-                int to = value.length();
-                while (from < to && Character.isWhitespace(value.charAt(from))) {
-                    from++;
-                }
-                while (to > from && Character.isWhitespace(value.charAt(to - 1))) {
-                    to--;
-                }
-                lead = value.substring(0, from);
-                trail = value.substring(to);
-                core = value.substring(from, to);
+            if ((bold || italic) && (value.isBlank() || Character.isWhitespace(value.charAt(0))
+                    || Character.isWhitespace(value.charAt(value.length() - 1)))) {
+                return null;
             }
-            String inner;
-            if (core.isEmpty()) {
-                inner = escape(value);
-            } else {
-                inner = code ? "`" + core + "`" : escape(core);
-                if (italic) {
-                    inner = "*" + inner + "*";
-                }
-                if (bold) {
-                    inner = "**" + inner + "**";
-                }
-                inner = escape(lead) + inner + escape(trail);
+            String inner = code ? "`" + value + "`" : escape(value);
+            if (italic) {
+                inner = "*" + inner + "*";
+            }
+            if (bold) {
+                inner = "**" + inner + "**";
             }
             return href == null ? inner : "[" + inner + "](" + href + ")";
         }
@@ -340,8 +406,8 @@ public final class WikiMarkdown {
 
     /**
      * The blocks of a result with the original nodes in place of the placeholders. Every placeholder of the source must appear
-     * exactly once and in its kind of place (a block one on a line of its own, an inline one inside a line); anything else is
-     * {@link #PLACEHOLDERS_CHANGED}.
+     * exactly once and in its kind of place (a block one on a line of its own, an inline one inside a line), and no other string
+     * in the form of a placeholder may stand anywhere in the text; anything else is {@link #PLACEHOLDERS_CHANGED}.
      */
     public static ArrayNode read(String markdown, Collection<Placeholder> placeholders) {
         Map<String, Placeholder> known = new LinkedHashMap<>();
@@ -350,15 +416,24 @@ public final class WikiMarkdown {
         }
         Reader reader = new Reader(known);
         ArrayNode blocks = reader.blocks(markdown);
-        if (!reader.used.equals(known.keySet())) {
+        // Every string in the form of a placeholder, in code, code blocks and addresses as well, must be one of the insertions
+        // (TASK-147, F6): an insertion consumes exactly one of them, so the counts agree only when none stands anywhere else.
+        int reserved = 0;
+        for (Matcher found = RESERVED.matcher(markdown); found.find(); ) {
+            reserved++;
+        }
+        if (!reader.used.equals(known.keySet()) || reserved != reader.used.size()) {
             throw new Invalid(PLACEHOLDERS_CHANGED);
         }
         return blocks;
     }
 
     /**
-     * Whether a result keeps exactly the placeholders of its source; {@code null} when it does, else the code. Used when the
-     * execution ends, before the original nodes are at hand: they are replaced by stand ins of the same kind.
+     * Whether a result keeps exactly the placeholders of its source and gives a document of the wiki; {@code null} when it does,
+     * else the code. Used when the execution ends, before the original nodes are at hand: they are replaced by stand ins of the
+     * same kind, and the blocks are checked with the schema of the wiki including its allowed addresses (TASK-147, F8), so a
+     * link the wiki refuses ends the execution with {@code ai.invalid_output}. The fetch checks the merged document again like a
+     * save, with the images of the page and the links to pages of the project.
      */
     public static String problem(String markdown, Collection<String> tokens) {
         List<Placeholder> standIns = new ArrayList<>();
@@ -379,11 +454,19 @@ public final class WikiMarkdown {
                 standIns.add(new Placeholder(token, false, run));
             }
         }
+        ArrayNode blocks;
         try {
-            read(markdown == null ? "" : markdown, standIns);
-            return null;
+            blocks = read(markdown == null ? "" : markdown, standIns);
         } catch (Invalid invalid) {
             return invalid.code();
+        }
+        ObjectNode document = NODES.objectNode().put("type", "doc");
+        document.set("content", blocks);
+        try {
+            WikiDocument.check(document);
+            return null;
+        } catch (WikiDocument.Invalid invalid) {
+            return "ai.invalid_output";
         }
     }
 
@@ -651,6 +734,13 @@ public final class WikiMarkdown {
             int i = 0;
             while (i < text.length()) {
                 char c = text.charAt(i);
+                if (c == '\\' && i + 1 < text.length() && text.charAt(i + 1) == '\n') {
+                    // A backslash at the end of a line is a hard break, as the writer puts it (TASK-147, F5).
+                    flush(plain, tokens);
+                    tokens.add(new Token(Kind.BREAK, null, null, null));
+                    i += 2;
+                    continue;
+                }
                 if (c == '\\' && i + 1 < text.length() && ESCAPABLE.indexOf(text.charAt(i + 1)) >= 0) {
                     plain.append(text.charAt(i + 1));
                     i += 2;
@@ -814,18 +904,19 @@ public final class WikiMarkdown {
             if (value.isEmpty()) {
                 return node;
             }
+            // In the order of the editor, see MARK_ORDER.
             ArrayNode marks = NODES.arrayNode();
+            if (href != null) {
+                marks.addObject().put("type", "link").putObject("attrs").put("href", href);
+            }
             if (bold) {
                 marks.addObject().put("type", "bold");
-            }
-            if (italic) {
-                marks.addObject().put("type", "italic");
             }
             if (code) {
                 marks.addObject().put("type", "code");
             }
-            if (href != null) {
-                marks.addObject().put("type", "link").putObject("attrs").put("href", href);
+            if (italic) {
+                marks.addObject().put("type", "italic");
             }
             if (!marks.isEmpty()) {
                 node.set("marks", marks);
