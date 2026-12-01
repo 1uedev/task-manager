@@ -200,6 +200,21 @@ class WikiRepository {
         }
     }
 
+    /** A language version with the revision of its draft. */
+    record Drafted(Variant variant, Revision draft) {
+    }
+
+    /**
+     * The language version with the content of its draft revision in one statement (TASK-148, F2): the number of the draft
+     * revision a start compares with the base revision and the content it passes on belong to the same state of the database.
+     */
+    Optional<Drafted> draft(UUID pageId, String language) {
+        return jdbc.sql("select " + VARIANT + ", r.revision, r.title, r.content, r.schema_version, r.saved_at, r.saved_by, r.based_on, "
+                + "r.restored_from, r.source_revision from wiki_variant v join wiki_revision r "
+                + "on r.page_id = v.page_id and r.language = v.language and r.revision = v.draft_revision where v.page_id = ? and v.language = ?")
+            .params(pageId, language).query((rs, n) -> new Drafted(variant(rs), revision(rs, true))).optional();
+    }
+
     Optional<Revision> revision(UUID pageId, String language, int revision) {
         return jdbc.sql("select * from wiki_revision where page_id = ? and language = ? and revision = ?").params(pageId, language, revision)
             .query((rs, n) -> revision(rs, true)).optional();

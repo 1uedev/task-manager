@@ -61,8 +61,11 @@ public class RequirementAssist {
         this.separate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    /** What a source refers to: the title, the description, one criterion with its number or the custom fields. */
-    public record SourceRef(String id, String part, Integer criterion) {
+    /**
+     * What a source refers to: the title, the description, one criterion with its number or the custom fields, with exactly the
+     * text the model receives (TASK-148, F4), so the interface counts the occurrences of a passage in the same text.
+     */
+    public record SourceRef(String id, String part, Integer criterion, String text) {
     }
 
     /**
@@ -145,42 +148,46 @@ public class RequirementAssist {
     }
 
     /**
-     * The suggestion of a review for a take over into the editor of {@code field} (TASK-147, F3), in this order: 404
-     * {@code requirement.not_found} when the person may not read the requirement, before anything of the execution is told (as the
-     * result route of the wiki revision, F7); then every check of a reading of {@code /api/v1/ai/runs/{id}}: 404
-     * {@code ai.run_not_found} for an execution of another person, use case or requirement; 409 {@code assist.not_ready} while it
-     * runs, 409 with the code of a failed, cancelled or invalid one; then 409 {@code assist.review_not_current} for a review of an
-     * older revision, 412 {@code requirement.version_conflict} when the requirement changed since the start, 403
-     * {@code auth.forbidden} without {@code requirement.edit}, 409 {@code requirement.discarded} at a discarded requirement and 403
-     * {@code auth.forbidden} when the person may not write the field.
+     * The suggestion of a review for a take over into the editor of {@code field} (TASK-147, F3; TASK-148, F3), in this order:
+     * 400 for an unknown field (in the controller); 404 {@code requirement.not_found} when the person may not read the requirement,
+     * before anything of the execution is told; 404 {@code ai.run_not_found} for an execution of another person, use case or
+     * requirement; 409 {@code assist.not_ready} while it runs and 409 with the code of a failed or cancelled one. Only then the
+     * revision and the version, before the general check of the suggestion can hide them behind its reason: 409
+     * {@code assist.review_not_current} for a review started on an older revision, 412 {@code requirement.version_conflict} when
+     * the version or the current revision changed since the start; after that 409 with the reason of any other invalidation
+     * (expired, configuration or rights of the AI changed, a read rule changed); then 403 {@code auth.forbidden} without
+     * {@code requirement.edit}, 409 {@code requirement.discarded} at a discarded requirement and 403 {@code auth.forbidden} when the
+     * person may not write the field. Version, current revision, rights, status and field rule come from a reading after the
+     * reading of the execution, so a change that happened before the answer is never missed.
      */
     public Takeover takeover(AccessContext actor, UUID requirementId, UUID runId, String field) {
-        // Read before the execution: a version only grows, so a suggestion still valid afterwards that names this version was made
-        // for exactly the state read here.
-        RequirementReviews.Editing editing = read.execute(status -> requirements.editing(actor, requirementId));
+        read.executeWithoutResult(status -> requirements.editing(actor, requirementId));
         AiRuns.Suggestion suggestion = runs.suggestion(actor, runId);
         if (suggestion.useCase() != AiUseCase.REQUIREMENT_REVIEW || !OBJECT_KIND.equals(suggestion.objectKind())
                 || !requirementId.equals(suggestion.objectId())) {
             throw ApiProblemException.of(404, "ai.run_not_found");
         }
-        if (suggestion.content() == null) {
-            if (suggestion.invalid() != null) {
-                throw ApiProblemException.of(409, suggestion.invalid());
-            }
+        if (!"succeeded".equals(suggestion.state())) {
             if (("failed".equals(suggestion.state()) || "refused".equals(suggestion.state())) && suggestion.code() != null) {
                 throw ApiProblemException.of(409, suggestion.code());
             }
             throw ApiProblemException.of(409, "cancelled".equals(suggestion.state()) ? "ai.cancelled" : "assist.not_ready");
         }
+        RequirementReviews.Editing editing = read.execute(status -> requirements.editing(actor, requirementId));
         References references = references(suggestion.references());
+        if (references != null) {
+            if (references.version() == null) {
+                throw ApiProblemException.of(409, "assist.review_not_current");
+            }
+            if (references.version() != editing.version() || references.revision() != editing.currentRevision()) {
+                throw ApiProblemException.of(412, "requirement.version_conflict");
+            }
+        }
+        if (suggestion.content() == null) {
+            throw ApiProblemException.of(409, suggestion.invalid() != null ? suggestion.invalid() : "ai.suggestion_expired");
+        }
         if (references == null) {
             throw ApiProblemException.of(404, "ai.run_not_found");
-        }
-        if (references.revision() != editing.currentRevision()) {
-            throw ApiProblemException.of(409, "assist.review_not_current");
-        }
-        if (references.version() == null || references.version() != editing.version()) {
-            throw ApiProblemException.of(412, "requirement.version_conflict");
         }
         if (!editing.edit()) {
             throw ApiProblemException.of(403, "auth.forbidden");
@@ -259,7 +266,7 @@ public class RequirementAssist {
     private static void add(List<AiSource> sources, List<SourceRef> refs, String label, String text, String part, Integer criterion) {
         String id = "S" + (sources.size() + 1);
         sources.add(new AiSource(id, label, text, true));
-        refs.add(new SourceRef(id, part, criterion));
+        refs.add(new SourceRef(id, part, criterion, text));
     }
 
     private String value(ProjectConfiguration.CustomField field, String value, boolean de) {

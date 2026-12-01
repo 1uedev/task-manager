@@ -900,6 +900,12 @@ public class WikiService implements WikiPages, WikiDrafts {
 
     @Override
     @Transactional
+    public void drafting(AccessContext actor, UUID pageId, String language) {
+        drafted(actor, pageId, language);
+    }
+
+    @Override
+    @Transactional
     public Section section(AccessContext actor, UUID pageId, String language, Integer basedOn, Integer section) {
         Drafted drafted = drafted(actor, pageId, language);
         if (basedOn != null && drafted.variant().draftRevision() != basedOn) {
@@ -974,9 +980,9 @@ public class WikiService implements WikiPages, WikiDrafts {
             throw ApiProblemException.of(409, "wiki.page_archived");
         }
         String code = requested == null ? page.language() : requested;
-        WikiRepository.Variant variant = repository.variant(page.id(), code).orElseThrow(WikiService::languageNotFound);
-        WikiRepository.Revision revision = repository.revision(page.id(), code, variant.draftRevision()).orElseThrow(WikiService::languageNotFound);
-        return new Drafted(page, code, variant, WikiDocument.stored(revision.content()));
+        // TASK-148, F2: the number of the draft revision and its content from one statement.
+        WikiRepository.Drafted draft = repository.draft(page.id(), code).orElseThrow(WikiService::languageNotFound);
+        return new Drafted(page, code, draft.variant(), WikiDocument.stored(draft.draft().content()));
     }
 
     private static Part part(WikiDocument document, Integer section) {

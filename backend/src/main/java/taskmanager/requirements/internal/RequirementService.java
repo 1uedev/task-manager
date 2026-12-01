@@ -325,9 +325,16 @@ public class RequirementService implements RequirementSources, RequirementReview
     @Override
     @Transactional
     public Review review(AccessContext actor, UUID id, int number) {
-        RequirementRepository.Requirement requirement = visible(actor, id);
-        Set<String> readable = access(actor, requirement.projectId()).readable();
-        RequirementRepository.Revision revision = repository.revision(requirement.id(), number)
+        // TASK-148, F2: version, current revision and content come from one statement; two statements under READ COMMITTED could
+        // pair the version the person named with the content of a save committed in between.
+        RequirementRepository.Revisioned read = repository.withRevision(actor.companyId(), id, number).orElseThrow(RequirementService::notFound);
+        RequirementRepository.Requirement requirement = read.requirement();
+        Access access = access(actor, requirement.projectId());
+        if (!access.read()) {
+            throw notFound();
+        }
+        Set<String> readable = access.readable();
+        RequirementRepository.Revision revision = read.revision()
             .orElseThrow(() -> ApiProblemException.of(404, "requirement.revision_not_found"));
         ProjectConfiguration configuration = configuration(requirement.projectId());
         List<RequirementReviews.Field> fields = new ArrayList<>();

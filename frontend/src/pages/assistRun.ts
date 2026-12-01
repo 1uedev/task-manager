@@ -7,8 +7,11 @@ import type { useI18n } from '../i18n/I18nProvider.tsx';
 // The course of one execution of the AI assistance (TASK-126, shared with TASK-127): started, read until it ended, read again
 // before a suggestion is used. A later start or leaving the page drops the answers of an earlier one.
 
+// `starting` is the time from the click until the start answered (TASK-148, F1): the execution counts as running from the click
+// on, so the start and every input it is bound to stay locked until it ended.
 export type AssistPhase<S> =
   | { readonly kind: 'idle' }
+  | { readonly kind: 'starting' }
   | { readonly kind: 'running'; readonly started: S; readonly run: AiRun | null }
   | { readonly kind: 'done'; readonly started: S; readonly run: AiRun }
   | { readonly kind: 'problem'; readonly problem: ProblemInfo };
@@ -49,7 +52,7 @@ export function useAssistRun<S extends Started>() {
 
   async function start(begin: () => Promise<Result<S>>): Promise<Finished<S>> {
     const mine = ++round.current;
-    setPhase({ kind: 'idle' });
+    setPhase({ kind: 'starting' });
     const started = await begin();
     if (mine !== round.current) return null;
     if (started.kind !== 'ok') {
@@ -118,6 +121,9 @@ export function useAssistRun<S extends Started>() {
 
   return { phase, start, cancel, reset, recheck, stillShown };
 }
+
+// Whether an execution is under way, from the click on until it ended (TASK-148, F1): the start and its bound inputs are locked.
+export const busy = (phase: AssistPhase<unknown>): boolean => phase.kind === 'starting' || phase.kind === 'running';
 
 // The content of a check that is still the newest one and whose suggestion still counts, else null (TASK-143, F2).
 export function checkedContent(check: Recheck): Record<string, unknown> | null {

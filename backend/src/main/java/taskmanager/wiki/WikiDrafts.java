@@ -41,6 +41,14 @@ public interface WikiDrafts {
     String version(AccessContext actor, UUID pageId, String language);
 
     /**
+     * Whether the caller may still revise the draft of the language version now (TASK-148, F3): 403 {@code auth.forbidden}
+     * without {@code wiki.edit}, 409 {@code wiki.page_archived} for an archived page, 404 for a page or language version the caller
+     * cannot see. The result route of the revision checks it before the general reason of an invalid suggestion, which would
+     * otherwise hide it as {@code ai.source_changed}.
+     */
+    void drafting(AccessContext actor, UUID pageId, String language);
+
+    /**
      * The section of the current draft. With {@code basedOn} the draft has to be at exactly that revision, else 412
      * {@code wiki.version_conflict}; an unknown section is 400 {@code section.invalid}; without {@code wiki.edit} 403.
      */

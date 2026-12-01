@@ -590,7 +590,9 @@ public class RunService implements AiRuns {
     public Suggestion suggestion(AccessContext actor, UUID runId) {
         View view = read(actor, runId);
         Run run = view.run();
-        JsonNode references = view.content() == null ? null
+        // TASK-148, F3: the references also of an invalid suggestion, so a take over can tell a changed revision or version from
+        // another invalidation; they carry numbers and digests only, never content.
+        JsonNode references = !"succeeded".equals(run.state()) ? null
             : store.suggestion(runId).map(s -> JSON.readTree(s.sources()).path("references")).orElse(null);
         return new Suggestion(run.useCase(), run.objectKind(), run.objectId(), run.language(), run.state(), run.code(), view.content(), references,
             view.invalid());

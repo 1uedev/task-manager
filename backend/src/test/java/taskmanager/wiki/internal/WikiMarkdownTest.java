@@ -3,8 +3,10 @@ package taskmanager.wiki.internal;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -358,6 +360,140 @@ class WikiMarkdownTest {
                 }
             }
         }
+    }
+
+    // ---------------------------------------------------------------- TASK-148, F5: run time and stack depth of every line form
+
+    /** About the longest text one block of a wiki version can hold: the version has at most 1 MiB. */
+    private static final int LONG = 900_000;
+    private static final Duration BOUND = Duration.ofSeconds(20);
+
+    private static String paragraph(String text) {
+        return "[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":" + JSON.writeValueAsString(text) + "}]}]";
+    }
+
+    private static String run(String piece, int length) {
+        return piece.repeat(Math.max(1, length / piece.length()));
+    }
+
+    /**
+     * Every line form of the reader with a long single line the wiki takes (TASK-148, F5): an indented paragraph of repeated rule
+     * characters (the case of the report), a heading, a list item, a quote, a numbered line and a code mark with long runs of white
+     * space. The writer gives back exactly the block, without a stack overflow and in bounded time; a quadratic reader would take
+     * many minutes, a recursive one ends with {@link StackOverflowError}.
+     */
+    @Test
+    void longValidLinesOfEveryFormAreWrittenExactlyInBoundedTime() {
+        List<String> cases = List.of(
+            paragraph("   " + run("- ", LONG) + "x"),
+            paragraph("   " + run("_ ", LONG) + "x"),
+            paragraph("   " + run("- ", LONG)),
+            paragraph("   " + run("_\t", LONG / 2)),
+            paragraph("a" + " ".repeat(LONG) + "b"),
+            paragraph("1." + " ".repeat(LONG) + "x"),
+            paragraph(" ".repeat(3) + "#" + " ".repeat(LONG) + "#"),
+            paragraph("   ```" + " ".repeat(LONG) + "x y"),
+            "[{\"type\":\"heading\",\"attrs\":{\"level\":2},\"content\":[{\"type\":\"text\",\"text\":" + JSON.writeValueAsString("a" + " ".repeat(LONG) + "b")
+                + "}]}]",
+            "[{\"type\":\"heading\",\"attrs\":{\"level\":1},\"content\":[{\"type\":\"text\",\"text\":" + JSON.writeValueAsString("a" + run(" #", LONG) + " x")
+                + "}]}]",
+            "[{\"type\":\"bulletList\",\"content\":[{\"type\":\"listItem\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":"
+                + JSON.writeValueAsString("x" + " ".repeat(LONG) + "y") + "}]}]}]}]",
+            "[{\"type\":\"blockquote\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":"
+                + JSON.writeValueAsString(run("- ", LONG) + "x") + "}]}]}]",
+            "[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":" + JSON.writeValueAsString("a" + " ".repeat(LONG) + "b")
+                + ",\"marks\":[{\"type\":\"code\"}]}]}]");
+        for (String json : cases) {
+            List<JsonNode> blocks = normalized(json);
+            assertTimeoutPreemptively(BOUND, () -> unchanged(blocks), () -> "line of " + json.substring(0, 60));
+        }
+    }
+
+    /**
+     * Every line form and inline form in an answer of the model, each one long line (TASK-148, F5): the reader refuses or takes it
+     * in bounded time, at the end of the execution and at the fetch, and nothing but {@link WikiMarkdown.Invalid} leaves it.
+     */
+    @Test
+    void longAnswersOfEveryFormAreReadInBoundedTimeWithoutAnotherError() {
+        StringBuilder nested = new StringBuilder();
+        for (int depth = 0; depth < 1500; depth++) {
+            nested.append("  ".repeat(depth)).append("- a\n");
+        }
+        List<String> answers = List.of(
+            "```" + " ".repeat(LONG) + "x y",
+            "~~~" + " ".repeat(LONG) + "`",
+            "# a" + " ".repeat(LONG) + "b",
+            "# a" + run(" \t", LONG) + "#b",
+            "-" + run(" -", LONG) + " x",
+            "*" + run(" *", LONG) + " x",
+            "_" + run("\t_", LONG),
+            "-" + " ".repeat(LONG) + "x",
+            "1)" + " ".repeat(LONG) + "x",
+            ">" + run(" >", LONG),
+            " ".repeat(LONG) + "[[BLOCK-1]]" + " ".repeat(LONG) + "x",
+            "[".repeat(LONG),
+            run("[a](", LONG),
+            run("[a]", LONG),
+            run("a * ", LONG),
+            run("**a ", LONG),
+            run("`a", LONG),
+            run("\\", LONG),
+            run("\\\n", LONG) + "x",
+            "a " + " ".repeat(LONG) + "\u0085b",
+            nested.toString());
+        for (String answer : answers) {
+            assertTimeoutPreemptively(BOUND, () -> {
+                WikiMarkdown.problem(answer, List.of());
+                try {
+                    WikiMarkdown.read(answer, List.of());
+                } catch (WikiMarkdown.Invalid refused) {
+                    // a refusal is a correct answer; only another error or a long run time is not
+                }
+            }, () -> "answer " + answer.substring(0, Math.min(40, answer.length())).replace("\n", "\\n"));
+        }
+    }
+
+    /**
+     * The scans of heading, rule and fence decide every short line exactly like the patterns they replace (TASK-148, F5), read
+     * with UNIX_LINES, so only their run time changed: all lines up to length 6 over the characters that matter.
+     */
+    @Test
+    void theScansOfHeadingRuleAndFenceDecideLikeThePatternsTheyReplace() {
+        java.util.regex.Pattern heading = java.util.regex.Pattern.compile("^ {0,3}(#{1,6})[ \\t]+(.*?)(?:[ \\t]+#+)?[ \\t]*$",
+            java.util.regex.Pattern.UNIX_LINES);
+        java.util.regex.Pattern rule = java.util.regex.Pattern.compile("^ {0,3}([-*_])(?:[ \\t]*\\1){2,}[ \\t]*$", java.util.regex.Pattern.UNIX_LINES);
+        java.util.regex.Pattern fence = java.util.regex.Pattern.compile("^ {0,3}(```+|~~~+)[ \\t]*([^`\\s]*)[ \\t]*$", java.util.regex.Pattern.UNIX_LINES);
+        char[] alphabet = {' ', '\t', '#', '-', '*', '_', '`', '~', 'a', '\f'};
+        int checked = 0;
+        for (int length = 0; length <= 6; length++) {
+            int[] digits = new int[length];
+            while (true) {
+                StringBuilder line = new StringBuilder();
+                for (int digit : digits) {
+                    line.append(alphabet[digit]);
+                }
+                String text = line.toString();
+                Matcher h = heading.matcher(text);
+                WikiMarkdown.HeadingLine scanned = WikiMarkdown.heading(text);
+                assertEquals(h.matches() ? h.group(1).length() + "|" + h.group(2) : null,
+                    scanned == null ? null : scanned.level() + "|" + scanned.text(), "heading " + text);
+                assertEquals(rule.matcher(text).matches(), WikiMarkdown.rule(text), "rule " + text);
+                Matcher f = fence.matcher(text);
+                WikiMarkdown.FenceLine fenced = WikiMarkdown.fence(text);
+                assertEquals(f.matches() ? f.group(1) + "|" + f.group(2) : null,
+                    fenced == null ? null : fenced.marker() + "|" + fenced.info(), "fence " + text);
+                checked++;
+                int at = length - 1;
+                while (at >= 0 && digits[at] == alphabet.length - 1) {
+                    digits[at--] = 0;
+                }
+                if (at < 0) {
+                    break;
+                }
+                digits[at]++;
+            }
+        }
+        assertEquals(1_111_111, checked);
     }
 
     // ---------------------------------------------------------------- TASK-147, F6 and F8: one catalog for the end and the fetch

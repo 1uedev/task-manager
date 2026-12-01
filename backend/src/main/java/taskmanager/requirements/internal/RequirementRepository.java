@@ -69,6 +69,13 @@ class RequirementRepository {
     record Row(Requirement requirement, String title, String priority) {
     }
 
+    /**
+     * A requirement with one of its revisions read in one statement, so its version, its current revision and the content of the
+     * revision belong to the same state of the database (TASK-148, F2); {@code revision} is empty when it does not exist.
+     */
+    record Revisioned(Requirement requirement, Optional<Revision> revision) {
+    }
+
     record Event(long id, int revision, String kind, String field, Integer criterion, String fromValue, String toValue, String reason,
             UUID actorId, Instant occurredAt) {
     }
@@ -154,6 +161,16 @@ class RequirementRepository {
     Optional<Requirement> find(UUID companyId, UUID id) {
         return jdbc.sql("select " + REQUIREMENT + " from requirement r where r.company_id = ? and r.id = ?").params(companyId, id)
             .query((rs, n) -> requirement(rs)).optional();
+    }
+
+    /** The requirement with its revision {@code revision} from one statement (TASK-148, F2). */
+    Optional<Revisioned> withRevision(UUID companyId, UUID id, int revision) {
+        return jdbc.sql("select " + REQUIREMENT + ", " + REVISION + " from requirement r "
+                + "left join requirement_revision v on v.requirement_id = r.id and v.revision = ? where r.company_id = ? and r.id = ?")
+            .params(revision, companyId, id)
+            .query((rs, n) -> new Revisioned(requirement(rs),
+                rs.getObject("requirement_id", UUID.class) == null ? Optional.empty() : Optional.of(revision(rs))))
+            .optional();
     }
 
     Optional<Requirement> lock(UUID companyId, UUID id) {

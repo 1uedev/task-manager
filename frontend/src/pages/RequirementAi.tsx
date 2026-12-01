@@ -10,7 +10,7 @@ import { useBrand } from '../brand/BrandProvider.tsx';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { useAiProblem, useAiReason } from './AiPage.tsx';
-import { runText, usable, useAssistRun } from './assistRun.ts';
+import { busy, runText, usable, useAssistRun } from './assistRun.ts';
 import { fieldOf, findingsOf, proposalFor, type Finding, type Proposal } from './requirementProposal.ts';
 
 // The AI review of a requirement (TASK-127, rule 1): findings on the shown revision with passage, reason and proposal. A
@@ -21,6 +21,10 @@ import { fieldOf, findingsOf, proposalFor, type Finding, type Proposal } from '.
 // only for exactly that version (F2). Before the editor opens, the server reads the suggestion once more and checks the current
 // revision and version, `requirement.edit`, the status and the write right of the target field (F3). In the history an older
 // revision can be reviewed; its findings can only be copied.
+//
+// TASK-148, F1: an execution is bound from the click on to the requirement, the shown revision, its version and the language of
+// the interface. While it is under way the start is locked; any change of these inputs drops it, and right before a proposal goes
+// into the editor the inputs of the click are compared with the current ones.
 
 const PROBLEMS: Readonly<Record<string, MessageKey>> = {
   'assist.no_sources': 'assist.noSources',
@@ -66,7 +70,7 @@ export function RequirementAiReview({ requirement, revision = requirement.revisi
   const problem = useReviewProblem();
   const reason = useAiReason();
   const label = useSourceLabel();
-  const { phase, start, cancel, recheck } = useAssistRun<RequirementReviewStarted>();
+  const { phase, start, cancel, reset, recheck } = useAssistRun<RequirementReviewStarted>();
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   // One write of the AI assistance into the clipboard for the whole page (TASK-145, F1).
@@ -77,6 +81,24 @@ export function RequirementAiReview({ requirement, revision = requirement.revisi
     takes.current += 1;
   }, []);
   const current = revision === requirement.revision;
+  // The inputs of the click and the inputs as they are now (TASK-148, F1).
+  // An older revision is bound without the version, which only names the current one.
+  const inputs = current ? `${requirement.id} ${revision} current ${requirement.version} ${language}` : `${requirement.id} ${revision} older ${language}`;
+  const bound = useRef<string | null>(null);
+  const live = useRef(inputs);
+  live.current = inputs;
+  // Texts after an answer in the language shown then, not the one of the click.
+  const say = useRef(t);
+  say.current = t;
+  const underWay = useRef(false);
+  underWay.current = busy(phase);
+  useEffect(() => {
+    if (underWay.current && bound.current !== null && bound.current !== inputs) {
+      bound.current = null;
+      takes.current += 1;
+      reset();
+    }
+  }, [inputs]);
   useEffect(() => {
     let alive = true;
     setAllowed(null);
@@ -103,6 +125,7 @@ export function RequirementAiReview({ requirement, revision = requirement.revisi
   function begin() {
     setNotice(null);
     takes.current += 1;
+    bound.current = inputs;
     void start(async () => {
       const started = await startRequirementReview(api, requirement.id, revision, current ? requirement.version : null, language === 'en' ? 'en' : 'de');
       if (started.kind !== 'ok' && started.problem.status === 412) onStale?.();
@@ -116,6 +139,7 @@ export function RequirementAiReview({ requirement, revision = requirement.revisi
     const mine = ++takes.current;
     const field = fieldOf(proposal);
     const shown = { revision: requirement.revision, version: requirement.version };
+    const clicked = inputs;
     // Only what the server still confirms for the revision as it is now, with the right to change exactly this field, goes into
     // the editor (prüffall A09; TASK-147, F3); a newer take over or start, or leaving the view, takes nothing over.
     const answer = await readRequirementTakeover(api, requirement.id, phase.started.runId, field);
@@ -130,7 +154,9 @@ export function RequirementAiReview({ requirement, revision = requirement.revisi
     const value = answer.data.value;
     const finding = value.revision === shown.revision && value.version === shown.version ? findingsOf(value.content)[index] : undefined;
     const fresh = finding === undefined ? null : place(finding);
-    if (fresh === null || fieldOf(fresh) !== field) return setNotice({ kind: 'info', text: t('assist.review.gone') });
+    if (fresh === null || fieldOf(fresh) !== field) return setNotice({ kind: 'info', text: say.current('assist.review.gone') });
+    // The requirement as it is shown now right before the insertion (TASK-148, F1): a reload meanwhile takes nothing over.
+    if (live.current !== clicked || bound.current !== clicked) return setNotice({ kind: 'info', text: say.current('assist.review.gone') });
     onTakeOver(fresh);
   }
 
@@ -147,12 +173,12 @@ export function RequirementAiReview({ requirement, revision = requirement.revisi
       <p className="hint">{t('assist.review.hint', { revision })}</p>
       {!current && <p className="hint" data-testid="requirement-ai-older">{t('assist.review.older', { revision: requirement.revision })}</p>}
       <p className="actions">
-        <button type="button" disabled={phase.kind === 'running'} data-testid="requirement-ai-start" onClick={begin}>
+        <button type="button" disabled={busy(phase)} data-testid="requirement-ai-start" onClick={begin}>
           {t(content ? 'assist.review.again' : 'assist.review.start')}
         </button>
         {phase.kind === 'running' && <button type="button" className="secondary" onClick={() => void cancel()}>{t('assist.cancel')}</button>}
       </p>
-      {phase.kind === 'running' && <p role="status" className="hint">{t('assist.running')}</p>}
+      {busy(phase) && <p role="status" className="hint">{t('assist.running')}</p>}
       {phase.kind === 'problem' && !(phase.problem.status === 412 && onStale !== undefined) && <NoticeView notice={{ kind: 'info', text: problem(phase.problem) }} />}
       {run && runText(run, reason, t) !== null && <p role="status" className="mode-notice" data-testid="assist-result">{runText(run, reason, t)}</p>}
       {content && (

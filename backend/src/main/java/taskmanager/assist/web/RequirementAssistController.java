@@ -35,7 +35,7 @@ class RequirementAssistController {
     record OptionsBody(boolean review) {
     }
 
-    record SourceBody(String id, String part, Integer criterion) {
+    record SourceBody(String id, String part, Integer criterion, String text) {
     }
 
     record StartedBody(UUID runId, String language, int revision, Long version, List<SourceBody> sources) {
@@ -73,7 +73,7 @@ class RequirementAssistController {
         RequirementAssist.Started started = AssistRequests.retrying(() -> assist.review(actor, requirementId, body.revision(), body.version(),
             language));
         return ResponseEntity.accepted().body(new StartedBody(started.runId(), started.language(), started.revision(), started.version(),
-            started.sources().stream().map(s -> new SourceBody(s.id(), s.part(), s.criterion())).toList()));
+            started.sources().stream().map(s -> new SourceBody(s.id(), s.part(), s.criterion(), s.text())).toList()));
     }
 
     @GetMapping("/review/{runId}")

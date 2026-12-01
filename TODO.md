@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 16 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 17 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-148](#task-148-befunde-f1-bis-f6-und-hinweise-h1-und-h2-der-codex-prüfung-von-task-147-beheben) | Befunde F1 bis F6 und Hinweise H1 und H2 der Codex Prüfung von TASK-147 beheben | claude-20261201-aifix-10 | 2026-12-01 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -60,6 +58,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-145](#task-145-befunde-f1-bis-f3-und-hinweis-h1-der-codex-nachprüfung-von-task-144-beheben) | Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-144 beheben | claude-20261130-aifix-08 | 2026-11-30 |
 | [TASK-146](#task-146-befunde-f1-bis-f7-der-codex-prüfung-von-task-140-beheben) | Befunde F1 bis F7 der Codex Prüfung von TASK-140 beheben | claude-20261201-opsfix-06 | 2026-12-01 |
 | [TASK-147](#task-147-befunde-der-codex-prüfung-von-task-127-und-der-nachprüfung-von-task-145-beheben) | Befunde der Codex Prüfung von TASK-127 und der Nachprüfung von TASK-145 beheben | claude-20261201-aifix-09 | 2026-12-01 |
+| [TASK-148](#task-148-befunde-f1-bis-f6-und-hinweise-h1-und-h2-der-codex-prüfung-von-task-147-beheben) | Befunde F1 bis F6 und Hinweise H1 und H2 der Codex Prüfung von TASK-147 beheben | claude-20261201-aifix-10 | 2026-12-01 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -312,7 +311,7 @@ Gelaufen: Backendtests der Module ai, assist, wiki, requirements, tickets, helpd
 
 ## TASK-148 Befunde F1 bis F6 und Hinweise H1 und H2 der Codex Prüfung von TASK-147 beheben
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261201-aifix-10 · **Aktualisiert:** 2026-12-01
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261201-aifix-10 · **Aktualisiert:** 2026-12-01
 
 **Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002, REQ-HD-001; ACC-010; DEC-173, DEC-179, DEC-180; docs/REVIEW_TASK-147_PR-378.md; docs/REVIEW_TASK-147_SELF.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Abhängigkeiten:** TASK-147 auf main (PR #378). **Arbeitsstand:** Die Codex Prüfung von TASK-147 (docs/REVIEW_TASK-147_PR-378.md) empfiehlt am 1. Dezember 2026 nachbessern: Befunde F1 bis F6, Hinweise H1 und H2. Zwei der Fehlerarten (gleichzeitiges Lesen in der Datenbank, Laufzeit und Stapeltiefe regulärer Ausdrücke) hatte die eigene Gegenprüfung von TASK-147 nicht untersucht; F1, F3, F4 und F6 sind weitere Wege in Klassen, die TASK-147 behandelt hat. Holger wählt die Behebung als TASK-148 (DEC-180). Geplanter Branch claude/project-thread-av1na6, ohne Migration.
 
@@ -335,7 +334,18 @@ Gelaufen: Backendtests der Module ai, assist, wiki, requirements, tickets, helpd
 4. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Wege dieser Klasse in allen vier Anwendungsfällen (jede Eingabe, an die eine Ausführung gebunden ist, und jedes Zeitfenster ab dem Klick; jedes Lesen aus mehreren Abfragen für Start, Prüfung oder Übernahme; jeder reguläre Ausdruck und jede Schleife der Umwandlung; jede Stelle, an der sichtbarer Text gebildet oder durchsucht wird; jede Route des Testersatzes; jede Art der Änderung mit ihrem Code) mit dem Test, der ihn belegt, und der Gegenprobe.
 5. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte gegen den fertigen Stand, die ausdrücklich auch Nebenläufigkeit beim Lesen in der Datenbank, Laufzeit und Stapeltiefe bei langen Eingaben, Zeitfenster der Oberfläche ab dem Klick und den Abgleich des Testersatzes über die gemeinsamen Kataloge prüft; ihre Befunde sind behoben, bevor der PR zur Prüfung geht, und der Bericht liegt dem PR bei.
 
-**Nächster Schritt:** Holger mergt diese Reservierung; danach Umsetzung auf dem geplanten Branch, eigene Gegenprüfung, Ergebnis PR und Prüfauftrag für Codex.
+**Übergabe (2026-12-01, claude-20261201-aifix-10):** Ergebnis auf dem Branch claude/project-thread-av1na6 im Ergebnis PR #380, ohne Migration. Die eigene Gegenprüfung nach Abnahmekriterium 5 liegt als docs/REVIEW_TASK-148_SELF.md bei; ihre Befunde S1 bis S7 sind behoben, darunter S1 (der Testersatz nannte Titel und Kriterien der Anforderungsprüfung ohne Text, weil eine alte lokale Funktion den gemeinsamen Import verdeckte), S2 und S3 (Schutzschichten ohne belegenden Test, Tests ergänzt), S5 (zwei unerreichbare Vergleiche entfernt) und S6 (Suche einer Textstelle endet nach zwei Vorkommen). Alle Gegenproben hat nur der Autor ausgeführt (H2); der Bericht nennt je Schutzschicht die Mutation und die scheiternden Tests. Je Befund die Wege der Klasse:
+- F1: Gemeinsame Laufsteuerung mit eigener Phase `starting` ab dem Klick; gesperrt sind Start und gebundene Eingaben bei `starting` und `running` in allen vier Anwendungsfällen. Gebunden sind an der Wikiseite Seite, Sprachfassung, Abschnitt, Ziel, eigenes Ziel und Basisrevision, an der Anforderung Anforderung, Revision, Version und Sprache der Oberfläche, am Antwortentwurf Ticket, Kanal und Ziel, an der Zusammenfassung Ticket und Sprache. Jede dennoch mögliche Änderung (eigenes Speichern, Sprachwechsel, Ziel bei bereitliegendem Entwurf) verwirft samt Startantwort, Ergebnisabruf und Übernahme; vor jedem Einsetzen vergleicht die Oberfläche die Eingaben des Klicks mit den aktuellen. Browsertests mit zurückgehaltener Startantwort, während des Laufs, des Ergebnis und des Übernahmeabrufs in ai-documents und ai-assist. Gegenproben M1 bis M7.
+- F2: Anforderung und Revision in einer Abfrage, Fassung und Entwurf in einer Abfrage; Tests mit `HeldStatements`, das die Abfrage nach ihrer Ausführung anhält, und Prüfung der Daten beim Testanbieter. Starts ohne genannte Version: höchstens ein entwerteter Vorschlag (Bericht). Gegenproben B1, B2.
+- F3: Übernahmeroute der Anforderung und Ergebnisroute des Wikis in der Reihenfolge der Regel; Code je Art der Änderung in contracts/cases/assist-routes.json (26 und 21 Fälle), ausgeführt von `AssistDocumentsApiTest` und `assist-cases.test.mjs`; die Oberfläche liest bei 412 neu. Gegenproben B3, B4.
+- F4: Eindeutigkeit gezählt in den Texten der Quellen aus der Startantwort (neues Feld `text`), über Block, Listen und Zellgrenzen, mehrzeilige Kriterien, eigene Felder; eingesetzt nur, wenn das Feld noch genau den Text der Quelle zeigt. Einheitentests in requirementProposal.test.ts, Gegenproben je Schutzschicht.
+- F5: Überschrift, Trennlinie und Codezaun durch Zeichenvergleiche; Tests je Zeilenform nahe der Dokumentgrenze in beide Richtungen. Gegenproben B6, B9.
+- F6: Testersatz in der Reihenfolge des Servers, Quellen in der Sprache der Fassung, sichtbarer Text und `String.strip` aus derselben Implementierung wie die Oberfläche; Kataloge contracts/cases/assist-routes.json und contracts/cases/visible-text.json auf beiden Seiten. Gegenproben B8, S1.
+- H1: Grenze der Vorschau in Vertrag und README; Test knapp unter und über der Grenze (`theMergedVersionCanExceedTheSizeLimitAtTheFetchOnly`). Gegenprobe B5.
+- H2: Tabelle der Schutzschichten im Bericht.
+Gelaufen: Backend Tests der Pakete ai, assist, wiki und requirements mit Vertragstests und ModuleStructureTest gegen lokales PostgreSQL 16, `npm run verify`, Einheitentests, Browsertests ai-documents, ai-assist, ai, wiki, requirements, requirementLinks, app, helpdesk, portal, sla und assist-cases, Repository Prüfungen. Nicht gelaufen: echte Anbieter (TASK-128).
+
+**Nächster Schritt:** Codex Prüfung von PR #380 nach /mnt/project-files/a16/codex-pruefauftrag-task-148.md; danach Holgers Abnahme von TASK-126, TASK-127 und TASK-141 bis TASK-148 zusammen.
 
 ## TASK-128 KI Prüfsatz, Demo, Lauf gegen echte Anbieter und Betriebsdokumentation (A16 Teil 4)
 

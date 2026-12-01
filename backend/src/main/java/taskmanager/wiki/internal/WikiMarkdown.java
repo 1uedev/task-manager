@@ -43,12 +43,14 @@ public final class WikiMarkdown {
     public static final String PLACEHOLDERS_CHANGED = "ai.placeholders_changed";
     private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
     private static final String ESCAPABLE = "\\*`[]#>-+.)_!~";
-    private static final Pattern HEADING = Pattern.compile("^ {0,3}(#{1,6})[ \\t]+(.*?)(?:[ \\t]+#+)?[ \\t]*$");
-    private static final Pattern RULE = Pattern.compile("^ {0,3}([-*_])(?:[ \\t]*\\1){2,}[ \\t]*$");
-    private static final Pattern ITEM = Pattern.compile("^([ \\t]*)([-*+]|([0-9]{1,9})[.)])(?:[ \\t]+(.*))?$");
-    private static final Pattern FENCE = Pattern.compile("^ {0,3}(```+|~~~+)[ \\t]*([^`\\s]*)[ \\t]*$");
-    private static final Pattern QUOTE = Pattern.compile("^ {0,3}>[ ]?(.*)$");
-    private static final Pattern BLOCK_LINE = Pattern.compile("^[ \\t]*\\[\\[(IMAGE|BLOCK)-([0-9]{1,6})\\]\\][ \\t]*$");
+    // TASK-148, F5: headings, rules and code fences are recognized by a scan of the line in linear time (see heading, rule and
+    // fence); the remaining patterns of a line have no repeated group, so they match in linear time without recursion per
+    // repetition. With UNIX_LINES only the line feed ends a line, as in the scans: other line separators are ordinary text.
+    private static final Pattern ITEM = Pattern.compile("^([ \\t]*)([-*+]|([0-9]{1,9})[.)])(?:[ \\t]+(.*))?$", Pattern.UNIX_LINES);
+    private static final Pattern QUOTE = Pattern.compile("^ {0,3}>[ ]?(.*)$", Pattern.UNIX_LINES);
+    private static final Pattern BLOCK_LINE = Pattern.compile("^[ \\t]*\\[\\[(IMAGE|BLOCK)-([0-9]{1,6})\\]\\][ \\t]*$", Pattern.UNIX_LINES);
+    /** How often the whole text is checked one block at a time before the rest becomes placeholders (TASK-148, F5). */
+    private static final int WHOLE_ROUNDS = 8;
     private static final Pattern CODE_LANGUAGE = Pattern.compile("[a-z0-9+#-]{1,20}");
 
     private WikiMarkdown() {
@@ -95,10 +97,22 @@ public final class WikiMarkdown {
                 whole[i + 1] = true;
             }
         }
-        while (true) {
+        // The checks alone and in pairs settle every block whose reading depends on itself and its neighbour; the whole text is
+        // checked at most WHOLE_ROUNDS times one block at a time, then every block from the first difference on and finally
+        // every block becomes a placeholder, so the writer reads the whole text at most WHOLE_ROUNDS + 3 times (TASK-148, F5).
+        for (int round = 1; ; round++) {
             int at = difference(blocks, whole, 0, count);
             if (at < 0) {
                 return written(blocks, whole, 0, count);
+            }
+            if (round > WHOLE_ROUNDS + 2) {
+                throw new IllegalStateException("placeholders alone always read back");
+            }
+            if (round > WHOLE_ROUNDS) {
+                for (int i = round == WHOLE_ROUNDS + 1 ? Math.min(at, count) : 0; i < count; i++) {
+                    whole[i] = true;
+                }
+                continue;
             }
             int chosen = -1;
             for (int i = Math.min(at, count - 1); i >= 0 && chosen < 0; i--) {
@@ -336,21 +350,146 @@ public final class WikiMarkdown {
         }
     }
 
-    /** Neighbouring text nodes with the same marks as one node. */
+    /**
+     * Neighbouring text nodes with the same marks as one node, in linear time: the text of a run is collected and set once
+     * (TASK-148, F5), not copied again for every node of the run.
+     */
     private static List<JsonNode> merged(JsonNode content) {
         List<JsonNode> out = new ArrayList<>();
+        StringBuilder run = null;
         for (JsonNode node : content) {
             JsonNode last = out.isEmpty() ? null : out.get(out.size() - 1);
             if (last != null && "text".equals(last.get("type").asString()) && "text".equals(node.get("type").asString())
                     && String.valueOf(last.get("marks")).equals(String.valueOf(node.get("marks")))) {
-                ObjectNode joined = (ObjectNode) last.deepCopy();
-                joined.put("text", last.get("text").asString() + node.get("text").asString());
-                out.set(out.size() - 1, joined);
+                if (run == null) {
+                    run = new StringBuilder(last.get("text").asString());
+                }
+                run.append(node.get("text").asString());
             } else {
+                joinRun(out, run);
+                run = null;
                 out.add(node);
             }
         }
+        joinRun(out, run);
         return out;
+    }
+
+    private static void joinRun(List<JsonNode> out, StringBuilder run) {
+        if (run != null) {
+            ObjectNode joined = (ObjectNode) out.get(out.size() - 1).deepCopy();
+            joined.put("text", run.toString());
+            out.set(out.size() - 1, joined);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ lines (TASK-148, F5)
+
+    /** A heading line: the number of its {@code #} and its text without the closing sequence. */
+    record HeadingLine(int level, String text) {
+    }
+
+    /** A code fence: its marker and its information string. */
+    record FenceLine(String marker, String info) {
+    }
+
+    private static boolean blank(char c) {
+        return c == ' ' || c == '\t';
+    }
+
+    private static int indent(String line) {
+        int i = 0;
+        while (i < line.length() && i < 3 && line.charAt(i) == ' ') {
+            i++;
+        }
+        return i;
+    }
+
+    /**
+     * A heading as CommonMark writes it, or {@code null}: up to three spaces, one to six {@code #}, white space, the text, and an
+     * optional closing sequence of {@code #} after white space. One scan from each end of the line.
+     */
+    static HeadingLine heading(String line) {
+        int n = line.length();
+        int i = indent(line);
+        int hashes = i;
+        while (i < n && line.charAt(i) == '#') {
+            i++;
+        }
+        int level = i - hashes;
+        if (level < 1 || level > 6 || i >= n || !blank(line.charAt(i))) {
+            return null;
+        }
+        while (i < n && blank(line.charAt(i))) {
+            i++;
+        }
+        int end = n;
+        while (end > i && blank(line.charAt(end - 1))) {
+            end--;
+        }
+        int closing = end;
+        while (closing > i && line.charAt(closing - 1) == '#') {
+            closing--;
+        }
+        if (closing < end && closing > i && blank(line.charAt(closing - 1))) {
+            end = closing - 1;
+            while (end > i && blank(line.charAt(end - 1))) {
+                end--;
+            }
+        }
+        return new HeadingLine(level, line.substring(i, end));
+    }
+
+    /** A horizontal rule: up to three spaces, then only one of {@code - * _} at least three times and white space. */
+    static boolean rule(String line) {
+        int i = indent(line);
+        if (i >= line.length()) {
+            return false;
+        }
+        char kind = line.charAt(i);
+        if (kind != '-' && kind != '*' && kind != '_') {
+            return false;
+        }
+        int count = 0;
+        for (; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == kind) {
+                count++;
+            } else if (!blank(c)) {
+                return false;
+            }
+        }
+        return count >= 3;
+    }
+
+    /** A code fence, or {@code null}: up to three spaces, three or more backticks or tildes, an optional information string. */
+    static FenceLine fence(String line) {
+        int n = line.length();
+        int i = indent(line);
+        if (i >= n || line.charAt(i) != '`' && line.charAt(i) != '~') {
+            return null;
+        }
+        char kind = line.charAt(i);
+        int start = i;
+        while (i < n && line.charAt(i) == kind) {
+            i++;
+        }
+        if (i - start < 3) {
+            return null;
+        }
+        String marker = line.substring(start, i);
+        while (i < n && blank(line.charAt(i))) {
+            i++;
+        }
+        int info = i;
+        while (i < n && line.charAt(i) != '`' && " \t\n\u000B\f\r".indexOf(line.charAt(i)) < 0) {
+            i++;
+        }
+        String language = line.substring(info, i);
+        while (i < n && blank(line.charAt(i))) {
+            i++;
+        }
+        return i == n ? new FenceLine(marker, language) : null;
     }
 
     private static String wikiHref(JsonNode node) {
@@ -379,7 +518,7 @@ public final class WikiMarkdown {
         return out.toString();
     }
 
-    private static final Pattern NUMBERED = Pattern.compile("^([0-9]{1,9})([.)])(\\s.*)?$");
+    private static final Pattern NUMBERED = Pattern.compile("^([0-9]{1,9})([.)])(\\s.*)?$", Pattern.UNIX_LINES);
 
     /**
      * A line of text that would read as the start of another block keeps its first character as text. The lines after the first
@@ -488,20 +627,20 @@ public final class WikiMarkdown {
                     i++;
                     continue;
                 }
-                Matcher fence = FENCE.matcher(line);
-                if (fence.matches()) {
+                FenceLine fence = fence(line);
+                if (fence != null) {
                     i = code(lines, i, fence, out);
                     continue;
                 }
-                Matcher heading = HEADING.matcher(line);
-                if (heading.matches()) {
+                HeadingLine heading = heading(line);
+                if (heading != null) {
                     ObjectNode node = out.addObject().put("type", "heading");
-                    node.putObject("attrs").put("level", Math.min(3, heading.group(1).length()));
-                    inline(heading.group(2), node);
+                    node.putObject("attrs").put("level", Math.min(3, heading.level()));
+                    inline(heading.text(), node);
                     i++;
                     continue;
                 }
-                if (RULE.matcher(line).matches()) {
+                if (rule(line)) {
                     out.addObject().put("type", "horizontalRule");
                     i++;
                     continue;
@@ -532,7 +671,7 @@ public final class WikiMarkdown {
         }
 
         private static boolean startsBlock(String line) {
-            return FENCE.matcher(line).matches() || HEADING.matcher(line).matches() || RULE.matcher(line).matches()
+            return fence(line) != null || heading(line) != null || rule(line)
                 || BLOCK_LINE.matcher(line).matches() || QUOTE.matcher(line).matches() || ITEM.matcher(line).matches();
         }
 
@@ -544,9 +683,9 @@ public final class WikiMarkdown {
             return placeholder.node().deepCopy();
         }
 
-        private int code(String[] lines, int start, Matcher fence, ArrayNode out) {
-            String marker = fence.group(1);
-            String language = fence.group(2).toLowerCase(java.util.Locale.ROOT);
+        private int code(String[] lines, int start, FenceLine fence, ArrayNode out) {
+            String marker = fence.marker();
+            String language = fence.info().toLowerCase(java.util.Locale.ROOT);
             List<String> body = new ArrayList<>();
             int i = start + 1;
             while (i < lines.length && !lines[i].strip().startsWith(marker)) {
@@ -613,7 +752,7 @@ public final class WikiMarkdown {
             while (i < lines.length) {
                 String line = lines[i];
                 Matcher item = ITEM.matcher(line);
-                if (item.matches() && !RULE.matcher(line).matches()) {
+                if (item.matches() && !rule(line)) {
                     String number = item.group(3);
                     List<String> text = new ArrayList<>();
                     text.add(item.group(4) == null ? "" : item.group(4).strip());
@@ -631,7 +770,7 @@ public final class WikiMarkdown {
                     while (next < lines.length && lines[next].isBlank()) {
                         next++;
                     }
-                    if (next < lines.length && ITEM.matcher(lines[next]).matches() && !RULE.matcher(lines[next]).matches()) {
+                    if (next < lines.length && ITEM.matcher(lines[next]).matches() && !rule(lines[next])) {
                         i = next;
                         continue;
                     }
@@ -714,15 +853,18 @@ public final class WikiMarkdown {
         void inline(String text, ObjectNode node) {
             ArrayNode content = NODES.arrayNode();
             emit(tokens(text, true), content, false, false, null);
+            List<JsonNode> nodes = merged(content);
+            // A line break at the very start or end of a paragraph carries nothing; the rest is taken in one step (TASK-148, F5).
+            int from = 0;
+            int to = nodes.size();
+            while (from < to && "hardBreak".equals(nodes.get(from).get("type").asString())) {
+                from++;
+            }
+            while (to > from && "hardBreak".equals(nodes.get(to - 1).get("type").asString())) {
+                to--;
+            }
             ArrayNode merged = NODES.arrayNode();
-            merged.addAll(merged(content));
-            // A line break at the very start or end of a paragraph carries nothing.
-            while (!merged.isEmpty() && "hardBreak".equals(merged.get(0).get("type").asString())) {
-                merged.remove(0);
-            }
-            while (!merged.isEmpty() && "hardBreak".equals(merged.get(merged.size() - 1).get("type").asString())) {
-                merged.remove(merged.size() - 1);
-            }
+            merged.addAll(nodes.subList(from, to));
             if (!merged.isEmpty()) {
                 node.set("content", merged);
             }
@@ -731,6 +873,10 @@ public final class WikiMarkdown {
         private List<Token> tokens(String text, boolean links) {
             List<Token> tokens = new ArrayList<>();
             StringBuilder plain = new StringBuilder();
+            // The closing bracket and parenthesis of every place, found once for the whole text (TASK-148, F5): looking them up
+            // anew for every opening bracket took quadratic time for a line of many brackets.
+            int[] closes = links && text.indexOf('[') >= 0 ? closings(text) : null;
+            int[] parens = closes == null ? null : following(text, ')');
             int i = 0;
             while (i < text.length()) {
                 char c = text.charAt(i);
@@ -769,9 +915,9 @@ public final class WikiMarkdown {
                         i = placeholder.end();
                         continue;
                     }
-                    int close = links ? closing(text, i) : -1;
+                    int close = closes == null ? -1 : closes[i + 1];
                     if (close > 0 && close + 1 < text.length() && text.charAt(close + 1) == '(') {
-                        int end = text.indexOf(')', close + 2);
+                        int end = parens[close + 2];
                         if (end > close + 2) {
                             if (text.substring(close + 2, end).strip().toLowerCase(java.util.Locale.ROOT).startsWith("wiki:")) {
                                 // A link to a wiki page comes back only as its placeholder, never as a new address.
@@ -806,18 +952,31 @@ public final class WikiMarkdown {
             return tokens;
         }
 
-        private static int closing(String text, int open) {
-            for (int i = open + 1; i < text.length(); i++) {
-                char c = text.charAt(i);
-                if (c == '\\') {
-                    i++;
-                } else if (c == ']') {
-                    return i;
-                } else if (c == '\n') {
-                    return -1;
-                }
+        /**
+         * For every place, the first {@code ]} a scan from there reaches that a backslash does not escape, before the end of the
+         * line, else -1; computed from the end of the text in one pass, so a scan from a backslash skips the next character.
+         */
+        static int[] closings(String text) {
+            int n = text.length();
+            int[] found = new int[n + 2];
+            found[n] = -1;
+            found[n + 1] = -1;
+            for (int p = n - 1; p >= 0; p--) {
+                char c = text.charAt(p);
+                found[p] = c == '\\' ? found[p + 2] : c == ']' ? p : c == '\n' ? -1 : found[p + 1];
             }
-            return -1;
+            return found;
+        }
+
+        /** For every place up to the length of the text, the first index of {@code wanted} from there, else -1. */
+        static int[] following(String text, char wanted) {
+            int n = text.length();
+            int[] found = new int[n + 1];
+            found[n] = -1;
+            for (int p = n - 1; p >= 0; p--) {
+                found[p] = text.charAt(p) == wanted ? p : found[p + 1];
+            }
+            return found;
         }
 
         private static void flush(StringBuilder plain, List<Token> tokens) {

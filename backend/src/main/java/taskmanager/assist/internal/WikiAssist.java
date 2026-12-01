@@ -118,7 +118,7 @@ public class WikiAssist {
         }
         boolean de = !"en".equals(part.language());
         String label = part.section() == null ? (de ? "Ganze Seite" : "Whole page")
-            : (de ? "Abschnitt „" + part.heading() + "“" : "Section \"" + part.heading() + "\"");
+            : (de ? "Abschnitt „" + part.heading() + "“" : "Section “" + part.heading() + "”");
         AiSource source = new AiSource("S1", label, part.text(), true);
         References references = new References(PURPOSE, part.language(), part.section(), part.heading(), part.fingerprint(), part.placeholders());
         // The language of the execution is the language version itself (the wiki has de and en, the languages of the model);
@@ -133,7 +133,11 @@ public class WikiAssist {
      * other routes of the wiki (400 for an unknown code, without a code the source language of the page) and the page (404
      * {@code wiki.page_not_found}), then the record of the execution, which must be one of the person, of this use case, this page
      * and this language version, else 404 {@code ai.run_not_found} in every state; only then the state: 409
-     * {@code assist.not_ready} while it runs, 409 with the code of a failed, cancelled or invalid one.
+     * {@code assist.not_ready} while it runs, 409 with the code of a failed or cancelled one; then, read after the execution, 403
+     * {@code auth.forbidden} without {@code wiki.edit} and 409 {@code wiki.page_archived} (TASK-148, F3); then 409 with the reason
+     * of an invalid suggestion; then the result checked like a save, 409 {@code wiki.section_changed} for a draft saved in
+     * between and 409 {@code ai.invalid_output} also when the whole version with the result would exceed the size limit of the
+     * wiki (TASK-148, H1).
      */
     public Result result(AccessContext actor, UUID pageId, String language, UUID runId) {
         String version = read.execute(status -> wiki.version(actor, pageId, language));
@@ -142,14 +146,17 @@ public class WikiAssist {
                 || !version.equals(suggestion.language())) {
             throw ApiProblemException.of(404, "ai.run_not_found");
         }
-        if (suggestion.content() == null) {
-            if (suggestion.invalid() != null) {
-                throw ApiProblemException.of(409, suggestion.invalid());
-            }
+        if (!"succeeded".equals(suggestion.state())) {
             if (("failed".equals(suggestion.state()) || "refused".equals(suggestion.state())) && suggestion.code() != null) {
                 throw ApiProblemException.of(409, suggestion.code());
             }
             throw ApiProblemException.of(409, "cancelled".equals(suggestion.state()) ? "ai.cancelled" : "assist.not_ready");
+        }
+        // TASK-148, F3: the right to edit and the state of the page, read after the execution, before the general reason, which
+        // would tell a lost wiki.edit or an archived page as ai.source_changed.
+        read.executeWithoutResult(status -> wiki.drafting(actor, pageId, version));
+        if (suggestion.content() == null) {
+            throw ApiProblemException.of(409, suggestion.invalid() != null ? suggestion.invalid() : "ai.suggestion_expired");
         }
         References references = references(suggestion.references());
         if (references == null || !version.equals(references.language())) {

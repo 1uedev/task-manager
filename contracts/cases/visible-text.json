@@ -1,0 +1,718 @@
+{
+  "description": "TASK-148 (F4, F6): the visible text of a stored document exactly as the server builds it as a source of the AI review and for the search (WikiDocument.plainText): text nodes one after the other across marks, a hard break as a line break, a line break after every block, list item, table row and cell unless one is already there, no text for images and horizontal rules, the text of a link to a wiki page left out but still separating the words around it, and white space at both ends stripped as Java's String.strip does. WikiPlainTextTest runs it against the server, visibleText.test.ts against the interface and assist-cases.test.mjs against the stand in of the browser tests; the uniqueness check of a proposal (requirementProposal.ts) maps its occurrences onto this text.",
+  "cases": [
+    {
+      "case": "two_paragraphs",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Erster Satz."
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Zweiter Satz."
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Erster Satz.\nZweiter Satz."
+    },
+    {
+      "case": "list_items_are_lines",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "bulletList",
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Wert"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "messen"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Wert\nmessen"
+    },
+    {
+      "case": "ordered_list",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "orderedList",
+            "attrs": {
+              "start": 1
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Eins"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Zwei"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Eins\nZwei"
+    },
+    {
+      "case": "nested_list",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "bulletList",
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Oben"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "bulletList",
+                    "content": [
+                      {
+                        "type": "listItem",
+                        "content": [
+                          {
+                            "type": "paragraph",
+                            "content": [
+                              {
+                                "type": "text",
+                                "text": "Unten"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Weiter"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Oben\nUnten\nWeiter"
+    },
+    {
+      "case": "hard_break_is_a_line",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Zeile eins"
+              },
+              {
+                "type": "hardBreak"
+              },
+              {
+                "type": "text",
+                "text": "Zeile zwei"
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Zeile eins\nZeile zwei"
+    },
+    {
+      "case": "hard_break_at_the_end_of_a_paragraph",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Ende"
+              },
+              {
+                "type": "hardBreak"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Neu"
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Ende\nNeu"
+    },
+    {
+      "case": "two_hard_breaks",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "A"
+              },
+              {
+                "type": "hardBreak"
+              },
+              {
+                "type": "hardBreak"
+              },
+              {
+                "type": "text",
+                "text": "B"
+              }
+            ]
+          }
+        ]
+      },
+      "text": "A\n\nB"
+    },
+    {
+      "case": "marks_join_text_nodes",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Die Ant"
+              },
+              {
+                "type": "text",
+                "text": "wort kommt.",
+                "marks": [
+                  {
+                    "type": "bold"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Die Antwort kommt."
+    },
+    {
+      "case": "table_cells_are_lines",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "table",
+            "content": [
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableHeader",
+                    "attrs": {
+                      "colspan": 1,
+                      "rowspan": 1,
+                      "colwidth": null
+                    },
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "Kopf A"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableHeader",
+                    "attrs": {
+                      "colspan": 1,
+                      "rowspan": 1,
+                      "colwidth": null
+                    },
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "Kopf B"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableCell",
+                    "attrs": {
+                      "colspan": 1,
+                      "rowspan": 1,
+                      "colwidth": null
+                    },
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "Zelle 1"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableCell",
+                    "attrs": {
+                      "colspan": 1,
+                      "rowspan": 1,
+                      "colwidth": null
+                    },
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "Zelle 2"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Kopf A\nKopf B\nZelle 1\nZelle 2"
+    },
+    {
+      "case": "empty_table_cell",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "table",
+            "content": [
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableCell",
+                    "attrs": {
+                      "colspan": 1,
+                      "rowspan": 1,
+                      "colwidth": null
+                    },
+                    "content": [
+                      {
+                        "type": "paragraph"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableCell",
+                    "attrs": {
+                      "colspan": 1,
+                      "rowspan": 1,
+                      "colwidth": null
+                    },
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "Wert"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Wert"
+    },
+    {
+      "case": "text_of_a_link_to_a_wiki_page_is_left_out",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Siehe "
+              },
+              {
+                "type": "text",
+                "text": "Geheim",
+                "marks": [
+                  {
+                    "type": "link",
+                    "attrs": {
+                      "href": "wiki:11111111-2222-3333-4444-555555555555"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " und "
+              },
+              {
+                "type": "text",
+                "text": "Hilfe",
+                "marks": [
+                  {
+                    "type": "link",
+                    "attrs": {
+                      "href": "https://example.org/hilfe"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Siehe  und Hilfe"
+    },
+    {
+      "case": "left_out_link_still_separates_words",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "siehe"
+              },
+              {
+                "type": "text",
+                "text": "Geheim",
+                "marks": [
+                  {
+                    "type": "link",
+                    "attrs": {
+                      "href": "wiki:11111111-2222-3333-4444-555555555555"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "dort"
+              }
+            ]
+          }
+        ]
+      },
+      "text": "siehe dort"
+    },
+    {
+      "case": "left_out_link_at_the_start",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Geheim",
+                "marks": [
+                  {
+                    "type": "link",
+                    "attrs": {
+                      "href": "wiki:11111111-2222-3333-4444-555555555555"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "dort"
+              }
+            ]
+          }
+        ]
+      },
+      "text": "dort"
+    },
+    {
+      "case": "images_and_rules_have_no_text",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Vorher"
+              }
+            ]
+          },
+          {
+            "type": "horizontalRule"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Nachher"
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Vorher\nNachher"
+    },
+    {
+      "case": "heading_and_quote",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 2
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Titel"
+              }
+            ]
+          },
+          {
+            "type": "blockquote",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Zitat eins"
+                  }
+                ]
+              },
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Zitat zwei"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Titel\nZitat eins\nZitat zwei"
+    },
+    {
+      "case": "code_block_keeps_its_lines",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "codeBlock",
+            "attrs": {
+              "language": "text"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "x = 1\ny = 2"
+              }
+            ]
+          }
+        ]
+      },
+      "text": "x = 1\ny = 2"
+    },
+    {
+      "case": "white_space_at_both_ends_is_stripped",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "  Mitte  "
+              }
+            ]
+          },
+          {
+            "type": "paragraph"
+          }
+        ]
+      },
+      "text": "Mitte"
+    },
+    {
+      "case": "no_break_space_is_kept_at_both_ends",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": " Mitte "
+              }
+            ]
+          }
+        ]
+      },
+      "text": " Mitte "
+    },
+    {
+      "case": "line_separator_is_stripped",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": " Mitte　"
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Mitte"
+    },
+    {
+      "case": "empty_document",
+      "document": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph"
+          }
+        ]
+      },
+      "text": ""
+    }
+  ]
+}
