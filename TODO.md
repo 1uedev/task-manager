@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 15 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-147](#task-147-befunde-der-codex-prüfung-von-task-127-und-der-nachprüfung-von-task-145-beheben) | Befunde der Codex Prüfung von TASK-127 und der Nachprüfung von TASK-145 beheben | claude-20261201-aifix-09 | 2026-12-01 |
 
 ### Blockiert – BLOCKIERT
 
@@ -244,7 +246,7 @@ Gegenproben: Ohne die jeweilige Korrektur scheitert genau der zugehörige Test, 
 9. Läufe: `npm run verify` (109 Einheitentests), Browsertests ai-assist 44 (zweimal), ai-documents 11, ai 9, helpdesk 23, portal 21, sla 8, requirements 24, app 31 und wiki 42 grün; Repository Prüfungen und `python3 -m unittest` grün.
 10. Grenzen: Die serverseitige Idempotenz der Bestätigung bleibt eine benannte Grenze von A11. Die Sperre gilt für Schreibvorgänge der KI Unterstützung in die Zwischenablage, nicht für ein Kopieren durch den Browser selbst. Die Wartezeit von 5 Sekunden ist ein fester Wert der Oberfläche.
 
-**Nächster Schritt:** Codex Nachprüfung des Ergebnis PR nach dem Prüfauftrag, danach Holgers Abnahme von TASK-126 und TASK-141 bis TASK-145 zusammen.
+**Nächster Schritt:** Die Codex Nachprüfung (docs/REVIEW_TASK-145_PR-374.md) empfiehlt nachbessern; den Befund F1 und den Hinweis H1 behebt TASK-147 zusammen mit den Befunden zu TASK-127. Danach Holgers Abnahme von TASK-126, TASK-127 und TASK-141 bis TASK-147 zusammen.
 ## TASK-127 KI Anforderungsprüfung und Wiki Überarbeitung (A16 Teil 3)
 
 **Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261117-ai-01 · **Aktualisiert:** 2026-11-27
@@ -263,7 +265,39 @@ Gegenproben: Ohne die jeweilige Korrektur scheitert genau der zugehörige Test, 
 3. Ändert sich die Quelle oder das Recht vor der Übernahme, ist der Vorschlag ungültig (A09); eine Ausgabe mit Skript wird nicht ausgeführt (A15).
 4. Vertrag gegen Routen, Backend Tests, Browser Tests für Anforderung und Wiki.
 
-**Nächster Schritt:** Übergabe zur Prüfung: wechselseitige Codex Prüfung des Ergebnis PR, danach Holgers Abnahme zusammen mit oder nach TASK-126 und TASK-141; TASK-128 bleibt blockiert, bis das Ergebnis auf main ist.
+**Nächster Schritt:** Die Codex Prüfung (docs/REVIEW_TASK-127_PR-366.md) empfiehlt nachbessern; die Befunde F1 bis F9 und die Hinweise H1 und H2 behebt TASK-147. Danach Holgers Abnahme zusammen mit oder nach TASK-126 und TASK-141 bis TASK-145; TASK-128 bleibt blockiert, bis das Ergebnis auf main ist.
+
+## TASK-147 Befunde der Codex Prüfung von TASK-127 und der Nachprüfung von TASK-145 beheben
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261201-aifix-09 · **Aktualisiert:** 2026-12-01
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002, REQ-HD-001; ACC-010; DEC-173, DEC-177, DEC-179; docs/REVIEW_TASK-127_PR-366.md; docs/REVIEW_TASK-145_PR-374.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Abhängigkeiten:** TASK-127 auf main (PR #366); TASK-145 auf main (PR #374). **Arbeitsstand:** Holger wählt am 1. Dezember 2026 zur Codex Prüfung von TASK-127 (Empfehlung nachbessern) „Alles beheben als TASK-147“. Am selben Morgen bittet er, zuverlässiger zu entwickeln, statt mehrfach nachzubessern; die zugleich eingegangene Codex Nachprüfung von TASK-145 (Empfehlung nachbessern, Befund F1 und Hinweis H1) wird deshalb ohne eigene Runde in TASK-147 mitgenommen, und der Merge dieser Reservierung durch Holger gibt diesen Umfang frei. Geplanter Branch claude/project-thread-av1na6, Entscheidung DEC-179, ohne Migration.
+
+**Umfang:** Behebung der Befunde F1 bis F9 und der Hinweise H1 und H2 aus docs/REVIEW_TASK-127_PR-366.md an der KI Anforderungsprüfung und der KI Wiki Überarbeitung sowie des Befunds F1 und des Hinweises H1 aus docs/REVIEW_TASK-145_PR-374.md am Kopieren der KI Ticketzusammenfassung: Module `assist`, `wiki` (Umwandlung `WikiMarkdown`, Port `WikiDrafts`), `requirements` (Port `RequirementReviews`) und, soweit für F7 nötig, der Port `AiRuns`; Vertrag contracts/assist.openapi.yaml, Oberfläche, Testersatz, Backend, Einheiten und Browsertests, backend/README.md. Nicht Teil: neue Anwendungsfälle, Freigabe, Statuswechsel oder Veröffentlichung durch KI, Übersetzung, weitere Änderungen an der Ticketzusammenfassung und am Antwortentwurf, eine serverseitige Idempotenz der Bestätigung (benannte Grenze von A11).
+
+**Fachliche Regeln** (Vorschlag mit dem Auftrag bestätigt):
+1. F1: „Übernehmen“ der Wiki Überarbeitung setzt das Ergebnis erst ein, wenn unmittelbar davor der Editor noch genau den Stand beim Klick zeigt: dieselbe Basisrevision, kein Konflikt, kein laufendes Speichern, keine eigene ungespeicherte Eingabe in Titel, Inhalt oder Abgleich der Übersetzung und dasselbe Dokument. Sonst bleibt der Editor unverändert und eine Meldung nennt den Grund. Browsertest: Ergebnisabruf zurückhalten, im Editor schreiben, freigeben; die Eingabe bleibt.
+2. F2: Der Start der Anforderungsprüfung nennt neben der Revision die Version der Anforderung, zu der die Anzeige gehört. Für die aktuelle Revision muss sie der gespeicherten Version entsprechen, sonst 412 `requirement.version_conflict`; fehlt sie dort, 428 `requirement.precondition_required`. Eine ältere Revision ist unveränderlich und braucht keine Version. Der Bezug der Ausführung enthält für die aktuelle Revision diese Version und für jede Revision die Nummer der aktuellen Revision; eine neue Version oder eine neue Revision entwertet den Vorschlag. Die Oberfläche übernimmt nur, wenn die angezeigte Anforderung genau diese Version hat. In der Verlaufsansicht lässt sich eine angezeigte ältere Revision prüfen, dort nur mit Befunden und „Kopieren“, ohne Übernahme. Tests: zwei Fassungen derselben Revisionsnummer beim Start, Prüfung einer älteren Revision im Verlauf.
+3. F3: Vor dem Öffnen des Editors fragt „Übernehmen“ an der Anforderung eine eigene Route, die die Ausführung wie `/ai/runs/{runId}` liest und serverseitig zusätzlich prüft, dass ihre Revision die aktuelle ist, die Version unverändert ist (412), die Person `requirement.edit` hat (403), die Anforderung nicht verworfen ist (409 `requirement.discarded`) und das Zielfeld (Titel, Beschreibung oder Kriterien) für sie beschreibbar ist (403). Nur mit der Antwort dieser Route öffnet sich der Editor; lesende Personen prüfen und kopieren weiter. Tests: `requirement.edit` und die Schreibregel des Zielfelds nach der Vorschau einzeln entziehen; der Editor öffnet sich nicht.
+4. F4: Ein Vorschlag geht nur in den Editor, wenn seine Textstelle im sichtbaren Text von Titel, allen Kriterien und Beschreibung genau einmal vorkommt, überlappende Vorkommen und Vorkommen über Markierungs und Textknotengrenzen mitgezählt, wenn dieses Vorkommen in einem Feld liegt, das eine Quelle des Befunds nennt (Titel, Beschreibung oder genau dieses Kriterium), und in der Beschreibung ganz in einem Textknoten. Ein fehlendes Kriterium wird wie bisher ein neues Kriterium. Sonst bleibt nur „Kopieren“. Die Ersetzung über die Rückgabefunktion bleibt. Einheitentests je Bedingung, darunter „Banana“ und die Kriteriumsquelle mit Textstelle im Titel.
+5. F5: Die Umwandlung eines Abschnitts in Text ist verlustfrei: Der Server liest den geschriebenen Text mit demselben Leser zurück, und jeder Block, der dabei nicht genau wieder entsteht (etwa ein leerer Absatz, ein Absatz mit harten Umbrüchen und Randleerraum, eine Überschrift mit „#“ am Ende, zwei benachbarte gleichartige Listen), geht als Platzhalter an das Modell. Harte Umbrüche werden so geschrieben, dass sie als Umbruch zurückkommen. Eine unverändert zurückgegebene Antwort ergibt genau die ursprünglichen Blöcke. Der Fingerabdruck enthält die normalisierten Blöcke des Abschnitts selbst, sodass auch eine nur dort sichtbare Änderung den Vorschlag entwertet. Tests: identische Modellantwort für jeden Fall des Berichts, ein eingefügter leerer Absatz entwertet (A09).
+6. F6: Jede Zeichenfolge in Platzhalterform in der ganzen Antwort, auch in Code und Codeblöcken, muss ein Einsatz sein, den der Leser an dieser Stelle zulässt, und jeder Platzhalter der Quelle kommt genau einmal vor; fehlende, doppelte, neue oder falsch stehende ergeben beim Laufende und beim Abruf gleichermaßen `ai.placeholders_changed`. Text der Quelle, der wie ein Platzhalter aussieht, schreibt der Server so, dass er nicht als Platzhalter zählt. Ein gemeinsamer Testkatalog für Laufende und Abruf.
+7. F7: Die Ergebnisroute der Wiki Überarbeitung prüft die Sprachkennung wie die übrigen Wiki Routen und gleicht Seite, Sprachfassung und Anwendungsfall mit dem Laufdatensatz ab, bevor sie den Zustand auswertet: Eine andere Sprachfassung ist in jedem Zustand 404 `ai.run_not_found`. Vertragsfälle je Zustand mit gleicher, anderer und ungültiger Sprache; der Testersatz verhält sich gleich.
+8. F8: Beim Laufende prüft der Server das aus der Antwort entstehende Dokument, mit Stellvertretern für die Platzhalter, mit dem Dokumentschema des Wikis einschließlich der zugelassenen Adressen; ein unzulässiger Link beendet die Ausführung mit `ai.invalid_output`. Beim Abruf prüft er das zusammengeführte Dokument mit demselben Prüfer wie beim Speichern des Entwurfs, einschließlich der Bilder der Seite und der Seitenlinks im Projekt. Tests mit einem abgelehnten Link und mit synthetisch ungültigen Referenzen.
+9. F9: Vorschau und laufender Ergebnisabruf der Wiki Überarbeitung sind an Abschnitt, Ziel und eigenes Ziel ihrer Ausführung gebunden. Ändert die Person eine dieser Angaben, wird der Vergleich verworfen und ein laufender Abruf setzt nichts mehr ein. Browsertests für eine geänderte Auswahl bei sichtbarem Vergleich und bei zurückgehaltenem Abruf.
+10. H1: Der Testersatz bildet Quellen und Antworten wie der Server: eigene Felder mit angezeigter Bezeichnung und angezeigtem Wert, bei leerer Kriterienliste derselbe Hinweistext, ein Abschnitt nur aus Bild oder Platzhalter als vorhandene Quelle, und an der Ergebnisroute dieselbe Reihenfolge der Prüfungen einschließlich des Verlusts von `ai.use`.
+11. H2: Der Browsertest zu A04 wartet auf die Erfolgsmeldung des Speicherns und prüft danach If-Match, gespeicherte Revision, Entwurfsstatus und das Fortbestehen der letzten freigegebenen Revision.
+12. F1 der Nachprüfung von TASK-145: Das Kopieren der Ticketzusammenfassung folgt einem Zustandsmodell je Kopierversuch, das als Ganzes für alle Reihenfolgen von eigener Prüfantwort, Ende des Schreibens, automatischer Prüfung mit Ablehnung oder Bestätigung, neuem Kopieren, neuem Lauf und Verlassen der Seite festgelegt ist. Lehnt nach dem Beginn eines Kopierversuchs die jeweils neueste Prüfung desselben Laufs ab, ist der Hinweis zum erneuten Kopieren für diesen Versuch endgültig ausgeschlossen, auch wenn der Lauf danach wieder gültig wird und die eigene Prüfung oder das Schreiben erst danach endet. Ein neues Kopieren, ein neuer Lauf und das Verlassen der Seite beginnen mit eigenem Zustand. Die Entscheidung liegt in einer reinen Funktion, deren Einheitentest alle Reihenfolgen gegen ein unabhängig formuliertes Modell prüft; Browsertests für beide Reihenfolgen des Berichts.
+13. H1 der Nachprüfung von TASK-145: Die Browsertests der Wartezeit steuern die Uhr des Browsers und messen ab der ersten ungeprüften Änderung: Unmittelbar vor 5000 Millisekunden hat keine Gültigkeitsabfrage begonnen, bei 5000 Millisekunden genau eine, während die Portalanfrage offen bleibt.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Jeder Befund ist nach seiner Regel behoben und durch einen Test belegt, der ohne die Korrektur scheitert; jedes Szenario des Berichts ist als Test nachgestellt.
+2. Die Tests von TASK-127 und TASK-141 bis TASK-145 bleiben grün und aussagekräftig; die Browsertests helpdesk, portal und sla laufen ebenfalls grün.
+3. Die Backendtests der KI, des Assist Moduls, des Wikis und der Anforderungen mit Vertragstest, `npm run verify`, die Browsertests ai-documents, ai-assist, ai, wiki, requirements, requirementLinks und app und die Repository Prüfungen laufen grün.
+4. Jede Befundklasse ist grundsätzlich geschlossen, nicht nur das genannte Szenario: Die Übergabe listet je Befund alle Wege dieser Klasse in beiden Anwendungsfällen (etwa jeder Weg, auf dem ein Ergebnis der KI in Editor oder Zwischenablage gelangt, jede Stelle, an der Platzhalter geschrieben oder gelesen werden, jede Route mit Sprachfassung) mit dem Test, der ihn belegt, und der Gegenprobe.
+5. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte mit Gegenproben, Mutationen und Randfällen gegen den fertigen Stand; ihre Befunde sind behoben, bevor der PR zur Prüfung geht, und der Bericht liegt dem PR bei.
+
+**Nächster Schritt:** Nach dem Merge der Reservierung umsetzen.
 
 ## TASK-128 KI Prüfsatz, Demo, Lauf gegen echte Anbieter und Betriebsdokumentation (A16 Teil 4)
 
