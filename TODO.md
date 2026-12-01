@@ -291,6 +291,8 @@ Gegenproben: Ohne die jeweilige Korrektur scheitert genau der zugehörige Test, 
 1. Jeder Befund ist nach seiner Regel behoben und durch einen Test belegt, der ohne die Korrektur scheitert; jedes Szenario des Berichts ist als Test nachgestellt.
 2. Die Tests von TASK-127 und TASK-141 bis TASK-145 bleiben grün und aussagekräftig.
 3. Die Backendtests der KI, des Assist Moduls, des Wikis und der Anforderungen mit Vertragstest, `npm run verify`, die Browsertests ai-documents, ai-assist, ai, wiki, requirements, requirementLinks und app und die Repository Prüfungen laufen grün.
+4. Jede Befundklasse ist grundsätzlich geschlossen, nicht nur das genannte Szenario: Die Übergabe listet je Befund alle Wege dieser Klasse in beiden Anwendungsfällen (etwa jeder Weg, auf dem ein Ergebnis der KI in Editor oder Zwischenablage gelangt, jede Stelle, an der Platzhalter geschrieben oder gelesen werden, jede Route mit Sprachfassung) mit dem Test, der ihn belegt, und der Gegenprobe.
+5. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte mit Gegenproben, Mutationen und Randfällen gegen den fertigen Stand; ihre Befunde sind behoben, bevor der PR zur Prüfung geht, und der Bericht liegt dem PR bei.
 
 **Nächster Schritt:** Nach dem Merge der Reservierung umsetzen.
 
