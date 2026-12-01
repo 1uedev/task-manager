@@ -15,6 +15,7 @@ on:
       - backend/src/main/java/taskmanager/TaskManagerApplication.java
       - deploy/**
       - tools/update/**
+      - tools/ci/**
       - tools/demo/**
       - docs/INSTALL.md
       - Dockerfile
@@ -28,6 +29,7 @@ on:
       - backend/src/main/java/taskmanager/TaskManagerApplication.java
       - deploy/**
       - tools/update/**
+      - tools/ci/**
       - tools/demo/**
       - docs/INSTALL.md
       - Dockerfile
@@ -82,8 +84,8 @@ jobs:
           backup=$(sed -n 's/^UPDATE_CHECK_OLD_BACKUP_IMAGE=//p' "$RUNNER_TEMP/release.env")
           # Both images are pulled here while the login holds; the check itself pulls nothing more from ghcr.io.
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker pull "$app"
-          docker pull "$backup"
+          tools/ci/net-retry.sh docker pull "$app"
+          tools/ci/net-retry.sh docker pull "$backup"
           docker logout ghcr.io
           {
             echo "UPDATE_CHECK_BASE=release $TAG"
@@ -96,7 +98,7 @@ jobs:
           BASE: ${{ steps.base.outputs.ref }}
         run: |
           git worktree add --detach "$RUNNER_TEMP/old" "$BASE"
-          docker build --tag task-manager:update-old "$RUNNER_TEMP/old"
+          tools/ci/net-retry.sh docker build --tag task-manager:update-old "$RUNNER_TEMP/old"
           {
             echo "UPDATE_CHECK_BASE=commit $BASE"
             echo "UPDATE_CHECK_BASE_COMMIT=$BASE"
@@ -109,8 +111,8 @@ jobs:
           docker compose version
       - name: Build this change and its backup service
         run: |
-          docker build --tag task-manager:update-new .
-          docker build --tag task-manager-backup:update deploy/backup
+          tools/ci/net-retry.sh docker build --tag task-manager:update-new .
+          tools/ci/net-retry.sh docker build --tag task-manager-backup:update deploy/backup
       - name: Update with the operations template and check the content and the way back
         env:
           UPDATE_CHECK_NEW_IMAGE: task-manager:update-new

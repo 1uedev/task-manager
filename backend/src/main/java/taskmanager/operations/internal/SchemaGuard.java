@@ -153,8 +153,18 @@ class SchemaGuard implements FlywayMigrationStrategy, ApplicationListener<Contex
      * they are checked or what they contain. Every other value of {@link Configuration}, also one a later Flyway adds, must
      * equal the configuration the image fixes.
      */
-    static final Set<String> CONNECTION_ONLY = Set.of("data-source", "cached-data-sources", "url", "user", "password",
-        "driver", "connect-retries", "connect-retries-interval", "lock-retry-count", "loggers");
+    static final Set<String> CONNECTION_ONLY = Set.of("data-source", "url", "user", "password", "driver", "connect-retries",
+        "connect-retries-interval", "lock-retry-count", "loggers");
+
+    /**
+     * Getters whose names start with {@code getCached} return what Flyway filled in while it was used (TASK-146, finding F5
+     * of the review of TASK-140): resolved environments and data sources, derived from settings that are compared on their
+     * own (url, user and password as connection, schemas, JDBC properties, init SQL and the rest as values). Their content
+     * depends on whether Flyway was already loaded or used, never on a setting, so they are no setting and are not
+     * compared; this holds for every such getter, also one a later Flyway adds. Every other value stays compared, and
+     * {@code SchemaGuardSettingsTest} checks after loading and using a configuration that no other value changed by use.
+     */
+    static final String CACHE_PREFIX = "cached-";
 
     /**
      * Values that are not compared as values but bound to the image (TASK-140, finding N3 of the review of TASK-139): the
@@ -169,8 +179,8 @@ class SchemaGuard implements FlywayMigrationStrategy, ApplicationListener<Contex
     /**
      * Compares the Flyway configuration Spring bound with the one the image fixes, value by value and with its type (N2):
      * every value {@link Configuration} offers, except the ones in {@link #CONNECTION_ONLY} (TASK-139, F5; since TASK-140, N3,
-     * without JDBC properties, Kerberos file, class loader and plugins), with class loader and plugins bound to the image
-     * ({@link #BOUND_TO_IMAGE}): locations in
+     * without JDBC properties, Kerberos file, class loader and plugins; since TASK-146, F5, without the caches named by
+     * {@link #CACHE_PREFIX}), with class loader and plugins bound to the image ({@link #BOUND_TO_IMAGE}): locations in
      * exactly the spelling {@code classpath:db/migration}, history table, schemas and their creation, target, naming,
      * placeholders with their values, prefix and suffix, callbacks with the default callbacks, resolvers, Java migrations,
      * baseline, order and ignore patterns. A programmatic change is refused like the Spring setting of the same name;
@@ -178,12 +188,13 @@ class SchemaGuard implements FlywayMigrationStrategy, ApplicationListener<Contex
      * is refused as well.
      */
     static void refuseChangedConfiguration(Configuration bound) {
-        FluentConfiguration fixed = Flyway.configure().locations(LOCATION).cleanDisabled(true).baselineOnMigrate(false)
+        // The reference is bound to the class loader of the image as well (TASK-146, F6), never to the one of the thread.
+        FluentConfiguration fixed = Flyway.configure(imageLoader()).locations(LOCATION).cleanDisabled(true).baselineOnMigrate(false)
             .validateMigrationNaming(true);
         Set<String> refused = new TreeSet<>();
         for (java.lang.reflect.Method getter : Configuration.class.getMethods()) {
             String name = settingName(getter);
-            if (name == null || CONNECTION_ONLY.contains(name)) {
+            if (name == null || CONNECTION_ONLY.contains(name) || name.startsWith(CACHE_PREFIX)) {
                 continue;
             }
             if (BOUND_TO_IMAGE.contains(name)) {
@@ -227,20 +238,20 @@ class SchemaGuard implements FlywayMigrationStrategy, ApplicationListener<Contex
     }
 
     /**
-     * The class loader of the image, or the class loader of the embedded Tomcat of the web process directly above it: that
-     * one has no resources of its own and asks the class loader of the image first, so it finds the same migrations. Any
-     * other loader, also one that only adds resources to the one of the image, is refused.
+     * The class loader that loaded this image (TASK-146, finding F6 of the review of TASK-140). Every Spring context of
+     * the application and with it Flyway is bound explicitly to this loader ({@link ImageClassLoader}), so the web process
+     * no longer hands Flyway the loader of its embedded Tomcat; the reference configuration uses it as well.
+     */
+    static ClassLoader imageLoader() {
+        return SchemaGuard.class.getClassLoader();
+    }
+
+    /**
+     * Exactly the class loader of the image. Any other loader is refused, also one that delegates to it, adds nothing or
+     * belongs to the embedded Tomcat: its resources and its order of delegation are not those of the image.
      */
     static boolean imageLoader(ClassLoader loader) {
-        ClassLoader image = SchemaGuard.class.getClassLoader();
-        if (loader == image) {
-            return true;
-        }
-        if (loader == null || loader.getParent() != image || loader.getClass().getClassLoader() != image
-                || !loader.getClass().getName().equals("org.springframework.boot.tomcat.TomcatEmbeddedWebappClassLoader")) {
-            return false;
-        }
-        return !(loader instanceof java.net.URLClassLoader urls) || urls.getURLs().length == 0;
+        return loader != null && loader == imageLoader();
     }
 
     private static List<Object> plugins(Configuration configuration) throws ReflectiveOperationException {

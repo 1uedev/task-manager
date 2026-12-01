@@ -29,48 +29,91 @@ base_time_file=$state/base-time
 latest_file=$state/latest-point
 holder=backup-$(hostname)
 last_name_file=$state/last-name-epoch
+names_file=$state/names-taken-over
 
-# The name of a base or point: the UTC second, but never the same or an earlier one than any name this state volume
-# already knows (TASK-137, finding N4; TASK-139, F6 of the review of TASK-137): the counter last-name-epoch, the name of the
-# current base (base-name) and the newest point (latest-point). A volume of the template of TASK-136 has no counter yet;
-# its base and point names are taken over at the first run, so no older name comes back with a clock at or before them.
-# That first run also reads the names of every snapshot the target still keeps (TASK-140, finding N4 of the review of
-# TASK-139): after a clock that went back under TASK-136 a retained point can carry a higher name than latest-point, and
-# that name never comes back either. A target that cannot be read then ends the run without a name.
-# Two runs in the same second or after the clock went back get the next free second, so a restore point or a restic tag
-# never names two moments. A state file that exists but cannot be read or holds no name ends the run without a name.
-# Runs only under the lock of run_once.
+# The name of a base or point: the UTC second, but never the same or an earlier one than any name this installation ever
+# gave (TASK-137, finding N4; TASK-139, F6 of the review of TASK-137; TASK-140, N4 of the review of TASK-139; TASK-146, F7
+# of the review of TASK-140). The counter last-name-epoch in the state volume holds the highest second given so far; the
+# name of the current base (base-name) and the newest point (latest-point) count as well. Two runs in the same second or
+# after the clock went back get the next free second, so a restore point or a restic tag never names two moments. A state
+# file that exists but cannot be read or holds no name ends the run without a name. Runs only under the lock of run_once.
 name_epoch() {
   [[ $1 =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || return 1
-  date -u -d "${1:0:4}-${1:4:2}-${1:6:2}T${1:9:2}:${1:11:2}:${1:13:2}Z" +%s
+  date -u -d "${1:0:4}-${1:4:2}-${1:6:2}T${1:9:2}:${1:11:2}:${1:13:2}Z" +%s 2> /dev/null
 }
 
-# Every name of a base, point or candidate the target keeps, one per line.
-stored_names() {
-  local listing
-  listing=$(restic --quiet snapshots --json) || return 1
-  [[ $listing == \[* ]] || return 1
-  grep -oE '"(base|point|candidate)=[0-9]{8}T[0-9]{6}Z"' <<< "$listing" | sed -E 's/^"[a-z]+=(.*)"$/\1/' || true
-}
-
-unique_name() {
-  local now last=0 value epoch file stored
-  now=$(date -u +%s) || return 1
+# The taking over of every name the target keeps (TASK-146, finding F7 of the review of TASK-140). Before the first name a
+# state volume gives, and again whenever the counter is missing, the run reads the complete set of snapshots, also the
+# candidates left behind, and puts the highest name of it into the counter; only then are candidates forgotten and names
+# given. A volume of the template of TASK-136 has no counter, one of TASK-139 or TASK-140 has a counter but never read the
+# target; both are taken over once (names-taken-over). After a clock that went back under TASK-136 a retained point or a
+# candidate can carry a higher name than latest-point, and that name never comes back.
+#
+# The set must be complete: restic lists the snapshot files of the repository (restic list snapshots) and their content
+# (restic snapshots --json), and both must name exactly the same snapshots. restic 0.18 skips a snapshot it cannot read
+# with a warning and still ends with status 0; such a gap, a warning, an output that is no complete JSON array, a failed
+# call or a name tag that is no valid second ends the run without a name and without forgetting anything.
+take_over_names() {
+  if [ -e "$names_file" ] && [ -e "$last_name_file" ]; then
+    return 0
+  fi
+  local listed listing ids_listed ids_read line value epoch last=0 file
+  : > "$state/names.err" || return 1
+  listed=$(restic --quiet list snapshots 2>> "$state/names.err") \
+    || { sed -n '1,20p' "$state/names.err" >&2; fail "the snapshots of the target cannot be listed; no name is given"; return 1; }
+  listing=$(restic --quiet snapshots --json 2>> "$state/names.err") \
+    || { sed -n '1,20p' "$state/names.err" >&2; fail "the snapshots of the target cannot be read; no name is given"; return 1; }
+  if [ -s "$state/names.err" ]; then
+    sed -n '1,20p' "$state/names.err" >&2
+    fail "restic reported a problem while it listed the snapshots; the set may be incomplete, no name is given"
+    return 1
+  fi
+  while IFS= read -r line; do
+    [ -z "$line" ] || [[ $line =~ ^[0-9a-f]{64}$ ]] \
+      || { fail "the list of snapshot files holds an unexpected line; no name is given"; return 1; }
+  done <<< "$listed"
+  listing=$(printf '%s' "$listing" | tr -d '\n\r')
+  [[ $listing =~ ^[[:space:]]*\[.*\][[:space:]]*$ ]] \
+    || { fail "the snapshots of the target are no complete list; no name is given"; return 1; }
+  ids_listed=$(grep -E '^[0-9a-f]{64}$' <<< "$listed" | sort || true)
+  ids_read=$(json_ids id <<< "$listing" | sort)
+  if [ "$ids_listed" != "$ids_read" ]; then
+    fail "the target keeps $(grep -c . <<< "$ids_listed" || true) snapshot(s), restic read $(grep -c . <<< "$ids_read" || true) of them; the set is incomplete, no name is given"
+    return 1
+  fi
+  # Line by line, never split into words: an empty value or one with blanks or glob characters is refused as it is.
+  while IFS= read -r value; do
+    epoch=$(name_epoch "$value") || { fail "the target keeps the tag of a name that is no valid second ($value); no name is given"; return 1; }
+    [ "$epoch" -le "$last" ] || last=$epoch
+  done < <(grep -oE '"(base|point|candidate)=[^"]*"' <<< "$listing" | sed -E 's/^"[a-z]+=(.*)"$/\1/' || true)
   if [ -e "$last_name_file" ]; then
-    last=$(cat "$last_name_file") || { echo "the name counter $last_name_file cannot be read" >&2; return 1; }
-    [[ $last =~ ^[0-9]{1,12}$ ]] || { echo "the name counter $last_name_file holds no second" >&2; return 1; }
-  else
-    stored=$(stored_names) || { echo "the names of the snapshots in the target cannot be read" >&2; return 1; }
-    for value in $stored; do
-      epoch=$(name_epoch "$value") || continue
-      [ "$epoch" -le "$last" ] || last=$epoch
-    done
+    value=$(cat "$last_name_file") || { fail "the name counter $last_name_file cannot be read"; return 1; }
+    [[ $value =~ ^[0-9]{1,12}$ ]] || { fail "the name counter $last_name_file holds no second"; return 1; }
+    [ "$value" -le "$last" ] || last=$value
   fi
   for file in "$base_name_file" "$latest_file"; do
     [ -e "$file" ] || continue
     value=
-    read -r value _ < "$file" || [ -n "${value:-}" ] || { echo "$file cannot be read" >&2; return 1; }
-    epoch=$(name_epoch "$value") || { echo "$file holds no name of a base or point" >&2; return 1; }
+    read -r value _ < "$file" || [ -n "${value:-}" ] || { fail "$file cannot be read"; return 1; }
+    epoch=$(name_epoch "$value") || { fail "$file holds no name of a base or point"; return 1; }
+    [ "$epoch" -le "$last" ] || last=$epoch
+  done
+  printf '%s' "$last" > "$last_name_file.new" && mv "$last_name_file.new" "$last_name_file" || return 1
+  date -u +%Y-%m-%dT%H:%M:%SZ > "$names_file.new" && mv "$names_file.new" "$names_file" || return 1
+  log "names taken over from the target: $(grep -c . <<< "$ids_read" || true) snapshot(s), the next name follows $(date -u -d "@$last" +%Y%m%dT%H%M%SZ)"
+}
+
+unique_name() {
+  local now last value epoch file
+  take_over_names || return 1
+  now=$(date -u +%s) || return 1
+  last=$(cat "$last_name_file") || { fail "the name counter $last_name_file cannot be read"; return 1; }
+  [[ $last =~ ^[0-9]{1,12}$ ]] || { fail "the name counter $last_name_file holds no second"; return 1; }
+  for file in "$base_name_file" "$latest_file"; do
+    [ -e "$file" ] || continue
+    value=
+    read -r value _ < "$file" || [ -n "${value:-}" ] || { fail "$file cannot be read"; return 1; }
+    epoch=$(name_epoch "$value") || { fail "$file holds no name of a base or point"; return 1; }
     [ "$epoch" -le "$last" ] || last=$epoch
   done
   [ "$now" -gt "$last" ] || now=$(( last + 1 ))
@@ -119,7 +162,7 @@ store_snapshot() {
   local kind=$1 name=$2 output code=0 id
   shift 2
   output=$(restic backup --tag candidate --tag "$kind=$name" --json "$@" 2> "$state/restic.err") || code=$?
-  id=$(printf '%s\n' "$output" | sed -n 's/.*"snapshot_id":"\([0-9a-f]*\)".*/\1/p' | tail -n 1)
+  id=$(printf '%s\n' "$output" | json_ids snapshot_id | tail -n 1)
   if [ "$code" -ne 0 ] || [ -z "$id" ]; then
     sed -n '1,20p' "$state/restic.err" >&2
     # Status 3 means restic stored a snapshot although it could not read everything; it is no point.
@@ -141,7 +184,7 @@ store_snapshot() {
 # Snapshots that stayed candidates (a run that ended in the middle) are never offered; they are forgotten here.
 forget_candidates() {
   local ids
-  ids=$(restic --quiet snapshots --tag candidate --json | { grep -o '"id":"[0-9a-f]\{64\}"' || true; } | cut -d'"' -f4) || return 1
+  ids=$(restic --quiet snapshots --tag candidate --json | json_ids id) || return 1
   [ -z "$ids" ] && return 0
   # shellcheck disable=SC2086
   restic_quiet forget $ids > /dev/null
@@ -268,6 +311,8 @@ run_once() {
   # the same host name, so restic removes exactly the locks of processes that no longer exist and those older than 30
   # minutes.
   restic_quiet unlock > /dev/null || log "the target could not be checked for stale locks"
+  # First the complete set of names, candidates included, then the clean up of candidates (TASK-146, F7).
+  take_over_names || return 1
   forget_candidates || { fail "left over candidates could not be forgotten"; return 1; }
   if base_due; then
     make_base || return 1

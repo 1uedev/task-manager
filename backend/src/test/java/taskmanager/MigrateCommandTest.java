@@ -388,6 +388,50 @@ class MigrateCommandTest {
         assertTrue(refusal(newerAdmin).getMessage().contains("newer than this image"), refusal(newerAdmin).getMessage());
     }
 
+    /**
+     * TASK-146, F6 of the review of TASK-140: the web process of the operations template binds its context and Flyway to
+     * the class loader of the image, whatever loader the thread carries. The start must succeed with a foreign loader on
+     * the thread that sees an extra migration; Flyway then uses exactly the loader of the image. A context started
+     * without the entry point (the plain builder) is bound the same way.
+     */
+    @Test
+    void theWebProcessBindsFlywayToTheImageWhateverLoaderTheThreadCarries() throws Exception {
+        String url = TestDatabase.createEmptyDatabase();
+        quietly(() -> assertEquals(0, TaskManagerApplication.runMigrateCommand(true, new String[] { "migrate" }, database(url))));
+        var directory = java.nio.file.Files.createTempDirectory("foreign-loader");
+        var thread = Thread.currentThread();
+        var previous = thread.getContextClassLoader();
+        try {
+            var migrations = java.nio.file.Files.createDirectories(directory.resolve("db/migration"));
+            java.nio.file.Files.writeString(migrations.resolve("V9998__foreign.sql"), "create table foreign_loader (id int);");
+            try (var foreign = new java.net.URLClassLoader(new java.net.URL[] {directory.toUri().toURL()},
+                    TaskManagerApplication.class.getClassLoader())) {
+                thread.setContextClassLoader(foreign);
+                var context = new java.util.concurrent.atomic.AtomicReference<org.springframework.context.ConfigurableApplicationContext>();
+                quietly(() -> context.set(TaskManagerApplication.runWeb(true, arguments(url, "server.port=0"))));
+                try {
+                    var flyway = context.get().getBean(org.flywaydb.core.Flyway.class);
+                    assertTrue(flyway.getConfiguration().getClassLoader() == TaskManagerApplication.class.getClassLoader());
+                    assertTrue(context.get().getClassLoader() == TaskManagerApplication.class.getClassLoader());
+                } finally {
+                    context.get().close();
+                }
+                quietly(() -> context.set(new org.springframework.boot.builder.SpringApplicationBuilder(
+                    TaskManagerApplication.class).run(arguments(url, "server.port=0", "taskmanager.schema.mode=verify"))));
+                try {
+                    assertTrue(context.get().getBean(org.flywaydb.core.Flyway.class).getConfiguration().getClassLoader()
+                        == TaskManagerApplication.class.getClassLoader());
+                } finally {
+                    context.get().close();
+                }
+            }
+        } finally {
+            thread.setContextClassLoader(previous);
+            org.springframework.util.FileSystemUtils.deleteRecursively(directory);
+        }
+        assertEquals(List.of("false"), query(url, "select (to_regclass('public.foreign_loader') is not null)::text"));
+    }
+
     /** TASK-137, N2: a profile, excluded Flyway and a location in another spelling are refused when the schema is checked. */
     @Test
     void aProfileAnExcludedFlywayAndAnotherSpellingAreRefused() throws Exception {

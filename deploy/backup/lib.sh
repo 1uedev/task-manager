@@ -49,6 +49,13 @@ restic_quiet() {
 
 sql() { psql -X -A -t -q -v ON_ERROR_STOP=1 -c "$1"; }
 
+# The values of one key with a full restic identifier in the JSON restic prints, one per line, in order (TASK-146,
+# F7): restic writes no blanks, but blanks around the colon read the same. The key is matched whole ("id" never matches
+# "short_id" or "snapshot_id").
+json_ids() {
+  { grep -oE "\"$1\"[[:space:]]*:[[:space:]]*\"[0-9a-f]{64}\"" || true; } | { grep -oE '[0-9a-f]{64}"$' || true; } | tr -d '"'
+}
+
 # The repository exists after the first start; a second init would fail, so it is only initialized when missing.
 ensure_repository() {
   if restic --quiet cat config > /dev/null 2>&1; then
