@@ -93,6 +93,9 @@ test('occurrences across marks and text nodes count, and the replaced one lies i
     { type: 'paragraph', content: [{ type: 'text', text: 'Zeile eins' }, { type: 'hardBreak' }, { type: 'text', text: 'Zeile zwei' }] }] } };
   assert.equal(proposalFor(finding('unclear', 'Zeile', 'Satz'), broken, all), null, 'two occurrences on both sides of a hard break');
   assert.equal(proposalFor(finding('unclear', 'eins\nZeile', 'x'), broken, all), null, 'a passage over a hard break lies in no text node');
+  const joined: ReviewedContent = { ...broken, title: 'Nur einsZeile' };
+  assert.deepEqual(proposalFor(finding('unclear', 'einsZeile', 'eins'), joined, all), { kind: 'title', text: 'Nur eins' },
+    'the person sees a line break between both nodes, so the text before and after it does not join into a second occurrence');
   const list: ReviewedContent = { title: null, criteria: null, description: { type: 'doc', content: [
     { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Punkt A' }] }] }] }] } };
   assert.match(JSON.stringify(proposalFor(finding('unclear', 'Punkt A', 'Punkt B'), list, all)), /Punkt B/, 'text inside a list counts as well');
