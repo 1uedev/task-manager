@@ -346,24 +346,135 @@ class EveryDependencyFetchIsRepeatedTest(unittest.TestCase):
     def test_maven_is_fetched_with_the_helper_before_its_first_use(self):
         found = 0
         for path in self.workflows():
-            lines = path.read_text().splitlines()
-            uses = [number for number, line in enumerate(lines) if "./mvnw" in line.split("#", 1)[0]]
+            text = path.read_text()
+            lines = text.splitlines()
+            uses = [number for number, line in enumerate(lines)
+                    if re.search(r"\./mvnw|maven-fetch\.sh", line.split("#", 1)[0])]
             if not uses:
                 continue
             found += 1
-            first = uses[0]
-            self.assertRegex(lines[first], r"run: (\.\./)+tools/ci/net-retry\.sh \./mvnw .*dependency:go-offline$",
-                             path.name)
-            # The wrapper names the reason of a failed download (429, timeout) only in verbose mode.
-            step = "\n".join(lines[max(0, first - 4):first])
-            self.assertIn('MVNW_VERBOSE: "true"', step, path.name)
+            self.assertRegex(lines[uses[0]], r"^\s+run: tools/ci/maven-fetch\.sh \S+$", path.name)
+            # The repository of Maven is cached, so that most runs ask Maven Central for nothing.
+            start = next(number for number, line in enumerate(lines) if "actions/setup-java@" in line)
+            block = []
+            for line in lines[start + 1:]:
+                if line.lstrip().startswith("- "):
+                    break
+                block.append(line.strip())
+            self.assertIn("cache: maven", block, path.name)
         self.assertGreaterEqual(found, 2)
+
+    def test_the_image_takes_the_distribution_from_the_mirror_when_central_refuses(self):
+        text = (ROOT / "Dockerfile").read_text()
+        self.assertRegex(text, r"RUN \./mvnw [^\n]*dependency:go-offline \\\n \|\| MVNW_REPOURL=" + re.escape(MIRROR))
 
     def test_the_wrapper_names_the_reason_only_when_verbose(self):
         # Quiet, wget prints only "Failed to fetch", which is no network signature; verbose names the reason.
         text = (ROOT / "backend" / "mvnw").read_text()
         self.assertIn("__MVNW_QUIET_WGET=--quiet", text)
         self.assertIn("[ \"${MVNW_VERBOSE-}\" != true ] || __MVNW_QUIET_WGET=''", text)
+
+
+MIRROR = "https://maven-central.storage-download.googleapis.com/maven2"
+
+
+def run_fetch(central, mirror=0, offline=0, checksum=True, offline_flaky=False):
+    """Runs maven-fetch.sh on a project with a fake wrapper.
+
+    central: how often the version call at Maven Central fails with 429 before it works (99: always). mirror: the same
+    for the mirror. offline: the code of dependency:go-offline. Returns (status, calls, stderr) where calls lists
+    (MVNW_REPOURL, MVNW_VERBOSE, arguments) per call.
+    """
+    with tempfile.TemporaryDirectory() as root:
+        project = pathlib.Path(root, "project")
+        (project / ".mvn" / "wrapper").mkdir(parents=True)
+        (project / ".mvn" / "wrapper" / "maven-wrapper.properties").write_text(
+            "distributionType=only-script\n" + (f"distributionSha256Sum={'c' * 64}\n" if checksum else ""))
+        wrapper = project / "mvnw"
+        wrapper.write_text(textwrap.dedent(f"""\
+            #!/usr/bin/env bash
+            echo "${{MVNW_REPOURL:-central}}|${{MVNW_VERBOSE:-}}|$*" >> {root}/calls
+            if [ "$*" = "--batch-mode --version" ]; then
+              source={root}/central; [ -n "${{MVNW_REPOURL:-}}" ] && source={root}/mirror
+              left=$(cat "$source"); echo $((left - 1)) > "$source"
+              if [ "$left" -gt 0 ]; then echo "HTTP request sent, awaiting response... 429 Too Many Requests"; exit 1; fi
+              echo "Apache Maven 3.9.16"; exit 0
+            fi
+            if [ -e {root}/offline-flaky ]; then rm {root}/offline-flaky; echo "status code: 429, reason phrase: Too Many Requests (429)"; exit 1; fi
+            exit $(cat {root}/offline)
+            """))
+        wrapper.chmod(0o755)
+        pathlib.Path(root, "central").write_text(str(central))
+        pathlib.Path(root, "mirror").write_text(str(mirror))
+        pathlib.Path(root, "offline").write_text(str(offline))
+        if offline_flaky:
+            pathlib.Path(root, "offline-flaky").write_text("")
+        env = dict(os.environ, NET_RETRY_WAITS="0 0", MAVEN_FETCH_WAITS="0")
+        env.pop("MVNW_VERBOSE", None)
+        env.pop("MVNW_REPOURL", None)
+        result = subprocess.run([str(ROOT / "tools" / "ci" / "maven-fetch.sh"), str(project)], capture_output=True,
+                                text=True, env=env, timeout=60)
+        calls_file = pathlib.Path(root, "calls")
+        calls = [tuple(line.split("|", 2)) for line in calls_file.read_text().splitlines()] if calls_file.exists() else []
+        return result.returncode, calls, result.stderr
+
+
+VERSION = "--batch-mode --version"
+OFFLINE = "--batch-mode --no-transfer-progress dependency:go-offline"
+
+
+class MavenFetchTest(unittest.TestCase):
+    def test_central_delivers(self):
+        status, calls, err = run_fetch(central=0)
+        self.assertEqual(status, 0, err)
+        self.assertEqual(calls, [("central", "true", VERSION), ("central", "", OFFLINE)])
+
+    def test_a_short_refusal_of_central_is_repeated_there(self):
+        status, calls, err = run_fetch(central=1)
+        self.assertEqual(status, 0, err)
+        self.assertEqual(calls, [("central", "true", VERSION)] * 2 + [("central", "", OFFLINE)])
+        self.assertNotIn("mirror", err)
+
+    def test_a_lasting_refusal_takes_the_distribution_from_the_mirror(self):
+        status, calls, err = run_fetch(central=99)
+        self.assertEqual(status, 0, err)
+        self.assertEqual(calls, [("central", "true", VERSION)] * 2 + [(MIRROR, "true", VERSION), ("central", "", OFFLINE)])
+        self.assertIn("accepted only with the checksum of the wrapper", err)
+
+    def test_the_mirror_is_repeated_and_its_failure_ends_the_fetch(self):
+        status, calls, _ = run_fetch(central=99, mirror=1)
+        self.assertEqual(status, 0)
+        self.assertEqual(calls.count((MIRROR, "true", VERSION)), 2)
+        status, calls, _ = run_fetch(central=99, mirror=99)
+        self.assertEqual(status, 1)
+        self.assertEqual(calls.count((MIRROR, "true", VERSION)), 3)
+        self.assertNotIn(("central", "", OFFLINE), calls)
+
+    def test_the_dependencies_are_repeated_on_a_network_failure(self):
+        status, calls, err = run_fetch(central=0, offline_flaky=True)
+        self.assertEqual(status, 0, err)
+        self.assertEqual(calls.count(("central", "", OFFLINE)), 2)
+
+    def test_the_code_of_the_dependencies_is_kept(self):
+        status, calls, _ = run_fetch(central=0, offline=5)
+        self.assertEqual((status, calls[-1]), (5, ("central", "", OFFLINE)))
+
+    def test_no_second_source_without_a_checksum(self):
+        status, calls, err = run_fetch(central=0, checksum=False)
+        self.assertEqual((status, calls), (2, []))
+        self.assertIn("no second source without it", err)
+
+    def test_wrong_use(self):
+        result = subprocess.run([str(ROOT / "tools" / "ci" / "maven-fetch.sh")], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        result = subprocess.run([str(ROOT / "tools" / "ci" / "maven-fetch.sh"), "/nonexistent-directory"],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+
+    def test_the_checksums_of_both_wrappers_are_set(self):
+        for project in ("backend", "qualification/backend"):
+            text = (ROOT / project / ".mvn" / "wrapper" / "maven-wrapper.properties").read_text()
+            self.assertRegex(text, r"(?m)^distributionSha256Sum=[0-9a-f]{64}$", project)
 
 
 if __name__ == "__main__":

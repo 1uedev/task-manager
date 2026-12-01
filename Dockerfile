@@ -18,7 +18,11 @@ WORKDIR /build/backend
 COPY backend/mvnw ./
 COPY backend/.mvn/ .mvn/
 COPY backend/pom.xml ./
-RUN ./mvnw --batch-mode --no-transfer-progress dependency:go-offline
+# Maven Central limits downloads per address (429). When it refuses the distribution of the wrapper, the same file comes
+# from Google's mirror of Maven Central; the wrapper accepts it only with the checksum distributionSha256Sum.
+RUN ./mvnw --batch-mode --no-transfer-progress dependency:go-offline \
+ || MVNW_REPOURL=https://maven-central.storage-download.googleapis.com/maven2 \
+    ./mvnw --batch-mode --no-transfer-progress dependency:go-offline
 COPY backend/src/ src/
 # The interface becomes part of the application archive and is served from the same origin as the API.
 COPY --from=frontend /build/frontend/dist/ src/main/resources/static/

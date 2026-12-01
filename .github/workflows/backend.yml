@@ -42,16 +42,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '25.0.4.1+1'
+          # Fewer downloads from Maven Central, which limits them per address; keyed on the pom files.
+          cache: maven
       - name: Record tool versions
         run: |
           java -version
           docker version
           psql --version
       - name: Fetch Maven and its dependencies, repeated on a network failure of Maven Central
-        working-directory: backend
-        env:
-          MVNW_VERBOSE: "true"
-        run: ../tools/ci/net-retry.sh ./mvnw --batch-mode --no-transfer-progress dependency:go-offline
+        run: tools/ci/maven-fetch.sh backend
       - name: Build, module checks and integration tests with real PostgreSQL
         working-directory: backend
         run: |

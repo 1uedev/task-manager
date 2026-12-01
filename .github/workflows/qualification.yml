@@ -26,6 +26,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '25.0.4.1+1'
+          # Fewer downloads from Maven Central, which limits them per address; keyed on the pom files.
+          cache: maven
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24.22.0'
@@ -38,10 +40,7 @@ jobs:
           test "$(npm --version)" = "11.19.1"
           docker version
       - name: Fetch Maven and its dependencies, repeated on a network failure of Maven Central
-        working-directory: qualification/backend
-        env:
-          MVNW_VERBOSE: "true"
-        run: ../../tools/ci/net-retry.sh ./mvnw --batch-mode --no-transfer-progress dependency:go-offline
+        run: tools/ci/maven-fetch.sh qualification/backend
       - name: Real PostgreSQL transactions, module checks and Java wire fixtures
         working-directory: qualification/backend
         run: |
