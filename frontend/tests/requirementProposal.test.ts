@@ -158,6 +158,11 @@ test('a field that no longer gives the text of its source is no place', () => {
   assert.equal(place(finding('unclear', 'zeitnah und', 'x'), shown, all, stale), null, 'title');
   assert.equal(place(finding('unclear', 'bald, sicher', 'x'), shown, all, stale), null, 'criterion');
   assert.equal(place(finding('unclear', 'antwortet gern', 'x'), shown, all, stale), null, 'description');
+  // TASK-148, F4: the passage stands once in the source and at the same place in the shown field, but the field changed.
+  assert.equal(place(finding('unclear', 'zeitnah', 'x'), shown, all, stale), null, 'title with the passage in both');
+  assert.equal(place(finding('unclear', 'Kommt', 'x'), shown, all, stale), null, 'criterion with the passage in both');
+  assert.equal(place(finding('unclear', 'Support', 'x'), shown, all, stale), null, 'description with the passage in both');
+  assert.notEqual(place(finding('unclear', 'Support', 'x'), shown, all, serverSources(shown)), null, 'counter case: the same field');
 });
 
 test('white space at the ends of a field is stripped as on the server, a no break space is kept', () => {

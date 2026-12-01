@@ -43,6 +43,7 @@ import taskmanager.TestDatabase;
 import taskmanager.identity.account.AccountService;
 import taskmanager.platform.AdministrationRight;
 import taskmanager.platform.CompanyContext;
+import taskmanager.wiki.internal.WikiDocument;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -1039,6 +1040,51 @@ class AssistDocumentsApiTest {
         UUID valid = runId(revise(setup.editor(), page, 2, 2, "shorter", null));
         assertEquals("succeeded", finished(setup.editor(), valid).get("state").asString());
         assertEquals(200, setup.editor().get(base + "/ai/revision/" + valid).status(), "the same answer with valid references");
+    }
+
+    /**
+     * TASK-148, H1: the end of the execution checks the revised section alone; the fetch puts it into the whole draft, which can
+     * then exceed the size limit of the wiki although the section passed. The fetch answers 409 {@code ai.invalid_output}, a
+     * revision that keeps the whole draft just under the limit is shown. The sizes are measured with the checker of the wiki.
+     */
+    @Test
+    void theMergedVersionCanExceedTheSizeLimitAtTheFetchOnly() throws InterruptedException {
+        Setup setup = setup();
+        Page page = page(setup);
+        String base = "/api/v1/wiki/pages/" + page.id();
+        String introduction = "Dieser Text ist eine sehr lange und ausführliche Einleitung.";
+        int small = size(document(introduction, page.target(), page.image(), "Schluss"));
+        String filler = "x".repeat(WikiDocument.MAX_BYTES - small - 50);
+        Map<String, Object> full = document(introduction, page.target(), page.image(), "Schluss" + filler);
+        assertEquals(WikiDocument.MAX_BYTES - 50, size(full), "the draft is 50 bytes under the limit");
+        // The filler is ASCII text in a text node of its own paragraph: each of its characters is one byte of the document.
+        Response saved = setup.editor().send("PUT", base + "/draft", Map.of("title", "Ablauf", "content", full), "\"2\"");
+        assertEquals(200, saved.status(), "the draft itself is valid");
+
+        String longer = introduction + " Mit sechzig weiteren Zeichen wird die ganze Fassung zu groß!";
+        assertTrue(size(document(longer, page.target(), page.image(), "Schluss")) + filler.length() > WikiDocument.MAX_BYTES);
+        MODEL.answer = answer("## Einleitung\n\n" + longer + "\n");
+        UUID over = runId(revise(setup.editor(), page, 3, 1, "clearer", null));
+        assertEquals("succeeded", finished(setup.editor(), over).get("state").asString(), "the section alone passes the end");
+        Response refused = setup.editor().get(base + "/ai/revision/" + over);
+        assertEquals(409, refused.status(), refused.body());
+        assertEquals("ai.invalid_output", refused.code());
+
+        String fits = introduction + " Kurz ergänzt.";
+        assertTrue(size(document(fits, page.target(), page.image(), "Schluss" + filler)) <= WikiDocument.MAX_BYTES);
+        assertEquals(size(document(fits, page.target(), page.image(), "Schluss")) + filler.length(),
+            size(document(fits, page.target(), page.image(), "Schluss" + filler)), "the filler counts one byte per character");
+        MODEL.answer = answer("## Einleitung\n\n" + fits + "\n");
+        UUID under = runId(revise(setup.editor(), page, 3, 1, "clearer", null));
+        assertEquals("succeeded", finished(setup.editor(), under).get("state").asString());
+        Response shown = setup.editor().get(base + "/ai/revision/" + under);
+        assertEquals(200, shown.status(), "a revision that keeps the draft under the limit is shown");
+        assertTrue(shown.json().get("document").toString().contains("Kurz ergänzt."));
+    }
+
+    /** The size of a document as the wiki counts it. */
+    private static int size(Map<String, Object> document) {
+        return WikiDocument.check(JSON.valueToTree(document)).json().getBytes(StandardCharsets.UTF_8).length;
     }
 
     /** The answer of the result route for a language: the status and, for a problem, its code or first violation. */

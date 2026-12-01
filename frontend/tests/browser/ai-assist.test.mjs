@@ -93,6 +93,27 @@ function laterMail(backend, { ticket, customer, contact }, body) {
     fromName: 'Lea Lang', mailboxId: MAILBOX, receivedAt: '2026-11-25T09:00:00.000Z', body });
 }
 
+// TASK-148, F1: takes every start that ends with `suffix` as the server does at the click, but hands its answer to the page only
+// when the test releases it.
+async function holdStarts(page, backend, suffix) {
+  const held = [];
+  await page.route((url) => url.pathname.endsWith(suffix), async (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.fallback();
+    const url = new URL(request.url());
+    backend.state.requests.push({ method: 'POST', path: url.pathname, query: '', ifMatch: null, csrf: null, type: 'application/json',
+      body: request.postDataBuffer(), user: backend.ben.username });
+    const answer = await backend.call(backend.ben, 'POST', url.pathname, request.postDataJSON());
+    let release;
+    const done = new Promise((resolve) => { release = resolve; }).then(() => route.fulfill({ status: answer.status,
+      contentType: answer.status < 400 ? 'application/json' : 'application/problem+json', body: JSON.stringify(answer.body) }));
+    done.release = release;
+    held.push(done);
+    await done;
+  });
+  return held;
+}
+
 describe('summary of a ticket', () => {
   test('the preview separates state and open points, names its sources and can be copied, without storing anything', async () => {
     await withApp({ prepare: (backend) => {
@@ -142,6 +163,36 @@ describe('summary of a ticket', () => {
       assert.match(copied, /^Sachstand\n- Der Drucker im zweiten Stock druckt nicht\. \(S1: Ticketfelder; S2: Mail der Kundschaft, .+\)\n\nOffene Punkte\n- Termin für den Austausch fehlt\./);
       assert.equal(backend.state.history.length, writesBefore, 'the summary changes nothing at the ticket');
       assert.equal(posts(backend, '/helpdesk/replies').length, 0);
+    });
+  });
+
+  // TASK-148, F1: the summary is bound from the click on to the ticket and the language of the interface.
+  test('the start of the summary is locked from the click on, and a switch of the language while it waits drops it (F1)', async () => {
+    await withApp({ prepare: (backend) => withTicket(backend) }, async (page, backend) => {
+      const panel = page.getByTestId('ticket-ai-summary');
+      const button = panel.getByRole('button', { name: 'Zusammenfassen' });
+      const held = await holdStarts(page, backend, '/ai/summary');
+      await button.click();
+      await until(() => held.length === 1, 'the start');
+      await panel.getByText('Die KI arbeitet …').waitFor();
+      assert.equal(await button.isDisabled(), true, 'the start is locked while the start waits');
+      await button.evaluate((element) => element.click());
+      await pause(200);
+      assert.equal(held.length, 1, 'a second click starts nothing');
+      await page.getByLabel('Sprache').selectOption('en');
+      const english = panel.getByRole('button', { name: 'Summarize' });
+      await english.waitFor();
+      await page.locator('[data-testid="ticket-ai-summary"] button:enabled', { hasText: 'Summarize' }).waitFor();
+      held[0].release();
+      await held[0];
+      await pause(1000);
+      assert.equal(await panel.getByTestId('assist-summary').count(), 0, 'the late answer of the dropped start shows nothing');
+      assert.equal(reads(backend), 0, 'the dropped execution is not read');
+      await english.click();
+      await until(() => held.length === 2, 'the second start');
+      held[1].release();
+      await panel.getByTestId('assist-summary').waitFor();
+      assert.equal(JSON.parse(posts(backend, '/ai/summary').at(-1).body.toString('utf8')).language, 'en');
     });
   });
 
@@ -719,20 +770,7 @@ describe('draft of an answer', () => {
       const draft = form.getByTestId('assist-draft-mail');
       const goal = draft.getByLabel('Ziel der Antwort (optional)');
       const button = draft.getByRole('button', { name: 'Entwurf mit KI' });
-      const held = [];
-      await page.route((url) => url.pathname.endsWith('/ai/reply-draft'), async (route) => {
-        const request = route.request();
-        const url = new URL(request.url());
-        backend.state.requests.push({ method: 'POST', path: url.pathname, query: '', ifMatch: null, csrf: null, type: 'application/json',
-          body: request.postDataBuffer(), user: backend.ben.username });
-        const answer = await backend.call(backend.ben, 'POST', url.pathname, request.postDataJSON());
-        let release;
-        const done = new Promise((resolve) => { release = resolve; }).then(() => route.fulfill({ status: answer.status,
-          contentType: answer.status < 400 ? 'application/json' : 'application/problem+json', body: JSON.stringify(answer.body) }));
-        done.release = release;
-        held.push(done);
-        await done;
-      });
+      const held = await holdStarts(page, backend, '/ai/reply-draft');
       await goal.fill('Termin für morgen nennen');
       await goal.press('Enter');
       await until(() => held.length === 1, 'the start');

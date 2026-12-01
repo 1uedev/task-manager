@@ -121,6 +121,11 @@ export interface paths {
          *     `requirement.version_conflict`. Eine ältere Revision ändert sich nie und braucht keine Version; eine angegebene wird
          *     dort nicht ausgewertet. Der Vorschlag ist an die Nummer der aktuellen Revision und, für die aktuelle Revision, an
          *     diese Version gebunden: jedes spätere Speichern und jede neue Revision entwertet ihn (`ai.source_changed`).
+         *
+         *     Nummer und Inhalt der Revision, aktuelle Revision und Version der Anforderung liest der Server in einer Abfrage aus
+         *     demselben Datenbankstand (TASK-148, F2); die Quellen, die der Anbieter erhält, und der Fingerabdruck stammen genau aus
+         *     diesem Lesen. Jede Quelle nennt in `text` den Text, den das Modell erhielt; in genau diesem Text zählt die Oberfläche,
+         *     ob eine Stelle eindeutig ist (F4).
          */
         post: operations["startRequirementReview"];
         delete?: never;
@@ -141,17 +146,32 @@ export interface paths {
         };
         /**
          * Vorschlag der Prüfung für die Übernahme in den Editor eines Felds
-         * @description Vor dem Öffnen des Editors (TASK-147, F3), in dieser Reihenfolge: ein fehlendes oder unbekanntes `field` 400 mit
-         *     `field.invalid`; eine Anforderung, die die Person nicht lesen darf, 404 `requirement.not_found`, bevor etwas über
-         *     die Ausführung gesagt wird, auch für die Person, die sie begonnen hat. Dann nach jeder Prüfung des Lesens wie
-         *     `/ai/runs/{runId}`: Eine Ausführung einer anderen Person, eines anderen Anwendungsfalls oder einer anderen
-         *     Anforderung ist 404 `ai.run_not_found`; läuft sie noch, 409 `assist.not_ready`; ist sie fehlgeschlagen, abgebrochen
-         *     oder entwertet, 409 mit dem Code der Ausführung oder dem Grund (`ai.source_changed`, ...). Danach: eine Prüfung einer
-         *     älteren Revision 409 `assist.review_not_current` (sie bleibt lesbar und kopierbar), eine seit dem Start geänderte
-         *     Anforderung 412 `requirement.version_conflict`, ohne `requirement.edit` 403 `auth.forbidden`, eine verworfene
-         *     Anforderung 409 `requirement.discarded`, ein Zielfeld `field`, das die Person nicht schreiben darf, 403
-         *     `auth.forbidden`. Übernehmen darf die Oberfläche nur, wenn sie genau `revision` und `version` der Antwort zeigt und
-         *     der Befund genau eine sichtbare Stelle in einem Feld hat, das eine seiner Quellen nennt (F4).
+         * @description Vor dem Öffnen des Editors, in dieser Reihenfolge (TASK-147, F3; TASK-148, F3):
+         *     1. ein fehlendes oder unbekanntes `field` 400 `request.invalid` mit `field.invalid`;
+         *     2. eine Anforderung, die die Person nicht lesen darf, 404 `requirement.not_found`, bevor etwas über die Ausführung
+         *        gesagt wird, auch für die Person, die sie begonnen hat;
+         *     3. eine Ausführung einer anderen Person, eines anderen Anwendungsfalls oder einer anderen Anforderung 404
+         *        `ai.run_not_found`;
+         *     4. der Zustand der Ausführung: läuft sie noch, 409 `assist.not_ready`; fehlgeschlagen oder abgebrochen 409 mit ihrem
+         *        Code;
+         *     5. eine von Anfang an ältere Revision 409 `assist.review_not_current` (sie bleibt lesbar und kopierbar);
+         *     6. eine seit dem Start geänderte Version oder aktuelle Revision 412 `requirement.version_conflict`; die Oberfläche
+         *        liest die Anforderung dann neu;
+         *     7. erst danach eine sonstige Entwertung 409 mit ihrem Grund (`ai.source_changed` für eine entzogene Leseregel einer
+         *        Quelle, `ai.rights_changed`, `ai.suggestion_expired`, ...);
+         *     8. ohne `requirement.edit` 403 `auth.forbidden`, eine verworfene Anforderung 409 `requirement.discarded`, ein Zielfeld,
+         *        das die Person nicht schreiben darf, 403 `auth.forbidden`. Rechte, Status und Feldregel stammen aus einem Stand nach
+         *        dem Lesen der Ausführung.
+         *
+         *     Code je Art der Änderung zwischen Start und Übernahme (Fallkatalog contracts/cases/assist-routes.json, den Server und
+         *     Testersatz gleichermaßen ausführen): Speichern eines Felds, auch außerhalb der Quellen, eine neue Revision, Einreichen
+         *     oder Verwerfen 412 `requirement.version_conflict`; Entzug einer Leseregel einer Quelle 409 `ai.source_changed`; Entzug
+         *     von `ai.use` 409 `ai.rights_changed`; Ablauf 409 `ai.suggestion_expired`; Entzug von `requirement.edit` oder der
+         *     Schreibregel des Felds 403 `auth.forbidden`; Entzug von `requirement.read` 404 `requirement.not_found`. Kommen mehrere
+         *     zusammen, gilt die Reihenfolge oben. Die allgemeine Route `/ai/runs/{runId}` meldet jede dieser Entwertungen weiter
+         *     mit ihrem Grund. Übernehmen darf die Oberfläche nur, wenn sie genau `revision` und `version` der Antwort zeigt, die
+         *     Eingaben des Klicks unverändert sind (F1) und der Befund genau eine Stelle im sichtbaren Text eines Felds hat, das
+         *     eine seiner Quellen nennt (F4).
          */
         get: operations["getRequirementReviewTakeover"];
         put?: never;
@@ -210,6 +230,12 @@ export interface paths {
          *     `wiki_revision`. Ohne `wiki.edit` 403 `auth.forbidden`, an einer archivierten Seite 409 `wiki.page_archived`,
          *     ein Abschnitt, dessen Blöcke alle Absätze ohne sichtbaren Text sind, 409 `assist.no_sources`; ein Abschnitt mit
          *     einem Bild, einer Tabelle oder einem anderen Block ist eine Quelle (TASK-147, H1).
+         *
+         *     Reihenfolge (TASK-148, F6): zuerst die Pflichtwerte der Anfrage (400 `request.invalid` mit `revision.invalid`,
+         *     `goal.invalid`), dann die Sprache (400 `language.invalid`), dann die Seite (404 `wiki.page_not_found`), dann Rechte,
+         *     Archiv, Sprachfassung, Revision und Abschnitt. Basisrevision und Inhalt des Entwurfs liest der Server in einer Abfrage
+         *     aus demselben Datenbankstand (F2). Die Quelle heißt in der Sprache der Fassung „Abschnitt „…““, „Section “…”“ oder
+         *     „Ganze Seite“, „Whole page“.
          */
         post: operations["startWikiRevision"];
         delete?: never;
@@ -233,17 +259,26 @@ export interface paths {
         };
         /**
          * Ergebnis der Überarbeitung in der Form des Editors
-         * @description In dieser Reihenfolge (TASK-147, F7): eine ungültige Sprache 400 mit `language.invalid`; eine Seite, die die Person
-         *     nicht sehen darf, 404 `wiki.page_not_found`, auch für die Person, die die Ausführung begonnen hat; eine Ausführung
-         *     einer anderen Person, eines anderen Anwendungsfalls, einer anderen Seite oder einer anderen Sprachfassung als
-         *     `language` (ohne Angabe die Ausgangssprache) 404 `ai.run_not_found`, in jedem Zustand der Ausführung. Erst danach
-         *     der Zustand nach jeder Prüfung des Lesens wie `/ai/runs/{runId}`: Läuft sie noch, 409 `assist.not_ready`; ist sie
-         *     fehlgeschlagen, abgebrochen oder entwertet, 409 mit dem Code der Ausführung oder dem Grund (`ai.source_changed`,
-         *     `ai.suggestion_expired`, `ai.placeholders_changed`, ...). Hat sich der Abschnitt seit dem Start geändert, 409
-         *     `wiki.section_changed`; besteht der Entwurf mit dem Ergebnis die Prüfung eines Speicherns nicht, 409
-         *     `ai.invalid_output` (F8). `revision` ist die Revision des aktuellen Entwurfs, in den das Ergebnis eingesetzt wurde;
-         *     übernehmen darf die Oberfläche nur, wenn sie genau diese Revision zeigt und der Editor unmittelbar vor dem Einsetzen
-         *     noch den Stand des Klicks enthält (F1).
+         * @description In dieser Reihenfolge (TASK-147, F7; TASK-148, F3): eine ungültige Sprache 400 mit `language.invalid`; eine Seite,
+         *     die die Person nicht sehen darf, 404 `wiki.page_not_found`, auch für die Person, die die Ausführung begonnen hat;
+         *     eine Ausführung einer anderen Person, eines anderen Anwendungsfalls, einer anderen Seite oder einer anderen
+         *     Sprachfassung als `language` (ohne Angabe die Ausgangssprache) 404 `ai.run_not_found`, in jedem Zustand der
+         *     Ausführung. Dann der Zustand: läuft sie noch, 409 `assist.not_ready`; fehlgeschlagen oder abgebrochen 409 mit ihrem
+         *     Code. Dann, gelesen nach der Ausführung, ohne `wiki.edit` 403 `auth.forbidden` und an einer archivierten Seite 409
+         *     `wiki.page_archived`. Erst danach eine sonstige Entwertung 409 mit ihrem Grund. Code je Art der Änderung
+         *     (Fallkatalog contracts/cases/assist-routes.json): Speichern des Entwurfs in diesem Abschnitt oder eine neue
+         *     Überschrift davor 409 `ai.source_changed`; Speichern eines anderen Abschnitts und Veröffentlichen 200; Entzug von
+         *     `ai.use` 409 `ai.rights_changed`; Ablauf 409 `ai.suggestion_expired`; Entzug von `wiki.edit` 403 `auth.forbidden`;
+         *     Archivieren 409 `wiki.page_archived`.
+         *
+         *     Danach wird das Ergebnis geprüft wie ein Speichern des Entwurfs; besteht der Entwurf mit dem Ergebnis diese Prüfung
+         *     nicht, 409 `ai.invalid_output` (TASK-147, F8). Grenze der Vorschau (TASK-148, H1): Das Laufende prüft nur den
+         *     überarbeiteten Abschnitt; erst der Abruf setzt ihn in die ganze Fassung ein. Liegt der Entwurf nahe an der
+         *     Größengrenze des Wikis (1 MiB), kann die zusammengeführte Fassung sie überschreiten, obwohl die Ausführung erfolgreich
+         *     endete; der Abruf antwortet dann 409 `ai.invalid_output`. `revision` ist die Revision des aktuellen Entwurfs, in
+         *     den das Ergebnis eingesetzt wurde; übernehmen darf die Oberfläche nur, wenn sie genau diese Revision zeigt, die
+         *     Eingaben des Klicks unverändert sind und der Editor unmittelbar vor dem Einsetzen noch den Stand des Klicks enthält
+         *     (TASK-147 und TASK-148, F1).
          */
         get: operations["getWikiRevisionResult"];
         put?: never;
