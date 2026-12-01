@@ -69,6 +69,7 @@ test('only findings of the known form are shown', () => {
 
 test('overlapping occurrences count: "ana" stands twice in "Banana", so only copying is offered', () => {
   assert.deepEqual(starts('Banana', 'ana'), [1, 3]);
+  assert.deepEqual(starts('Banana', 'a', 2), [1, 3], 'with a limit the search ends after that many starts');
   const banana: ReviewedContent = { title: 'Banana Support', criteria: [], description: null };
   assert.equal(proposalFor(finding('unclear', 'ana', 'x'), banana, all), null);
   assert.deepEqual(proposalFor(finding('unclear', 'Banana', 'Kiwi'), banana, all), { kind: 'title', text: 'Kiwi Support' });
@@ -179,4 +180,11 @@ test('a description with a left out link to a wiki page is searched in its visib
   assert.equal(proposalFor(finding('unclear', 'Geheim', 'x'), shown, all), null, 'the left out text is no occurrence');
   assert.equal(proposalFor(finding('unclear', 'siehe dort', 'x'), shown, all), null, 'the separator lies in no text node');
   assert.match(JSON.stringify(proposalFor(finding('unclear', 'dort', 'hier'), shown, all)), /"text":"hier"/);
+});
+
+test('a passage that stands very often in a large description is decided after two starts (TASK-148)', () => {
+  const shown: ReviewedContent = { title: null, criteria: null, description: { type: 'doc', content: [paragraph('a'.repeat(1_000_000))] } };
+  const began = performance.now();
+  assert.equal(proposalFor(finding('unclear', 'a', 'b'), shown, all), null);
+  assert.ok(performance.now() - began < 2000, 'bounded time');
 });

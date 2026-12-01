@@ -52,11 +52,14 @@ export function fieldOf(proposal: Proposal): ProposalField {
   return proposal.kind === 'title' ? 'title' : proposal.kind === 'description' ? 'description' : 'criteria';
 }
 
-/** Every start of `part` in `text`, overlapping ones included: "ana" stands twice in "Banana" (TASK-147, F4). */
-export function starts(text: string, part: string): number[] {
+/**
+ * Every start of `part` in `text`, overlapping ones included: "ana" stands twice in "Banana" (TASK-147, F4). With `limit` the
+ * search ends after that many starts, so a passage that stands very often costs no more than one that stands twice (TASK-148).
+ */
+export function starts(text: string, part: string, limit = Number.POSITIVE_INFINITY): number[] {
   const found: number[] = [];
   if (part === '') return found;
-  for (let at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + 1)) found.push(at);
+  for (let at = text.indexOf(part); at >= 0 && found.length < limit; at = text.indexOf(part, at + 1)) found.push(at);
   return found;
 }
 
@@ -78,7 +81,8 @@ export function proposalFor(finding: Finding, content: ReviewedContent, writable
   }
   const passage = finding.location.trim();
   if (passage === '') return null;
-  const found = sources.map((source) => starts(source.text, passage));
+  // Two starts already decide that the passage is not unique.
+  const found = sources.map((source) => starts(source.text, passage, 2));
   if (found.reduce((sum, list) => sum + list.length, 0) !== 1) return null;
   const index = found.findIndex((list) => list.length === 1);
   const source = sources[index]!;
