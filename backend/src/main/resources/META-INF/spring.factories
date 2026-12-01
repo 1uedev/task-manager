@@ -1,3 +1,5 @@
 org.springframework.boot.diagnostics.FailureAnalyzer=\
 taskmanager.platform.config.MissingSettingsFailureAnalyzer,\
 taskmanager.operations.internal.SchemaVersionFailureAnalyzer
+org.springframework.context.ApplicationContextInitializer=\
+taskmanager.operations.internal.ImageClassLoader

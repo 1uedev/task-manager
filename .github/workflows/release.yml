@@ -99,6 +99,26 @@ jobs:
           [ "$now" = "$CHECKED" ] && [ "$(git rev-parse HEAD)" = "$CHECKED" ] \
             || { echo "::error::the tag no longer names the checked commit; nothing is published"; exit 1; }
           { echo "version=$VERSION"; echo "tag=$TAG"; echo "commit=$CHECKED"; } >> "$GITHUB_OUTPUT"
+      - name: Functions of the tag comparison and the record of pushed images
+        run: |
+          # From this workflow on main, never from the tagged commit; every later step sources the file
+          # (tests/test_release_tools.py runs them). same: the tag of the remote repository still names the checked
+          # commit (TASK-140, N2). pushed: every image of this run that may be reachable in ghcr.io, its tag before the
+          # push starts and its digest after it, for the way back after a failure (TASK-146, F4 of the review of TASK-140).
+          cat > "$RUNNER_TEMP/tag.sh" <<'SH'
+          # remote-tag-commit begin
+          remote_tag_commit() {
+            local lines peeled plain
+            lines=$(git ls-remote --tags origin "refs/tags/$1" "refs/tags/$1^{}") || return 1
+            peeled=$(awk -v name="refs/tags/$1^{}" '$2 == name { print $1 }' <<< "$lines")
+            plain=$(awk -v name="refs/tags/$1" '$2 == name { print $1 }' <<< "$lines")
+            printf '%s\n' "${peeled:-$plain}"
+          }
+          # remote-tag-commit end
+          same() { local now; now=$(remote_tag_commit "$TAG") && [[ "$now" =~ ^[0-9a-f]{40}$ ]] && [ "$now" = "$CHECKED" ]; }
+          pushed() { printf '%s\n' "$1" >> "$RUNNER_TEMP/pushed"; }
+          SH
+          : > "$RUNNER_TEMP/pushed"
       - name: Build both images
         env:
           VERSION: ${{ steps.tag.outputs.version }}
@@ -136,16 +156,25 @@ jobs:
       - name: Publish both images
         env:
           VERSION: ${{ steps.tag.outputs.version }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          CHECKED: ${{ steps.tag.outputs.commit }}
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          . "$RUNNER_TEMP/tag.sh"
+          # The images need the registry for their digests, so they are pushed before the release exists; the tag is
+          # compared first, so a tag moved meanwhile pushes nothing (TASK-146, F4). From the first push on, a failure of
+          # any later step names every pushed image (step "Way back after a failure").
+          same || { echo "::error::the tag no longer names the checked commit; nothing is pushed or published"; exit 1; }
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker push "$APP_IMAGE:$VERSION"
-          docker push "$BACKUP_IMAGE:$VERSION"
+          for image in "$APP_IMAGE" "$BACKUP_IMAGE"; do
+            pushed "$image:$VERSION"
+            docker push "$image:$VERSION"
+            digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image:$VERSION")
+            case "$digest" in "$image@sha256:"*) pushed "$digest" ;; *) echo "::error::no digest of $image after the push"; exit 1 ;; esac
+          done
           docker logout ghcr.io
           app=$(docker image inspect --format '{{index .RepoDigests 0}}' "$APP_IMAGE:$VERSION")
           backup=$(docker image inspect --format '{{index .RepoDigests 0}}' "$BACKUP_IMAGE:$VERSION")
-          case "$app" in "$APP_IMAGE@sha256:"*) ;; *) echo "::error::no digest of $APP_IMAGE after the push"; exit 1 ;; esac
-          case "$backup" in "$BACKUP_IMAGE@sha256:"*) ;; *) echo "::error::no digest of $BACKUP_IMAGE after the push"; exit 1 ;; esac
           # Only the digests: the template puts them behind the fixed names of the registry (TASK-137, N7).
           printf 'TASK_MANAGER_IMAGE_DIGEST=%s\nTASK_MANAGER_BACKUP_IMAGE_DIGEST=%s\n' "${app#*@}" "${backup#*@}" \
             > "release/digests-$VERSION.env"
@@ -168,21 +197,11 @@ jobs:
           CHECKED: ${{ steps.tag.outputs.commit }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          . "$RUNNER_TEMP/tag.sh"
           # The tag of the remote repository must still name the built commit right before and after the publication
           # (TASK-140, finding N2 of the review of TASK-139): the release is created as a draft, the tag is compared
-          # again, only then published, and compared once more. With immutable releases (docs/INSTALL.md) the published
-          # release keeps its tag; a mismatch before the publication deletes the draft and publishes nothing.
-          # The function comes from this workflow on main, not from the tagged commit; tests/test_release_tools.py runs it.
-          # remote-tag-commit begin
-          remote_tag_commit() {
-            local lines peeled plain
-            lines=$(git ls-remote --tags origin "refs/tags/$1" "refs/tags/$1^{}") || return 1
-            peeled=$(awk -v name="refs/tags/$1^{}" '$2 == name { print $1 }' <<< "$lines")
-            plain=$(awk -v name="refs/tags/$1" '$2 == name { print $1 }' <<< "$lines")
-            printf '%s\n' "${peeled:-$plain}"
-          }
-          # remote-tag-commit end
-          same() { local now; now=$(remote_tag_commit "$TAG") && [[ "$now" =~ ^[0-9a-f]{40}$ ]] && [ "$now" = "$CHECKED" ]; }
+          # again, only then published, and compared once more. Release immutability is switched on before the first
+          # run (docs/INSTALL.md); the published release must report it, otherwise the run fails (TASK-146, F4).
           {
             echo "Task Manager $VERSION"
             echo
@@ -198,13 +217,39 @@ jobs:
             echo
             echo "Attached: software bill of materials (SPDX) and vulnerability report of both images, checksums."
           } > "$RUNNER_TEMP/notes.md"
-          same || { echo "::error::the tag no longer names the built commit; nothing is published"; exit 1; }
+          same || { echo "::error::the tag no longer names the built commit; no release is created"; exit 1; }
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --title "Task Manager $VERSION" --notes-file "$RUNNER_TEMP/notes.md" release/*
           if ! same; then
             gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
-            echo "::error::the tag moved while the release was prepared; the draft is deleted, nothing is published"
+            echo "::error::the tag moved while the release was prepared; the draft is deleted, no release is published"
             exit 1
           fi
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
           same || { echo "::error::the tag moved during the publication; withdraw release $TAG by hand"; exit 1; }
+          immutable=
+          for attempt in 1 2 3 4 5 6; do
+            immutable=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .immutable) || immutable=
+            [ "$immutable" = true ] && break
+            [ "$attempt" = 6 ] || sleep 5
+          done
+          [ "$immutable" = true ] || { echo "::error::release $TAG is published but not immutable; switch on release immutability and withdraw release $TAG by hand"; exit 1; }
+          echo "release $TAG is published and immutable"
+      - name: Way back after a failure
+        if: failure()
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Every failure after the first push (TASK-146, F4): the images are reachable in ghcr.io although no release
+          # is published, or a release exists that must be withdrawn. Lists both and points to the way back.
+          if [ -s "$RUNNER_TEMP/pushed" ]; then
+            echo "::error::these images were pushed to ghcr.io and stay reachable until they are deleted: $(sort -u "$RUNNER_TEMP/pushed" | paste -sd' ' -). Delete these versions as described in docs/INSTALL.md, section 'Veröffentlichen einer Version', way back."
+          fi
+          # Drafts are found only in the list of releases, not by their tag.
+          if ! state=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq ".[] | select(.tag_name == \"$TAG\") | \"draft=\(.draft) immutable=\(.immutable)\""); then
+            echo "::error::the releases could not be read; check by hand whether a release $TAG exists"
+          elif [ -n "$state" ]; then
+            echo "::error::release $TAG exists ($state); withdraw it as described in docs/INSTALL.md, section 'Veröffentlichen einer Version', way back."
+          fi

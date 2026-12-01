@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 14 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 15 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-146](#task-146-befunde-f1-bis-f7-der-codex-prüfung-von-task-140-beheben) | Befunde F1 bis F7 der Codex Prüfung von TASK-140 beheben | claude-20261201-opsfix-06 | 2026-12-01 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -58,6 +56,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-143](#task-143-befunde-f1-bis-f3-und-hinweis-h1-der-codex-nachprüfung-von-task-142-beheben) | Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-142 beheben | claude-20261130-aifix-06 | 2026-11-30 |
 | [TASK-144](#task-144-befunde-f1-bis-f3-und-hinweis-h1-der-codex-nachprüfung-von-task-143-beheben) | Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-143 beheben | claude-20261130-aifix-07 | 2026-11-30 |
 | [TASK-145](#task-145-befunde-f1-bis-f3-und-hinweis-h1-der-codex-nachprüfung-von-task-144-beheben) | Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-144 beheben | claude-20261130-aifix-08 | 2026-11-30 |
+| [TASK-146](#task-146-befunde-f1-bis-f7-der-codex-prüfung-von-task-140-beheben) | Befunde F1 bis F7 der Codex Prüfung von TASK-140 beheben | claude-20261201-opsfix-06 | 2026-12-01 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -556,7 +555,7 @@ Gegenproben: Ohne die jeweilige Korrektur scheitert genau der zugehörige Test, 
 
 ## TASK-146 Befunde F1 bis F7 der Codex Prüfung von TASK-140 beheben
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261201-opsfix-06 · **Aktualisiert:** 2026-12-01
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261201-opsfix-06 · **Aktualisiert:** 2026-12-01
 
 **Bezug:** REQ-OPS-004, REQ-OPS-005, REQ-OPS-006, REQ-SEC-001; ACC-008; DEC-162, DEC-166, DEC-167, DEC-170, DEC-171, DEC-178; docs/REVIEW_TASK-140_PR-364.md; docs/OPERATIONS.md (Prüffälle O01 und O11). **Abhängigkeiten:** TASK-140 auf main (PR #364). **Arbeitsstand:** Holger wählt am 1. Dezember 2026 zur Codex Prüfung von TASK-140 (Empfehlung nachbessern) „Alles beheben als TASK-146“. Geplanter Branch claude/project-thread-elfpvq, Entscheidung DEC-178, ohne Migration.
 
@@ -576,4 +575,17 @@ Gegenproben: Ohne die jeweilige Korrektur scheitert genau der zugehörige Test, 
 2. Backend Tests, Lebenszyklusprüfung und die Workflows „Update“ und „Restore“ sind grün.
 3. docs/INSTALL.md, docs/BACKUP_RESTORE.md, TODO.md und DEC-178 entsprechen dem Code.
 
-**Nächster Schritt:** Umsetzung nach Merge der Reservierung.
+**Übergabe:** Umgesetzt auf claude/project-thread-elfpvq ohne Migration. Je Befund die abgedeckten Varianten und die Gegenprobe (eine Mutation entfernt die Behebung, ein Test muss scheitern):
+- F1: Jeder Sicherungsversuch hat ein eigenes Verzeichnis `gescheitert-ZEIT` (`mkdir` ohne `-p`, ein zweiter Versuch derselben Sekunde scheitert, ohne den ersten zu berühren). Der Satz (`satz`, erste Zeile `projekt NAME`, je Volume Erstellungszeit und SHA-256 des Archivs) entsteht erst nach beiden lesbar geprüften Archiven als `satz.neu` und wird dann umbenannt. Der Löschblock nimmt nur den neuesten Versuch und lehnt ab: keinen Versuch, einen unvollständigen neuesten neben vollständigen älteren, ein anderes Projekt, eine Zeile zu viel, ein fehlendes, ersetztes oder beschädigtes Archiv, neu angelegte Volumes (andere Erstellungszeit), einen Container, der ein Volume noch benutzt; `archive=nein` löscht nur als ausdrückliche Wahl. Die Gegenprobe der Prüfung (zwei gültige Altversuche, ein gescheiterter neuer) endet in `tests/test_return_blocks.py` und in der Updateprüfung mit echten Volumes vor jedem `docker volume rm`.
+- F2: Alle zehn Blöcke der Rückkehr beginnen mit derselben Kontrolle in einer eigenen Shell, ein neuer erster Block „Kontrollieren“ ändert nichts. Geprüft wird jeder Block unter falschem Namen und ohne lesbare Vorlage, ohne einen einzigen ändernden Aufruf, dazu fremde Volume Etiketten (Projekt und Volume) und fehlende Volumes; die Updateprüfung vergleicht Container (mit Zustand) und Volumes vor und nach dem Durchlauf. Blöcke werden mit `tools/update/guide_blocks.py` aus der Anleitung gelesen, nicht nachgebaut.
+- F3: `check-tag.sh` liest `release.yml` des getaggten Commits als Text und nimmt nur `on` auf oberster Ebene mit genau dem Ereignis `workflow_dispatch` als Block an; abgelehnt werden Einzelwert, Liste, Abbildung in einer Zeile oder über Zeilen, weitere Ereignisse, zweites `on`, YAML 1.1 Wahrheitsschlüssel, Tabulatoren, Anführungszeichen Varianten (rund 50 Schreibweisen), eine fehlende oder unlesbare Datei und jeder andere Workflow mit Schreibrecht auf Pakete oder Inhalte oder ohne eigene `permissions`. Der Stand von main besteht seine eigene Prüfung. Die Anleitung prüft das Tag vor dem Push mit genau diesem Skript aus `origin/main` und löscht es lokal bei Ablehnung (`PrePushBlockTest`); Rücknahme eines unveränderlichen Releases: erst Release, dann Tag, der Name bleibt gesperrt.
+- F4: Unveränderliche Releases werden als Schritt 3 vor dem ersten Lauf eingeschaltet und vor jeder Freigabe mit `gh api repos/1uedev/task-manager/immutable-releases` kontrolliert (heute `"enabled":false`, Holgers Schritt). Der Workflow vergleicht das Tag vor dem ersten Push, verzeichnet jedes Image vor und nach seinem Push, verlangt nach der Veröffentlichung `immutable` gleich `true` und nennt im Schritt „Way back after a failure“ gepushte Images und ein bestehendes Release, auch einen Entwurf. `ReleaseFlowTest` führt die Schritte mit Ersatz für Docker und GitHub aus: stabiles Tag, Tag vor dem Push verschoben, verschoben bei Anmeldung, nach den Pushes, beim Entwurf, bei der Veröffentlichung, nicht unveränderlich, zweiter Push gescheitert. Grenze: das Token des Workflows darf die Einstellung selbst nicht lesen.
+- F5: Der Vergleich lässt nur die Werte aus, deren Getter mit `getCached` beginnt (genau `getCachedDataSources` und `getCachedResolvedEnvironments`, per Test festgehalten). Positivfall: eine mit `load()` geladene, durch `info`, `migrate` und `validate` benutzte Konfiguration mit den Einstellungen des Images; ein geändertes Ziel wird weiter abgelehnt.
+- F6: Referenz und jeder Spring Start sind an den Klassenlader des Images gebunden (`ImageClassLoader` über `spring.factories`), die Ausnahme für den Klassenlader von Tomcat entfällt. Positivfall: Webstart über `runWeb` und über einen einfachen `SpringApplicationBuilder`, auch wenn der Thread einen fremden Klassenlader mit eigener Migration trägt (die fremde Migration läuft nicht). Negativfall: ein delegierender Klassenlader ohne Ressourcen.
+- F7: Unter der Sperre übernimmt `backup.sh` vor dem Aufräumen der Kandidaten die Namen, bei jedem Volume ohne Marke `names-taken-over`, auch mit Zähler aus TASK-139 oder TASK-140. Abgebrochen wird ohne Namen und ohne `forget` bei Warnung von restic (auch bei gleich langen Listen), unterschiedlichen Mengen aus `list snapshots` und `snapshots --json` (übersprungene Sicherung mit Status 0), fremder Zeile in der Liste, abgeschnittener Antwort, fehlgeschlagener Liste und jedem Etikett ohne gültige Sekunde (auch leer, mit Leerzeichen oder `*`, zeilenweise gelesen). Geprüft über `backup.sh once` in `tests/test_backup_service.py`. Grenze aus dem Bericht: der Suchpfad wird über `current_schemas(false)` geprüft, das nicht vorhandene oder nicht durchsuchbare Schemas weglässt; eine gesetzte Option, die heute ebenfalls nur `public` ergibt, ist daran allein nicht zu erkennen (docs/INSTALL.md).
+
+Gegenproben: Backend M1 (Cache Ausnahme), M2 (Ausnahme wie für Tomcat), M4 (Initialisierer) scheitern; M3 (Klassenlader der Referenz) ist gleichwertig, weil Flyway Plugins über einen eigenen Lader findet. Sicherungsdienst B1 bis B11 scheitern alle. Tagprüfung und Workflow T1 bis T11, R1 bis R7 und P1 bis P3: T4, T7, T9, T10 und T11 überleben als zweite Schicht hinter einer anderen Prüfung, alle übrigen scheitern. Rückkehr: jede der zehn Kontrollen einzeln entfernt, Satz direkt geschrieben, ältester statt neuester Versuch, fehlende Satz-, Projekt-, Zeilen-, Datei-, Prüfsummen-, Etikett-, Container- und Beweisprüfung, `mkdir -p`, fehlende Lesbarkeitsprüfung beim Sichern scheitern; überlebt haben die Lesbarkeitsprüfung beim Löschen (die Prüfsumme bindet das beim Sichern geprüfte Archiv) und ein `mv` ohne Fehlerprüfung (ein Fehler des Umbenennens ist nicht nachstellbar). Grenze: zwischen Sichern und Löschen darf kein Container die Volumes benutzen; der Löschblock prüft Benutzung und Erstellungszeit, nicht aber einen Container, der dazwischen kam und wieder ging.
+
+Ausgeführt: siehe Ergebnis PR.
+
+**Nächster Schritt:** Codex Prüfung des Ergebnis PR; Holger schaltet unveränderliche Releases ein und richtet Umgebung `release` und Tag Regelsatz nach docs/INSTALL.md ein; danach Abnahme von TASK-132, TASK-136, TASK-137, TASK-139, TASK-140 und TASK-146.

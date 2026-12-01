@@ -1,6 +1,7 @@
 package taskmanager.operations.internal;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -28,7 +29,7 @@ class SchemaGuardSettingsTest {
     }
 
     private static FluentConfiguration fixed() {
-        return Flyway.configure().locations("classpath:db/migration").cleanDisabled(true).baselineOnMigrate(false)
+        return Flyway.configure(SchemaGuard.imageLoader()).locations("classpath:db/migration").cleanDisabled(true).baselineOnMigrate(false)
             .validateMigrationNaming(true);
     }
 
@@ -145,6 +146,88 @@ class SchemaGuardSettingsTest {
         extension.setTransactionalLock(!extension.isTransactionalLock());
         var failure = assertThrows(SchemaVersionException.class, () -> SchemaGuard.refuseChangedConfiguration(changed));
         assertTrue(failure.getMessage().contains("plugin-register"), failure.getMessage());
+    }
+
+    /**
+     * TASK-146, F5: the configuration Flyway itself loaded and used with the settings of the image is accepted, whatever
+     * Flyway filled into its caches meanwhile; only the getters named as caches are left out, and no other value changes
+     * through loading or use.
+     */
+    @Test
+    void aLoadedAndUsedConfigurationWithTheSettingsOfTheImageIsAccepted() throws Exception {
+        String url = taskmanager.TestDatabase.createEmptyDatabase();
+        var fresh = fixed().dataSource(url, taskmanager.TestDatabase.username(), taskmanager.TestDatabase.password());
+        var before = values(fresh);
+        var flyway = fresh.load();
+        var loaded = flyway.getConfiguration();
+        assertDoesNotThrow(() -> SchemaGuard.refuseChangedConfiguration(loaded));
+        flyway.info();
+        assertDoesNotThrow(() -> SchemaGuard.refuseChangedConfiguration(loaded));
+        flyway.migrate();
+        flyway.validate();
+        assertDoesNotThrow(() -> SchemaGuard.refuseChangedConfiguration(loaded));
+        // The caches were really filled; without leaving them out the configuration would be refused.
+        assertTrue(!loaded.getCachedResolvedEnvironments().isEmpty() || !loaded.getCachedDataSources().isEmpty(),
+            "Flyway filled none of its caches, the test proves nothing");
+        // A configuration loaded without a data source, as Codex probed it.
+        assertDoesNotThrow(() -> SchemaGuard.refuseChangedConfiguration(fixed().load().getConfiguration()));
+        // Use changes no value apart from the caches.
+        assertEquals(before, values(loaded));
+        // A changed value is still refused after loading and use.
+        var changed = fixed().dataSource(url, taskmanager.TestDatabase.username(), taskmanager.TestDatabase.password())
+            .target("0001").load();
+        changed.info();
+        var failure = assertThrows(SchemaVersionException.class,
+            () -> SchemaGuard.refuseChangedConfiguration(changed.getConfiguration()));
+        assertTrue(failure.getMessage().contains("target") && !failure.getMessage().contains("cached"), failure.getMessage());
+    }
+
+    /** Every getter left out as cache really is one: its name starts with getCached, nothing else is skipped that way. */
+    @Test
+    void onlyGettersNamedAsCachesAreLeftOut() {
+        var caches = new java.util.TreeSet<String>();
+        for (var method : org.flywaydb.core.api.configuration.Configuration.class.getMethods()) {
+            if (method.getParameterCount() == 0 && method.getName().startsWith("getCached")) {
+                caches.add(method.getName());
+            }
+        }
+        assertEquals(java.util.Set.of("getCachedDataSources", "getCachedResolvedEnvironments"), caches,
+            "Flyway changed its caches; check that every new one only repeats compared settings");
+        assertTrue(SchemaGuard.CONNECTION_ONLY.stream().noneMatch(name -> name.startsWith(SchemaGuard.CACHE_PREFIX)));
+    }
+
+    private static java.util.Map<String, String> values(org.flywaydb.core.api.configuration.Configuration configuration)
+            throws Exception {
+        var values = new java.util.TreeMap<String, String>();
+        for (var method : org.flywaydb.core.api.configuration.Configuration.class.getMethods()) {
+            String name = method.getName();
+            if (method.getParameterCount() != 0 || name.startsWith("getCached") || name.equals("getDataSource")
+                    || name.equals("getPluginRegister") || name.equals("getModernConfig")) {
+                continue;
+            }
+            Object value = method.invoke(configuration);
+            values.put(name, value != null && value.getClass().isArray() ? java.util.Arrays.deepToString(
+                new Object[] {value}) : String.valueOf(value instanceof org.flywaydb.core.api.callback.Callback
+                    || value instanceof javax.sql.DataSource ? value.getClass() : value));
+        }
+        return values;
+    }
+
+    /**
+     * TASK-146, F6: only the class loader of the image itself. A loader that only delegates to it and has no resources of
+     * its own, the shape of the loader of the embedded Tomcat, is refused as well; every context binds Flyway to the image
+     * (ImageClassLoader, proven in MigrateCommandTest).
+     */
+    @Test
+    void aDelegatingLoaderWithoutResourcesIsRefused() throws Exception {
+        try (var delegating = new java.net.URLClassLoader(new java.net.URL[0], SchemaGuard.imageLoader())) {
+            assertTrue(!SchemaGuard.imageLoader(delegating));
+            var failure = assertThrows(SchemaVersionException.class, () -> SchemaGuard.refuseChangedConfiguration(
+                Flyway.configure(delegating).locations("classpath:db/migration").cleanDisabled(true)
+                    .baselineOnMigrate(false).validateMigrationNaming(true)));
+            assertTrue(failure.getMessage().contains("class-loader"), failure.getMessage());
+        }
+        assertTrue(!SchemaGuard.imageLoader(null));
     }
 
     /** TASK-140, N3: a connection whose search path starts elsewhere than in the schema of the image is refused. */
