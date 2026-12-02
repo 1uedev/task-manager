@@ -19,18 +19,18 @@
   {
    "id": "F1-ticket-click-binding",
    "finding": "F1",
-   "layer": "Antwortentwurf nur für die Eingaben des Klicks (Ticket)",
+   "layer": "Antwortentwurf: ein geändertes Ziel verwirft den bereitliegenden Entwurf und die laufende Prüfung (Ticket, erste Schicht)",
    "file": "frontend/src/pages/TicketAi.tsx",
-   "replace": "if (check.kind === 'overtaken' || !check.valid() || bound.current !== clicked || live.current !== clicked) return;",
-   "with": "if (check.kind === 'overtaken' || !check.valid()) return;",
+   "replace": "if (kept.current && bound.current !== null && bound.current !== inputs) {",
+   "with": "if (false && kept.current && bound.current !== null && bound.current !== inputs) {",
    "runner": "browser",
    "tests": [
     {
      "file": "ai-assist.test.mjs",
-     "pattern": "answer binds the text of the click"
+     "pattern": "a changed goal"
     }
    ],
-   "expect": "answer binds the text of the click"
+   "expect": "a changed goal"
   },
   {
    "id": "F1-requirement-take-over",

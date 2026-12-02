@@ -55,6 +55,15 @@ class MutationListTest(unittest.TestCase):
         entry["replace"] = "text that is surely not in the file 8f2c1a"
         self.assertTrue(any("occurs 0 times" in problem for problem in runner.check_entry(ROOT, entry)))
 
+    def test_the_report_of_a_failing_test_with_colour_codes_is_still_read(self) -> None:
+        """A failure message of the browser tests carries ESC characters, which XML refuses: the run counted such an entry as an error."""
+        import xml.etree.ElementTree as ET
+        report = b'<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="a"><testcase name="x"><failure message="\x1b[31mred\x1b[39m"/></testcase></testsuite></testsuites>'
+        with self.assertRaises(ET.ParseError):
+            ET.fromstring(report)
+        root = ET.fromstring(runner.clean_xml(report))
+        self.assertEqual(1, len(list(root.iter("failure"))))
+
 
 if __name__ == "__main__":
     unittest.main()

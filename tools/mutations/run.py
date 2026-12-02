@@ -156,6 +156,12 @@ def run_backend(root: Path, tests: list[dict]) -> tuple[list[str], int, int]:
     return failed, total, done.returncode
 
 
+def clean_xml(data: bytes) -> str:
+    """The report of the test runner without the characters XML 1.0 does not allow (the colour codes of a failure message)."""
+    text = data.decode("utf-8", errors="replace")
+    return "".join(ch for ch in text if ch in "\t\n\r" or " " <= ch <= "\ud7ff" or "\ue000" <= ch <= "\ufffd" or ch >= "\U00010000")
+
+
 def run_node(root: Path, tests: list[dict], browser: bool) -> tuple[list[str], int, int]:
     frontend = root / "frontend"
     if browser:
@@ -172,11 +178,13 @@ def run_node(root: Path, tests: list[dict], browser: bool) -> tuple[list[str], i
         if test.get("pattern"):
             command.append(f"--test-name-pattern={test['pattern']}")
         command.append(("tests/browser/" if browser else "tests/") + test["file"])
-        env = {} if not browser else {"TASKMANAGER_BROWSER": os.environ.get("TASKMANAGER_BROWSER", "")}
+        env = {"NO_COLOR": "1", "FORCE_COLOR": "0"}
+        if browser:
+            env["TASKMANAGER_BROWSER"] = os.environ.get("TASKMANAGER_BROWSER", "")
         done = run(command, frontend, env)
         code = code or done.returncode
         try:
-            suite = ET.parse(destination).getroot()
+            suite = ET.fromstring(clean_xml(Path(destination).read_bytes()))
         except ET.ParseError:
             return failed, total, 2
         finally:
