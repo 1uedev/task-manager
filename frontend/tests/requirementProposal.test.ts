@@ -188,3 +188,44 @@ test('a passage that stands very often in a large description is decided after t
   assert.equal(proposalFor(finding('unclear', 'a', 'b'), shown, all), null);
   assert.ok(performance.now() - began < 2000, 'bounded time');
 });
+
+// ---------------------------------------------------------------- TASK-149, F4: the passage is stripped as the server strips it
+
+test('the passage of the report: a leading no break space is no part of "Ein Ziel" and finds nothing', () => {
+  const shown: ReviewedContent = { title: 'Ein Ziel', criteria: null, description: null };
+  assert.equal(proposalFor(finding('unclear', ' Ziel', 'Ersatz'), shown, all), null, 'the exact passage stands nowhere');
+  assert.equal(proposalFor(finding('unclear', 'Ziel ', 'Ersatz'), shown, all), null, 'trailing, too');
+  assert.equal(proposalFor(finding('unclear', ' Ziel ', 'Ersatz'), shown, all), null, 'figure space and narrow no break space');
+  assert.equal(proposalFor(finding('unclear', '﻿Ziel', 'Ersatz'), shown, all), null, 'a byte order mark');
+  assert.deepEqual(proposalFor(finding('unclear', 'Ziel', 'Ersatz'), shown, all), { kind: 'title', text: 'Ein Ersatz' }, 'counter case');
+});
+
+test('a passage with a no break space that the text really holds is replaced with that space', () => {
+  const shown: ReviewedContent = { title: 'Ein Ziel', criteria: [{ id: 1, text: 'Das Ziel' }], description: null };
+  assert.deepEqual(proposalFor(finding('unclear', ' Ziel', 'Ersatz'), shown, all), { kind: 'title', text: 'EinErsatz' });
+  assert.deepEqual(proposalFor(finding('unclear', ' Ziel', 'Ersatz'), shown, all), { kind: 'criterion', id: 1, text: 'DasErsatz' });
+});
+
+test('white space of Java at the ends of passage and suggestion is stripped, even where JavaScript keeps it', () => {
+  const shown: ReviewedContent = { title: 'Ein Ziel', criteria: null, description: null };
+  for (const edge of [' ', '\u001c', '\u001f', '　', ' ', '\t']) {
+    assert.deepEqual(proposalFor(finding('unclear', `${edge}Ziel${edge}`, `${edge}Ersatz${edge}`), shown, all), { kind: 'title', text: 'Ein Ersatz' },
+      `U+${edge.charCodeAt(0).toString(16)}`);
+  }
+});
+
+test('a suggestion of a no break space is no empty suggestion, one of Java white space is', () => {
+  const shown: ReviewedContent = { title: 'Ein Ziel', criteria: null, description: null };
+  assert.deepEqual(proposalFor(finding('unclear', 'Ziel', ' Ersatz'), shown, all), { kind: 'title', text: 'Ein  Ersatz' }, 'the space stays');
+  assert.equal(proposalFor(finding('unclear', 'Ziel', ' \u001c'), shown, all), null, 'only Java white space is nothing');
+  assert.deepEqual(proposalFor(finding('unclear', 'Ziel', ' '), shown, all), { kind: 'title', text: 'Ein  ' }, 'a no break space is a text');
+});
+
+test('the same strip decides on the passage in a criterion, a description and a new criterion', () => {
+  const shown: ReviewedContent = { title: null, criteria: [{ id: 1, text: 'Kommt bald.' }], description: { type: 'doc', content: [paragraph('Der Support antwortet.')] } };
+  assert.equal(proposalFor(finding('unclear', ' bald', 'gleich'), shown, all), null, 'criterion');
+  assert.equal(proposalFor(finding('unclear', ' Support', 'Dienst'), shown, all), null, 'description');
+  assert.deepEqual(proposalFor(finding('unclear', ' bald', 'gleich'), shown, all), { kind: 'criterion', id: 1, text: 'Kommt gleich.' });
+  assert.deepEqual(proposalFor(finding('missing_criterion', 'x', ' Neu '), shown, all), { kind: 'newCriterion', text: 'Neu' });
+  assert.deepEqual(proposalFor(finding('missing_criterion', 'x', ' Neu'), shown, all), { kind: 'newCriterion', text: ' Neu' });
+});

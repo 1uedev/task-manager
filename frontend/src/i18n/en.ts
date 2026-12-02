@@ -2169,6 +2169,7 @@ export const en: Record<MessageKey, Message> = {
   'assist.draft': 'Draft with AI',
   'assist.draftInserted': 'The draft is in the text field. Please check and adapt it; it is sent only after your confirmation.',
   'assist.draftReady': 'The draft is ready. Your text in the field stays until you replace it.',
+  'assist.draftTextChanged': 'Your text in the field changed while the draft was being checked. It stays as you wrote it. The draft is still ready; replace the text again if you want it.',
   'assist.replace': 'Replace text',
   'assist.discard': 'Discard draft',
   'assist.forYou': 'Notes of the AI only for you, they are not sent:',

@@ -306,12 +306,12 @@ function withTitleWrite(backend) {
 // Holds every later read of an execution: its answer is taken from the backend when the request arrives and handed to the
 // page only when the test releases it, so the test decides the order in which overlapping checks answer (TASK-142, F2).
 // With `only` set, just the reads of that execution are held (TASK-143).
-async function holdRunReads(page, backend, { only = null } = {}) {
+async function holdRunReads(page, backend, { only = null, as = backend.ben } = {}) {
   const held = [];
   await page.route('**/api/v1/ai/runs/*', async (route) => {
     const request = route.request();
     if (request.method() !== 'GET' || (only !== null && !request.url().endsWith(`/ai/runs/${only}`))) return route.fallback();
-    const answer = backend.call(backend.ben, 'GET', new URL(request.url()).pathname);
+    const answer = backend.call(as, 'GET', new URL(request.url()).pathname);
     let release;
     held.push(new Promise((resolve) => { release = resolve; }).then(() => route.fulfill({ status: answer.status,
       contentType: answer.status < 400 ? 'application/json' : 'application/problem+json', body: JSON.stringify(answer.body) })));
@@ -1413,3 +1413,100 @@ describe('a refused copy gets no hint, also when it ends after a new confirmatio
     });
   }
 });
+
+// TASK-149, F1: "Text ersetzen" belongs to the text the person saw at the click. The answer of a single held check arrives after
+// the person changed the field: the text of the field stays, the draft stays ready and a new click asks again. Mail and portal
+// run through the same component, each is proved for itself.
+const REPLACE_CHANNELS = [
+  { channel: 'mail', as: BEN, open: 'Dem Kunden antworten', form: 'reply-form', own: 'Mein eigener Anfang',
+    prepare: (backend) => withTicket(backend), actor: (backend) => backend.ben },
+  { channel: 'portal', as: ANNA, open: 'Im Portal antworten', form: 'portal-answer', own: 'Eigener Portaltext',
+    prepare: (backend) => {
+      const prepared = withTicket(backend);
+      backend.state.groups.push({ id: '00000000-0000-4000-8000-0000000126d4', name: 'KI Anna', members: [backend.anna.id],
+        actions: ['helpdesk.reply', 'ai.use'].map((action) => ({ action, projectId: backend.project.id })),
+        fields: ['customer', 'contact', 'mail'].map((field) => ({ resourceType: 'ticket', field, projectId: backend.project.id, operation: 'read', effect: 'allow' })) });
+      return prepared;
+    }, actor: (backend) => backend.anna },
+];
+const DRAFT_TEXT = 'Guten Tag,\nwir prüfen den Drucker heute noch.';
+const TEXT_CHANGED = 'Dein Text im Feld hat sich geändert, während der Entwurf geprüft wurde.';
+
+for (const setup of REPLACE_CHANNELS) {
+  describe(`"Text ersetzen" in the ${setup.channel} answer binds the text of the click (TASK-149, F1)`, () => {
+    // Opens the form with an own text, offers the draft and holds the one check that "Text ersetzen" starts.
+    async function offered(page, backend) {
+      const section = page.getByTestId('ticket-helpdesk');
+      await section.getByRole('button', { name: setup.open }).click();
+      const form = section.getByTestId(setup.form);
+      const text = form.getByLabel('Text');
+      await text.fill(setup.own);
+      const draft = form.getByTestId(`assist-draft-${setup.channel}`);
+      await draft.getByRole('button', { name: 'Entwurf mit KI' }).click();
+      const offer = draft.getByTestId('assist-replace');
+      await offer.waitFor();
+      const held = await holdRunReads(page, backend, { as: setup.actor(backend) });
+      await offer.getByRole('button', { name: 'Text ersetzen' }).click();
+      await until(() => held.length === 1, 'the single check of the draft');
+      return { text, draft, offer, held };
+    }
+
+    test('a text typed while the one check waits stays, the draft stays ready, and a new click replaces it', async () => {
+      await withApp({ as: setup.as, prepare: setup.prepare }, async (page, backend) => {
+        const { text, draft, offer, held } = await offered(page, backend);
+        await text.fill('Etwas ganz anderes, nach dem Klick geschrieben');
+        held[0].release();
+        await held[0];
+        await draft.getByText(TEXT_CHANGED, { exact: false }).waitFor();
+        assert.equal(await text.inputValue(), 'Etwas ganz anderes, nach dem Klick geschrieben', 'the later input of the person is never overwritten');
+        assert.equal(await offer.count(), 1, 'the draft stays ready');
+        assert.equal(await draft.getByText('Der Entwurf steht im Textfeld.', { exact: false }).count(), 0);
+
+        // The new click asks again for the text of the field as it is now.
+        await offer.getByRole('button', { name: 'Text ersetzen' }).click();
+        await until(() => held.length === 2, 'the check of the new click');
+        held[1].release();
+        await held[1];
+        await draft.getByText('Der Entwurf steht im Textfeld.', { exact: false }).waitFor();
+        assert.equal(await text.inputValue(), DRAFT_TEXT);
+        assert.equal(await draft.getByText(TEXT_CHANGED, { exact: false }).count(), 0, 'the notice is gone after the replacement');
+      });
+    });
+
+    test('a field the person emptied while the check waits stays empty', async () => {
+      await withApp({ as: setup.as, prepare: setup.prepare }, async (page, backend) => {
+        const { text, draft, offer, held } = await offered(page, backend);
+        await text.fill('');
+        held[0].release();
+        await held[0];
+        await draft.getByText(TEXT_CHANGED, { exact: false }).waitFor();
+        assert.equal(await text.inputValue(), '', 'an emptied field is a decision of the person too');
+        assert.equal(await offer.count(), 1);
+      });
+    });
+
+    test('a change that is taken back before the answer arrives is the text of the click again and is replaced', async () => {
+      await withApp({ as: setup.as, prepare: setup.prepare }, async (page, backend) => {
+        const { text, draft, held } = await offered(page, backend);
+        await text.fill('Zwischenstand');
+        await text.fill(setup.own);
+        held[0].release();
+        await held[0];
+        await draft.getByText('Der Entwurf steht im Textfeld.', { exact: false }).waitFor();
+        assert.equal(await text.inputValue(), DRAFT_TEXT);
+        assert.equal(await draft.getByText(TEXT_CHANGED, { exact: false }).count(), 0);
+      });
+    });
+
+    test('an unchanged field is replaced by the answer of the one check', async () => {
+      await withApp({ as: setup.as, prepare: setup.prepare }, async (page, backend) => {
+        const { text, draft, held } = await offered(page, backend);
+        held[0].release();
+        await held[0];
+        await draft.getByText('Der Entwurf steht im Textfeld.', { exact: false }).waitFor();
+        assert.equal(await text.inputValue(), DRAFT_TEXT);
+        assert.equal(held.length, 1, 'one check for one click');
+      });
+    });
+  });
+}

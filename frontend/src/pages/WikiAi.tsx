@@ -11,6 +11,7 @@ import type { MessageKey } from '../i18n/index.ts';
 import { useAiProblem, useAiReason } from './AiPage.tsx';
 import { busy, runText, usable, useAssistRun } from './assistRun.ts';
 import { blocksOf, diffBlocks, type DocNode } from './wikiDiff.ts';
+import { strip } from './visibleText.ts';
 import { DiffView } from './WikiDiffView.tsx';
 
 // The AI revision of a wiki draft (TASK-127, rule 2): a section or the whole version of the saved draft with a goal. The result
@@ -49,7 +50,7 @@ const plain = (node: DocNode): string => (node.text ?? '') + (node.content ?? []
 /** The headings at the top of a document with their number as the server counts the sections. */
 export function sectionsOf(document: WikiDocument): { readonly section: number; readonly heading: string }[] {
   const blocks = ((document as DocNode).content ?? []).filter((block) => block.type === 'heading');
-  return blocks.map((block, index) => ({ section: index + 1, heading: plain(block).trim() }));
+  return blocks.map((block, index) => ({ section: index + 1, heading: strip(plain(block)) }));
 }
 
 /** The inputs an execution is bound to from the click on (TASK-148, F1). */
@@ -96,7 +97,7 @@ export function WikiAiRevision({ pageId, language, base, dirty, blocked, shown, 
   // The inputs of the click and the inputs as they are now (TASK-148, F1).
   const bound = useRef<Binding | null>(null);
   const live = useRef<Binding>({ pageId, language, section, goal, own: null, revision: base.revision });
-  live.current = { pageId, language, section, goal, own: goal === 'custom' ? own.trim() : null, revision: base.revision };
+  live.current = { pageId, language, section, goal, own: goal === 'custom' ? strip(own) : null, revision: base.revision };
   useEffect(() => {
     let alive = true;
     setAllowed(null);
@@ -133,7 +134,7 @@ export function WikiAiRevision({ pageId, language, base, dirty, blocked, shown, 
   async function begin() {
     setNotice(null);
     setResult(null);
-    if (goal === 'custom' && own.trim() === '') return setOwnError(t('assist.wiki.ownMissing'));
+    if (goal === 'custom' && strip(own) === '') return setOwnError(t('assist.wiki.ownMissing'));
     setOwnError(null);
     const mine = ++round.current;
     const binding = live.current;

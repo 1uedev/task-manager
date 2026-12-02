@@ -13,6 +13,7 @@ import { de } from '../i18n/de.ts';
 import { formatDateTime } from '../i18n/format.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
+import { strip } from './visibleText.ts';
 
 export const AI_RIGHT = 'ai.manage';
 
@@ -286,13 +287,13 @@ function ProviderForm({ provider, onCancel, onSaved, onConflict }: {
   const [violations, setViolations] = useState<readonly string[]>([]);
   const [busy, setBusy] = useState(false);
   const first = useRef<HTMLDivElement>(null);
-  const ownUrl = kind === 'ollama' || (kind === 'openai' && baseUrl.trim() !== '');
+  const ownUrl = kind === 'ollama' || (kind === 'openai' && strip(baseUrl) !== '');
   const dirty = name !== (provider?.name ?? '') || baseUrl !== initialUrl || apiKey !== '' || removeKey || ca !== (provider?.caCertificate ?? '')
     || enabled !== (provider?.enabled ?? true) || (ownUrl && dataPath !== (provider?.dataPath ?? 'external'));
   useUnsavedGuard(dirty);
   // TASK-129, F1: a stored key stays only with its address and CA.
   const keyDropped = provider !== null && provider.keySet && apiKey === '' && !removeKey && kind !== 'anthropic'
-    && (baseUrl.trim() !== initialUrl || ca.trim() !== (provider.caCertificate ?? '').trim());
+    && (strip(baseUrl) !== initialUrl || strip(ca) !== strip(provider.caCertificate ?? ''));
 
   useEffect(() => {
     first.current?.querySelector<HTMLElement>('select, input')?.focus();
@@ -304,9 +305,9 @@ function ProviderForm({ provider, onCancel, onSaved, onConflict }: {
     setViolations([]);
     const body: AiProviderInput = {
       kind,
-      name: name.trim(),
-      baseUrl: kind === 'anthropic' || baseUrl.trim() === '' ? null : baseUrl.trim(),
-      caCertificate: kind !== 'anthropic' && ca.trim() !== '' ? ca.trim() : null,
+      name: strip(name),
+      baseUrl: kind === 'anthropic' || strip(baseUrl) === '' ? null : strip(baseUrl),
+      caCertificate: kind !== 'anthropic' && strip(ca) !== '' ? strip(ca) : null,
       dataPath: ownUrl ? dataPath : null,
       enabled,
       ...(apiKey !== '' ? { apiKey } : removeKey ? { apiKey: '' } : provider === null ? { apiKey: null } : {}),
@@ -392,7 +393,7 @@ function ModelForm({ provider, model, onCancel, onSaved, onConflict }: {
     setNotice(null);
     setViolations([]);
     const body: AiModelInput = {
-      providerId: provider.id, name: name.trim(), modelKey: modelKey.trim(), contextTokens: Number.parseInt(context, 10) || 0,
+      providerId: provider.id, name: strip(name), modelKey: strip(modelKey), contextTokens: Number.parseInt(context, 10) || 0,
       outputTokens: Number.parseInt(output, 10) || 0, enabled,
     };
     setBusy(true);
@@ -475,7 +476,7 @@ function SkillEditor({ useCase, language }: { readonly useCase: AiUseCase; reado
     setNotice(null);
     setBusy(true);
     const etag = `"${value.draftTag}"`;
-    const result = action === 'save' ? await saveAiSkillDraft(api, useCase, language, etag, name.trim(), content)
+    const result = action === 'save' ? await saveAiSkillDraft(api, useCase, language, etag, strip(name), content)
       : action === 'discard' ? await discardAiSkillDraft(api, useCase, language, etag)
         : action === 'activate' ? await activateAiSkill(api, useCase, language, etag) : await restoreAiSkill(api, useCase, language);
     setBusy(false);
@@ -554,7 +555,7 @@ function Trial({ useCase, language, withDraft }: { readonly useCase: AiUseCase; 
     setNotice(null);
     setRun(null);
     setBusy(true);
-    const started = await trialAiSkill(api, useCase, language, sample, goal.trim() === '' ? null : goal.trim());
+    const started = await trialAiSkill(api, useCase, language, sample, strip(goal) === '' ? null : strip(goal));
     if (!alive.current) return;
     if (started.kind !== 'ok') {
       setBusy(false);
@@ -590,7 +591,7 @@ function Trial({ useCase, language, withDraft }: { readonly useCase: AiUseCase; 
       <TextField label={t('ai.trialGoal')} value={goal} onChange={setGoal} maxLength={500} />
       <NoticeView notice={notice} />
       <p className="actions">
-        <button type="submit" disabled={busy || sample.trim() === ''}>{t('ai.trialStart')}</button>
+        <button type="submit" disabled={busy || strip(sample) === ''}>{t('ai.trialStart')}</button>
         {busy && run !== null && <button type="button" className="secondary" onClick={() => void cancel()}>{t('ai.trialCancel')}</button>}
       </p>
       {run !== null && (
