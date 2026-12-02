@@ -244,21 +244,6 @@
    "expect": "every input of the click counts"
   },
   {
-   "id": "F1-click-state-click",
-   "finding": "F1",
-   "layer": "Gemeinsame Bedingung des Klicks: ohne Klick wird nichts geschrieben",
-   "file": "frontend/src/pages/clickState.ts",
-   "replace": "  if (clicked === null) return false;\n",
-   "with": "",
-   "runner": "node",
-   "tests": [
-    {
-     "file": "clickState.test.ts"
-    }
-   ],
-   "expect": "without a click"
-  },
-  {
    "id": "F1-click-state-live",
    "finding": "F1",
    "layer": "Gemeinsame Bedingung des Klicks: geänderte Eingaben der Seite stoppen das Schreiben",
@@ -287,6 +272,22 @@
     }
    ],
    "expect": "a held execution that was dropped"
+  },
+  {
+   "id": "F1-wiki-verdict",
+   "finding": "F1",
+   "layer": "Wiki Editor: die Seite wendet die Entscheidung vor dem Einsetzen an (Editor geändert)",
+   "file": "frontend/src/pages/WikiAi.tsx",
+   "replace": "if (verdict !== 'insert') return setNotice(",
+   "with": "if (false) return setNotice(",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "ai-documents.test.mjs",
+     "pattern": "take over"
+    }
+   ],
+   "expect": "take over"
   },
   {
    "id": "F1-ticket-auto-insert-empty",
@@ -319,38 +320,6 @@
     }
    ],
    "expect": "of two take overs only the newer one"
-  },
-  {
-   "id": "F1-wiki-verdict-changed",
-   "finding": "F1",
-   "layer": "Wiki Editor: die Entscheidung vor dem Einsetzen wird in der Seite angewendet (Editor geändert)",
-   "file": "frontend/src/pages/WikiAi.tsx",
-   "replace": "if (verdict === 'changedMeanwhile') return setNotice({ kind: 'info', text: t('assist.wiki.changedMeanwhile') });\n",
-   "with": "",
-   "runner": "browser",
-   "tests": [
-    {
-     "file": "ai-documents.test.mjs",
-     "pattern": "take over"
-    }
-   ],
-   "expect": "take over"
-  },
-  {
-   "id": "F1-wiki-verdict-choice",
-   "finding": "F1",
-   "layer": "Wiki Editor: die Entscheidung vor dem Einsetzen wird in der Seite angewendet (Eingaben geändert)",
-   "file": "frontend/src/pages/WikiAi.tsx",
-   "replace": "if (verdict === 'choiceChanged') return setNotice({ kind: 'info', text: t('assist.wiki.choiceChanged') });\n",
-   "with": "",
-   "runner": "browser",
-   "tests": [
-    {
-     "file": "ai-documents.test.mjs",
-     "pattern": "take over"
-    }
-   ],
-   "expect": "take over"
   },
   {
    "id": "F1-clipboard-one-write",

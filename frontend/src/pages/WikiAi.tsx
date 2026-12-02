@@ -157,8 +157,7 @@ export function WikiAiRevision({ pageId, language, base, dirty, blocked, shown, 
     }
     // The editor and the inputs of the click once more right before the insertion (TASK-148, F1; TASK-149, F1).
     const verdict = takeOverVerdict(clicked, shown(), binding, live.current, bound.current);
-    if (verdict === 'changedMeanwhile') return setNotice({ kind: 'info', text: t('assist.wiki.changedMeanwhile') });
-    if (verdict === 'choiceChanged') return setNotice({ kind: 'info', text: t('assist.wiki.choiceChanged') });
+    if (verdict !== 'insert') return setNotice({ kind: 'info', text: t(verdict === 'changedMeanwhile' ? 'assist.wiki.changedMeanwhile' : 'assist.wiki.choiceChanged') });
     onTakeOver(read.data.value.document as unknown as WikiDocument);
     setResult(null);
     reset();

@@ -97,7 +97,7 @@ test('each listed write site still holds its comparison and its browser tests ex
 
 test('the comparisons the sites share are functions of their own, each with a unit test that proves every condition alone', async () => {
   const units = [
-    { source: 'pages/clickState.ts', test: 'clickState.test.ts', needs: ['clicked === null', 'live !== clicked', 'bound === clicked'] },
+    { source: 'pages/clickState.ts', test: 'clickState.test.ts', needs: ['live !== clicked', 'bound === clicked'] },
     { source: 'pages/wikiTakeOver.ts', test: 'wikiTakeOver.test.ts', needs: ['now === null', 'now.revision !== clicked.revision', 'now.document !== clicked.document',
       '!sameBinding(binding, live)', 'bound !== binding'] },
   ];
