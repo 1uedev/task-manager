@@ -363,14 +363,10 @@
    "tests": [
     {
      "class": "AssistApiTest",
-     "name": "aChangeBetweenTheReadingsOfASummaryStartNeverMixesStates"
-    },
-    {
-     "class": "AssistApiTest",
-     "name": "aChangeBetweenTheReadingsOfADraftStartNeverMixesStates"
+     "name": "aChangeOfTheVersionAloneBetweenTwoPassesCostsAnotherPass"
     }
    ],
-   "expect": "NeverMixesStates"
+   "expect": "aChangeOfTheVersionAloneBetweenTwoPassesCostsAnotherPass"
   },
   {
    "id": "F2-stable-digest",
@@ -383,14 +379,10 @@
    "tests": [
     {
      "class": "AssistApiTest",
-     "name": "aChangeBetweenTheReadingsOfASummaryStartNeverMixesStates"
-    },
-    {
-     "class": "AssistApiTest",
-     "name": "aChangeBetweenTheReadingsOfADraftStartNeverMixesStates"
+     "name": "anEntryThatJoinsInTheMiddleOfAPassOfAStartIsNeverReadHalf"
     }
    ],
-   "expect": "NeverMixesStates"
+   "expect": "anEntryThatJoinsInTheMiddleOfAPassOfAStartIsNeverReadHalf"
   },
   {
    "id": "F2-never-settles",

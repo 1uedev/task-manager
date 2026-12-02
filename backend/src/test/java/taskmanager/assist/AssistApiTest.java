@@ -993,6 +993,96 @@ class AssistApiTest {
         }
     }
 
+    private static final String NEW_POST = "Neue Antwort im Portal nach dem Lesen";
+
+    /**
+     * F2, the agreement by the digest: entries join without raising the version of the ticket (a mail, a post of the customer).
+     * A change right after the sent replies of the second pass leaves that pass with the mails of before and the posts of after;
+     * its version equals the one of the first pass, so only the digest tells the two passes apart. The start must then use a pass
+     * no change touched: the model gets both new entries, never one of them. Without the comparison of the digest the second pass
+     * is used and carries the post without the mail.
+     */
+    @Test
+    void anEntryThatJoinsInTheMiddleOfAPassOfAStartIsNeverReadHalf() throws Exception {
+        for (String route : List.of("summary", "reply-draft:mail", "reply-draft:portal")) {
+            Setup setup = setup();
+            long number = ticket(setup, OLD_TITLE, "Text", setup.nordwerk(), setup.contact());
+            mail(setup, number, setup.nordwerk(), "Export", "Erste Mail", 20);
+            long version = setup.agent().get(base(setup, number)).json().get("version").asLong();
+            MODEL.seen.clear();
+            MODEL.answer = route.equals("summary") ? SUMMARY : DRAFT;
+            java.util.concurrent.atomic.AtomicInteger passes = new java.util.concurrent.atomic.AtomicInteger();
+            HeldStatements.disturbEvery(REPLIES, () -> {
+                if (passes.incrementAndGet() == 2) {
+                    mail(setup, number, setup.nordwerk(), "Export", NEW_MAIL, 1);
+                    customerPost(setup, number, setup.nordwerk(), NEW_POST, 1);
+                }
+            });
+            Response started;
+            try {
+                started = setup.agent().send("POST", base(setup, number) + "/ai/" + route.substring(0, route.indexOf(':') < 0 ? route.length() : route.indexOf(':')),
+                    route.equals("summary") ? null : draft(route.substring(route.indexOf(':') + 1), null), null);
+            } finally {
+                HeldStatements.stopDisturbing();
+            }
+            UUID run = runId(started);
+            assertEquals("succeeded", finished(setup.agent(), run).get("state").asString());
+            String prompt = MODEL.lastPrompt();
+            assertEquals(version, setup.agent().get(base(setup, number)).json().get("version").asLong(), "entries leave the version alone: " + route);
+            assertTrue(prompt.contains(NEW_MAIL), "the mail that joined is in the state that was used: " + route + " " + prompt);
+            assertTrue(prompt.contains(NEW_POST), "and so is the post: " + route);
+            assertTrue(setup.agent().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), "and the suggestion is valid: " + route);
+        }
+    }
+
+    /**
+     * F2, the agreement by the version: a change of the ticket row that touches none of the sources (here only its version)
+     * between two passes changes no digest, yet the passes did not read one state. The agreement asks for the same version as
+     * well, so a third pass confirms the new one; the answer names the new version. Counted at the ticket row: three passes, not
+     * two. Without the comparison of the version the two passes would agree and the run would end after the second.
+     */
+    @Test
+    void aChangeOfTheVersionAloneBetweenTwoPassesCostsAnotherPass() throws Exception {
+        for (String route : List.of("summary", "reply-draft:mail")) {
+            Setup setup = setup();
+            long number = ticket(setup, OLD_TITLE, "Text", setup.nordwerk(), setup.contact());
+            mail(setup, number, setup.nordwerk(), "Export", "Erste Mail", 20);
+            long oldVersion = setup.agent().get(base(setup, number)).json().get("version").asLong();
+            MODEL.seen.clear();
+            MODEL.answer = route.equals("summary") ? SUMMARY : DRAFT;
+            // The summary reads the ticket row first, so the version rises right after the priority of the first pass; the draft reads
+            // it last (the ticket row twice per pass: the lookup of the customer and the ticket itself), so the version rises with the
+            // first lookup of the second pass, before the second pass reads the ticket itself.
+            boolean summary = route.equals("summary");
+            int nth = summary ? 1 : 3;
+            java.util.concurrent.atomic.AtomicInteger seen = new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.atomic.AtomicBoolean ran = new java.util.concurrent.atomic.AtomicBoolean();
+            HeldStatements.disturbEvery(summary ? PRIORITY : TICKET_ROW, () -> {
+                if (seen.incrementAndGet() == nth) {
+                    jdbc.update("update ticket set version = version + 1 where project_id = ? and number = ?", setup.project(), number);
+                    ran.set(true);
+                }
+            });
+            HeldStatements.record();
+            Response started;
+            List<String> recorded;
+            try {
+                started = setup.agent().send("POST", base(setup, number) + "/ai/" + route.substring(0, route.indexOf(':') < 0 ? route.length() : route.indexOf(':')),
+                    route.equals("summary") ? null : draft(route.substring(route.indexOf(':') + 1), null), null);
+            } finally {
+                recorded = HeldStatements.recorded();
+                HeldStatements.stopDisturbing();
+            }
+            assertTrue(ran.get(), "the version was raised: " + route);
+            UUID run = runId(started);
+            assertEquals("succeeded", finished(setup.agent(), run).get("state").asString());
+            assertEquals(oldVersion + 1, setup.agent().get("/api/v1/ai/runs/" + run).json().get("objectVersion").asLong(),
+                "the run names the version of the state it used: " + route);
+            int perPass = PER_PASS.get(route.startsWith("summary") ? "summary" : "reply-draft").get("ticket");
+            assertEquals(3 * perPass, ReadsReport.reading(recorded, "ticket").size(), "three passes at the ticket row: " + route);
+        }
+    }
+
     /**
      * F2, check: the reading of a suggestion assembles the sources like a start. A change that does not touch the sources (the
      * version only) leaves it valid; a state that never settles answers 503 and never "changed"; a real change is still

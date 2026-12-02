@@ -107,6 +107,7 @@
       { "case": "draft_unknown_channel", "status": 400, "code": "request.invalid", "violations": ["channel.invalid"] },
       { "case": "draft_goal_of_501", "goalText": {"repeat": "x", "times": 501}, "status": 400, "code": "request.invalid", "violations": ["goal.invalid"] },
       { "case": "draft_goal_of_500_after_strip", "goalText": {"repeat": "x", "times": 500, "around": "\u001c"}, "status": 202, "code": null },
+      { "case": "draft_goal_of_500_after_strip_of_unicode_white_space", "goalText": {"repeat": "x", "times": 500, "around": "\u2003\u3000"}, "status": 202, "code": null },
       { "case": "draft_goal_of_500_with_no_break_space", "goalText": {"repeat": "x", "times": 500, "around": "\u00a0"}, "status": 400, "code": "request.invalid", "violations": ["goal.invalid"] },
       { "case": "draft_goal_of_no_break_space", "goalText": "\u00a0", "status": 202, "code": null },
       { "case": "draft_goal_of_only_white_space", "goalText": " \t\u2003\u3000", "status": 202, "code": null },
@@ -187,7 +188,7 @@
       "required": {}
     },
     "startReplyDraft": {
-      "cases": ["requests.ticket.draft_by_mail", "requests.ticket.draft_in_the_portal", "ticketSources.ticket.title_blank_by_java", "requests.ticket.draft_goal_of_501", "requests.ticket.draft_goal_of_500_after_strip", "requests.ticket.draft_goal_of_500_with_no_break_space"],
+      "cases": ["requests.ticket.draft_by_mail", "requests.ticket.draft_in_the_portal", "ticketSources.ticket.title_blank_by_java", "requests.ticket.draft_goal_of_501", "requests.ticket.draft_goal_of_500_after_strip", "requests.ticket.draft_goal_of_500_after_strip_of_unicode_white_space", "requests.ticket.draft_goal_of_500_with_no_break_space"],
       "required": {"channel": "requests.ticket.draft_without_channel"}
     },
     "getRequirementAssistOptions": {
