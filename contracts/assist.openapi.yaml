@@ -93,7 +93,16 @@ paths:
     post:
       operationId: startTicketSummary
       summary: Ticketzusammenfassung beginnen
-      description: In der Sprache der Person (`de` oder `en`, ohne Angabe Deutsch). Format des Vorschlags `ticket_summary`.
+      description: |
+        In der Sprache der Person (`de` oder `en`, ohne Angabe Deutsch). Format des Vorschlags `ticket_summary`.
+
+        Quellen (TASK-149, F2 und F6): Rechte, Ticket mit seiner Version, Priorität und Gespräch stammen aus einem stabilen Stand.
+        Der Server liest sie in zwei vollständigen Durchläufen, bis beide in Version und Prüfsumme übereinstimmen; ändert sich
+        das Ticket in jedem Durchlauf, antwortet er 503 `assist.busy` mit `Retry-After`, und die Person beginnt neu. Eine
+        einzige Transaktion mit wiederholbarem Lesen ist nicht möglich, weil der Rechtekern jede Verbindung außerhalb von
+        READ COMMITTED verweigert (P5, DEC-072). Titel, Beschreibung, Felder, Namen, Betreffe und Texte werden mit dem
+        Leerraum von Java gekürzt (`String.strip`): U+00A0, U+2007, U+202F und U+FEFF bleiben, U+001C bis U+001F entfallen; ein
+        in diesem Sinn leerer Wert lässt seine Zeile aus. Fallkatalog contracts/cases/assist-routes.json (`ticketSources`).
       requestBody:
         required: false
         content:
@@ -124,8 +133,9 @@ paths:
       summary: Antwortentwurf für eine Mail oder eine Portalantwort beginnen
       description: |
         `channel` ist `mail` (Antwort an Kunden) oder `portal` (Portalantwort des Supports). `goal` ist ein optionales kurzes
-        Ziel der Person mit höchstens 500 Zeichen. Format des Vorschlags `reply_draft`: `body` ohne Anrede und Signatur,
-        `questions` und `notes` nur für die prüfende Person.
+        Ziel der Person mit höchstens 500 Zeichen (nach dem Kürzen mit dem Leerraum von Java, U+00A0 bleibt). Format des
+        Vorschlags `reply_draft`: `body` ohne Anrede und Signatur, `questions` und `notes` nur für die prüfende Person.
+        Die Quellen stammen wie bei der Zusammenfassung aus einem stabilen Stand (TASK-149, F2), sonst 503 `assist.busy`.
       requestBody:
         required: true
         content:
@@ -155,7 +165,12 @@ paths:
     get:
       operationId: getRequirementAssistOptions
       summary: Ob die Person die KI Prüfung der Revision jetzt beginnen kann
-      description: Eine Momentaufnahme für die Oberfläche, nie eine Berechtigung.
+      description: |
+        Eine Momentaufnahme für die Oberfläche, nie eine Berechtigung. Fehlt `revision` oder ist sie keine ganze Zahl des
+        Bereichs `int`, antwortet der Server 400 `request.invalid`, bevor er eine Anforderung liest (TASK-149, F6). Die Zahl
+        wird wie bei jedem Parameter des Servers gelesen: ein Vorzeichen, umgebender Leerraum und die Schreibweise `0x1`
+        gelten; eine nicht vorhandene Revision ist 404 `requirement.revision_not_found`. Fallkatalog
+        contracts/cases/assist-routes.json (`options.requirement`), den Server und Testersatz gleichermaßen ausführen.
       parameters:
         - name: revision
           in: query
@@ -321,8 +336,9 @@ paths:
         Nummer ist 400 mit `section.invalid`. `goal` ist `shorter`, `clearer`, `factual` oder `custom` mit dem eigenen
         Ziel in `text` (höchstens 500 Zeichen). Das Modell schreibt in der Sprache der Fassung. Format des Vorschlags
         `wiki_revision`. Ohne `wiki.edit` 403 `auth.forbidden`, an einer archivierten Seite 409 `wiki.page_archived`,
-        ein Abschnitt, dessen Blöcke alle Absätze ohne sichtbaren Text sind, 409 `assist.no_sources`; ein Abschnitt mit
-        einem Bild, einer Tabelle oder einem anderen Block ist eine Quelle (TASK-147, H1).
+        ein Abschnitt oder eine ganze Fassung, deren Blöcke alle keinen sichtbaren Text haben, 409 `assist.no_sources`; ein
+        Abschnitt mit einem Bild, einer Tabelle oder einem anderen Block ist eine Quelle (TASK-147, H1). Sichtbarer Text
+        und Kürzen folgen dem Leerraum von Java (U+00A0 ist sichtbar, U+3000 nicht; TASK-149, F4 und F6).
 
         Reihenfolge (TASK-148, F6): zuerst die Pflichtwerte der Anfrage (400 `request.invalid` mit `revision.invalid`,
         `goal.invalid`), dann die Sprache (400 `language.invalid`), dann die Seite (404 `wiki.page_not_found`), dann Rechte,
@@ -383,7 +399,9 @@ paths:
         nicht, 409 `ai.invalid_output` (TASK-147, F8). Grenze der Vorschau (TASK-148, H1): Das Laufende prüft nur den
         überarbeiteten Abschnitt; erst der Abruf setzt ihn in die ganze Fassung ein. Liegt der Entwurf nahe an der
         Größengrenze des Wikis (1 MiB), kann die zusammengeführte Fassung sie überschreiten, obwohl die Ausführung erfolgreich
-        endete; der Abruf antwortet dann 409 `ai.invalid_output`. `revision` ist die Revision des aktuellen Entwurfs, in
+        endete; der Abruf antwortet dann 409 `ai.invalid_output`. Die Grenze zählt die Bytes des geprüften Dokuments in UTF-8
+        (TASK-149, F6 und H1): Genau 1 MiB wird angenommen, ein Byte mehr nicht, auch wenn der Text aus Zeichen zu zwei Bytes
+        besteht. `revision` ist die Revision des aktuellen Entwurfs, in
         den das Ergebnis eingesetzt wurde; übernehmen darf die Oberfläche nur, wenn sie genau diese Revision zeigt, die
         Eingaben des Klicks unverändert sind und der Editor unmittelbar vor dem Einsetzen noch den Stand des Klicks enthält
         (TASK-147 und TASK-148, F1).

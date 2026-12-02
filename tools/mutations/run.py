@@ -89,7 +89,7 @@ def test_source(root: Path, runner: str, test: dict) -> Path | None:
     if runner == "backend":
         found = sorted((root / "backend" / "src" / "test").rglob(test["class"] + ".java"))
         return found[0] if len(found) == 1 else None
-    path = root / "frontend" / "tests" / test["file"]
+    path = root / "frontend" / "tests" / ("browser" if runner == "browser" else "") / test["file"]
     return path if path.is_file() else None
 
 
