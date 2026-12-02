@@ -1,7 +1,7 @@
 openapi: 3.1.1
 info:
   title: Task Manager API, KI Assistenz an Ticket, Anforderung und Wikiseite (TASK-126, TASK-141, TASK-127)
-  version: 0.2.0
+  version: 0.2.1
   description: |
     KI Ticketzusammenfassung und Antwortentwurf (DEC-157, REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-HD-001).
     Ein Start liefert sofort `202` mit der Kennung der Ausführung; gelesen und abgebrochen wird sie über
@@ -61,6 +61,21 @@ info:
     ein Speichern (Bilder der Seite, Links auf Seiten desselben Projekts). Die Seite ändert sich erst mit dem normalen
     Speichern des Entwurfs; Veröffentlichen bleibt eine eigene Aktion. Jedes Lesen vergleicht den Fingerabdruck des
     Abschnitts, der auch die Blöcke selbst enthält; eine Änderung in einem anderen Abschnitt entwertet nichts.
+
+    Eingaben (TASK-149, F6): Bevor eine Route läuft, liest Spring ihre Pfadvariablen, Parameter und den Körper, und das gilt
+    für jedes Konto vor der Prüfung der Rechte, auch für Portalkonten, deren 403 erst danach kommt. Eine Pfadvariable, die
+    keine UUID ist, eine Ticketnummer, die keine Zahl ist, ein erforderlicher Parameter, der keine Zahl ist, ein Körper, der
+    kein Objekt ist, und ein Wert vom falschen JSON Typ oder außerhalb seines Bereichs ergeben 400 `request.invalid` ohne
+    `violations`. Eine UUID wird wie `UUID.fromString` nach dem Kürzen der Ränder um alle Zeichen bis U+0020 gelesen (Groß
+    und Kleinschreibung gleich, Teile ohne führende Nullen erlaubt). Eine Zahl in Pfad oder Parameter wird wie bei
+    `NumberUtils.parseNumber` gelesen: alle Leerzeichen im Sinne von Java entfernt, hexadezimal mit `0x`, `0X` oder `#`, sonst
+    dezimal mit Vorzeichen, mit den Ziffern auch anderer Schriften. Mehrfach genannte Parameter ergeben bei Zahlen den ersten,
+    bei Texten alle Werte mit Komma verbunden. Im Körper werden ganze Zahlen aus JSON Zahlen (ein Bruchteil entfällt) und aus
+    Zeichenfolgen gelesen (Ränder bis U+0020 entfernt, leer und `null` sind kein Wert), Texte aus Zeichenfolgen, Zahlen und
+    Wahrheitswerten; unbekannte Eigenschaften werden ignoriert, ein Körper `null` gilt wie keiner. Eine andere Methode an
+    einer bekannten Route ergibt 405 `request.method_not_allowed`, ein Pfad unter `/ai`, den keine Zuordnung nennt (auch mit
+    Schrägstrich am Ende), 404 `resource.not_found`. Der Katalog `contracts/cases/assist-inputs.json` hält jede dieser
+    Klassen als Fall je Route, am echten Server gemessen; Server und Testersatz der Browsertests beantworten alle gleich.
 servers:
   - url: /api/v1
 security:

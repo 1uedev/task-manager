@@ -684,15 +684,8 @@ class AssistApiTest {
         assertEquals(0, MODEL.seen.size(), "no refused start reached the model");
     }
 
-    /**
-     * Prüffall A06 and TASK-141, F4: a portal account never reaches the AI assistance, also with the read right of the request.
-     * All three routes answer exactly 403 {@code auth.forbidden} before any object is read, so a known and an unknown ticket
-     * cannot be told apart.
-     */
-    @Test
-    void aPortalAccountCannotStartAnAiFunction() {
-        Setup setup = setup();
-        long number = ticket(setup, "Anfrage", "Text", setup.nordwerk(), setup.contact());
+    /** A portal account of the customer organization of the setting, signed in with its one time password. */
+    private Browser portalAccount(Setup setup) {
         Map<String, Object> body = new HashMap<>();
         body.put("username", "kunde-" + COUNTER.incrementAndGet());
         body.put("displayName", "Kunde");
@@ -702,8 +695,20 @@ class AssistApiTest {
         Browser accountsAdmin = person(AdministrationRight.ACCOUNTS_MANAGE);
         Response created = accountsAdmin.send("POST", "/api/v1/portal-accounts", body, null);
         assertEquals(201, created.status(), created.body());
-        Browser portal = login(UUID.fromString(created.json().get("account").get("id").asString()),
+        return login(UUID.fromString(created.json().get("account").get("id").asString()),
             created.json().get("account").get("username").asString(), created.json().get("oneTimePassword").asString());
+    }
+
+    /**
+     * Prüffall A06 and TASK-141, F4: a portal account never reaches the AI assistance, also with the read right of the request.
+     * All three routes answer exactly 403 {@code auth.forbidden} before any object is read, so a known and an unknown ticket
+     * cannot be told apart.
+     */
+    @Test
+    void aPortalAccountCannotStartAnAiFunction() {
+        Setup setup = setup();
+        long number = ticket(setup, "Anfrage", "Text", setup.nordwerk(), setup.contact());
+        Browser portal = portalAccount(setup);
         assertEquals(200, portal.get("/api/v1/portal/projects/" + setup.project() + "/tickets/" + number + "/conversation").status(),
             "the portal account reads its request");
         for (long ticket : List.of(number, 9999L)) {
@@ -1059,6 +1064,35 @@ class AssistApiTest {
                 failures.add(disagreement);
             }
         }
+        assertEquals(List.of(), failures);
+    }
+
+    /**
+     * TASK-149 (F6): every input class of the ticket routes, from contracts/cases/assist-inputs.json: a project that is no UUID,
+     * unknown, in upper case or after a space, a ticket number that is no number, zero, negative, beyond a long, with a fraction, with
+     * leading zeros or a sign, and bodies of every other JSON type with values beyond their range. The stand in of the browser tests
+     * answers the same cases the same way.
+     */
+    @Test
+    void everyInputClassOfTheTicketRoutesIsAnsweredAsTheSharedCatalogSays() throws InterruptedException {
+        Setup setup = setup();
+        Response limits = setup.admin().get("/api/v1/ai/admin/limits");
+        assertEquals(200, limits.status(), limits.body());
+        assertEquals(200, setup.admin().send("PUT", "/api/v1/ai/admin/limits", Map.of("personDaily", 100000, "companyDaily", 100000), limits.etag()).status());
+        long number = ticket(setup, "Export bricht ab", "Beschreibung", setup.nordwerk(), setup.contact());
+        mail(setup, number, setup.nordwerk(), "Frage", "Hallo", 5);
+        Map<String, String> values = Map.of("project", setup.project().toString(), "ticket", String.valueOf(number));
+        Browser portal = portalAccount(setup);
+        List<String> failures = AssistCatalog.inputFailures("ticket", expected -> {
+            String[] line = expected.get("request").asString().split(" ", 2);
+            Object body = expected.has("body") ? AssistCatalog.body(expected.get("body"), values) : null;
+            Browser who = expected.has("who") ? portal : setup.agent();
+            Response answer = who.send(line[0], AssistCatalog.fill(line[1], values), body, null);
+            if (answer.status() == 202) {
+                finished(setup.agent(), UUID.fromString(answer.json().get("runId").asString()));
+            }
+            return AssistCatalog.answer(answer.status(), answer.body());
+        });
         assertEquals(List.of(), failures);
     }
 

@@ -459,6 +459,77 @@ test('the merged version answers every size case of the shared catalog like the 
   assert.deepEqual(failures.filter(Boolean), []);
 });
 
+// ------------------------------------------------------------------------------------------------ inputs
+
+const inputs = JSON.parse(await readFile(new URL('../../../contracts/cases/assist-inputs.json', import.meta.url), 'utf8'));
+
+/** The placeholders of a request of the input catalog, filled as AssistCatalog.fill does on the server side. */
+function fill(template, values) {
+  return template.replace(/\{([a-zA-Z]+)(?::([a-z]+))?\}/g, (found, name, modifier = '') => {
+    const value = values[name];
+    assert.notEqual(value, undefined, `a placeholder of the input catalog is not filled: ${found}`);
+    switch (modifier) {
+      case '': return value;
+      case 'upper': return value.toUpperCase();
+      case 'spaced': return `%20${value}%20`;
+      case 'padded': return `000${value}`;
+      case 'long': return `0${value}`;
+      case 'nbsp': return `%C2%A0${value}`;
+      case 'arabic': return [...value].map((digit) => `%D9%A${digit}`).join('');
+      case 'hex': return `0x${Number(value).toString(16)}`;
+      case 'split': return `${value}%200`;
+      default: throw new Error(`a modifier of the input catalog is unknown: ${found}`);
+    }
+  });
+}
+
+/** The body of a case with the numbers of its placeholders: a string "{name}" is the number of that name. */
+const withNumbers = (value, values) => {
+  if (typeof value === 'string') return /^\{[a-zA-Z]+\}$/.test(value) && /^-?[0-9]+$/.test(values[value.slice(1, -1)] ?? '') ? Number(values[value.slice(1, -1)]) : value;
+  if (Array.isArray(value)) return value.map((entry) => withNumbers(entry, values));
+  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, withNumbers(entry, values)]));
+  return value;
+};
+
+function runInputs(group, backend, support, values) {
+  const portal = portalAccount(backend);
+  backend.state.ai.limits.personDaily = 100000;
+  backend.state.ai.limits.companyDaily = 100000;
+  const failures = [];
+  let ran = 0;
+  for (const expected of inputs.cases.filter((entry) => entry.group === group)) {
+    ran += 1;
+    const [method, target] = expected.request.split(' ');
+    const [path, query = ''] = fill(target, values).split('?');
+    const body = 'body' in expected ? withNumbers(expected.body, values) : undefined;
+    const answer = backend.call(expected.who === 'portal' ? portal : support, method, path, body, query);
+    failures.push(disagreement(`${group} ${expected.case}`, expected, answer));
+  }
+  assert.ok(ran > 0, `the input catalog has cases of the group ${group}`);
+  return failures.filter(Boolean);
+}
+
+test('the document routes answer every input class of the shared catalog like the server', () => {
+  const { backend, item } = requirementSetting();
+  // As the setting of the server test: a wiki page whose draft is at revision 2 after one save, a requirement at version 1.
+  const added = backend.addWikiPage(backend.anna, 'Ablauf', page(INTRODUCTION));
+  saveDraft(backend, added, page(INTRODUCTION));
+  assert.equal(added.draftRevision, 2);
+  assert.equal(item.version, 1);
+  const review = backend.call(backend.anna, 'POST', `/api/v1/requirements/${item.id}/ai/review`, { revision: 1, version: 1, language: 'de' });
+  assert.equal(review.status, 202, JSON.stringify(review.body));
+  const revision = backend.call(backend.anna, 'POST', `/api/v1${wikiBase(added)}/ai/revision`, { revision: 2, section: 1, goal: 'shorter' });
+  assert.equal(revision.status, 202, JSON.stringify(revision.body));
+  const values = { requirement: item.id, page: added.id, reviewRun: review.body.runId, revisionRun: revision.body.runId, version: '1', draftRevision: '2' };
+  assert.deepEqual(runInputs('documents', backend, backend.anna, values), []);
+});
+
+test('the ticket routes answer every input class of the shared catalog like the server', () => {
+  const { backend, ticket, who } = ticketSetting();
+  // The number of the ticket differs from the one of the server setting; no case depends on it (the odd ones are 404 for both).
+  assert.deepEqual(runInputs('ticket', backend, who, { project: backend.project.id, ticket: String(ticket.number) }), []);
+});
+
 // ------------------------------------------------------------------------------------------------ visible text
 
 const documents = JSON.parse(await readFile(new URL('../../../contracts/cases/visible-text.json', import.meta.url), 'utf8'));

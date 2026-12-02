@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 // The visible text of a document exactly as the server builds it, shared with the interface (TASK-148, F4 and F6).
 import { isBlank, javaStrip as stripLikeJava, javaWhitespace, strip, visibleText } from '../../src/pages/visibleText.ts';
+import { bindAssistRequest } from './springBinding.mjs';
 
 export const TOKEN = 'csrf-token-for-browser-tests-0001';
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000' + '1f15c4890000000d49444154789c6360f8cfc0f01f0005000201' + 'e2d1b0a50000000049454e44ae426082', 'hex');
@@ -441,7 +442,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   const empty = () => ({ status: 204 });
 
   function handle(session, method, path, query, headers, body) {
-    const p = path.replace(/^\/api\/v1/, '');
+    let p = path.replace(/^\/api\/v1/, '');
     if (p === '/session' && method === 'GET') return ok(sessionBody(session));
     if (p === '/session' && method === 'POST') {
       const account = state.accounts.find((item) => item.username === body.username);
@@ -475,6 +476,15 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       return ok(sessionBody(session));
     }
     if (account.passwordChangeRequired) return problem(403, 'auth.password_change_required');
+    // The routes of the AI assistance first meet what Spring and Jackson do with a request: the method and the mapping, the path
+    // variables, the parameters and the body (TASK-149, F6; springBinding.mjs). Only then do the rights, the portal and the object count.
+    const bound = bindAssistRequest(method, p, query, body);
+    if (bound?.refused) return problem(bound.refused.status, bound.refused.code);
+    if (bound) {
+      p = bound.path;
+      query = bound.query;
+      body = bound.body;
+    }
 
     if (p.startsWith('/appearance/mail-template')) {
       if (!may(account, 'appearance.manage')) return problem(403, 'auth.forbidden');
@@ -4189,30 +4199,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     ai.contexts.push({ runId: run.id, useCase, language, goal, truncated: false, sources });
     return { status: 202, body: { runId: run.id, ...answer } };
   }
-  /**
-   * The value of a query parameter declared as `int` as Spring converts it (StringToNumberConverterFactory with
-   * NumberUtils.parseNumber): an absent or empty value is a missing parameter, white space is removed everywhere, then a decimal
-   * number with an optional sign or a hexadecimal number (0x, 0X or # after an optional minus) within the range of an int is
-   * read; anything else is `null`, which the server answers 400 request.invalid (TASK-149, F6).
-   */
-  function springInt(raw) {
-    if (raw === null || raw === '') return null;
-    const text = [...raw].filter((character) => !javaWhitespace(character.codePointAt(0))).join('');
-    let value;
-    if (/^-?(0[xX]|#)[0-9a-fA-F]+$/.test(text)) {
-      value = Number.parseInt(text.replace(/^-?(0[xX]|#)/, ''), 16);
-      if (text.startsWith('-')) value = -value;
-    } else if (/^[+-]?[0-9]+$/.test(text)) {
-      value = Number(text);
-    } else {
-      return null;
-    }
-    return value >= -2147483648 && value <= 2147483647 ? value : null;
-  }
   function assistDocumentRoute(account, method, area, id, tail, query, body) {
-    // As the server: the required parameter `revision` of the option route of a requirement is read before the controller runs, so
-    // a missing or unreadable value is 400 for everyone; then portal accounts are refused before any object is read.
-    if (area === 'requirements' && tail === '' && method === 'GET' && springInt(query.get('revision')) === null) return problem(400, 'request.invalid');
+    // The conversions of the request (the required parameter `revision` included) are done by the boundary above; as the server,
+    // portal accounts are refused next, before any object is read.
     if (account.kind === 'portal') return problem(403, 'auth.forbidden');
     if (area === 'requirements') {
       // As the server: the form of the request first, then whether the person may read the requirement, before anything of an
@@ -4220,10 +4209,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       const item = req.items.find((entry) => entry.id === id);
       const hidden = !item || !requirementAccess(account, item.projectId).read;
       if (tail === '' && method === 'GET') {
-        // As Spring (TASK-149, F6): the required query parameter `revision` is read as an int before the controller runs, so a
-        // missing, empty or unreadable value is 400 whatever the person may see.
-        const revision = springInt(query.get('revision'));
-        if (revision === null) return problem(400, 'request.invalid');
+        const revision = Number(query.get('revision'));
         if (hidden) return problem(404, 'requirement.not_found');
         if (!requirementRevision(item, revision)) return problem(404, 'requirement.revision_not_found');
         return ok({ review: assistUsable(account, item.projectId, 'requirement_review') });

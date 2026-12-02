@@ -1690,6 +1690,51 @@ class AssistDocumentsApiTest {
         assertEquals(List.of(), failures);
     }
 
+    /** Raises the daily limits so that the many cases of a test of inputs do not meet them. */
+    private static void raiseLimits(Browser admin) {
+        Response limits = admin.get("/api/v1/ai/admin/limits");
+        assertEquals(200, limits.status(), limits.body());
+        Response saved = admin.send("PUT", "/api/v1/ai/admin/limits", Map.of("personDaily", 100000, "companyDaily", 100000), limits.etag());
+        assertEquals(200, saved.status(), saved.body());
+    }
+
+    /**
+     * TASK-149 (F6): every input class of the routes of requirement and wiki page, from contracts/cases/assist-inputs.json: a path
+     * variable that is no UUID, unknown, in upper case or after a space, query parameters empty, in other case, after a space,
+     * repeated or with a comma, bodies that are no object, with an unknown property or with a value of every other JSON type and
+     * beyond its range. Every case starts from a state in which the route would otherwise succeed, so the answer is the one of the
+     * input alone. The stand in of the browser tests answers the same cases the same way.
+     */
+    @Test
+    void everyInputClassOfTheDocumentRoutesIsAnsweredAsTheSharedCatalogSays() throws InterruptedException {
+        Setup setup = setup();
+        raiseLimits(setup.admin());
+        Browser editor = setup.editor();
+        Response requirement = requirement(editor, setup);
+        Page page = page(setup);
+        MODEL.answer = REVIEW;
+        UUID reviewRun = runId(review(editor, requirement, 1));
+        assertEquals("succeeded", finished(editor, reviewRun).get("state").asString());
+        MODEL.answer = answer("## Einleitung\n\nKurz.\n");
+        UUID revisionRun = runId(revise(editor, page, 2, 1, "shorter", null));
+        assertEquals("succeeded", finished(editor, revisionRun).get("state").asString());
+        assertEquals(1, requirement.json().get("version").asLong(), "the cases of the catalog name version 1 of the requirement");
+        Map<String, String> values = Map.of("requirement", requirement.json().get("id").asString(), "page", page.id().toString(),
+            "reviewRun", reviewRun.toString(), "revisionRun", revisionRun.toString(),
+            "version", String.valueOf(requirement.json().get("version").asLong()), "draftRevision", "2");
+        Browser portal = portalAccount(setup);
+        List<String> failures = AssistCatalog.inputFailures("documents", expected -> {
+            String[] line = expected.get("request").asString().split(" ", 2);
+            Object body = expected.has("body") ? AssistCatalog.body(expected.get("body"), values) : null;
+            Response answer = (expected.has("who") ? portal : editor).send(line[0], AssistCatalog.fill(line[1], values), body, null);
+            if (answer.status() == 202) {
+                finished(editor, UUID.fromString(answer.json().get("runId").asString()));
+            }
+            return AssistCatalog.answer(answer.status(), answer.body());
+        });
+        assertEquals(List.of(), failures);
+    }
+
     /** A portal account of a customer organization that has the project released, signed in with its one time password. */
     private Browser portalAccount(Setup setup) {
         Response customer = setup.admin().send("POST", "/api/v1/helpdesk/customers", Map.of("name", "Nordwerk " + COUNTER.incrementAndGet(),
