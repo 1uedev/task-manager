@@ -845,6 +845,61 @@ class AssistDocumentsApiTest {
     }
 
     /**
+     * TASK-149, F2 (report): the reads of content of requirement review and wiki revision for start, check of the suggestion,
+     * take over and result, counted from the SQL that ran. Number, current state and content of the named version come from one
+     * statement each (TASK-148), so the version a start names always belongs to the content it sends; the table lists every path.
+     */
+    @Test
+    void everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement() throws Exception {
+        Setup setup = setup();
+        Response requirement = requirement(setup.editor(), setup);
+        Page page = page(setup);
+        java.util.Set<String> tables = java.util.Set.of("requirement", "requirement_revision", "wiki_variant", "wiki_revision");
+        List<String> rows = new ArrayList<>();
+
+        MODEL.answer = REVIEW;
+        HeldStatements.record();
+        Response review = review(setup.editor(), requirement, 1);
+        List<String> reviewStart = HeldStatements.recorded();
+        UUID reviewRun = runId(review);
+        assertEquals("succeeded", finished(setup.editor(), reviewRun).get("state").asString());
+        rows.add(ReadsReport.row("Anforderungsprüfung, Start", reviewStart, tables, "READ COMMITTED, eine Abfrage für Stand und Inhalt"));
+        assertEquals(1, ReadsReport.reading(reviewStart, "requirement").size(), "the requirement is read once by the start of the review");
+        assertEquals(1, ReadsReport.reading(reviewStart, "requirement_revision").size(), "and its revision in the same statement");
+        HeldStatements.record();
+        Response reviewCheck = setup.editor().get("/api/v1/ai/runs/" + reviewRun);
+        List<String> reviewChecked = HeldStatements.recorded();
+        rows.add(ReadsReport.row("Anforderungsprüfung, Prüfung des Vorschlags", reviewChecked, tables, "READ COMMITTED, in einer eigenen Transaktion"));
+        assertEquals(1, ReadsReport.reading(reviewChecked, "requirement_revision").size(), "the check reads the revision once");
+        assertEquals(200, reviewCheck.status(), reviewCheck.body());
+        HeldStatements.record();
+        Response takeover = takeover(setup.editor(), requirement, reviewRun, "title");
+        rows.add(ReadsReport.row("Anforderungsprüfung, Übernahme", HeldStatements.recorded(), tables, "READ COMMITTED, ein Stand nach dem Lesen der Ausführung"));
+        assertTrue(takeover.status() == 200 || takeover.status() == 409, takeover.body());
+
+        MODEL.answer = answer("## Ablauf\n\nAnfrage öffnen und prüfen, siehe [[LINK-1]].\n\n[[IMAGE-1]]\n");
+        HeldStatements.record();
+        Response revision = revise(setup.editor(), page, 2, 2, "shorter", null);
+        List<String> revisionStart = HeldStatements.recorded();
+        UUID revisionRun = runId(revision);
+        assertEquals("succeeded", finished(setup.editor(), revisionRun).get("state").asString());
+        rows.add(ReadsReport.row("Wiki Überarbeitung, Start", revisionStart, tables, "READ COMMITTED, eine Abfrage für Fassung und Entwurfsrevision"));
+        assertEquals(1, ReadsReport.reading(revisionStart, "wiki_variant").size(), "the language version is read once by the start of the revision");
+        assertEquals(1, ReadsReport.reading(revisionStart, "wiki_revision").size(), "and its draft revision in the same statement");
+        HeldStatements.record();
+        Response revisionCheck = setup.editor().get("/api/v1/ai/runs/" + revisionRun);
+        List<String> revisionChecked = HeldStatements.recorded();
+        rows.add(ReadsReport.row("Wiki Überarbeitung, Prüfung des Vorschlags", revisionChecked, tables, "READ COMMITTED, in einer eigenen Transaktion"));
+        assertEquals(1, ReadsReport.reading(revisionChecked, "wiki_revision").size(), "the check reads the draft revision once");
+        assertEquals(200, revisionCheck.status(), revisionCheck.body());
+        HeldStatements.record();
+        Response result = setup.editor().get("/api/v1/wiki/pages/" + page.id() + "/ai/revision/" + revisionRun);
+        rows.add(ReadsReport.row("Wiki Überarbeitung, Ergebnis", HeldStatements.recorded(), tables, "READ COMMITTED, ein Stand nach dem Lesen der Ausführung"));
+        assertEquals(200, result.status(), result.body());
+        ReadsReport.write("assist-reads-documents.md", rows);
+    }
+
+    /**
      * Rule 2, prüffall A05: the section goes to the model as simple Markdown with placeholders instead of the image and the link,
      * and comes back with both in place. The result shows the section before and after and the whole draft with it; the page
      * itself is changed only by the normal save, which makes the suggestion invalid.

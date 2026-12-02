@@ -1157,6 +1157,69 @@ class AssistApiTest {
         assertTrue(cases.size() >= 8, "every case ran");
     }
 
+    /**
+     * TASK-149, F2 (report): the reads of the sources of every ticket start and of the check of its suggestion, counted from the SQL
+     * that ran. With nothing changing, the stable assembly reads each table of the sources exactly twice (two complete passes) and
+     * never more; with a change between the passes the number grows, up to the {@value #PASSES} passes of the application.
+     * Isolation: every statement runs in READ COMMITTED (P5 of the rights core), the agreement of two passes in version and digest
+     * takes the place of a snapshot.
+     */
+    @Test
+    void everyReadOfTheSourcesOfATicketRunsInTwoPassesWhenNothingChanges() throws Exception {
+        Setup setup = setup();
+        long number = ticket(setup, "Export bricht ab", "Beim Export kommt Fehler 500.", setup.nordwerk(), setup.contact());
+        mail(setup, number, setup.nordwerk(), "Export", "Der Export bricht ab.", 50);
+        reply(setup, number, setup.contact(), "Re: Export", "Welche Version nutzen Sie?", "sent", 40);
+        customerPost(setup, number, setup.nordwerk(), "Version 4.2.", 30);
+        java.util.Set<String> tables = java.util.Set.of("ticket", "sla_ticket", "helpdesk_message", "helpdesk_reply", "helpdesk_portal_post");
+        List<String> rows = new ArrayList<>();
+        List<String> failures = new ArrayList<>();
+        for (String route : List.of("summary", "reply-draft:mail", "reply-draft:portal")) {
+            MODEL.answer = route.equals("summary") ? SUMMARY : DRAFT;
+            Map<String, Object> body = route.equals("summary") ? Map.of("language", "de") : draft(route.substring(route.indexOf(':') + 1), null);
+            String path = base(setup, number) + "/ai/" + route.substring(0, route.indexOf(':') < 0 ? route.length() : route.indexOf(':'));
+            HeldStatements.record();
+            Response started = setup.agent().send("POST", path, body, null);
+            List<String> start = HeldStatements.recorded();
+            UUID run = runId(started);
+            finished(setup.agent(), run);
+            rows.add(ReadsReport.row("Ticket, Start " + route, start, tables, "READ COMMITTED, zwei Durchläufe, Einigung nach Version und Prüfsumme"));
+            HeldStatements.record();
+            Response read = setup.agent().get("/api/v1/ai/runs/" + run);
+            List<String> check = HeldStatements.recorded();
+            assertEquals(200, read.status(), read.body());
+            rows.add(ReadsReport.row("Ticket, Prüfung des Vorschlags nach " + route, check, tables, "READ COMMITTED, zwei Durchläufe, Einigung nach Version und Prüfsumme"));
+            failures.addAll(twice(route + " start", start, route.equals("summary")));
+            failures.addAll(twice(route + " check", check, route.equals("summary")));
+        }
+        ReadsReport.write("assist-reads-tickets.md", rows);
+        assertEquals(List.of(), failures);
+    }
+
+    /**
+     * The statements that read each table of the sources in one assembly pass: the summary reads the ticket row in four statements
+     * (rights, row with version, custom fields, project configuration), the draft in two; mails, sent replies and portal posts
+     * once each, the mails of the summary also for the field rule; the priority only for the summary. The count of the whole read
+     * is exactly twice that, because the stable assembly runs two passes when nothing changes: a path that reads one table more
+     * or less must be listed here, with the reason, before it passes.
+     */
+    private static final Map<String, Map<String, Integer>> PER_PASS = Map.of(
+        "summary", Map.of("ticket", 4, "sla_ticket", 1, "helpdesk_message", 2, "helpdesk_reply", 1, "helpdesk_portal_post", 1),
+        "reply-draft", Map.of("ticket", 2, "sla_ticket", 0, "helpdesk_message", 1, "helpdesk_reply", 1, "helpdesk_portal_post", 1));
+
+    /** Every table of the sources of the route is read exactly twice the statements of one pass, none more often. */
+    private static List<String> twice(String name, List<String> sql, boolean summary) {
+        List<String> failures = new ArrayList<>();
+        Map<String, Integer> expected = PER_PASS.get(summary ? "summary" : "reply-draft");
+        expected.forEach((table, perPass) -> {
+            int count = ReadsReport.reading(sql, table).size();
+            if (count != 2 * perPass) {
+                failures.add(name + ": " + table + " is read " + count + " times, not twice " + perPass);
+            }
+        });
+        return failures;
+    }
+
     private static String sourceText(String message, String id) {
         java.util.regex.Matcher found = java.util.regex.Pattern
             .compile("<source id=\"" + id + "\" label=\"[^\"]*\" marker=\"([^\"]*)\">\n(.*?)\n</source marker=\"\\1\">", java.util.regex.Pattern.DOTALL)
