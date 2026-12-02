@@ -563,6 +563,77 @@
     }
    ],
    "expect": "size case"
+  },
+  {
+   "id": "H2-wiki-split-select",
+   "finding": "H2",
+   "layer": "Wiki: Fassung und Entwurfsrevision in zwei Abfragen (mit der genannten Revision): die Vorgabe einer einzigen Abfrage scheitert, die Revisionsbindung bleibt grün",
+   "file": "backend/src/main/java/taskmanager/wiki/internal/WikiRepository.java",
+   "replace": "return jdbc.sql(\"select \" + VARIANT + \", r.revision, r.title, r.content, r.schema_version, r.saved_at, r.saved_by, r.based_on, \"\n                + \"r.restored_from, r.source_revision from wiki_variant v join wiki_revision r \"\n                + \"on r.page_id = v.page_id and r.language = v.language and r.revision = v.draft_revision where v.page_id = ? and v.language = ?\")\n            .params(pageId, language).query((rs, n) -> new Drafted(variant(rs), revision(rs, true))).optional();",
+   "with": "return variant(pageId, language).flatMap(found -> revision(pageId, language, found.draftRevision()).map(draft -> new Drafted(found, draft)));",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement"
+    },
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aSaveOfTheDraftBetweenTheReadingsOfAStartNeverPairsTheBaseRevisionWithNewerContent"
+    }
+   ],
+   "expect": "everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement",
+   "keep": [
+    "aSaveOfTheDraftBetweenTheReadingsOfAStartNeverPairsTheBaseRevisionWithNewerContent"
+   ]
+  },
+  {
+   "id": "H2-wiki-newest-draft",
+   "finding": "H2",
+   "layer": "Wiki: der Inhalt kommt vom inzwischen neuesten Entwurf statt von der genannten Revision: die Revisionsbindung scheitert",
+   "file": "backend/src/main/java/taskmanager/wiki/internal/WikiRepository.java",
+   "replace": "return jdbc.sql(\"select \" + VARIANT + \", r.revision, r.title, r.content, r.schema_version, r.saved_at, r.saved_by, r.based_on, \"\n                + \"r.restored_from, r.source_revision from wiki_variant v join wiki_revision r \"\n                + \"on r.page_id = v.page_id and r.language = v.language and r.revision = v.draft_revision where v.page_id = ? and v.language = ?\")\n            .params(pageId, language).query((rs, n) -> new Drafted(variant(rs), revision(rs, true))).optional();",
+   "with": "return variant(pageId, language).flatMap(found -> variant(pageId, language).flatMap(again -> revision(pageId, language, again.draftRevision()).map(draft -> new Drafted(found, draft))));",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aSaveOfTheDraftBetweenTheReadingsOfAStartNeverPairsTheBaseRevisionWithNewerContent"
+    }
+   ],
+   "expect": "aSaveOfTheDraftBetweenTheReadingsOfAStartNeverPairsTheBaseRevisionWithNewerContent"
+  },
+  {
+   "id": "H2-requirement-split-select",
+   "finding": "H2",
+   "layer": "Anforderung: Stand und Revision in zwei Abfragen: die Vorgabe einer einzigen Abfrage scheitert",
+   "file": "backend/src/main/java/taskmanager/requirements/internal/RequirementRepository.java",
+   "replace": "return jdbc.sql(\"select \" + REQUIREMENT + \", \" + REVISION + \" from requirement r \"\n                + \"left join requirement_revision v on v.requirement_id = r.id and v.revision = ? where r.company_id = ? and r.id = ?\")\n            .params(revision, companyId, id)\n            .query((rs, n) -> new Revisioned(requirement(rs),\n                rs.getObject(\"requirement_id\", UUID.class) == null ? Optional.empty() : Optional.of(revision(rs))))\n            .optional();",
+   "with": "return find(companyId, id).map(found -> new Revisioned(found, revision(id, revision)));",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement"
+    }
+   ],
+   "expect": "everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement"
+  },
+  {
+   "id": "H2-requirement-split-pairing",
+   "finding": "H2",
+   "layer": "Anforderung: Stand und Revision in zwei Abfragen: ein Speichern dazwischen paart die Version mit neuerem Inhalt",
+   "file": "backend/src/main/java/taskmanager/requirements/internal/RequirementRepository.java",
+   "replace": "return jdbc.sql(\"select \" + REQUIREMENT + \", \" + REVISION + \" from requirement r \"\n                + \"left join requirement_revision v on v.requirement_id = r.id and v.revision = ? where r.company_id = ? and r.id = ?\")\n            .params(revision, companyId, id)\n            .query((rs, n) -> new Revisioned(requirement(rs),\n                rs.getObject(\"requirement_id\", UUID.class) == null ? Optional.empty() : Optional.of(revision(rs))))\n            .optional();",
+   "with": "return find(companyId, id).map(found -> new Revisioned(found, revision(id, revision)));",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aSaveBetweenTheReadingsOfAStartNeverPairsTheNamedVersionWithNewerContent"
+    }
+   ],
+   "expect": "aSaveBetweenTheReadingsOfAStartNeverPairsTheNamedVersionWithNewerContent"
   }
  ]
 }

@@ -76,6 +76,9 @@ def check_entry(root: Path, entry: dict) -> list[str]:
             problems.append(f"{name}: no test file for {test}")
         elif test.get("name") and test["name"] not in source.read_text(encoding="utf-8"):
             problems.append(f"{name}: the test name {test['name']!r} is not in {source.relative_to(root)}")
+    for kept in entry.get("keep", []):
+        if not any(test.get("name") == kept or test_has(root, entry["runner"], test, kept) for test in entry["tests"]):
+            problems.append(f"{name}: the test to keep green {kept!r} is not named in any test of the entry")
     if not entry["expect"]:
         problems.append(f"{name}: no expected first failing test")
     elif not any(entry["expect"] in (test.get("name") or "") or test_has(root, entry["runner"], test, entry["expect"])
@@ -206,7 +209,12 @@ def judge(entry: dict, baseline: tuple[list[str], int, int], mutated: tuple[list
     if not failed:
         return "survived", ""
     first = failed[0]
-    return ("caught" if any(entry["expect"] in name for name in failed) else "other failure"), first
+    if not any(entry["expect"] in name for name in failed):
+        return "other failure", first
+    # A test the entry names under "keep" proves what the mutation must NOT touch: it stays green, or the entry is not a clean catch.
+    if any(kept in name for name in failed for kept in entry.get("keep", [])):
+        return "keep violated", first
+    return "caught", first
 
 
 def selected(entries: list[dict], ids: list[str] | None) -> list[dict]:
@@ -217,8 +225,8 @@ def selected(entries: list[dict], ids: list[str] | None) -> list[dict]:
 
 def table(results: list[dict]) -> str:
     lines = [
-        "| Id | Befund | Schicht | Datei | Test | Erwartete Abweichung | Erste Abweichung | Ergebnis |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Id | Befund | Schicht | Datei | Test | Erwartete Abweichung | Bleibt grün | Erste Abweichung | Ergebnis |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for item in results:
         tests = "<br>".join(
@@ -227,7 +235,7 @@ def table(results: list[dict]) -> str:
         )
         lines.append(
             f"| {item['id']} | {item['finding']} | {item['layer']} | `{item['file'].rsplit('/', 1)[-1]}` | {tests} | "
-            f"{item['expect']} | {item.get('first') or '-'} | {item['verdict']} |"
+            f"{item['expect']} | {'<br>'.join(item.get('keep', [])) or '-'} | {item.get('first') or '-'} | {item['verdict']} |"
         )
     return "\n".join(lines) + "\n"
 

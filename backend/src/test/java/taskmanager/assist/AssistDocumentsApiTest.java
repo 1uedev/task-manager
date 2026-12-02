@@ -865,7 +865,8 @@ class AssistDocumentsApiTest {
         assertEquals("succeeded", finished(setup.editor(), reviewRun).get("state").asString());
         rows.add(ReadsReport.row("Anforderungsprüfung, Start", reviewStart, tables, "READ COMMITTED, eine Abfrage für Stand und Inhalt"));
         assertEquals(1, ReadsReport.reading(reviewStart, "requirement").size(), "the requirement is read once by the start of the review");
-        assertEquals(1, ReadsReport.reading(reviewStart, "requirement_revision").size(), "and its revision in the same statement");
+        assertEquals(ReadsReport.reading(reviewStart, "requirement"), ReadsReport.reading(reviewStart, "requirement_revision"),
+            "and its revision in the same statement: state and content of one reading");
         HeldStatements.record();
         Response reviewCheck = setup.editor().get("/api/v1/ai/runs/" + reviewRun);
         List<String> reviewChecked = HeldStatements.recorded();
@@ -885,7 +886,9 @@ class AssistDocumentsApiTest {
         assertEquals("succeeded", finished(setup.editor(), revisionRun).get("state").asString());
         rows.add(ReadsReport.row("Wiki Überarbeitung, Start", revisionStart, tables, "READ COMMITTED, eine Abfrage für Fassung und Entwurfsrevision"));
         assertEquals(1, ReadsReport.reading(revisionStart, "wiki_variant").size(), "the language version is read once by the start of the revision");
-        assertEquals(1, ReadsReport.reading(revisionStart, "wiki_revision").size(), "and its draft revision in the same statement");
+        assertEquals(ReadsReport.reading(revisionStart, "wiki_variant"), ReadsReport.reading(revisionStart, "wiki_revision"),
+            "and its draft revision in the same statement: this is the demand of one query; the binding to the named revision is proved apart, "
+                + "by aSaveOfTheDraftBetweenTheReadingsOfAStartNeverPairsTheBaseRevisionWithNewerContent");
         HeldStatements.record();
         Response revisionCheck = setup.editor().get("/api/v1/ai/runs/" + revisionRun);
         List<String> revisionChecked = HeldStatements.recorded();

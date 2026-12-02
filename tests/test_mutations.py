@@ -18,7 +18,7 @@ runner = importlib.util.module_from_spec(SPEC)
 sys.modules["mutation_runner"] = runner
 SPEC.loader.exec_module(runner)
 
-FINDINGS = {"F1", "F2", "F3", "F4", "F5", "F6", "H1"}
+FINDINGS = {"F1", "F2", "F3", "F4", "F5", "F6", "H1", "H2"}
 
 
 class MutationListTest(unittest.TestCase):
