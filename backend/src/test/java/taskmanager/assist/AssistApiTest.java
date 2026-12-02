@@ -1029,6 +1029,50 @@ class AssistApiTest {
         assertEquals("ai.source_changed", changed.get("invalid").asString(), changed.toString());
     }
 
+    /**
+     * F2, class: a lock wait, a deadlock or a serialization failure of the moment while the sources are read is no statement about
+     * them. At the start of the summary and of both drafts it answers 503 {@code assist.busy} without an execution; at the reading
+     * of a suggestion it answers 503 {@code ai.db_busy} and the suggestion stays valid for the next reading. Only a failure of
+     * another kind (here an internal error of the database) makes the check refuse the suggestion. Before the fix the check read
+     * every failure as a changed source.
+     */
+    @Test
+    void aLockConflictWhileTheSourcesAreReadAnswers503AtTheStartAndTheCheckAndNeverReadsItAsAChangedSource() throws Exception {
+        record Path(String route, Object body, java.util.function.Predicate<String> read, String name) {
+        }
+        List<Path> paths = List.of(new Path("/ai/summary", null, TICKET_ROW, "summary"), new Path("/ai/reply-draft", draft("mail", null), CUSTOMER, "mail"),
+            new Path("/ai/reply-draft", draft("portal", null), CUSTOMER, "portal"));
+        for (Path path : paths) {
+            Setup setup = setup();
+            long number = ticket(setup, OLD_TITLE, "Text", setup.nordwerk(), setup.contact());
+            mail(setup, number, setup.nordwerk(), "Export", "Erste Mail", 20);
+            MODEL.answer = path.route().endsWith("summary") ? SUMMARY : DRAFT;
+            for (String state : List.of("55P03", "40P01", "40001")) {
+                MODEL.seen.clear();
+                HeldStatements.failNext(path.read(), state);
+                Response refused = setup.agent().send("POST", base(setup, number) + path.route(), path.body(), null);
+                assertTrue(HeldStatements.failed(), path.name() + " " + state + ": the failure was injected");
+                assertEquals(503, refused.status(), path.name() + " " + state + " " + refused.body());
+                assertEquals("assist.busy", refused.code());
+                assertTrue(MODEL.seen.isEmpty(), "the model saw nothing");
+            }
+            UUID run = runId(setup.agent().send("POST", base(setup, number) + path.route(), path.body(), null));
+            assertEquals("succeeded", finished(setup.agent(), run).get("state").asString());
+            for (String state : List.of("55P03", "40P01", "40001")) {
+                HeldStatements.failNext(path.read(), state);
+                Response busy = setup.agent().get("/api/v1/ai/runs/" + run);
+                assertTrue(HeldStatements.failed(), path.name() + " " + state + ": the failure was injected into the check");
+                assertEquals(503, busy.status(), path.name() + " " + state + " " + busy.body());
+                assertEquals("ai.db_busy", busy.code());
+                assertTrue(setup.agent().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), path.name() + " " + state + ": still valid");
+            }
+            HeldStatements.failNext(path.read(), "XX000");
+            JsonNode other = setup.agent().get("/api/v1/ai/runs/" + run).json();
+            assertTrue(HeldStatements.failed());
+            assertEquals("ai.source_changed", other.get("invalid").asString(), "another failure refuses the suggestion: " + path.name());
+        }
+    }
+
     // ---------------------------------------------------------------- TASK-149, F6: the shared catalog for the ticket routes
 
     /**

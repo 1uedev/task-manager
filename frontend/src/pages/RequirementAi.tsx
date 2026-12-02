@@ -11,6 +11,7 @@ import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { useAiProblem, useAiReason } from './AiPage.tsx';
 import { busy, runText, usable, useAssistRun } from './assistRun.ts';
+import { stillBound } from './clickState.ts';
 import { fieldOf, findingsOf, proposalFor, type Finding, type Proposal } from './requirementProposal.ts';
 
 // The AI review of a requirement (TASK-127, rule 1): findings on the shown revision with passage, reason and proposal. A
@@ -156,7 +157,7 @@ export function RequirementAiReview({ requirement, revision = requirement.revisi
     const fresh = finding === undefined ? null : place(finding);
     if (fresh === null || fieldOf(fresh) !== field) return setNotice({ kind: 'info', text: say.current('assist.review.gone') });
     // The requirement as it is shown now right before the insertion (TASK-148, F1): a reload meanwhile takes nothing over.
-    if (live.current !== clicked || bound.current !== clicked) return setNotice({ kind: 'info', text: say.current('assist.review.gone') });
+    if (!stillBound(clicked, live.current, bound.current)) return setNotice({ kind: 'info', text: say.current('assist.review.gone') });
     onTakeOver(fresh);
   }
 

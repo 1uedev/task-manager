@@ -12,6 +12,7 @@ import { useAiProblem, useAiReason } from './AiPage.tsx';
 import { busy, runText, usable, useAssistRun } from './assistRun.ts';
 import { blocksOf, diffBlocks, type DocNode } from './wikiDiff.ts';
 import { strip } from './visibleText.ts';
+import { sameBinding, takeOverVerdict, type Binding, type EditorShown } from './wikiTakeOver.ts';
 import { DiffView } from './WikiDiffView.tsx';
 
 // The AI revision of a wiki draft (TASK-127, rule 2): a section or the whole version of the saved draft with a goal. The result
@@ -53,21 +54,7 @@ export function sectionsOf(document: WikiDocument): { readonly section: number; 
   return blocks.map((block, index) => ({ section: index + 1, heading: strip(plain(block)) }));
 }
 
-/** The inputs an execution is bound to from the click on (TASK-148, F1). */
-interface Binding {
-  readonly pageId: string;
-  readonly language: WikiLanguage;
-  readonly section: string;
-  readonly goal: WikiRevisionGoal;
-  readonly own: string | null;
-  readonly revision: number;
-}
-
-const sameBinding = (a: Binding | null, b: Binding) => a !== null && a.pageId === b.pageId && a.language === b.language && a.section === b.section
-  && a.goal === b.goal && a.own === b.own && a.revision === b.revision;
-
-/** What the editor shows when nothing of it is unsaved: the saved revision it builds on and its document as JSON. */
-export interface EditorShown { readonly revision: number; readonly document: string }
+export type { EditorShown } from './wikiTakeOver.ts';
 
 export function WikiAiRevision({ pageId, language, base, dirty, blocked, shown, onTakeOver }: {
   readonly pageId: string;
@@ -168,12 +155,10 @@ export function WikiAiRevision({ pageId, language, base, dirty, blocked, shown, 
       setResult(null);
       return setNotice({ kind: 'info', text: t('assist.wiki.stale') });
     }
-    const now = shown();
-    if (now === null || now.revision !== clicked.revision || now.document !== clicked.document) {
-      return setNotice({ kind: 'info', text: t('assist.wiki.changedMeanwhile') });
-    }
-    // The inputs of the click once more right before the insertion (TASK-148, F1).
-    if (!sameBinding(binding, live.current) || bound.current !== binding) return setNotice({ kind: 'info', text: t('assist.wiki.choiceChanged') });
+    // The editor and the inputs of the click once more right before the insertion (TASK-148, F1; TASK-149, F1).
+    const verdict = takeOverVerdict(clicked, shown(), binding, live.current, bound.current);
+    if (verdict === 'changedMeanwhile') return setNotice({ kind: 'info', text: t('assist.wiki.changedMeanwhile') });
+    if (verdict === 'choiceChanged') return setNotice({ kind: 'info', text: t('assist.wiki.choiceChanged') });
     onTakeOver(read.data.value.document as unknown as WikiDocument);
     setResult(null);
     reset();

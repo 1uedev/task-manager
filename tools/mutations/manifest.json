@@ -35,9 +35,9 @@
   {
    "id": "F1-requirement-take-over",
    "finding": "F1",
-   "layer": "Übernahme in den Anforderungseditor nur für die Eingaben des Klicks",
+   "layer": "Übernahme in den Anforderungseditor nur für die Eingaben des Klicks (Anforderung, Verwendung der Prüfung)",
    "file": "frontend/src/pages/RequirementAi.tsx",
-   "replace": "live.current !== clicked || bound.current !== clicked",
+   "replace": "!stillBound(clicked, live.current, bound.current)",
    "with": "false",
    "runner": "browser",
    "tests": [
@@ -51,9 +51,281 @@
   {
    "id": "F1-wiki-document-compare",
    "finding": "F1",
-   "layer": "Einsetzen in den Wiki Editor nur, wenn der Editor noch den Stand des Klicks zeigt",
-   "file": "frontend/src/pages/WikiAi.tsx",
+   "layer": "Einsetzen in den Wiki Editor nur, wenn der Editor noch das Dokument des Klicks zeigt (Entscheidung allein)",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
    "replace": " || now.document !== clicked.document",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "another document in the editor"
+  },
+  {
+   "id": "F1-wiki-binding",
+   "finding": "F1",
+   "layer": "Einsetzen in den Wiki Editor nur für die Eingaben des Klicks (Entscheidung allein)",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "!sameBinding(binding, live) || bound !== binding",
+   "with": "false",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-wiki-editor-unreadable",
+   "finding": "F1",
+   "layer": "Wiki Editor: ein nicht lesbarer Editor (Speichern läuft, Konflikt, eigene Eingabe) lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "now === null || ",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "cannot be read now"
+  },
+  {
+   "id": "F1-wiki-editor-revision",
+   "finding": "F1",
+   "layer": "Wiki Editor: eine andere Revision im Editor lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "now.revision !== clicked.revision || ",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "another revision"
+  },
+  {
+   "id": "F1-wiki-binding-live",
+   "finding": "F1",
+   "layer": "Wiki: geänderte Eingaben der Seite lassen nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "!sameBinding(binding, live) || ",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-wiki-binding-held",
+   "finding": "F1",
+   "layer": "Wiki: eine verworfene oder ersetzte Ausführung lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": " || bound !== binding",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "a binding the page dropped"
+  },
+  {
+   "id": "F1-wiki-same-null",
+   "finding": "F1",
+   "layer": "Wiki: ohne gebundene Ausführung sind die Eingaben nie gleich",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "a !== null && ",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-wiki-same-pageId",
+   "finding": "F1",
+   "layer": "Wiki: ein geändertes Eingabefeld \"pageId\" lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "a.pageId === b.pageId",
+   "with": "true",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-wiki-same-language",
+   "finding": "F1",
+   "layer": "Wiki: ein geändertes Eingabefeld \"language\" lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "a.language === b.language",
+   "with": "true",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-wiki-same-section",
+   "finding": "F1",
+   "layer": "Wiki: ein geändertes Eingabefeld \"section\" lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "a.section === b.section",
+   "with": "true",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-wiki-same-goal",
+   "finding": "F1",
+   "layer": "Wiki: ein geändertes Eingabefeld \"goal\" lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "a.goal === b.goal",
+   "with": "true",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-wiki-same-own",
+   "finding": "F1",
+   "layer": "Wiki: ein geändertes Eingabefeld \"own\" lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "a.own === b.own",
+   "with": "true",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-wiki-same-revision",
+   "finding": "F1",
+   "layer": "Wiki: ein geändertes Eingabefeld \"revision\" lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "a.revision === b.revision",
+   "with": "true",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-click-state-click",
+   "finding": "F1",
+   "layer": "Gemeinsame Bedingung des Klicks: ohne Klick wird nichts geschrieben",
+   "file": "frontend/src/pages/clickState.ts",
+   "replace": "  if (clicked === null) return false;\n",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "clickState.test.ts"
+    }
+   ],
+   "expect": "without a click"
+  },
+  {
+   "id": "F1-click-state-live",
+   "finding": "F1",
+   "layer": "Gemeinsame Bedingung des Klicks: geänderte Eingaben der Seite stoppen das Schreiben",
+   "file": "frontend/src/pages/clickState.ts",
+   "replace": "  if (live !== clicked) return false;\n",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "clickState.test.ts"
+    }
+   ],
+   "expect": "inputs of the page that changed"
+  },
+  {
+   "id": "F1-click-state-held",
+   "finding": "F1",
+   "layer": "Gemeinsame Bedingung des Klicks: eine verworfene oder ersetzte Ausführung stoppt das Schreiben",
+   "file": "frontend/src/pages/clickState.ts",
+   "replace": "  return bound === clicked;",
+   "with": "  return true;",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "clickState.test.ts"
+    }
+   ],
+   "expect": "a held execution that was dropped"
+  },
+  {
+   "id": "F1-ticket-auto-insert-empty",
+   "finding": "F1",
+   "layer": "Antwortentwurf: automatisch nur in ein Feld, das bei der Ankunft noch leer ist (Mail und Portal)",
+   "file": "frontend/src/pages/TicketAi.tsx",
+   "replace": "if (strip(current.current) === '') {",
+   "with": "if (true) {",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "ai-assist.test.mjs",
+     "pattern": "draft is written stays"
+    }
+   ],
+   "expect": "draft is written stays"
+  },
+  {
+   "id": "F1-requirement-newer-take-over",
+   "finding": "F1",
+   "layer": "Anforderungseditor: von zwei Übernahmen kommt nur die neuere an",
+   "file": "frontend/src/pages/RequirementAi.tsx",
+   "replace": "if (mine !== takes.current) return;\n    if (answer.kind",
+   "with": "if (answer.kind",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "ai-documents.test.mjs",
+     "pattern": "of two take overs only the newer one"
+    }
+   ],
+   "expect": "of two take overs only the newer one"
+  },
+  {
+   "id": "F1-wiki-verdict-changed",
+   "finding": "F1",
+   "layer": "Wiki Editor: die Entscheidung vor dem Einsetzen wird in der Seite angewendet (Editor geändert)",
+   "file": "frontend/src/pages/WikiAi.tsx",
+   "replace": "if (verdict === 'changedMeanwhile') return setNotice({ kind: 'info', text: t('assist.wiki.changedMeanwhile') });\n",
    "with": "",
    "runner": "browser",
    "tests": [
@@ -65,17 +337,17 @@
    "expect": "take over"
   },
   {
-   "id": "F1-wiki-binding",
+   "id": "F1-wiki-verdict-choice",
    "finding": "F1",
-   "layer": "Einsetzen in den Wiki Editor nur für Seite, Fassung, Abschnitt und Ziel des Klicks",
+   "layer": "Wiki Editor: die Entscheidung vor dem Einsetzen wird in der Seite angewendet (Eingaben geändert)",
    "file": "frontend/src/pages/WikiAi.tsx",
-   "replace": "!sameBinding(binding, live.current) || bound.current !== binding",
-   "with": "false",
+   "replace": "if (verdict === 'choiceChanged') return setNotice({ kind: 'info', text: t('assist.wiki.choiceChanged') });\n",
+   "with": "",
    "runner": "browser",
    "tests": [
     {
      "file": "ai-documents.test.mjs",
-     "pattern": "take over|language"
+     "pattern": "take over"
     }
    ],
    "expect": "take over"
@@ -91,10 +363,10 @@
    "tests": [
     {
      "file": "ai-assist.test.mjs",
-     "pattern": "clipboard"
+     "pattern": "two clicks right after each other"
     }
    ],
-   "expect": "clipboard"
+   "expect": "two clicks right after each other"
   },
   {
    "id": "F1-write-sites-guard",
@@ -178,15 +450,19 @@
    "tests": [
     {
      "class": "AssistApiTest",
+     "name": "aLockConflictWhileTheSourcesAreReadAnswers503AtTheStartAndTheCheckAndNeverReadsItAsAChangedSource"
+    },
+    {
+     "class": "AssistApiTest",
      "name": "theCheckOfASuggestionSettlesLikeAStart"
     }
    ],
-   "expect": "theCheckOfASuggestionSettlesLikeAStart"
+   "expect": "aLockConflictWhileTheSourcesAreRead"
   },
   {
    "id": "F2-requirement-retryable",
    "finding": "F2",
-   "layer": "Die Prüfung der Anforderungsprüfung meldet einen Sperrkonflikt als 503",
+   "layer": "Die Prüfung eines Vorschlags der Anforderungsprüfung meldet einen Sperrkonflikt als 503, nicht als geänderte Quelle",
    "file": "backend/src/main/java/taskmanager/assist/internal/RequirementAssist.java",
    "replace": "if (Retryable.is(failure)) {\n                throw failure;\n            }\n            return false;",
    "with": "return false;",
@@ -194,10 +470,26 @@
    "tests": [
     {
      "class": "AssistDocumentsApiTest",
-     "name": "aSaveBetweenTheReadingsOfAStartNeverPairsTheNamedVersionWithNewerContent"
+     "name": "aLockConflictWhileASuggestionOfADocumentIsCheckedAnswers503AndNeverReadsItAsAChangedSource"
     }
    ],
-   "expect": "aSaveBetweenTheReadings"
+   "expect": "aLockConflictWhileASuggestionOfADocument"
+  },
+  {
+   "id": "F2-wiki-retryable",
+   "finding": "F2",
+   "layer": "Die Prüfung eines Vorschlags der Wiki Überarbeitung meldet einen Sperrkonflikt als 503, nicht als geänderte Quelle",
+   "file": "backend/src/main/java/taskmanager/assist/internal/WikiAssist.java",
+   "replace": "if (Retryable.is(failure)) {\n                throw failure;\n            }\n            return false;",
+   "with": "return false;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aLockConflictWhileASuggestionOfADocumentIsCheckedAnswers503AndNeverReadsItAsAChangedSource"
+    }
+   ],
+   "expect": "aLockConflictWhileASuggestionOfADocument"
   },
   {
    "id": "F3-expiry-by-time",

@@ -25,7 +25,7 @@ const PATTERNS: Readonly<Record<Site['pattern'], RegExp>> = {
 
 const SITES: readonly Site[] = [
   { file: 'pages/TicketAi.tsx', pattern: 'onDraft', count: 2, what: 'draft into an empty field and replacing the own text after the check (two calls)',
-    guards: ["strip(current.current) === ''", 'current.current !== seen', 'bound.current !== clicked || live.current !== clicked'],
+    guards: ["strip(current.current) === ''", 'current.current !== seen', 'stillBound(clicked, live.current, bound.current)'],
     tests: [{ file: 'ai-assist.test.mjs', title: 'a text typed while the mail draft is written stays' },
       { file: 'ai-assist.test.mjs', title: 'a text typed while the portal draft is written stays' },
       { file: 'ai-assist.test.mjs', title: 'answer binds the text of the click' }] },
@@ -37,13 +37,13 @@ const SITES: readonly Site[] = [
   { file: 'pages/RequirementAi.tsx', pattern: 'writeClipboard', count: 1, what: 'copying the suggestion of a finding (no field, no editor)',
     guards: ['clipboardBusy()'], tests: [{ file: 'ai-documents.test.mjs', title: 'rule 1: the findings of the shown revision go into the editor' }] },
   { file: 'pages/RequirementAi.tsx', pattern: 'onTakeOver', count: 1, what: 'the take over into the requirement editor, only for the placement the server confirms',
-    guards: ['live.current !== clicked || bound.current !== clicked', 'mine !== takes.current'],
+    guards: ['!stillBound(clicked, live.current, bound.current)', 'mine !== takes.current'],
     tests: [{ file: 'ai-documents.test.mjs', title: 'of two take overs only the newer one reaches the editor' },
       { file: 'ai-documents.test.mjs', title: 'a switch of the language while the take over is checked inserts nothing' }] },
   { file: 'pages/RequirementsPage.tsx', pattern: 'onTakeOver', count: 1, what: 'the editor that opens fresh with the proposal; saved only by the normal save with If-Match',
     guards: ['setProposal(next)'], tests: [{ file: 'ai-documents.test.mjs', title: 'rule 1: the findings of the shown revision go into the editor' }] },
   { file: 'pages/WikiAi.tsx', pattern: 'onTakeOver', count: 1, what: 'the take over into the wiki editor after the comparison with the state of the click',
-    guards: ['now.document !== clicked.document', '!sameBinding(binding, live.current)'],
+    guards: ['takeOverVerdict(clicked, shown(), binding, live.current, bound.current)'],
     tests: [{ file: 'ai-documents.test.mjs', title: 'a late result of the take over leaves the editor as it is when the person' },
       { file: 'ai-documents.test.mjs', title: 'a take over whose editor shows the same as at the click is inserted' }] },
   { file: 'pages/WikiPage.tsx', pattern: 'onTakeOver', count: 1, what: 'the prop that hands the checked document to the editor',
@@ -91,6 +91,21 @@ test('each listed write site still holds its comparison and its browser tests ex
       const tests = await readFile(new URL(`./browser/${proof.file}`, import.meta.url), 'utf8');
       if (!tests.includes(proof.title)) missing.push(`${site.file}: test "${proof.title}" in ${proof.file}`);
     }
+  }
+  assert.deepEqual(missing, []);
+});
+
+test('the comparisons the sites share are functions of their own, each with a unit test that proves every condition alone', async () => {
+  const units = [
+    { source: 'pages/clickState.ts', test: 'clickState.test.ts', needs: ['clicked === null', 'live !== clicked', 'bound === clicked'] },
+    { source: 'pages/wikiTakeOver.ts', test: 'wikiTakeOver.test.ts', needs: ['now === null', 'now.revision !== clicked.revision', 'now.document !== clicked.document',
+      '!sameBinding(binding, live)', 'bound !== binding'] },
+  ];
+  const missing: string[] = [];
+  for (const unit of units) {
+    const text = await readFile(new URL(`../src/${unit.source}`, import.meta.url), 'utf8');
+    for (const part of unit.needs) if (!text.includes(part)) missing.push(`${unit.source}: ${part}`);
+    await readFile(new URL(`./${unit.test}`, import.meta.url), 'utf8').catch(() => missing.push(`${unit.test} does not exist`));
   }
   assert.deepEqual(missing, []);
 });

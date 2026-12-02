@@ -270,9 +270,6 @@ def main() -> int:
         else:
             print("nothing to restore")
         return 0
-    if ACTIVE.exists():
-        print(f"a run was killed before it put a file back: see {ACTIVE}, then run with --restore", file=sys.stderr)
-        return 2
 
     entries = load_manifest(options.manifest)
     if options.list:
@@ -289,6 +286,9 @@ def main() -> int:
         print(f"{len(entries)} mutations checked")
         return 0
 
+    if ACTIVE.exists():
+        print(f"a run was killed before it put a file back: see {ACTIVE}, then run with --restore", file=sys.stderr)
+        return 2
     atexit.register(restore_all)
     signal.signal(signal.SIGINT, on_signal)
     signal.signal(signal.SIGTERM, on_signal)

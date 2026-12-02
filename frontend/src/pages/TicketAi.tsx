@@ -14,6 +14,7 @@ import { formatDateTime } from '../i18n/format.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { useAiProblem, useAiReason } from './AiPage.tsx';
+import { stillBound } from './clickState.ts';
 import { strip } from './visibleText.ts';
 
 const ASSIST_PROBLEMS: Readonly<Record<string, MessageKey>> = {
@@ -348,7 +349,7 @@ export function AiDraft({ project, ticket, channel, body, onDraft }: {
     const clicked = live.current;
     bound.current = clicked;
     const result = await start(() => startReplyDraft(api, project.id, ticket.number, channel, trimmed === '' ? null : trimmed));
-    if (result === null || bound.current !== clicked || live.current !== clicked) return;
+    if (result === null || !stillBound(clicked, live.current, bound.current)) return;
     const content = usable(result.run);
     const text = content && typeof content.body === 'string' ? content.body : null;
     if (text === null) return;
@@ -365,12 +366,12 @@ export function AiDraft({ project, ticket, channel, body, onDraft }: {
   async function replace() {
     setNotice(null);
     const clicked = bound.current;
-    if (clicked === null || live.current !== clicked) return;
+    if (!stillBound(clicked, live.current, bound.current)) return;
     // TASK-149, F1: the decision of the person refers to the text they saw at the click. What they typed while the server checked
     // is never overwritten; the draft stays ready and a new click asks again.
     const seen = current.current;
     const check = await recheck();
-    if (check.kind === 'overtaken' || !check.valid() || bound.current !== clicked || live.current !== clicked) return;
+    if (check.kind === 'overtaken' || !check.valid() || !stillBound(clicked, live.current, bound.current)) return;
     const fresh = usable(check.run);
     const text = fresh && typeof fresh.body === 'string' ? fresh.body : null;
     if (text !== null && current.current !== seen) {

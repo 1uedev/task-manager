@@ -25,6 +25,8 @@ public class HeldStatements implements BeanPostProcessor {
     private static volatile String heldSql;
     private static volatile Predicate<String> repeating;
     private static volatile Runnable disturbance;
+    private static volatile Predicate<String> failing;
+    private static volatile String failingState;
     private static final java.util.concurrent.atomic.AtomicInteger DISTURBED = new java.util.concurrent.atomic.AtomicInteger();
     private static final java.util.List<String> RECORDED = new java.util.concurrent.CopyOnWriteArrayList<>();
     private static volatile boolean recording;
@@ -47,6 +49,40 @@ public class HeldStatements implements BeanPostProcessor {
         DISTURBED.set(0);
         disturbance = action;
         repeating = sql;
+    }
+
+    /**
+     * TASK-149, F2: the next query whose SQL matches fails once, in the thread of the request, with a database error of the given
+     * SQL state (55P03 lock wait expired, 40P01 deadlock, 40001 serialization failure, or any other). The statement itself has run;
+     * the error comes where the driver would report it. Answers through {@link #failed()} whether it did.
+     */
+    public static void failNext(Predicate<String> sql, String sqlState) {
+        failed.set(false);
+        failingState = sqlState;
+        failing = sql;
+    }
+
+    private static final java.util.concurrent.atomic.AtomicBoolean failed = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** Ends the injected failure and answers whether it was thrown. */
+    public static boolean failed() {
+        failing = null;
+        return failed.get();
+    }
+
+    private static void failIfDue(String sql) throws java.sql.SQLException {
+        Predicate<String> predicate = failing;
+        if (predicate == null || INSIDE.get() || !predicate.test(sql)) {
+            return;
+        }
+        synchronized (HeldStatements.class) {
+            if (failing != predicate) {
+                return;
+            }
+            failing = null;
+        }
+        failed.set(true);
+        throw new java.sql.SQLException("synthetic failure of the test", failingState);
     }
 
     /** Ends the disturbance and answers how often it ran. */
@@ -101,6 +137,7 @@ public class HeldStatements implements BeanPostProcessor {
                         RECORDED.add(sql);
                     }
                     if ("executeQuery".equals(m.getName())) {
+                        failIfDue(sql);
                         disturb(sql);
                         hold(sql);
                     }

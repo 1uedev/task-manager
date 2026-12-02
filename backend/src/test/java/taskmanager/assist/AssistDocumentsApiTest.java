@@ -2057,4 +2057,47 @@ class AssistDocumentsApiTest {
         assertTrue(prompt.contains("sehr lange und ausführliche Einleitung"), "the content of revision 2");
         assertFalse(prompt.contains("Eine andere Einleitung"), "nothing of revision 3");
     }
+
+    /**
+     * TASK-149, F2, class: a lock wait, a deadlock or a serialization failure of the moment while a suggestion of the requirement
+     * review or of the wiki revision is checked is no statement about its sources. The reading answers 503 {@code ai.db_busy} and
+     * the suggestion stays valid for the next reading; only a failure of another kind (an internal error of the database) makes
+     * the check refuse it. Before the fix the check read every failure as a changed source. The ticket runs have the same test in
+     * {@code AssistApiTest}.
+     */
+    @Test
+    void aLockConflictWhileASuggestionOfADocumentIsCheckedAnswers503AndNeverReadsItAsAChangedSource() throws Exception {
+        Setup setup = setup();
+        Response created = requirement(setup.editor(), setup);
+        UUID reviewRun = runId(review(setup.editor(), created, 1));
+        assertEquals("succeeded", finished(setup.editor(), reviewRun).get("state").asString());
+        Page page = page(setup);
+        MODEL.echo = true;
+        try {
+            UUID revisionRun = runId(revise(setup.editor(), page, 2, 1, "shorter", null));
+            assertEquals("succeeded", finished(setup.editor(), revisionRun).get("state").asString());
+            record Check(String name, UUID run, java.util.function.Predicate<String> read) {
+            }
+            for (Check check : List.of(
+                new Check("requirement", reviewRun, sql -> sql.contains("from requirement r") && sql.contains("r.id = ?") && !sql.contains("for update")
+                    && !sql.contains("for share")),
+                new Check("wiki", revisionRun, sql -> sql.contains("from wiki_variant v")))) {
+                for (String state : List.of("55P03", "40P01", "40001")) {
+                    HeldStatements.failNext(check.read(), state);
+                    Response busy = setup.editor().get("/api/v1/ai/runs/" + check.run());
+                    assertTrue(HeldStatements.failed(), check.name() + " " + state + ": the failure was injected into the check");
+                    assertEquals(503, busy.status(), check.name() + " " + state + " " + busy.body());
+                    assertEquals("ai.db_busy", busy.code());
+                    assertTrue(setup.editor().get("/api/v1/ai/runs/" + check.run()).json().get("invalid").isNull(),
+                        check.name() + " " + state + ": still valid");
+                }
+                HeldStatements.failNext(check.read(), "XX000");
+                JsonNode other = setup.editor().get("/api/v1/ai/runs/" + check.run()).json();
+                assertTrue(HeldStatements.failed(), check.name());
+                assertEquals("ai.source_changed", other.get("invalid").asString(), "another failure refuses the suggestion: " + check.name());
+            }
+        } finally {
+            MODEL.echo = false;
+        }
+    }
 }
