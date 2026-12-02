@@ -1,5 +1,5 @@
 {
-  "description": "TASK-148 (F3, F6): the answers of the routes of the AI review of a requirement and of the AI revision of a wiki draft, the same for the server (AssistDocumentsApiTest) and for the stand in of the browser tests (assist-cases.test.mjs). Each side carries out every case with its own steps; a case one side does not know fails its test. Takeover cases: the person P starts the review of the current revision 1 (requirement) or the revision of section 1 of the draft (wiki) and the execution ends; then `change` happens, then P (with requirement.read, requirement.edit, the field rules and ai.use, or with wiki.read, wiki.edit, wiki.publish and ai.use, each in a group of its own; a case named edit_lost publishes the page first, since a reader without wiki.edit sees only published pages) calls the take over route of the requirement for the field `title` or the result route of the wiki. Request cases: P sends exactly the named request. The order of the checks follows from the cases where two changes come together. TASK-149 (F3): a suggestion that expired answers 409 ai.suggestion_expired before revision, version or any other classification, whether the clean up already deleted its row or not. Every case whose name starts with `expired` therefore runs once per entry of `expiredRows` (the row kept with a past expiry, the row physically deleted) and expects the same answer both times.",
+  "description": "TASK-148 (F3, F6): the answers of the routes of the AI review of a requirement and of the AI revision of a wiki draft, the same for the server (AssistDocumentsApiTest) and for the stand in of the browser tests (assist-cases.test.mjs). Each side carries out every case with its own steps; a case one side does not know fails its test. Takeover cases: the person P starts the review of the current revision 1 (requirement) or the revision of section 1 of the draft (wiki) and the execution ends; then `change` happens, then P (with requirement.read, requirement.edit, the field rules and ai.use, or with wiki.read, wiki.edit, wiki.publish and ai.use, each in a group of its own; a case named edit_lost publishes the page first, since a reader without wiki.edit sees only published pages) calls the take over route of the requirement for the field `title` or the result route of the wiki. Request cases: P sends exactly the named request. The order of the checks follows from the cases where two changes come together. TASK-149 (F3): a suggestion that expired answers 409 ai.suggestion_expired before revision, version or any other classification, whether the clean up already deleted its row or not. Every case whose name starts with `expired` therefore runs once per entry of `expiredRows` (the row kept with a past expiry, the row physically deleted) and expects the same answer both times. TASK-149 (F6): `requests` has cases for the own goal and the text of a section with the white space of Java (U+00A0 stays, U+001C and U+3000 are removed) and for the ticket routes, `options` has the three option routes with their required query parameters as Spring reads them, `sizes` the limit of the merged version at the fetch of a wiki revision in UTF-8 bytes, and `coverage` names for every operation of contracts/assist.openapi.yaml and each of its required parameters the case that proves it (AssistContractTest checks that the table is complete). A text is a string or {repeat, times, around}: `around` before and after `times` times `repeat`.",
   "expiredRows": ["kept", "deleted"],
   "takeover": {
     "requirement": [
@@ -76,6 +76,12 @@
     "wiki": [
       { "case": "empty_body_unknown_page", "status": 400, "code": "request.invalid", "violations": ["revision.invalid", "goal.invalid"] },
       { "case": "empty_own_goal_unknown_language_unknown_page", "status": 400, "code": "request.invalid", "violations": ["goal.invalid"] },
+      { "case": "own_goal_of_no_break_space_unknown_page", "goalText": "\u00a0", "status": 404, "code": "wiki.page_not_found" },
+      { "case": "own_goal_of_information_separator_unknown_page", "goalText": "\u001c", "status": 400, "code": "request.invalid", "violations": ["goal.invalid"] },
+      { "case": "own_goal_of_ideographic_space_unknown_page", "goalText": "\u3000", "status": 400, "code": "request.invalid", "violations": ["goal.invalid"] },
+      { "case": "own_goal_of_500_after_strip_unknown_page", "goalText": {"repeat": "x", "times": 500, "around": "\u2003"}, "status": 404, "code": "wiki.page_not_found" },
+      { "case": "own_goal_of_501_unknown_page", "goalText": {"repeat": "x", "times": 501}, "status": 400, "code": "request.invalid", "violations": ["goal.invalid"] },
+      { "case": "own_goal_of_500_with_no_break_spaces_unknown_page", "goalText": {"repeat": "x", "times": 499, "around": "\u00a0"}, "status": 400, "code": "request.invalid", "violations": ["goal.invalid"] },
       { "case": "unknown_language_unknown_page", "status": 400, "code": "request.invalid", "violations": ["language.invalid"] },
       { "case": "unknown_page", "status": 404, "code": "wiki.page_not_found" },
       { "case": "reader_without_edit", "status": 403, "code": "auth.forbidden" },
@@ -84,10 +90,129 @@
       { "case": "older_revision", "status": 412, "code": "wiki.version_conflict" },
       { "case": "older_revision_and_unknown_section", "status": 412, "code": "wiki.version_conflict" },
       { "case": "unknown_section", "status": 400, "code": "request.invalid", "violations": ["section.invalid"] },
+      { "case": "page_of_no_break_space", "pageText": "\u00a0", "status": 202, "code": null },
+      { "case": "page_of_ideographic_space", "pageText": "\u3000", "status": 409, "code": "assist.no_sources" },
+      { "case": "page_of_information_separator", "pageText": "\u001c", "status": 409, "code": "assist.no_sources" },
+      { "case": "page_of_spaces_and_tabs", "pageText": " \t\u2003 ", "status": 409, "code": "assist.no_sources" },
       { "case": "without_ai_use", "status": 403, "code": "ai.use_forbidden" },
       { "case": "german_section", "status": 202, "code": null, "labels": ["Abschnitt „Einleitung“"] },
       { "case": "english_section", "status": 202, "code": null, "labels": ["Section “Introduction”"] },
       { "case": "english_whole_page", "status": 202, "code": null, "labels": ["Whole page"] }
+    ],
+    "ticket": [
+      { "case": "summary_unknown_language", "status": 400, "code": "request.invalid", "violations": ["language.invalid"] },
+      { "case": "summary_german", "status": 202, "code": null },
+      { "case": "summary_english", "status": 202, "code": null },
+      { "case": "draft_without_channel", "status": 400, "code": "request.invalid", "violations": ["channel.invalid"] },
+      { "case": "draft_unknown_channel", "status": 400, "code": "request.invalid", "violations": ["channel.invalid"] },
+      { "case": "draft_goal_of_501", "goalText": {"repeat": "x", "times": 501}, "status": 400, "code": "request.invalid", "violations": ["goal.invalid"] },
+      { "case": "draft_goal_of_500_after_strip", "goalText": {"repeat": "x", "times": 500, "around": "\u001c"}, "status": 202, "code": null },
+      { "case": "draft_goal_of_500_with_no_break_space", "goalText": {"repeat": "x", "times": 500, "around": "\u00a0"}, "status": 400, "code": "request.invalid", "violations": ["goal.invalid"] },
+      { "case": "draft_goal_of_no_break_space", "goalText": "\u00a0", "status": 202, "code": null },
+      { "case": "draft_goal_of_only_white_space", "goalText": " \t\u2003\u3000", "status": 202, "code": null },
+      { "case": "draft_by_mail", "status": 202, "code": null },
+      { "case": "draft_in_the_portal", "status": 202, "code": null }
     ]
+  },
+  "limits": {"documentBytes": 1048576, "goalCharacters": 500},
+  "options": {
+    "requirement": [
+      { "case": "ok", "query": "revision=1", "status": 200, "code": null, "review": true },
+      { "case": "without_ai_use", "query": "revision=1", "who": "without_ai_use", "status": 200, "code": null, "review": false },
+      { "case": "missing_revision", "query": "", "status": 400, "code": "request.invalid" },
+      { "case": "empty_revision", "query": "revision=", "status": 400, "code": "request.invalid" },
+      { "case": "revision_not_a_number", "query": "revision=abc", "status": 400, "code": "request.invalid" },
+      { "case": "revision_with_a_fraction", "query": "revision=1.5", "status": 400, "code": "request.invalid" },
+      { "case": "revision_beyond_an_int", "query": "revision=2147483648", "status": 400, "code": "request.invalid" },
+      { "case": "revision_unknown", "query": "revision=7", "status": 404, "code": "requirement.revision_not_found" },
+      { "case": "revision_zero", "query": "revision=0", "status": 404, "code": "requirement.revision_not_found" },
+      { "case": "revision_negative", "query": "revision=-1", "status": 404, "code": "requirement.revision_not_found" },
+      { "case": "revision_with_a_sign", "query": "revision=%2B1", "status": 200, "code": null, "review": true },
+      { "case": "revision_with_white_space", "query": "revision=%201%20", "status": 200, "code": null, "review": true },
+      { "case": "revision_in_hexadecimal", "query": "revision=0x1", "status": 200, "code": null, "review": true },
+      { "case": "hidden_requirement", "query": "revision=1", "who": "outsider", "status": 404, "code": "requirement.not_found" },
+      { "case": "hidden_requirement_without_revision", "query": "", "who": "outsider", "status": 400, "code": "request.invalid" },
+      { "case": "portal_account", "query": "revision=1", "who": "portal", "status": 403, "code": "auth.forbidden" },
+      { "case": "portal_account_without_revision", "query": "", "who": "portal", "status": 400, "code": "request.invalid" }
+    ],
+    "wiki": [
+      { "case": "ok", "query": "", "status": 200, "code": null, "revision": true },
+      { "case": "without_ai_use", "query": "", "who": "without_ai_use", "status": 200, "code": null, "revision": false },
+      { "case": "reader_without_edit", "query": "", "who": "reader_without_edit", "status": 200, "code": null, "revision": false },
+      { "case": "archived", "query": "", "archived": true, "status": 200, "code": null, "revision": false },
+      { "case": "unknown_language", "query": "language=fr", "status": 400, "code": "request.invalid", "violations": ["language.invalid"] },
+      { "case": "missing_language_version", "query": "language=en", "status": 404, "code": "wiki.language_not_found" },
+      { "case": "unknown_page", "query": "", "unknownPage": true, "status": 404, "code": "wiki.page_not_found" },
+      { "case": "portal_account", "query": "", "who": "portal", "status": 403, "code": "auth.forbidden" },
+      { "case": "portal_account_unknown_page", "query": "", "who": "portal", "unknownPage": true, "status": 403, "code": "auth.forbidden" }
+    ],
+    "ticket": [
+      { "case": "ok", "status": 200, "code": null, "summary": true, "replyDraft": true },
+      { "case": "without_ai_use", "who": "without_ai_use", "status": 200, "code": null, "summary": false, "replyDraft": false },
+      { "case": "unknown_ticket", "unknownTicket": true, "status": 404, "code": "ticket.not_found" }
+    ]
+  },
+  "ticketSources": {
+    "ticket": [
+      { "case": "ideographic_space_around", "title": "\u3000Export bricht ab\u3000", "description": "\u3000Beim Export kommt Fehler 500.\u3000", "name": "\u3000Lea Kunde\u3000", "subject": "\u3000Export\u3000", "body": "\u3000Der Export bricht ab.\u3000", "titleLine": "Titel: Export bricht ab", "descriptionBlock": "Beschreibung:\nBeim Export kommt Fehler 500.", "entry": "Von: Lea Kunde\nBetreff: Export\n\nDer Export bricht ab.", "draftTitle": "Export bricht ab" },
+      { "case": "em_space_and_line_separator_around", "title": "\u2003\u2028Export bricht ab\u2003\u2028", "description": "\u2003\u2028Beim Export kommt Fehler 500.\u2003\u2028", "name": "\u2003\u2028Lea Kunde\u2003\u2028", "subject": "\u2003\u2028Export\u2003\u2028", "body": "\u2003\u2028Der Export bricht ab.\u2003\u2028", "titleLine": "Titel: Export bricht ab", "descriptionBlock": "Beschreibung:\nBeim Export kommt Fehler 500.", "entry": "Von: Lea Kunde\nBetreff: Export\n\nDer Export bricht ab.", "draftTitle": "Export bricht ab" },
+      { "case": "information_separator_around", "title": "\u001c\u001fExport bricht ab\u001c\u001f", "description": "\u001c\u001fBeim Export kommt Fehler 500.\u001c\u001f", "name": "\u001c\u001fLea Kunde\u001c\u001f", "subject": "\u001c\u001fExport\u001c\u001f", "body": "\u001c\u001fDer Export bricht ab.\u001c\u001f", "titleLine": "Titel: Export bricht ab", "descriptionBlock": "Beschreibung:\nBeim Export kommt Fehler 500.", "entry": "Von: Lea Kunde\nBetreff: Export\n\nDer Export bricht ab.", "draftTitle": "Export bricht ab" },
+      { "case": "no_break_space_around", "title": "\u00a0Export bricht ab\u00a0", "description": "\u00a0Beim Export kommt Fehler 500.\u00a0", "name": "\u00a0Lea Kunde\u00a0", "subject": "\u00a0Export\u00a0", "body": "\u00a0Der Export bricht ab.\u00a0", "titleLine": "Titel: \u00a0Export bricht ab\u00a0", "descriptionBlock": "Beschreibung:\n\u00a0Beim Export kommt Fehler 500.\u00a0", "entry": "Von: \u00a0Lea Kunde\u00a0\nBetreff: \u00a0Export\u00a0\n\n\u00a0Der Export bricht ab.\u00a0", "draftTitle": "\u00a0Export bricht ab\u00a0" },
+      { "case": "figure_space_around", "title": "\u2007Export bricht ab\u2007", "description": "\u2007Beim Export kommt Fehler 500.\u2007", "name": "\u2007Lea Kunde\u2007", "subject": "\u2007Export\u2007", "body": "\u2007Der Export bricht ab.\u2007", "titleLine": "Titel: \u2007Export bricht ab\u2007", "descriptionBlock": "Beschreibung:\n\u2007Beim Export kommt Fehler 500.\u2007", "entry": "Von: \u2007Lea Kunde\u2007\nBetreff: \u2007Export\u2007\n\n\u2007Der Export bricht ab.\u2007", "draftTitle": "\u2007Export bricht ab\u2007" },
+      { "case": "narrow_no_break_space_around", "title": "\u202fExport bricht ab\u202f", "description": "\u202fBeim Export kommt Fehler 500.\u202f", "name": "\u202fLea Kunde\u202f", "subject": "\u202fExport\u202f", "body": "\u202fDer Export bricht ab.\u202f", "titleLine": "Titel: \u202fExport bricht ab\u202f", "descriptionBlock": "Beschreibung:\n\u202fBeim Export kommt Fehler 500.\u202f", "entry": "Von: \u202fLea Kunde\u202f\nBetreff: \u202fExport\u202f\n\n\u202fDer Export bricht ab.\u202f", "draftTitle": "\u202fExport bricht ab\u202f" },
+      { "case": "byte_order_mark_around", "title": "\ufeffExport bricht ab\ufeff", "description": "\ufeffBeim Export kommt Fehler 500.\ufeff", "name": "\ufeffLea Kunde\ufeff", "subject": "\ufeffExport\ufeff", "body": "\ufeffDer Export bricht ab.\ufeff", "titleLine": "Titel: \ufeffExport bricht ab\ufeff", "descriptionBlock": "Beschreibung:\n\ufeffBeim Export kommt Fehler 500.\ufeff", "entry": "Von: \ufeffLea Kunde\ufeff\nBetreff: \ufeffExport\ufeff\n\n\ufeffDer Export bricht ab.\ufeff", "draftTitle": "\ufeffExport bricht ab\ufeff" },
+      { "case": "name_and_subject_blank_by_java", "title": "Export bricht ab", "description": "Beim Export kommt Fehler 500.", "name": "\u3000", "subject": "\u2003", "body": "Der Export bricht ab.", "titleLine": "Titel: Export bricht ab", "descriptionBlock": "Beschreibung:\nBeim Export kommt Fehler 500.", "entry": "Der Export bricht ab.", "draftTitle": "Export bricht ab" },
+      { "case": "name_and_subject_not_blank_by_java", "title": "Export bricht ab", "description": "Beim Export kommt Fehler 500.", "name": "\u00a0", "subject": "\u2007", "body": "Der Export bricht ab.", "titleLine": "Titel: Export bricht ab", "descriptionBlock": "Beschreibung:\nBeim Export kommt Fehler 500.", "entry": "Von: \u00a0\nBetreff: \u2007\n\nDer Export bricht ab.", "draftTitle": "Export bricht ab" },
+      { "case": "description_blank_by_java", "title": "Export bricht ab", "description": "\u3000\u2003", "name": "Lea Kunde", "subject": "Export", "body": "Der Export bricht ab.", "titleLine": "Titel: Export bricht ab", "descriptionBlock": null, "entry": "Von: Lea Kunde\nBetreff: Export\n\nDer Export bricht ab.", "draftTitle": "Export bricht ab" },
+      { "case": "description_not_blank_by_java", "title": "Export bricht ab", "description": "\u00a0", "name": "Lea Kunde", "subject": "Export", "body": "Der Export bricht ab.", "titleLine": "Titel: Export bricht ab", "descriptionBlock": "Beschreibung:\n\u00a0", "entry": "Von: Lea Kunde\nBetreff: Export\n\nDer Export bricht ab.", "draftTitle": "Export bricht ab" },
+      { "case": "title_blank_by_java", "title": "\u3000", "description": "Beim Export kommt Fehler 500.", "name": "Lea Kunde", "subject": "Export", "body": "Der Export bricht ab.", "titleLine": null, "descriptionBlock": "Beschreibung:\nBeim Export kommt Fehler 500.", "entry": "Von: Lea Kunde\nBetreff: Export\n\nDer Export bricht ab.", "draftTitle": null },
+      { "case": "title_with_a_line_break", "title": "Export\nbricht ab", "description": "Beim Export kommt Fehler 500.", "name": "Lea Kunde", "subject": "Export", "body": "Der Export bricht ab.", "titleLine": "Titel: Export bricht ab", "descriptionBlock": "Beschreibung:\nBeim Export kommt Fehler 500.", "entry": "Von: Lea Kunde\nBetreff: Export\n\nDer Export bricht ab.", "draftTitle": "Export\nbricht ab" }
+    ]
+  },
+  "sizes": [
+    { "case": "fits_with_margin", "filler": "ascii", "over": -50, "status": 200, "code": null },
+    { "case": "exactly_at_the_limit", "filler": "ascii", "over": 0, "status": 200, "code": null },
+    { "case": "one_byte_over", "filler": "ascii", "over": 1, "status": 409, "code": "ai.invalid_output" },
+    { "case": "far_over", "filler": "ascii", "over": 50000, "status": 409, "code": "ai.invalid_output" },
+    { "case": "two_byte_letters_exactly_at_the_limit", "filler": "two_byte", "over": 0, "status": 200, "code": null },
+    { "case": "two_byte_letters_one_byte_over", "filler": "two_byte", "over": 1, "status": 409, "code": "ai.invalid_output" }
+  ],
+  "coverage": {
+    "getTicketAssistOptions": {
+      "cases": ["options.ticket.ok", "options.ticket.without_ai_use", "options.ticket.unknown_ticket"],
+      "required": {}
+    },
+    "startTicketSummary": {
+      "cases": ["requests.ticket.summary_german", "requests.ticket.summary_english", "requests.ticket.summary_unknown_language", "ticketSources.ticket.ideographic_space_around", "ticketSources.ticket.no_break_space_around"],
+      "required": {}
+    },
+    "startReplyDraft": {
+      "cases": ["requests.ticket.draft_by_mail", "requests.ticket.draft_in_the_portal", "ticketSources.ticket.title_blank_by_java", "requests.ticket.draft_goal_of_501", "requests.ticket.draft_goal_of_500_after_strip", "requests.ticket.draft_goal_of_500_with_no_break_space"],
+      "required": {"channel": "requests.ticket.draft_without_channel"}
+    },
+    "getRequirementAssistOptions": {
+      "cases": ["options.requirement.ok", "options.requirement.without_ai_use", "options.requirement.hidden_requirement", "options.requirement.revision_unknown", "options.requirement.portal_account"],
+      "required": {"revision": "options.requirement.missing_revision"}
+    },
+    "startRequirementReview": {
+      "cases": ["requests.requirement.english", "requests.requirement.german", "requests.requirement.hidden_requirement", "requests.requirement.unknown_revision"],
+      "required": {"revision": "requests.requirement.empty_body_hidden_requirement"}
+    },
+    "getRequirementReviewTakeover": {
+      "cases": ["takeover.requirement.unchanged", "takeover.requirement.run_of_another_person", "takeover.requirement.running"],
+      "required": {"field": "takeover.requirement.unknown_field"}
+    },
+    "getWikiAssistOptions": {
+      "cases": ["options.wiki.ok", "options.wiki.without_ai_use", "options.wiki.unknown_language", "options.wiki.unknown_page", "options.wiki.portal_account"],
+      "required": {}
+    },
+    "startWikiRevision": {
+      "cases": ["requests.wiki.german_section", "requests.wiki.english_whole_page", "requests.wiki.own_goal_of_no_break_space_unknown_page", "requests.wiki.page_of_ideographic_space", "requests.wiki.unknown_page"],
+      "required": {"revision": "requests.wiki.empty_body_unknown_page", "goal": "requests.wiki.empty_body_unknown_page"}
+    },
+    "getWikiRevisionResult": {
+      "cases": ["takeover.wiki.unchanged", "takeover.wiki.run_of_another_person", "takeover.wiki.running"],
+      "required": {}
+    }
   }
 }

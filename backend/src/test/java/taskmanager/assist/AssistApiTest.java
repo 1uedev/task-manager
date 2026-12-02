@@ -151,6 +151,17 @@ class AssistApiTest {
             exchange.getResponseBody().write(bytes);
         }
 
+        /** The text of the user message of the last request: the data block with the sources as the model reads them. */
+        String lastUserMessage() {
+            assertFalse(seen.isEmpty(), "the model saw a request");
+            for (JsonNode message : seen.get(seen.size() - 1).get("messages")) {
+                if ("user".equals(message.get("role").asString())) {
+                    return message.get("content").asString();
+                }
+            }
+            throw new AssertionError("no user message in " + seen.get(seen.size() - 1));
+        }
+
         /** Everything the last request carried as text. */
         String lastPrompt() {
             assertFalse(seen.isEmpty(), "the model saw a request");
@@ -1011,5 +1022,165 @@ class AssistApiTest {
 
         JsonNode changed = setup.agent().get("/api/v1/ai/runs/" + run).json();
         assertEquals("ai.source_changed", changed.get("invalid").asString(), changed.toString());
+    }
+
+    // ---------------------------------------------------------------- TASK-149, F6: the shared catalog for the ticket routes
+
+    /**
+     * Every case of the ticket routes in contracts/cases/assist-routes.json: the language of the summary, the channel and the own
+     * goal of the reply draft with the white space of Java (U+00A0 stays, U+001C is removed) and the option route with what the
+     * person may use. The stand in of the browser tests runs the same cases.
+     */
+    @Test
+    void theTicketRoutesAnswerEveryCaseOfTheSharedCatalog() {
+        JsonNode catalog = AssistCatalog.read();
+        List<String> failures = new ArrayList<>();
+        for (JsonNode expected : catalog.get("requests").get("ticket")) {
+            String name = "ticket " + expected.get("case").asString();
+            reset();
+            Response answer = ticketStart(expected);
+            String disagreement = AssistCatalog.disagreement(name, expected, answer.status(), answer.status() >= 400 ? answer.code() : null,
+                expected.has("violations") ? answer.violations() : List.of(), answer.body());
+            if (disagreement != null) {
+                failures.add(disagreement);
+            }
+        }
+        for (JsonNode expected : catalog.get("options").get("ticket")) {
+            String name = "options " + expected.get("case").asString();
+            reset();
+            Response answer = ticketOptions(expected);
+            String disagreement = AssistCatalog.disagreement(name, expected, answer.status(), answer.status() >= 400 ? answer.code() : null,
+                List.of(), answer.body());
+            if (disagreement == null && answer.status() == 200 && (expected.get("summary").asBoolean() != answer.json().get("summary").asBoolean()
+                    || expected.get("replyDraft").asBoolean() != answer.json().get("replyDraft").asBoolean())) {
+                disagreement = name + ": options " + answer.body();
+            }
+            if (disagreement != null) {
+                failures.add(disagreement);
+            }
+        }
+        assertEquals(List.of(), failures);
+    }
+
+    private Response ticketStart(JsonNode expected) {
+        Setup setup = setup();
+        long number = ticket(setup, "Export bricht ab", "Beschreibung", setup.nordwerk(), setup.contact());
+        mail(setup, number, setup.nordwerk(), "Frage", "Hallo", 5);
+        String name = expected.get("case").asString();
+        Map<String, Object> body = new HashMap<>();
+        String route = "/ai/reply-draft";
+        switch (name) {
+            case "summary_unknown_language" -> {
+                route = "/ai/summary";
+                body.put("language", "fr");
+            }
+            case "summary_german" -> {
+                route = "/ai/summary";
+                body.put("language", "de");
+            }
+            case "summary_english" -> {
+                route = "/ai/summary";
+                body.put("language", "en");
+            }
+            case "draft_without_channel" -> {
+            }
+            case "draft_unknown_channel" -> body.put("channel", "fax");
+            case "draft_by_mail" -> body.put("channel", "mail");
+            case "draft_in_the_portal" -> body.put("channel", "portal");
+            default -> {
+                if (!expected.has("goalText")) {
+                    throw new AssertionError("the server side does not know the case " + name);
+                }
+                body.put("channel", "mail");
+                body.put("goal", AssistCatalog.spec(expected.get("goalText")));
+            }
+        }
+        return setup.agent().send("POST", base(setup, number) + route, body, null);
+    }
+
+    /**
+     * TASK-149 (F6): the texts of the sources of a ticket as the shared catalog lists them, with the white space of Java. Title,
+     * description, name, subject and body are stripped like {@code String.strip}; a value blank by that rule leaves its line out
+     * and U+00A0, U+2007, U+202F and U+FEFF stay. The stand in of the browser tests runs the same cases.
+     */
+    @Test
+    void theTicketSourcesAreStrippedLikeJavaForEveryCaseOfTheSharedCatalog() throws InterruptedException {
+        JsonNode cases = AssistCatalog.read().get("ticketSources").get("ticket");
+        List<String> failures = new ArrayList<>();
+        for (JsonNode expected : cases) {
+            String name = "ticket sources " + expected.get("case").asString();
+            reset();
+            Setup setup = setup();
+            long number = ticket(setup, "Export bricht ab", "Beschreibung", setup.nordwerk(), setup.contact());
+            jdbc.update("update ticket set title = ?, description = ? where id = ?", expected.get("title").asString(), expected.get("description").asString(),
+                ticketId(setup, number));
+            UUID mail = mail(setup, number, setup.nordwerk(), expected.get("subject").asString(), expected.get("body").asString(), 5);
+            jdbc.update("update helpdesk_message set from_name = ? where id = ?", expected.get("name").asString(), mail);
+
+            MODEL.answer = SUMMARY;
+            JsonNode summary = finished(setup.agent(), runId(setup.agent().send("POST", base(setup, number) + "/ai/summary", Map.of("language", "de"), null)));
+            String message = MODEL.lastUserMessage();
+            String fields = sourceText(message, "S1");
+            String entry = sourceText(message, "S2");
+            if (!expected.get("entry").asString().equals(entry)) {
+                failures.add(name + ": entry " + quoted(entry) + " instead of " + quoted(expected.get("entry").asString()));
+            }
+            List<String> lines = List.of(fields.split("\n", -1));
+            String titleLine = expected.get("titleLine").isNull() ? null : expected.get("titleLine").asString();
+            if (titleLine == null ? lines.stream().anyMatch(line -> line.startsWith("Titel: ")) : !lines.contains(titleLine)) {
+                failures.add(name + ": title line in " + quoted(fields) + " expected " + quoted(String.valueOf(titleLine)));
+            }
+            if (expected.get("descriptionBlock").isNull()) {
+                if (lines.contains("Beschreibung:")) {
+                    failures.add(name + ": description block in " + quoted(fields));
+                }
+            } else if (!fields.endsWith(expected.get("descriptionBlock").asString()) || !fields.contains("\n" + expected.get("descriptionBlock").asString())) {
+                failures.add(name + ": description block " + quoted(fields) + " expected to end with " + quoted(expected.get("descriptionBlock").asString()));
+            }
+            if (!"succeeded".equals(summary.get("state").asString())) {
+                failures.add(name + ": the run ended " + summary);
+            }
+
+            MODEL.answer = DRAFT;
+            Response started = setup.agent().send("POST", base(setup, number) + "/ai/reply-draft", draft("mail", null), null);
+            finished(setup.agent(), runId(started));
+            String first = sourceText(MODEL.lastUserMessage(), "S1");
+            if (expected.get("draftTitle").isNull()) {
+                if (!"S1:mail".equals(sources(started).get(0))) {
+                    failures.add(name + ": a blank title is no source, first " + sources(started));
+                }
+            } else if (!expected.get("draftTitle").asString().equals(first)) {
+                failures.add(name + ": draft title " + quoted(first) + " instead of " + quoted(expected.get("draftTitle").asString()));
+            }
+        }
+        assertEquals(List.of(), failures);
+        assertTrue(cases.size() >= 8, "every case ran");
+    }
+
+    private static String sourceText(String message, String id) {
+        java.util.regex.Matcher found = java.util.regex.Pattern
+            .compile("<source id=\"" + id + "\" label=\"[^\"]*\" marker=\"([^\"]*)\">\n(.*?)\n</source marker=\"\\1\">", java.util.regex.Pattern.DOTALL)
+            .matcher(message);
+        assertTrue(found.find(), "source " + id + " in " + message);
+        return found.group(2);
+    }
+
+    /** A text with every character that is not printable ASCII written as its escape, so a failure shows exactly what differs. */
+    private static String quoted(String text) {
+        StringBuilder out = new StringBuilder("\"");
+        text.codePoints().forEach(point -> out.append(point >= 0x20 && point < 0x7f ? String.valueOf((char) point) : point == '\n' ? "\\n" : String.format("\\u%04x", point)));
+        return out.append('"').toString();
+    }
+
+    private Response ticketOptions(JsonNode expected) {
+        Setup setup = setup();
+        long number = ticket(setup, "Export bricht ab", "Beschreibung", setup.nordwerk(), setup.contact());
+        Browser who = setup.agent();
+        if (expected.has("who") && "without_ai_use".equals(expected.get("who").asString())) {
+            who = person();
+            member(setup, who);
+            grant(who.id, setup.project(), "ticket.read", "helpdesk.reply", "READ:*");
+        }
+        return who.get(base(setup, expected.has("unknownTicket") ? 9999 : number) + "/ai");
     }
 }
