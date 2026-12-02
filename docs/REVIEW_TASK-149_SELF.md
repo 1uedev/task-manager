@@ -358,4 +358,3 @@ Alle Läufe am Commit der Gegenproben (siehe oben), lokal gegen PostgreSQL 16 mi
 | Gegenproben Backend | `MUTATION_MVN_ARGS='-Djava.version=21 …' python3 tools/mutations/run.py --root <Worktree> --ids <alle 28 Einträge>` nacheinander | 28 gefangen |
 
 Nicht gelaufen: echte Anbieter (TASK-128), die Prüfung durch Codex und die Abnahme durch Holger.
-
