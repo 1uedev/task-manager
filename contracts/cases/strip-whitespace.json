@@ -1,0 +1,27 @@
+{
+  "description": "TASK-149, F4: every code point that Java's String.strip and String.isBlank treat as white space (Character.isWhitespace), as inclusive ranges of code points. JavaScript's trim differs: it also removes U+00A0, U+2007, U+202F and U+FEFF, and it keeps U+001C to U+001F. The server test StripWhitespaceCatalogTest derives this list from the JDK and compares, javaStrip of the interface and the stand in of the browser tests run over every code point against it.",
+  "ranges": [
+    [9, 13],
+    [28, 32],
+    [5760, 5760],
+    [8192, 8198],
+    [8200, 8202],
+    [8232, 8233],
+    [8287, 8287],
+    [12288, 12288]
+  ],
+  "strips": [
+    { "name": "no break space stays", "value": " Ziel", "stripped": " Ziel" },
+    { "name": "figure space stays", "value": " Ziel ", "stripped": " Ziel " },
+    { "name": "narrow no break space stays", "value": " Ziel", "stripped": " Ziel" },
+    { "name": "byte order mark stays", "value": "﻿Ziel", "stripped": "﻿Ziel" },
+    { "name": "next line stays", "value": "\u0085Ziel", "stripped": "\u0085Ziel" },
+    { "name": "information separator is stripped", "value": "\u001cZiel\u001f", "stripped": "Ziel" },
+    { "name": "em space is stripped", "value": " Ziel ", "stripped": "Ziel" },
+    { "name": "ideographic space is stripped", "value": "　Ziel　", "stripped": "Ziel" },
+    { "name": "line and paragraph separator are stripped", "value": " Ziel ", "stripped": "Ziel" },
+    { "name": "only white space is blank", "value": " \t\r\n ", "stripped": "" },
+    { "name": "only a no break space is not blank", "value": " ", "stripped": " " },
+    { "name": "astral character after white space", "value": " 😀 ", "stripped": "😀" }
+  ]
+}

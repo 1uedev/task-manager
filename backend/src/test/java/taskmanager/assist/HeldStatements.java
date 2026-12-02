@@ -12,7 +12,7 @@ import javax.sql.DataSource;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 
 /**
- * TASK-148, F2: holds one SQL statement of a request right after it was executed, without a hook in the product code. The data
+ * TASK-148, F2 and TASK-149, F2: holds one SQL statement of a request right after it was executed, without a hook in the product code. The data
  * source of the test context hands out connections whose prepared statements, when armed and when their SQL matches, wait after
  * {@code executeQuery} until the test releases them. Under {@code READ COMMITTED} every statement reads its own state of the
  * database, so a save the test commits while the statement is held is visible to every later statement of the same transaction
@@ -23,6 +23,14 @@ public class HeldStatements implements BeanPostProcessor {
     private static volatile CountDownLatch held = new CountDownLatch(0);
     private static volatile CountDownLatch release = new CountDownLatch(0);
     private static volatile String heldSql;
+    private static volatile Predicate<String> repeating;
+    private static volatile Runnable disturbance;
+    private static volatile Predicate<String> failing;
+    private static volatile String failingState;
+    private static final java.util.concurrent.atomic.AtomicInteger DISTURBED = new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.List<String> RECORDED = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static volatile boolean recording;
+    private static final ThreadLocal<Boolean> INSIDE = ThreadLocal.withInitial(() -> false);
 
     /** Holds the next statement whose SQL matches, once. */
     public static void arm(Predicate<String> sql) {
@@ -30,6 +38,70 @@ public class HeldStatements implements BeanPostProcessor {
         release = new CountDownLatch(1);
         heldSql = null;
         armed = sql;
+    }
+
+    /**
+     * TASK-149, F2: runs the action in the thread of the request right after every query whose SQL matches, as often as it
+     * matches, until {@link #stopDisturbing()}. The action commits a change through another connection, so a test can change the
+     * state between any two statements of every pass of a read and count how often it was disturbed.
+     */
+    public static void disturbEvery(Predicate<String> sql, Runnable action) {
+        DISTURBED.set(0);
+        disturbance = action;
+        repeating = sql;
+    }
+
+    /**
+     * TASK-149, F2: the next query whose SQL matches fails once, in the thread of the request, with a database error of the given
+     * SQL state (55P03 lock wait expired, 40P01 deadlock, 40001 serialization failure, or any other). The statement itself has run;
+     * the error comes where the driver would report it. Answers through {@link #failed()} whether it did.
+     */
+    public static void failNext(Predicate<String> sql, String sqlState) {
+        failed.set(false);
+        failingState = sqlState;
+        failing = sql;
+    }
+
+    private static final java.util.concurrent.atomic.AtomicBoolean failed = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** Ends the injected failure and answers whether it was thrown. */
+    public static boolean failed() {
+        failing = null;
+        return failed.get();
+    }
+
+    private static void failIfDue(String sql) throws java.sql.SQLException {
+        Predicate<String> predicate = failing;
+        if (predicate == null || INSIDE.get() || !predicate.test(sql)) {
+            return;
+        }
+        synchronized (HeldStatements.class) {
+            if (failing != predicate) {
+                return;
+            }
+            failing = null;
+        }
+        failed.set(true);
+        throw new java.sql.SQLException("synthetic failure of the test", failingState);
+    }
+
+    /** Ends the disturbance and answers how often it ran. */
+    public static int stopDisturbing() {
+        repeating = null;
+        disturbance = null;
+        return DISTURBED.get();
+    }
+
+    /** Records the SQL of every executed query and update from now on. */
+    public static void record() {
+        RECORDED.clear();
+        recording = true;
+    }
+
+    /** Stops recording and answers the SQL in the order it ran. */
+    public static java.util.List<String> recorded() {
+        recording = false;
+        return java.util.List.copyOf(RECORDED);
     }
 
     /** Waits until a statement is held and returns its SQL; fails after 10 seconds. */
@@ -59,13 +131,57 @@ public class HeldStatements implements BeanPostProcessor {
         if (result instanceof PreparedStatement statement && "prepareStatement".equals(method.getName()) && args != null
                 && args.length > 0 && args[0] instanceof String sql) {
             return proxy(PreparedStatement.class, statement, (m, a, r) -> {
-                if ("executeQuery".equals(m.getName()) && (a == null || a.length == 0)) {
-                    hold(sql);
+                if (("executeQuery".equals(m.getName()) || "executeUpdate".equals(m.getName()) || "execute".equals(m.getName()))
+                        && (a == null || a.length == 0)) {
+                    if (recording) {
+                        RECORDED.add(sql);
+                    }
+                    if ("executeQuery".equals(m.getName())) {
+                        failIfDue(sql);
+                        disturb(sql);
+                        hold(sql);
+                    }
                 }
                 return r;
             });
         }
         return result;
+    }
+
+    private static void disturb(String sql) {
+        Predicate<String> predicate = repeating;
+        Runnable action = disturbance;
+        if (predicate == null || action == null || INSIDE.get() || !predicate.test(sql)) {
+            return;
+        }
+        INSIDE.set(true);
+        try {
+            DISTURBED.incrementAndGet();
+            // In a thread of its own: a JdbcTemplate call of the action would otherwise use the connection and the transaction of
+            // the request, and the change would not be one of someone else.
+            java.util.concurrent.atomic.AtomicReference<Throwable> failure = new java.util.concurrent.atomic.AtomicReference<>();
+            Thread other = new Thread(() -> {
+                try {
+                    action.run();
+                } catch (Throwable thrown) {
+                    failure.set(thrown);
+                }
+            }, "disturbance");
+            other.start();
+            try {
+                other.join(30_000);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            if (other.isAlive()) {
+                throw new IllegalStateException("the disturbance did not end");
+            }
+            if (failure.get() != null) {
+                throw new IllegalStateException("the disturbance failed", failure.get());
+            }
+        } finally {
+            INSIDE.set(false);
+        }
     }
 
     private static void hold(String sql) {

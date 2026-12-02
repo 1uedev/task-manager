@@ -43,6 +43,14 @@ export interface paths {
         /**
          * Ticketzusammenfassung beginnen
          * @description In der Sprache der Person (`de` oder `en`, ohne Angabe Deutsch). Format des Vorschlags `ticket_summary`.
+         *
+         *     Quellen (TASK-149, F2 und F6): Rechte, Ticket mit seiner Version, Priorität und Gespräch stammen aus einem stabilen Stand.
+         *     Der Server liest sie in zwei vollständigen Durchläufen, bis beide in Version und Prüfsumme übereinstimmen; ändert sich
+         *     das Ticket in jedem Durchlauf, antwortet er 503 `assist.busy` mit `Retry-After`, und die Person beginnt neu. Eine
+         *     einzige Transaktion mit wiederholbarem Lesen ist nicht möglich, weil der Rechtekern jede Verbindung außerhalb von
+         *     READ COMMITTED verweigert (P5, DEC-072). Titel, Beschreibung, Felder, Namen, Betreffe und Texte werden mit dem
+         *     Leerraum von Java gekürzt (`String.strip`): U+00A0, U+2007, U+202F und U+FEFF bleiben, U+001C bis U+001F entfallen; ein
+         *     in diesem Sinn leerer Wert lässt seine Zeile aus. Fallkatalog contracts/cases/assist-routes.json (`ticketSources`).
          */
         post: operations["startTicketSummary"];
         delete?: never;
@@ -66,8 +74,9 @@ export interface paths {
         /**
          * Antwortentwurf für eine Mail oder eine Portalantwort beginnen
          * @description `channel` ist `mail` (Antwort an Kunden) oder `portal` (Portalantwort des Supports). `goal` ist ein optionales kurzes
-         *     Ziel der Person mit höchstens 500 Zeichen. Format des Vorschlags `reply_draft`: `body` ohne Anrede und Signatur,
-         *     `questions` und `notes` nur für die prüfende Person.
+         *     Ziel der Person mit höchstens 500 Zeichen (nach dem Kürzen mit dem Leerraum von Java, U+00A0 bleibt). Format des
+         *     Vorschlags `reply_draft`: `body` ohne Anrede und Signatur, `questions` und `notes` nur für die prüfende Person.
+         *     Die Quellen stammen wie bei der Zusammenfassung aus einem stabilen Stand (TASK-149, F2), sonst 503 `assist.busy`.
          */
         post: operations["startReplyDraft"];
         delete?: never;
@@ -87,7 +96,11 @@ export interface paths {
         };
         /**
          * Ob die Person die KI Prüfung der Revision jetzt beginnen kann
-         * @description Eine Momentaufnahme für die Oberfläche, nie eine Berechtigung.
+         * @description Eine Momentaufnahme für die Oberfläche, nie eine Berechtigung. Fehlt `revision` oder ist sie keine ganze Zahl des
+         *     Bereichs `int`, antwortet der Server 400 `request.invalid`, bevor er eine Anforderung liest (TASK-149, F6). Die Zahl
+         *     wird wie bei jedem Parameter des Servers gelesen: ein Vorzeichen, umgebender Leerraum und die Schreibweise `0x1`
+         *     gelten; eine nicht vorhandene Revision ist 404 `requirement.revision_not_found`. Fallkatalog
+         *     contracts/cases/assist-routes.json (`options.requirement`), den Server und Testersatz gleichermaßen ausführen.
          */
         get: operations["getRequirementAssistOptions"];
         put?: never;
@@ -154,19 +167,25 @@ export interface paths {
          *        `ai.run_not_found`;
          *     4. der Zustand der Ausführung: läuft sie noch, 409 `assist.not_ready`; fehlgeschlagen oder abgebrochen 409 mit ihrem
          *        Code;
-         *     5. eine von Anfang an ältere Revision 409 `assist.review_not_current` (sie bleibt lesbar und kopierbar);
-         *     6. eine seit dem Start geänderte Version oder aktuelle Revision 412 `requirement.version_conflict`; die Oberfläche
+         *     5. ein abgelaufener Vorschlag 409 `ai.suggestion_expired` (TASK-149, F3), vor jeder Einordnung von Revision und Version:
+         *        Die Bereinigung löscht abgelaufene Vorschläge samt ihren Bezügen (Revision, Version, Prüfsumme) zu einem Zeitpunkt,
+         *        den niemand vorhersagen kann; die Antwort darf nicht davon abhängen, ob sie schon lief. Ein abgelaufener Vorschlag
+         *        antwortet daher immer gleich, mit bestehender und mit gelöschter Zeile; die Einordnung unten gilt für Vorschläge,
+         *        die noch gelten;
+         *     6. eine von Anfang an ältere Revision 409 `assist.review_not_current` (sie bleibt lesbar und kopierbar);
+         *     7. eine seit dem Start geänderte Version oder aktuelle Revision 412 `requirement.version_conflict`; die Oberfläche
          *        liest die Anforderung dann neu;
-         *     7. erst danach eine sonstige Entwertung 409 mit ihrem Grund (`ai.source_changed` für eine entzogene Leseregel einer
-         *        Quelle, `ai.rights_changed`, `ai.suggestion_expired`, ...);
-         *     8. ohne `requirement.edit` 403 `auth.forbidden`, eine verworfene Anforderung 409 `requirement.discarded`, ein Zielfeld,
+         *     8. erst danach eine sonstige Entwertung 409 mit ihrem Grund (`ai.source_changed` für eine entzogene Leseregel einer
+         *        Quelle, `ai.rights_changed`, ...);
+         *     9. ohne `requirement.edit` 403 `auth.forbidden`, eine verworfene Anforderung 409 `requirement.discarded`, ein Zielfeld,
          *        das die Person nicht schreiben darf, 403 `auth.forbidden`. Rechte, Status und Feldregel stammen aus einem Stand nach
          *        dem Lesen der Ausführung.
          *
          *     Code je Art der Änderung zwischen Start und Übernahme (Fallkatalog contracts/cases/assist-routes.json, den Server und
          *     Testersatz gleichermaßen ausführen): Speichern eines Felds, auch außerhalb der Quellen, eine neue Revision, Einreichen
          *     oder Verwerfen 412 `requirement.version_conflict`; Entzug einer Leseregel einer Quelle 409 `ai.source_changed`; Entzug
-         *     von `ai.use` 409 `ai.rights_changed`; Ablauf 409 `ai.suggestion_expired`; Entzug von `requirement.edit` oder der
+         *     von `ai.use` 409 `ai.rights_changed`; Ablauf 409 `ai.suggestion_expired` auch zusammen mit jeder dieser Änderungen, vor
+         *     der Einordnung von Revision und Version (TASK-149, F3); Entzug von `requirement.edit` oder der
          *     Schreibregel des Felds 403 `auth.forbidden`; Entzug von `requirement.read` 404 `requirement.not_found`. Kommen mehrere
          *     zusammen, gilt die Reihenfolge oben. Die allgemeine Route `/ai/runs/{runId}` meldet jede dieser Entwertungen weiter
          *     mit ihrem Grund. Übernehmen darf die Oberfläche nur, wenn sie genau `revision` und `version` der Antwort zeigt, die
@@ -228,8 +247,9 @@ export interface paths {
          *     Nummer ist 400 mit `section.invalid`. `goal` ist `shorter`, `clearer`, `factual` oder `custom` mit dem eigenen
          *     Ziel in `text` (höchstens 500 Zeichen). Das Modell schreibt in der Sprache der Fassung. Format des Vorschlags
          *     `wiki_revision`. Ohne `wiki.edit` 403 `auth.forbidden`, an einer archivierten Seite 409 `wiki.page_archived`,
-         *     ein Abschnitt, dessen Blöcke alle Absätze ohne sichtbaren Text sind, 409 `assist.no_sources`; ein Abschnitt mit
-         *     einem Bild, einer Tabelle oder einem anderen Block ist eine Quelle (TASK-147, H1).
+         *     ein Abschnitt oder eine ganze Fassung, deren Blöcke alle keinen sichtbaren Text haben, 409 `assist.no_sources`; ein
+         *     Abschnitt mit einem Bild, einer Tabelle oder einem anderen Block ist eine Quelle (TASK-147, H1). Sichtbarer Text
+         *     und Kürzen folgen dem Leerraum von Java (U+00A0 ist sichtbar, U+3000 nicht; TASK-149, F4 und F6).
          *
          *     Reihenfolge (TASK-148, F6): zuerst die Pflichtwerte der Anfrage (400 `request.invalid` mit `revision.invalid`,
          *     `goal.invalid`), dann die Sprache (400 `language.invalid`), dann die Seite (404 `wiki.page_not_found`), dann Rechte,
@@ -275,7 +295,9 @@ export interface paths {
          *     nicht, 409 `ai.invalid_output` (TASK-147, F8). Grenze der Vorschau (TASK-148, H1): Das Laufende prüft nur den
          *     überarbeiteten Abschnitt; erst der Abruf setzt ihn in die ganze Fassung ein. Liegt der Entwurf nahe an der
          *     Größengrenze des Wikis (1 MiB), kann die zusammengeführte Fassung sie überschreiten, obwohl die Ausführung erfolgreich
-         *     endete; der Abruf antwortet dann 409 `ai.invalid_output`. `revision` ist die Revision des aktuellen Entwurfs, in
+         *     endete; der Abruf antwortet dann 409 `ai.invalid_output`. Die Grenze zählt die Bytes des geprüften Dokuments in UTF-8
+         *     (TASK-149, F6 und H1): Genau 1 MiB wird angenommen, ein Byte mehr nicht, auch wenn der Text aus Zeichen zu zwei Bytes
+         *     besteht. `revision` ist die Revision des aktuellen Entwurfs, in
          *     den das Ergebnis eingesetzt wurde; übernehmen darf die Oberfläche nur, wenn sie genau diese Revision zeigt, die
          *     Eingaben des Klicks unverändert sind und der Editor unmittelbar vor dem Einsetzen noch den Stand des Klicks enthält
          *     (TASK-147 und TASK-148, F1).

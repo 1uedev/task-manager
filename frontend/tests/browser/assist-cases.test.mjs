@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createBackend } from './backend.mjs';
+import { withTicket } from './assistTicket.mjs';
 
 // TASK-148 (F3, F6): the shared case catalog contracts/cases/assist-routes.json against the stand in, with the same cases
 // AssistDocumentsApiTest runs against the server. Each case starts from a fresh stand in; a case this side does not know fails.
@@ -14,6 +15,8 @@ const paragraph = (...content) => ({ type: 'paragraph', content });
 const text = (value, marks) => (marks ? { type: 'text', text: value, marks } : { type: 'text', text: value });
 const heading = (value) => ({ type: 'heading', attrs: { level: 2 }, content: [text(value)] });
 const doc = (...content) => ({ type: 'doc', content });
+// A text of the catalog (TASK-149, F6): a string, or `around` + `times` times `repeat` + `around`.
+const spec = (value) => (typeof value === 'string' ? value : `${value.around ?? ''}${value.repeat.repeat(value.times)}${value.around ?? ''}`);
 
 function withModel(backend) {
   backend.state.ai.providers.push({ id: OLLAMA, kind: 'ollama', name: 'Lokal', baseUrl: 'http://ollama:11434', apiKey: null, caCertificate: null,
@@ -88,7 +91,7 @@ function requirementTakeover(name) {
   const ai = group(backend, p, ['ai.use']);
   let revision = 1;
   switch (name) {
-    case 'started_on_older_revision': case 'started_on_older_revision_and_saved': openRevision2(backend, item); break;
+    case 'started_on_older_revision': case 'started_on_older_revision_and_saved': case 'expired_started_on_older_revision': openRevision2(backend, item); break;
     case 'started_on_discarded': change(backend, item, 'POST', '/discard'); break;
     case 'running': backend.state.ai.aiHold = true; break;
     case 'failed': backend.state.ai.aiFail = 'ai.invalid_output'; break;
@@ -107,8 +110,12 @@ function requirementTakeover(name) {
     case 'discarded': change(backend, item, 'POST', '/discard'); break;
     case 'title_read_rule_lost': leave(p, titleRead); break;
     case 'ai_use_lost': leave(p, ai); break;
-    case 'expired': backend.state.ai.aiInvalid = 'ai.suggestion_expired'; break;
-    case 'expired_and_saved': backend.state.ai.aiInvalid = 'ai.suggestion_expired'; saveTitle(backend, item); break;
+    case 'expired': backend.state.ai.aiExpired = true; break;
+    case 'expired_and_saved': backend.state.ai.aiExpired = true; saveTitle(backend, item); break;
+    case 'expired_started_on_older_revision': backend.state.ai.aiExpired = true; break;
+    case 'expired_and_new_revision': backend.state.ai.aiExpired = true; openRevision2(backend, item); break;
+    case 'expired_and_discarded': backend.state.ai.aiExpired = true; change(backend, item, 'POST', '/discard'); break;
+    case 'expired_and_edit_lost': backend.state.ai.aiExpired = true; leave(p, edit); break;
     case 'ai_use_lost_and_saved': leave(p, ai); saveTitle(backend, item); break;
     case 'title_read_rule_lost_and_saved': leave(p, titleRead); saveTitle(backend, item); break;
     case 'edit_lost': leave(p, edit); break;
@@ -124,8 +131,14 @@ function requirementTakeover(name) {
   return backend.call(who, 'GET', `/api/v1/requirements/${target.id}/ai/review/${run}`, {}, `field=${name.endsWith('unknown_field') ? 'owner' : 'title'}`);
 }
 
+// TASK-149, F3: a case about an expired suggestion runs once per row state of the catalog; the stand in keeps no rows, so both
+// states are the same expiry and must give the same answer (the server runs them with the row kept and with the row deleted).
+const rowStates = (name) => (name.startsWith('expired') ? catalog.expiredRows : ['kept']);
+
 test('the take over route of the requirement answers every case of the shared catalog like the server', () => {
-  const failures = catalog.takeover.requirement.map((expected) => disagreement(expected.case, expected, requirementTakeover(expected.case))).filter(Boolean);
+  assert.deepEqual(catalog.expiredRows, ['kept', 'deleted']);
+  const failures = catalog.takeover.requirement.flatMap((expected) => rowStates(expected.case)
+    .map((state) => disagreement(`${expected.case} (${state})`, expected, requirementTakeover(expected.case)))).filter(Boolean);
   assert.deepEqual(failures, []);
 });
 
@@ -192,7 +205,7 @@ function wikiResult(name) {
   const edit = group(backend, p, ['wiki.edit']);
   const publishing = group(backend, p, ['wiki.publish']);
   const ai = group(backend, p, ['ai.use']);
-  if (name.startsWith('edit_lost') && !name.endsWith('unpublished')) publish(backend, added);
+  if ((name.startsWith('edit_lost') || name === 'expired_and_edit_lost') && !name.endsWith('unpublished')) publish(backend, added);
   if (name === 'running') backend.state.ai.aiHold = true;
   if (name === 'failed') backend.state.ai.aiFail = 'ai.invalid_output';
   const started = backend.call(p, 'POST', `/api/v1${wikiBase(added)}/ai/revision`, { revision: added.draftRevision, section: 1, goal: 'shorter' });
@@ -212,7 +225,10 @@ function wikiResult(name) {
     case 'archived': archive(backend, added); break;
     case 'archived_without_publish': leave(p, publishing); archive(backend, added); break;
     case 'ai_use_lost': leave(p, ai); break;
-    case 'expired': backend.state.ai.aiInvalid = 'ai.suggestion_expired'; break;
+    case 'expired': backend.state.ai.aiExpired = true; break;
+    case 'expired_and_section_saved': backend.state.ai.aiExpired = true; saveDraft(backend, added, sectionSaved); break;
+    case 'expired_and_edit_lost': backend.state.ai.aiExpired = true; leave(p, edit); break;
+    case 'expired_and_archived': backend.state.ai.aiExpired = true; archive(backend, added); break;
     case 'edit_lost_and_section_saved': leave(p, edit); saveDraft(backend, added, sectionSaved); break;
     case 'archived_and_section_saved': saveDraft(backend, added, sectionSaved); archive(backend, added); break;
     case 'ai_use_lost_and_section_saved': leave(p, ai); saveDraft(backend, added, sectionSaved); break;
@@ -225,7 +241,8 @@ function wikiResult(name) {
 }
 
 test('the result route of the wiki answers every case of the shared catalog like the server', () => {
-  const failures = catalog.takeover.wiki.map((expected) => disagreement(expected.case, expected, wikiResult(expected.case))).filter(Boolean);
+  const failures = catalog.takeover.wiki.flatMap((expected) => rowStates(expected.case)
+    .map((state) => disagreement(`${expected.case} (${state})`, expected, wikiResult(expected.case)))).filter(Boolean);
   assert.deepEqual(failures, []);
 });
 
@@ -241,6 +258,16 @@ function wikiStart(name, expected) {
     case 'empty_own_goal_unknown_language_unknown_page': body.goal = 'custom'; body.text = ' '; route = unknown; query = 'language=fr'; break;
     case 'unknown_language_unknown_page': route = unknown; query = 'language=fr'; break;
     case 'unknown_page': route = unknown; break;
+    case 'own_goal_of_no_break_space_unknown_page': case 'own_goal_of_information_separator_unknown_page': case 'own_goal_of_ideographic_space_unknown_page':
+    case 'own_goal_of_500_after_strip_unknown_page': case 'own_goal_of_501_unknown_page': case 'own_goal_of_500_with_no_break_spaces_unknown_page':
+      body.goal = 'custom'; body.text = spec(expected.goalText); route = unknown; break;
+    case 'page_of_no_break_space': case 'page_of_ideographic_space': case 'page_of_information_separator': case 'page_of_spaces_and_tabs':
+      // TASK-149, F6: the whole page holds one paragraph of white space only; the server counts it as blank like isBlank (a section
+      // always holds its heading, so only the whole page can be empty).
+      saveDraft(backend, added, doc(paragraph(text(spec(expected.pageText)))));
+      body.revision = added.draftRevision;
+      body.section = null;
+      break;
     case 'reader_without_edit': publish(backend, added); who = backend.ben; group(backend, who, ['wiki.read', 'ai.use']); break;
     case 'archived': archive(backend, added); break;
     case 'missing_language_version': query = 'language=en'; break;
@@ -266,12 +293,241 @@ function wikiStart(name, expected) {
   return started;
 }
 
+// ------------------------------------------------------------------------------------------------ tickets
+
+function ticketSetting({ aiUse = true } = {}) {
+  const backend = createBackend();
+  const prepared = withTicket(backend, { aiUse, language: 'en' });
+  return { backend, ...prepared, who: backend.ben, base: `/api/v1/projects/${backend.project.id}/tickets` };
+}
+
+function ticketStart(name, expected) {
+  const { backend, ticket, who, base } = ticketSetting();
+  const route = (tail) => `${base}/${ticket.number}/ai/${tail}`;
+  switch (name) {
+    case 'summary_unknown_language': return backend.call(who, 'POST', route('summary'), { language: 'fr' });
+    case 'summary_german': return backend.call(who, 'POST', route('summary'), { language: 'de' });
+    case 'summary_english': return backend.call(who, 'POST', route('summary'), { language: 'en' });
+    case 'draft_without_channel': return backend.call(who, 'POST', route('reply-draft'), {});
+    case 'draft_unknown_channel': return backend.call(who, 'POST', route('reply-draft'), { channel: 'fax' });
+    case 'draft_by_mail': return backend.call(who, 'POST', route('reply-draft'), { channel: 'mail' });
+    case 'draft_in_the_portal': return backend.call(who, 'POST', route('reply-draft'), { channel: 'portal' });
+    default:
+      if (expected.goalText === undefined) throw new Error(`the stand in does not know the case ${name}`);
+      return backend.call(who, 'POST', route('reply-draft'), { channel: 'mail', goal: spec(expected.goalText) });
+  }
+}
+
+// TASK-149 (F6): the texts of the sources of a ticket with the white space of Java, the same cases the server test runs.
+function ticketSources(expected) {
+  const { backend, ticket, mail, base, who } = ticketSetting();
+  const name = `ticket sources ${expected.case}`;
+  // Ben reads the description of the ticket too, as the person of the server test does.
+  backend.state.groups.find((group) => group.name === 'Support').fields.push(
+    { resourceType: 'ticket', field: 'description', projectId: backend.project.id, operation: 'read', effect: 'allow' });
+  Object.assign(ticket.values, { title: expected.title, description: expected.description });
+  Object.assign(mail, { fromName: expected.name, subject: expected.subject, body: expected.body });
+  const failures = [];
+  const summary = backend.call(who, 'POST', `${base}/${ticket.number}/ai/summary`, { language: 'de' });
+  if (summary.status !== 202) return [`${name}: summary ${summary.status} ${JSON.stringify(summary.body)}`];
+  const [fields, entry] = backend.state.ai.contexts.at(-1).sources.map((source) => source.text);
+  const lines = fields.split('\n');
+  if (entry !== expected.entry) failures.push(`${name}: entry ${JSON.stringify(entry)} instead of ${JSON.stringify(expected.entry)}`);
+  if (expected.titleLine === null ? lines.some((line) => line.startsWith('Titel: ')) : !lines.includes(expected.titleLine)) {
+    failures.push(`${name}: title line in ${JSON.stringify(fields)} expected ${JSON.stringify(expected.titleLine)}`);
+  }
+  if (expected.descriptionBlock === null) {
+    if (lines.includes('Beschreibung:')) failures.push(`${name}: description block in ${JSON.stringify(fields)}`);
+  } else if (!fields.endsWith(expected.descriptionBlock) || !fields.includes(`\n${expected.descriptionBlock}`)) {
+    failures.push(`${name}: description block ${JSON.stringify(fields)} expected to end with ${JSON.stringify(expected.descriptionBlock)}`);
+  }
+  const draft = backend.call(who, 'POST', `${base}/${ticket.number}/ai/reply-draft`, { channel: 'mail' });
+  if (draft.status !== 202) return [...failures, `${name}: draft ${draft.status} ${JSON.stringify(draft.body)}`];
+  const sources = backend.state.ai.contexts.at(-1).sources;
+  if (expected.draftTitle === null) {
+    if (sources[0]?.kind !== 'mail') failures.push(`${name}: a blank title is no source, first ${JSON.stringify(sources[0])}`);
+  } else if (sources[0]?.text !== expected.draftTitle) {
+    failures.push(`${name}: draft title ${JSON.stringify(sources[0]?.text)} instead of ${JSON.stringify(expected.draftTitle)}`);
+  }
+  return failures;
+}
+
+function ticketOptions(expected) {
+  const { backend, ticket, who, base } = ticketSetting({ aiUse: expected.who !== 'without_ai_use' });
+  return backend.call(who, 'GET', `${base}/${expected.unknownTicket ? 9999 : ticket.number}/ai`);
+}
+
+// ------------------------------------------------------------------------------------------------ options
+
+/** A portal account of a customer organization; the refusal looks at the kind of the account before any object, as the server does. */
+function portalAccount(backend) {
+  const portal = { id: '00000000-0000-4000-8000-0000000149e1', username: 'kunde.portal', displayName: 'Kunde', password: 'Portal-Passwort-1', active: true,
+    passwordChangeRequired: false, createdAt: '2026-11-02T08:00:00Z', kind: 'portal', organizationId: '00000000-0000-4000-8000-0000000149c1', contactId: null };
+  backend.state.accounts.push(portal);
+  return portal;
+}
+
+function requirementOptions(expected) {
+  const { backend, item } = requirementSetting();
+  let who = backend.anna;
+  if (expected.who === 'outsider') {
+    who = backend.nora;
+    who.passwordChangeRequired = false;
+  }
+  if (expected.who === 'without_ai_use') {
+    who = backend.ben;
+    group(backend, who, ['requirement.read'], { read: FIELDS });
+  }
+  if (expected.who === 'portal') who = portalAccount(backend);
+  return backend.call(who, 'GET', `/api/v1/requirements/${item.id}/ai`, {}, expected.query);
+}
+
+function wikiOptions(expected) {
+  const { backend, added } = wikiSetting();
+  let who = backend.anna;
+  if (expected.who === 'without_ai_use') {
+    who = backend.ben;
+    group(backend, who, ['wiki.read', 'wiki.edit']);
+  }
+  if (expected.who === 'reader_without_edit') {
+    publish(backend, added);
+    who = backend.ben;
+    group(backend, who, ['wiki.read', 'ai.use']);
+  }
+  if (expected.who === 'portal') who = portalAccount(backend);
+  if (expected.archived) archive(backend, added);
+  const route = expected.unknownPage ? '/api/v1/wiki/pages/00000000-0000-4000-8000-00000014ffff/ai' : `/api/v1${wikiBase(added)}/ai`;
+  return backend.call(who, 'GET', route, {}, expected.query);
+}
+
 test('the start routes answer every case of the shared catalog like the server', () => {
   const failures = [
     ...catalog.requests.requirement.map((expected) => disagreement(expected.case, expected, requirementStart(expected.case, expected))),
     ...catalog.requests.wiki.map((expected) => disagreement(expected.case, expected, wikiStart(expected.case, expected))),
+    ...catalog.requests.ticket.map((expected) => disagreement(`ticket ${expected.case}`, expected, ticketStart(expected.case, expected))),
   ].filter(Boolean);
   assert.deepEqual(failures, []);
+});
+
+test('the option routes answer every case of the shared catalog like the server', () => {
+  const failures = [];
+  const check = (name, expected, answer, key) => {
+    failures.push(disagreement(name, expected, answer));
+    if (answer.status === 200 && key.some((entry) => expected[entry] !== answer.body[entry])) failures.push(`${name}: options ${JSON.stringify(answer.body)}`);
+  };
+  for (const expected of catalog.options.requirement) check(`requirement ${expected.case}`, expected, requirementOptions(expected), ['review']);
+  for (const expected of catalog.options.wiki) check(`wiki ${expected.case}`, expected, wikiOptions(expected), ['revision']);
+  for (const expected of catalog.options.ticket) check(`ticket ${expected.case}`, expected, ticketOptions(expected), ['summary', 'replyDraft']);
+  assert.deepEqual(failures.filter(Boolean), []);
+});
+
+// ------------------------------------------------------------------------------------------------ sizes
+
+/**
+ * TASK-149, F6 and H1: the limit of the merged version at the fetch of a wiki revision in UTF-8 bytes, with the same cases as the
+ * server (AssistDocumentsApiTest). The draft is 100 bytes under the limit, built from ASCII or from a letter of two bytes, the
+ * revised section grows it by 100 + `over` bytes, and the returned document has exactly the size the case names.
+ */
+test('the merged version answers every size case of the shared catalog like the server', () => {
+  const limit = catalog.limits.documentBytes;
+  assert.equal(limit, 1024 * 1024);
+  const bytes = (content) => Buffer.byteLength(JSON.stringify(content), 'utf8');
+  const failures = [];
+  for (const expected of catalog.sizes) {
+    const { backend, added } = wikiSetting();
+    const introduction = INTRODUCTION;
+    const content = (tail) => doc(heading('Einleitung'), paragraph(text(introduction)), heading('Ablauf'), paragraph(text('Erst die Anfrage öffnen, dann alles prüfen.')),
+      heading('Ende'), paragraph(text(`Schluss${tail}`)));
+    const needed = limit - 100 - bytes(content(''));
+    const filler = expected.filler === 'two_byte' ? 'é'.repeat(Math.floor(needed / 2)) + (needed % 2 === 1 ? 'x' : '') : 'x'.repeat(needed);
+    assert.equal(bytes(content(filler)), limit - 100, `${expected.case}: the draft is 100 bytes under the limit`);
+    const saved = backend.wikiCall(backend.anna, 'PUT', `${wikiBase(added)}/draft`, { title: 'Ablauf', content: content(filler) }, { headers: { 'if-match': `"${added.draftRevision}"` } });
+    assert.equal(saved.status, 200, `${expected.case}: the draft itself is valid ${JSON.stringify(saved.body).slice(0, 200)}`);
+    const grown = 100 + expected.over;
+    backend.state.ai.wikiRevise = (blocks) => blocks.map((block, index) => {
+      if (index !== 1) return block;
+      return { ...block, content: [{ type: 'text', text: `${introduction} ${'y'.repeat(grown - 1)}` }] };
+    });
+    const started = backend.call(backend.anna, 'POST', `/api/v1${wikiBase(added)}/ai/revision`, { revision: added.draftRevision, section: 1, goal: 'clearer' });
+    assert.equal(started.status, 202, `${expected.case}: ${JSON.stringify(started.body)}`);
+    const fetched = backend.call(backend.anna, 'GET', `/api/v1${wikiBase(added)}/ai/revision/${started.body.runId}`, {});
+    failures.push(disagreement(expected.case, expected, fetched));
+    if (fetched.status === 200 && bytes(fetched.body.document) !== limit + expected.over) {
+      failures.push(`${expected.case}: the returned document has ${bytes(fetched.body.document)} bytes instead of ${limit + expected.over}`);
+    }
+  }
+  assert.deepEqual(failures.filter(Boolean), []);
+});
+
+// ------------------------------------------------------------------------------------------------ inputs
+
+const inputs = JSON.parse(await readFile(new URL('../../../contracts/cases/assist-inputs.json', import.meta.url), 'utf8'));
+
+/** The placeholders of a request of the input catalog, filled as AssistCatalog.fill does on the server side. */
+function fill(template, values) {
+  return template.replace(/\{([a-zA-Z]+)(?::([a-z]+))?\}/g, (found, name, modifier = '') => {
+    const value = values[name];
+    assert.notEqual(value, undefined, `a placeholder of the input catalog is not filled: ${found}`);
+    switch (modifier) {
+      case '': return value;
+      case 'upper': return value.toUpperCase();
+      case 'spaced': return `%20${value}%20`;
+      case 'padded': return `000${value}`;
+      case 'long': return `0${value}`;
+      case 'nbsp': return `%C2%A0${value}`;
+      case 'arabic': return [...value].map((digit) => `%D9%A${digit}`).join('');
+      case 'hex': return `0x${Number(value).toString(16)}`;
+      case 'split': return `${value}%200`;
+      default: throw new Error(`a modifier of the input catalog is unknown: ${found}`);
+    }
+  });
+}
+
+/** The body of a case with the numbers of its placeholders: a string "{name}" is the number of that name. */
+const withNumbers = (value, values) => {
+  if (typeof value === 'string') return /^\{[a-zA-Z]+\}$/.test(value) && /^-?[0-9]+$/.test(values[value.slice(1, -1)] ?? '') ? Number(values[value.slice(1, -1)]) : value;
+  if (Array.isArray(value)) return value.map((entry) => withNumbers(entry, values));
+  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, withNumbers(entry, values)]));
+  return value;
+};
+
+function runInputs(group, backend, support, values) {
+  const portal = portalAccount(backend);
+  backend.state.ai.limits.personDaily = 100000;
+  backend.state.ai.limits.companyDaily = 100000;
+  const failures = [];
+  let ran = 0;
+  for (const expected of inputs.cases.filter((entry) => entry.group === group)) {
+    ran += 1;
+    const [method, target] = expected.request.split(' ');
+    const [path, query = ''] = fill(target, values).split('?');
+    const body = 'body' in expected ? withNumbers(expected.body, values) : undefined;
+    const answer = backend.call(expected.who === 'portal' ? portal : support, method, path, body, query);
+    failures.push(disagreement(`${group} ${expected.case}`, expected, answer));
+  }
+  assert.ok(ran > 0, `the input catalog has cases of the group ${group}`);
+  return failures.filter(Boolean);
+}
+
+test('the document routes answer every input class of the shared catalog like the server', () => {
+  const { backend, item } = requirementSetting();
+  // As the setting of the server test: a wiki page whose draft is at revision 2 after one save, a requirement at version 1.
+  const added = backend.addWikiPage(backend.anna, 'Ablauf', page(INTRODUCTION));
+  saveDraft(backend, added, page(INTRODUCTION));
+  assert.equal(added.draftRevision, 2);
+  assert.equal(item.version, 1);
+  const review = backend.call(backend.anna, 'POST', `/api/v1/requirements/${item.id}/ai/review`, { revision: 1, version: 1, language: 'de' });
+  assert.equal(review.status, 202, JSON.stringify(review.body));
+  const revision = backend.call(backend.anna, 'POST', `/api/v1${wikiBase(added)}/ai/revision`, { revision: 2, section: 1, goal: 'shorter' });
+  assert.equal(revision.status, 202, JSON.stringify(revision.body));
+  const values = { requirement: item.id, page: added.id, reviewRun: review.body.runId, revisionRun: revision.body.runId, version: '1', draftRevision: '2' };
+  assert.deepEqual(runInputs('documents', backend, backend.anna, values), []);
+});
+
+test('the ticket routes answer every input class of the shared catalog like the server', () => {
+  const { backend, ticket, who } = ticketSetting();
+  // The number of the ticket differs from the one of the server setting; no case depends on it (the odd ones are 404 for both).
+  assert.deepEqual(runInputs('ticket', backend, who, { project: backend.project.id, ticket: String(ticket.number) }), []);
 });
 
 // ------------------------------------------------------------------------------------------------ visible text
@@ -293,4 +549,22 @@ test('the description source of the stand in is the visible text of every docume
   }
   assert.deepEqual(failures, []);
   assert.equal(documents.cases.length, 20, 'every case ran');
+});
+
+test('the sources of a ticket are stripped like Java for every case of the shared catalog', () => {
+  const failures = catalog.ticketSources.ticket.flatMap((expected) => ticketSources(expected));
+  assert.deepEqual(failures, []);
+  assert.ok(catalog.ticketSources.ticket.length >= 8, 'every case ran');
+});
+
+// TASK-149 (F6): no place of the AI assistance in the stand in strips with trim(), which strips other characters than Java does
+// (U+00A0 and U+FEFF are no white space of Java, U+001C to U+001F are). The section runs from the AI functions at a ticket to the
+// Git link; a new place must use javaStrip.
+test('the AI assistance of the stand in never uses trim', async () => {
+  const source = await readFile(new URL('./backend.mjs', import.meta.url), 'utf8');
+  const start = source.indexOf('// The AI functions at a ticket as the backend');
+  const end = source.indexOf('// The Git link as the backend');
+  assert.ok(start > 0 && end > start, 'the section of the AI assistance was found');
+  const offenders = source.slice(start, end).split('\n').map((line, index) => [index, line]).filter(([, line]) => /\.(trim|trimStart|trimEnd)\(/.test(line));
+  assert.deepEqual(offenders.map(([index, line]) => `${index + 1}: ${line.trim()}`), []);
 });

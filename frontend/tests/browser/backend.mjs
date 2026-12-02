@@ -4,7 +4,8 @@
 
 import { createHash } from 'node:crypto';
 // The visible text of a document exactly as the server builds it, shared with the interface (TASK-148, F4 and F6).
-import { javaStrip as stripLikeJava, visibleText } from '../../src/pages/visibleText.ts';
+import { isBlank, javaStrip as stripLikeJava, javaWhitespace, strip, visibleText } from '../../src/pages/visibleText.ts';
+import { bindAssistRequest } from './springBinding.mjs';
 
 export const TOKEN = 'csrf-token-for-browser-tests-0001';
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000' + '1f15c4890000000d49444154789c6360f8cfc0f01f0005000201' + 'e2d1b0a50000000049454e44ae426082', 'hex');
@@ -158,10 +159,10 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     // skips the provider: the authorize address leads straight back with a new page load with `connected`, or with `error` when the provider has `failWith`.
     // The AI foundation (TASK-125): accesses, models, assignments, limits, skills per use case and language, and executions.
     // A trial ends at once; `aiAnswer` is the content of a successful one, `aiFail` the code of a failing one. `aiHold` keeps a
-    // trial running until it is cancelled or `aiRelease` is called; `aiInvalid` names the reason a stored suggestion no longer
+    // trial running until it is cancelled or `aiRelease` is called; `aiExpired` is an expired suggestion (before everything else), `aiInvalid` names the reason a stored suggestion no longer
     // counts (TASK-129, H3). `plainHttpHosts` are the hosts the operation releases for plain http.
     ai: { secretKey: true, providers: [], models: [], assignments: new Map(), limits: { personDaily: 50, companyDaily: 500, version: 0 }, skills: new Map(),
-      runs: [], aiAnswer: { state: [{ text: 'Bericht bricht mit DEMO-42 ab', sources: ['S1'] }], open: [] }, aiFail: null, aiHold: false, aiInvalid: null,
+      runs: [], aiAnswer: { state: [{ text: 'Bericht bricht mit DEMO-42 ab', sources: ['S1'] }], open: [] }, aiFail: null, aiHold: false, aiInvalid: null, aiExpired: false,
       draftAnswer: { body: 'Guten Tag,\nwir prüfen den Drucker heute noch.', questions: [], notes: [], sources: ['S2'] }, contexts: [],
       // TASK-127: the content of a requirement review, and how the revision of a wiki section changes its blocks.
       reviewAnswer: { findings: [] }, wikiRevise: null,
@@ -441,7 +442,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   const empty = () => ({ status: 204 });
 
   function handle(session, method, path, query, headers, body) {
-    const p = path.replace(/^\/api\/v1/, '');
+    let p = path.replace(/^\/api\/v1/, '');
     if (p === '/session' && method === 'GET') return ok(sessionBody(session));
     if (p === '/session' && method === 'POST') {
       const account = state.accounts.find((item) => item.username === body.username);
@@ -475,6 +476,15 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       return ok(sessionBody(session));
     }
     if (account.passwordChangeRequired) return problem(403, 'auth.password_change_required');
+    // The routes of the AI assistance first meet what Spring and Jackson do with a request: the method and the mapping, the path
+    // variables, the parameters and the body (TASK-149, F6; springBinding.mjs). Only then do the rights, the portal and the object count.
+    const bound = bindAssistRequest(method, p, query, body);
+    if (bound?.refused) return problem(bound.refused.status, bound.refused.code);
+    if (bound) {
+      p = bound.path;
+      query = bound.query;
+      body = bound.body;
+    }
 
     if (p.startsWith('/appearance/mail-template')) {
       if (!may(account, 'appearance.manage')) return problem(403, 'auth.forbidden');
@@ -1627,6 +1637,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     return wikiRevision(page, drafts ? version.draftRevision : version.publishedRevision, code).title;
   };
   const WIKI_BLOCKS = new Set(['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList', 'codeBlock', 'horizontalRule', 'table', 'image']);
+  const WIKI_MAX_BYTES = 1024 * 1024;
   const WIKI_KNOWN = new Set([...WIKI_BLOCKS, 'listItem', 'tableRow', 'tableHeader', 'tableCell', 'text', 'hardBreak']);
   const WIKI_TAGS = { paragraph: 'p', blockquote: 'blockquote', bulletList: 'ul', listItem: 'li', tableRow: 'tr', tableHeader: 'th', tableCell: 'td' };
   const WIKI_IMAGE = /^\/api\/v1\/wiki\/images\/([0-9a-f-]{36})$/;
@@ -1641,7 +1652,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         const text = { type: 'text', text: child.text };
         const seen = new Set();
         const marks = (child.marks ?? []).filter((mark) => !seen.has(mark.type) && seen.add(mark.type))
-          .map((mark) => (mark.type === 'link' ? { type: 'link', attrs: { href: String(mark.attrs?.href ?? '').trim() } } : { type: mark.type }));
+          .map((mark) => (mark.type === 'link' ? { type: 'link', attrs: { href: strip(String(mark.attrs?.href ?? '')) } } : { type: mark.type }));
         if (marks.length > 0) text.marks = marks;
         return text;
       });
@@ -1665,7 +1676,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         }
         case 'image': {
           const id = WIKI_IMAGE.exec(attrs.src ?? '')?.[1];
-          return { type: 'image', attrs: { src: `/api/v1/wiki/images/${id}`, alt: String(attrs.alt ?? '').trim() } };
+          return { type: 'image', attrs: { src: `/api/v1/wiki/images/${id}`, alt: strip(String(attrs.alt ?? '')) } };
         }
         default: return nested(node, { type: node.type });
       }
@@ -1691,15 +1702,17 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
           const target = /^wiki:([0-9a-f-]{36})$/.exec(href);
           if (target) {
             if (!wiki.pages.some((item) => item.id === target[1] && item.projectId === projectId)) violations.push('link.unknown_page');
-          } else if (/[\u0000-\u001f\u007f-\u009f]/.test(href) || !/^(https?:\/\/[^\s<>"]+|mailto:[^\s<>"]+)$/i.test(href.trim())) violations.push('link.invalid');
+          } else if (/[\u0000-\u001f\u007f-\u009f]/.test(href) || !/^(https?:\/\/[^\s<>"]+|mailto:[^\s<>"]+)$/i.test(strip(href))) violations.push('link.invalid');
         }
       }
       (node.content ?? []).forEach(walk);
     };
     if (!content || content.type !== 'doc' || !Array.isArray(content.content)) violations.push('content.invalid');
     else content.content.forEach((block) => (WIKI_BLOCKS.has(block?.type) ? walk(block) : violations.push('content.unsupported')));
-    if (JSON.stringify(content ?? {}).length > 1_000_000) violations.push('content.too_large');
-    if (images.length > 50) violations.push('content.too_many_images');
+    // As the server (WikiDocument.check, TASK-149, F6): a document that is otherwise valid is measured as the checked document in
+    // UTF-8 bytes against 1 MiB, then the images are counted; the first refusal is the only one.
+    if (violations.length === 0 && Buffer.byteLength(JSON.stringify(wikiNormalize(content)), 'utf8') > WIKI_MAX_BYTES) violations.push('content.too_large');
+    else if (violations.length === 0 && images.length > 50) violations.push('content.too_many_images');
     return [...new Set(violations)];
   }
   function wikiHtml(content, account, projectId) {
@@ -3945,10 +3958,12 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     const de = language === 'de';
     const room = ASSIST_SOURCES_MAX - given.length;
     const kept = entries.length > room ? entries.slice(entries.length - room) : entries;
+    // As the server writes an entry: name and subject only when not blank by the white space of Java, every part stripped like Java.
     const text = (entry) => {
-      const head = [entry.name ? `${de ? 'Von' : 'From'}: ${entry.name}` : null, entry.subject ? `${de ? 'Betreff' : 'Subject'}: ${entry.subject}` : null]
-        .filter((line) => line !== null);
-      return [...head, ...(head.length > 0 ? [''] : []), entry.body ?? ''].join('\n');
+      const filled = (value) => typeof value === 'string' && javaStrip(value) !== '';
+      const head = [filled(entry.name) ? `${de ? 'Von' : 'From'}: ${javaStrip(entry.name)}` : null,
+        filled(entry.subject) ? `${de ? 'Betreff' : 'Subject'}: ${javaStrip(entry.subject)}` : null].filter((line) => line !== null);
+      return [...head, ...(head.length > 0 ? [''] : []), javaStrip(entry.body ?? '')].join('\n');
     };
     const sources = [...given, ...kept.map((entry, index) => ({ id: `S${given.length + index + 1}`, kind: entry.kind, entryId: entry.id, at: entry.at,
       author: entry.author, text: text(entry) }))];
@@ -3962,7 +3977,10 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       const config = configurationOf(item.id);
       const name = (list, key) => (list ?? []).find((entry) => entry.key === key)?.name ?? key;
       const lines = [];
-      const line = (label, value) => { if (value !== null && value !== undefined && String(value).trim() !== '') lines.push(`${label}: ${String(value).trim()}`); };
+      // Like `line` of the server: blank by the white space of Java is left out, the rest is stripped like Java with line breaks as blanks.
+      const line = (label, value) => {
+        if (value !== null && value !== undefined && javaStrip(String(value)) !== '') lines.push(`${label}: ${javaStrip(String(value)).replaceAll('\n', ' ')}`);
+      };
       if (field(account, item.id, 'title', 'read')) line(de ? 'Titel' : 'Title', ticket.values.title);
       if (field(account, item.id, 'type', 'read') && ticket.values.type) line(de ? 'Typ' : 'Type', name(config.ticketTypes, ticket.values.type));
       if (field(account, item.id, 'status', 'read') && ticket.values.status) line('Status', name(config.statuses, ticket.values.status));
@@ -3973,10 +3991,10 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       for (const custom of customFieldsOf(item.id)) {
         if (customFieldReadable(account, item.id, custom.key)) line(custom.name ?? custom.key, ticket.custom?.[custom.key]);
       }
-      if (field(account, item.id, 'description', 'read') && ticket.values.description?.trim()) {
-        lines.push(`${de ? 'Beschreibung' : 'Description'}:\n${ticket.values.description.trim()}`);
+      if (field(account, item.id, 'description', 'read') && typeof ticket.values.description === 'string' && javaStrip(ticket.values.description) !== '') {
+        lines.push(`${de ? 'Beschreibung' : 'Description'}:\n${javaStrip(ticket.values.description)}`);
       }
-      const ticketSource = { id: 'S1', kind: 'ticket', entryId: ticket.id, at: null, author: null, text: lines.join('\n') };
+      const ticketSource = { id: 'S1', kind: 'ticket', entryId: ticket.id, at: null, author: null, text: javaStrip(lines.join('\n')) };
       const entries = field(account, item.id, 'mail', 'read') ? assistEntries(ticket) : [];
       return { language, binding: [], ...assistWithEntries([ticketSource], entries, language) };
     }
@@ -3996,8 +4014,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       contact = linked && linked.customerId === customerId ? linked : null;
     }
     const contactLanguage = contact?.language === 'en' ? 'en' : 'de';
-    const title = field(account, item.id, 'title', 'read') && ticket.values.title?.trim()
-      ? [{ id: 'S1', kind: 'ticket', entryId: ticket.id, at: null, author: null, text: ticket.values.title.trim() }] : [];
+    const title = field(account, item.id, 'title', 'read') && typeof ticket.values.title === 'string' && javaStrip(ticket.values.title) !== ''
+      ? [{ id: 'S1', kind: 'ticket', entryId: ticket.id, at: null, author: null, text: javaStrip(ticket.values.title) }] : [];
     const binding = [`customer=${customerId}`, `contact=${contact?.id ?? ''}`, ...(purpose === 'mail' ? [contact.name ?? '', ...contact.addresses].map((value) => `recipient=${value}`) : [])];
     return { language: contactLanguage, binding, ...assistWithEntries(title, assistEntries(ticket, customerId), contactLanguage) };
   }
@@ -4008,6 +4026,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   // the use case.
   function aiRunInvalid(account, run) {
     if (run.state !== 'succeeded') return null;
+    // An expired suggestion is expired first, whether the clean up deleted its row or not (TASK-149, F3).
+    if (ai.aiExpired) return 'ai.suggestion_expired';
     if (ai.aiInvalid) return ai.aiInvalid;
     if (run.assist && !may(account, 'ai.use', run.projectId)) return 'ai.rights_changed';
     if (run.assist && !assistStillValid(account, run)) return 'ai.source_changed';
@@ -4064,7 +4084,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     }
     if (tail === '/ai/reply-draft' && method === 'POST') {
       if (!['mail', 'portal'].includes(body?.channel)) return problem(400, 'request.invalid', { violations: ['channel.invalid'] });
-      const goal = typeof body.goal === 'string' && body.goal.trim() !== '' ? body.goal.trim() : null;
+      const goal = typeof body.goal === 'string' && !isBlank(body.goal) ? strip(body.goal) : null;
       if (goal !== null && goal.length > 500) return problem(400, 'request.invalid', { violations: ['goal.invalid'] });
       return assistStart(account, item, ticket, 'reply_draft', body.channel, assistContext(account, item, ticket, body.channel, null), goal);
     }
@@ -4146,7 +4166,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     const text = blocks.map((block) => (block.type === 'image' ? token('IMAGE')
       : ['table', 'codeBlock'].includes(block.type) ? token('BLOCK') : visibleText({ type: 'doc', content: [block] }))).filter((part) => part !== '').join('\n\n');
     const empty = blocks.every((block) => block.type === 'paragraph'
-      && (block.content ?? []).every((node) => node.type !== 'text' || node.text.trim() === ''));
+      && (block.content ?? []).every((node) => node.type !== 'text' || isBlank(node.text)));
     return { code, revision: variant.draftRevision, all, from, to, heading, blocks, text, empty,
       fingerprint: JSON.stringify([page.id, code, section, blocks]) };
   }
@@ -4180,7 +4200,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     return { status: 202, body: { runId: run.id, ...answer } };
   }
   function assistDocumentRoute(account, method, area, id, tail, query, body) {
-    // As the server: portal accounts are refused before any object is read.
+    // The conversions of the request (the required parameter `revision` included) are done by the boundary above; as the server,
+    // portal accounts are refused next, before any object is read.
     if (account.kind === 'portal') return problem(403, 'auth.forbidden');
     if (area === 'requirements') {
       // As the server: the form of the request first, then whether the person may read the requirement, before anything of an
@@ -4188,8 +4209,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       const item = req.items.find((entry) => entry.id === id);
       const hidden = !item || !requirementAccess(account, item.projectId).read;
       if (tail === '' && method === 'GET') {
-        if (hidden) return problem(404, 'requirement.not_found');
         const revision = Number(query.get('revision'));
+        if (hidden) return problem(404, 'requirement.not_found');
         if (!requirementRevision(item, revision)) return problem(404, 'requirement.revision_not_found');
         return ok({ review: assistUsable(account, item.projectId, 'requirement_review') });
       }
@@ -4222,6 +4243,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         const run = ai.runs.find((entry) => entry.id === takeover[1] && entry.accountId === account.id);
         if (!run || run.useCase !== 'requirement_review' || run.objectId !== item.id) return problem(404, 'ai.run_not_found');
         if (run.state !== 'succeeded') return assistRunRefusal(account, run);
+        // TASK-149, F3: an expired suggestion answers expired before revision and version are classified; the server then has no
+        // references any more, or ignores them.
+        if (ai.aiExpired) return problem(409, 'ai.suggestion_expired');
         if (run.assist.version === null) return problem(409, 'assist.review_not_current');
         if (run.assist.version !== item.version || run.assist.revision !== item.revision) return problem(412, 'requirement.version_conflict');
         const invalid = aiRunInvalid(account, run);
@@ -4238,7 +4262,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     // As the server (TASK-148, F6): the start checks the required values of its body before the language and the page.
     if (tail === '/revision' && method === 'POST') {
       const goals = ['shorter', 'clearer', 'factual', 'custom'];
-      const own = typeof body?.text === 'string' ? body.text.trim() : '';
+      const own = typeof body?.text === 'string' ? strip(body.text) : '';
       const violations = [];
       if (!Number.isInteger(body?.revision)) violations.push('revision.invalid');
       if (!goals.includes(body?.goal) || (body.goal === 'custom' && (own === '' || own.length > 500))) violations.push('goal.invalid');
@@ -4254,7 +4278,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       return ok({ revision: !part.refused && assistUsable(account, page.projectId, 'wiki_revision') });
     }
     if (tail === '/revision' && method === 'POST') {
-      const own = typeof body?.text === 'string' ? body.text.trim() : '';
+      const own = typeof body?.text === 'string' ? strip(body.text) : '';
       const part = wikiSection(account, page, requested, body.revision, body.section ?? null);
       if (part.refused) return part.refused;
       if (part.empty) return problem(409, 'assist.no_sources');
@@ -4288,6 +4312,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       if (part.fingerprint !== run.assist.fingerprint) return problem(409, 'wiki.section_changed');
       const revised = wikiRevised(part.blocks);
       const document = { type: 'doc', content: [...part.all.slice(0, part.from), ...revised, ...part.all.slice(part.to)] };
+      // As the server (TASK-147, F8; TASK-149, F6): the whole draft with the revised section goes through the checker of the save of a
+      // draft, so a merged version over 1 MiB in UTF-8, an unknown image or a link to a foreign page is 409 ai.invalid_output.
+      if (wikiCheck(wikiNormalize(document), page.id, page.projectId).length > 0) return problem(409, 'ai.invalid_output');
       return ok({ revision: part.revision, section: run.assist.section, heading: run.assist.heading, original: { type: 'doc', content: part.blocks },
         revised: { type: 'doc', content: revised }, document, notes: run.content.notes });
     }

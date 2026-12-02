@@ -51,9 +51,47 @@ public final class WikiMarkdown {
     private static final Pattern BLOCK_LINE = Pattern.compile("^[ \\t]*\\[\\[(IMAGE|BLOCK)-([0-9]{1,6})\\]\\][ \\t]*$", Pattern.UNIX_LINES);
     /** How often the whole text is checked one block at a time before the rest becomes placeholders (TASK-148, F5). */
     private static final int WHOLE_ROUNDS = 8;
-    private static final Pattern CODE_LANGUAGE = Pattern.compile("[a-z0-9+#-]{1,20}");
+    /** The longest language of a code fence (TASK-149, F5: checked before any conversion). */
+    static final int LANGUAGE_MAX = 20;
 
     private WikiMarkdown() {
+    }
+
+    /**
+     * The language of a code fence in lower case, or {@code null} when the info string is no language of the wiki (TASK-149, F5).
+     * Length and character set are checked first, in one pass over at most {@value #LANGUAGE_MAX} + 1 characters, and only letters
+     * of ASCII are lowered by hand. The Unicode lower casing of {@code String.toLowerCase} reads the context of a Greek sigma and
+     * would run over the whole info string, which can be a line of the size of the document, before the pattern refused it.
+     */
+    static String codeLanguage(String info) {
+        if (info.isEmpty() || info.length() > LANGUAGE_MAX) {
+            return null;
+        }
+        StringBuilder lowered = new StringBuilder(info.length());
+        for (int i = 0; i < info.length(); i++) {
+            char c = info.charAt(i);
+            if (c >= 'A' && c <= 'Z') {
+                c = (char) (c + ('a' - 'A'));
+            }
+            if (!(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '+' || c == '#' || c == '-')) {
+                return null;
+            }
+            lowered.append(c);
+        }
+        return lowered.toString();
+    }
+
+    /**
+     * Whether a link target starts with the scheme {@code wiki:} after its white space, in any case (TASK-149, F5). Only the first
+     * five characters after the white space are compared, character by character without context; the rest of the address, which
+     * can be as long as the document, is neither lowered nor copied.
+     */
+    static boolean startsWithWikiScheme(String target) {
+        int start = 0;
+        while (start < target.length() && Character.isWhitespace(target.charAt(start))) {
+            start++;
+        }
+        return target.regionMatches(true, start, "wiki:", 0, 5);
     }
 
     /** A placeholder with the original block node, or the original inline nodes as an array. */
@@ -685,7 +723,7 @@ public final class WikiMarkdown {
 
         private int code(String[] lines, int start, FenceLine fence, ArrayNode out) {
             String marker = fence.marker();
-            String language = fence.info().toLowerCase(java.util.Locale.ROOT);
+            String language = codeLanguage(fence.info());
             List<String> body = new ArrayList<>();
             int i = start + 1;
             while (i < lines.length && !lines[i].strip().startsWith(marker)) {
@@ -694,7 +732,7 @@ public final class WikiMarkdown {
             }
             ObjectNode node = out.addObject().put("type", "codeBlock");
             ObjectNode attrs = node.putObject("attrs");
-            if (CODE_LANGUAGE.matcher(language).matches()) {
+            if (language != null) {
                 attrs.put("language", language);
             } else {
                 attrs.putNull("language");
@@ -919,7 +957,7 @@ public final class WikiMarkdown {
                     if (close > 0 && close + 1 < text.length() && text.charAt(close + 1) == '(') {
                         int end = parens[close + 2];
                         if (end > close + 2) {
-                            if (text.substring(close + 2, end).strip().toLowerCase(java.util.Locale.ROOT).startsWith("wiki:")) {
+                            if (startsWithWikiScheme(text.substring(close + 2, end))) {
                                 // A link to a wiki page comes back only as its placeholder, never as a new address.
                                 throw new Invalid("ai.invalid_output");
                             }

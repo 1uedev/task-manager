@@ -496,6 +496,127 @@ class WikiMarkdownTest {
         assertEquals(1_111_111, checked);
     }
 
+    // ---------------------------------------------------------------- TASK-149, F5: no conversion of unchecked text
+
+    /** The Greek capital sigma, the letter whose lower case depends on its surroundings (final sigma). */
+    private static final String SIGMA_LETTER = "\u03A3";
+    private static final int SIGMAS = 90_000;
+    private static final Duration SIGMA_BOUND = Duration.ofSeconds(5);
+
+    private static String sigmas() {
+        return SIGMA_LETTER.repeat(SIGMAS);
+    }
+
+    /**
+     * The language of a code fence is decided by length and characters before anything is converted (F5): at most 20 characters of
+     * letters of ASCII, digits, plus, hash and minus, lowered by hand. Letters that only look like ASCII (the Kelvin sign, a
+     * dotted capital I, Cyrillic) are no language, and a line the size of the document is refused after 21 characters.
+     */
+    @Test
+    void theLanguageOfACodeFenceIsCheckedByLengthAndCharactersBeforeAnyConversion() {
+        assertEquals("java", WikiMarkdown.codeLanguage("Java"));
+        assertEquals("c++", WikiMarkdown.codeLanguage("C++"));
+        assertEquals("c#", WikiMarkdown.codeLanguage("C#"));
+        assertEquals("x-1", WikiMarkdown.codeLanguage("X-1"));
+        assertEquals("abcdefghijklmnopqrst", WikiMarkdown.codeLanguage("ABCDEFGHIJKLMNOPQRST"));
+        assertNull(WikiMarkdown.codeLanguage("ABCDEFGHIJKLMNOPQRSTU"), "21 characters");
+        assertNull(WikiMarkdown.codeLanguage(""));
+        for (String refused : List.of("ja va", "ja_va", "java\t", "\u212Aotlin", "\u0130", "j\u0430va", SIGMA_LETTER, "\u03C2", "j\u00E4va", "\uD83D\uDE00")) {
+            assertNull(WikiMarkdown.codeLanguage(refused), "no language: " + refused);
+        }
+        assertTimeoutPreemptively(SIGMA_BOUND, () -> {
+            assertNull(WikiMarkdown.codeLanguage(sigmas()));
+            assertNull(WikiMarkdown.codeLanguage("a".repeat(LONG)));
+        });
+    }
+
+    /**
+     * The scheme {@code wiki:} of a link is found after white space in any case by comparing five characters (F5); the rest of the
+     * address, however long, is neither lowered nor copied.
+     */
+    @Test
+    void theWikiSchemeOfALinkIsFoundByFiveCharactersWithoutConvertingTheAddress() {
+        for (String found : List.of("wiki:x", "WIKI:x", "Wiki:", " \t Wiki:abc", "\u001Cwiki:x", "\u2003wiki:x", "wiki:" + sigmas(), " ".repeat(LONG) + "wiki:x")) {
+            assertTimeoutPreemptively(SIGMA_BOUND, () -> assertTrue(WikiMarkdown.startsWithWikiScheme(found), "scheme in " + found.substring(0, Math.min(12, found.length()))));
+        }
+        for (String other : List.of("", "wiki", "wik:", "xwiki:", "https://wiki:", "\u00A0wiki:x", "w iki:", "wiki;x", sigmas() + "wiki:", sigmas())) {
+            assertTimeoutPreemptively(SIGMA_BOUND, () -> assertTrue(!WikiMarkdown.startsWithWikiScheme(other), "no scheme in " + other.substring(0, Math.min(12, other.length()))));
+        }
+    }
+
+    /**
+     * Every place where the wiki reader or writer meets text of the model or of a page in bounded time, with a line of 90,000 Greek
+     * capital sigmas in it (F5). The block the writer makes comes back exactly; an answer is read or refused by the strict reader in
+     * bounded time. The class of the finding is the conversion of text that length and characters were not checked for, so every
+     * form that has a text position is a case: code fence, link target and text, marks, heading, lists, quote, placeholder look
+     * alikes.
+     */
+    @Test
+    void aLineOfGreekCapitalSigmasIsWrittenReadAndCheckedInBoundedTimeInEveryPlace() {
+        String sigmas = sigmas();
+        List<String> written = List.of(
+            paragraph(sigmas),
+            paragraph("wiki:" + sigmas),
+            paragraph("[[BLOCK-1]]" + sigmas),
+            paragraph(sigmas + "[[IMAGE-1]]"),
+            "[{\"type\":\"heading\",\"attrs\":{\"level\":2},\"content\":[{\"type\":\"text\",\"text\":" + JSON.writeValueAsString(sigmas) + "}]}]",
+            "[{\"type\":\"bulletList\",\"content\":[{\"type\":\"listItem\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":"
+                + JSON.writeValueAsString(sigmas) + "}]}]}]}]",
+            "[{\"type\":\"orderedList\",\"attrs\":{\"start\":1},\"content\":[{\"type\":\"listItem\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":"
+                + JSON.writeValueAsString(sigmas) + "}]}]}]}]",
+            "[{\"type\":\"blockquote\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":" + JSON.writeValueAsString(sigmas) + "}]}]}]",
+            "[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":" + JSON.writeValueAsString(sigmas) + ",\"marks\":[{\"type\":\"bold\"}]}]}]",
+            "[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":" + JSON.writeValueAsString(sigmas) + ",\"marks\":[{\"type\":\"italic\"}]}]}]",
+            "[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":" + JSON.writeValueAsString(sigmas) + ",\"marks\":[{\"type\":\"code\"}]}]}]",
+            "[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":" + JSON.writeValueAsString(sigmas)
+                + ",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"https://example.org/a\"}}]}]}]",
+            "[{\"type\":\"codeBlock\",\"attrs\":{\"language\":\"text\"},\"content\":[{\"type\":\"text\",\"text\":" + JSON.writeValueAsString(sigmas) + "}]}]");
+        for (String json : written) {
+            List<JsonNode> blocks = normalized(json);
+            assertTimeoutPreemptively(SIGMA_BOUND, () -> unchanged(blocks), () -> "written " + json.substring(0, 70));
+        }
+        List<String> answers = List.of(
+            "```" + sigmas,
+            "```" + sigmas + "\nx\n```",
+            "```Java\n" + sigmas + "\n```",
+            "[a](" + sigmas + ")",
+            "[a](  WIKI:" + sigmas + ")",
+            "[a](" + sigmas + "wiki:x)",
+            "[" + sigmas + "](https://example.org/a)",
+            "[" + sigmas + "](wiki:x)",
+            "*" + sigmas + "*",
+            "**" + sigmas + "**",
+            "`" + sigmas + "`",
+            "# " + sigmas,
+            "- " + sigmas,
+            "1. " + sigmas,
+            "> " + sigmas,
+            "[[BLOCK-1]]" + sigmas,
+            "[[IMAGE-1]]\n\n" + sigmas + "[[IMAGE-1]]",
+            run(SIGMA_LETTER + "[[LINK-1]]", SIGMAS),
+            run("* " + SIGMA_LETTER + " ", SIGMAS),
+            run("[" + SIGMA_LETTER + "](" + SIGMA_LETTER + ")", SIGMAS));
+        for (String answer : answers) {
+            assertTimeoutPreemptively(SIGMA_BOUND, () -> {
+                WikiMarkdown.problem(answer, List.of("[[IMAGE-1]]", "[[BLOCK-1]]"));
+                try {
+                    WikiMarkdown.read(answer, List.of());
+                } catch (WikiMarkdown.Invalid refused) {
+                    // a refusal is a correct answer; only another error or a long run time is not
+                }
+            }, () -> "answer " + answer.substring(0, Math.min(30, answer.length())).replace("\n", "\\n"));
+        }
+    }
+
+    /** What a fence with a language makes of the block, and what a long line makes of it (F5): the same node, null for no language. */
+    @Test
+    void theLanguageOfAFenceInTheAnswerIsKeptOrDropped() {
+        assertEquals("java", WikiMarkdown.read("```Java\nx\n```", List.of()).get(0).get("attrs").get("language").asString());
+        assertTrue(WikiMarkdown.read("```" + sigmas() + "\nx\n```", List.of()).get(0).get("attrs").get("language").isNull());
+        assertTrue(WikiMarkdown.read("```\u212Aotlin\nx\n```", List.of()).get(0).get("attrs").get("language").isNull());
+        assertTrue(WikiMarkdown.read("```ABCDEFGHIJKLMNOPQRSTU\nx\n```", List.of()).get(0).get("attrs").get("language").isNull());
+    }
+
     // ---------------------------------------------------------------- TASK-147, F6 and F8: one catalog for the end and the fetch
 
     private record Answer(String name, String text, String code) {

@@ -85,7 +85,10 @@ final class AiTargets {
      * anything that is not a valid literal (TASK-130, H1).
      */
     static String ipv6(String bracketed) {
-        if (bracketed == null || bracketed.length() < 4 || bracketed.charAt(0) != '[' || bracketed.charAt(bracketed.length() - 1) != ']') {
+        // The longest literal is 8 groups of 4 digits with colons, in brackets, or an IPv4 tail: 47 characters. Anything longer is
+        // refused before any conversion (TASK-149, F5).
+        if (bracketed == null || bracketed.length() < 4 || bracketed.length() > 60 || bracketed.charAt(0) != '['
+            || bracketed.charAt(bracketed.length() - 1) != ']') {
             return null;
         }
         String text = bracketed.substring(1, bracketed.length() - 1).toLowerCase(Locale.ROOT);
@@ -167,6 +170,10 @@ final class AiTargets {
 
     /** The canonical form of an entry of the plain http release: {@code host} or {@code host:port}, IPv6 with brackets. */
     static String releasedEntry(String entry) {
+        // A host name is at most 253 characters, plus a port: a longer entry is refused before any conversion (TASK-149, F5).
+        if (entry.length() > 260) {
+            return null;
+        }
         int close = entry.indexOf(']');
         if (entry.startsWith("[") && close > 0) {
             String host = ipv6(entry.substring(0, close + 1));

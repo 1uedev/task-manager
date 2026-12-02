@@ -1,0 +1,211 @@
+package taskmanager.assist;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * The shared case catalog contracts/cases/assist-routes.json for the server tests (TASK-148, TASK-149): reading it, the texts it
+ * describes and the comparison of an answer with what a case expects. The stand in of the browser tests reads the same file.
+ */
+final class AssistCatalog {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private AssistCatalog() {
+    }
+
+    static JsonNode read() {
+        try {
+            return JSON.readTree(Files.readString(Path.of("..", "contracts", "cases", "assist-routes.json")));
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The catalog of the inputs of every route (path variables, query parameters, bodies): contracts/cases/assist-inputs.json. */
+    static JsonNode inputs() {
+        try {
+            return JSON.readTree(Files.readString(Path.of("..", "contracts", "cases", "assist-inputs.json")));
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static final java.util.regex.Pattern PLACEHOLDER = java.util.regex.Pattern.compile("\\{([a-zA-Z]+)(?::([a-z]+))?}");
+
+    /**
+     * Fills the placeholders of a request line of the input catalog: {@code {name}} is the value; a modifier writes it in another
+     * form: upper (upper case), spaced (between two encoded spaces), padded (after three zeros), long (after one more zero), nbsp (after an encoded no break space), arabic (the digits of a number in Arabic-Indic digits), hex (a
+     * number as 0x and hexadecimal), split (a number, an encoded space and a zero).
+     */
+    static String fill(String template, Map<String, String> values) {
+        java.util.regex.Matcher found = PLACEHOLDER.matcher(template);
+        StringBuilder out = new StringBuilder();
+        while (found.find()) {
+            String value = values.get(found.group(1));
+            if (value == null) {
+                throw new IllegalStateException("a placeholder of the input catalog is not filled: " + found.group());
+            }
+            String modifier = found.group(2) == null ? "" : found.group(2);
+            String written = switch (modifier) {
+                case "" -> value;
+                case "upper" -> value.toUpperCase(java.util.Locale.ROOT);
+                case "spaced" -> "%20" + value + "%20";
+                case "padded" -> "000" + value;
+                case "long" -> "0" + value;
+                case "nbsp" -> "%C2%A0" + value;
+                case "arabic" -> value.chars().mapToObj(c -> "%D9%A" + (char) ('0' + (c - '0'))).collect(java.util.stream.Collectors.joining());
+                case "hex" -> "0x" + Long.toHexString(Long.parseLong(value));
+                case "split" -> value + "%200";
+                default -> throw new IllegalStateException("a modifier of the input catalog is unknown: " + found.group());
+            };
+            found.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(written));
+        }
+        found.appendTail(out);
+        return out.toString();
+    }
+
+    /**
+     * The body of a case of the input catalog with its placeholders filled: a string value {@code "{name}"} becomes the number of
+     * the value. The literal numbers of the catalog stay as written, so {@code 1.0} is sent as 1.0.
+     */
+    static JsonNode body(JsonNode body, Map<String, String> values) {
+        JsonNode copy = body.deepCopy();
+        return replace(copy, values);
+    }
+
+    private static JsonNode replace(JsonNode node, Map<String, String> values) {
+        if (node.isString()) {
+            String text = node.asString();
+            for (Map.Entry<String, String> entry : values.entrySet()) {
+                if (text.equals("{" + entry.getKey() + "}") && entry.getValue().matches("-?[0-9]+")) {
+                    return JSON.getNodeFactory().numberNode(Long.parseLong(entry.getValue()));
+                }
+            }
+            return node;
+        }
+        if (node instanceof ObjectNode object) {
+            Map<String, JsonNode> changed = new LinkedHashMap<>();
+            object.properties().forEach(property -> changed.put(property.getKey(), replace(property.getValue(), values)));
+            changed.forEach(object::set);
+            return object;
+        }
+        if (node instanceof ArrayNode array) {
+            for (int at = 0; at < array.size(); at++) {
+                array.set(at, replace(array.get(at), values));
+            }
+        }
+        return node;
+    }
+
+    /** A text of the catalog: a string, or {@code around} + {@code times} times {@code repeat} + {@code around}. */
+    static String spec(JsonNode text) {
+        if (text.isString()) {
+            return text.asString();
+        }
+        String around = text.has("around") ? text.get("around").asString() : "";
+        return around + text.get("repeat").asString().repeat(text.get("times").asInt()) + around;
+    }
+
+    /** The status and code of an answer next to what the case expects, and its violations when the case names them; null when they agree. */
+    static String disagreement(String name, JsonNode expected, int status, String code, List<String> violations, String body) {
+        int wantedStatus = expected.get("status").asInt();
+        String wantedCode = expected.get("code").isNull() ? null : expected.get("code").asString();
+        String actual = status >= 400 ? code : null;
+        if (status == wantedStatus && Objects.equals(wantedCode, actual)) {
+            JsonNode named = expected.get("violations");
+            if (named != null) {
+                List<String> wanted = new ArrayList<>();
+                named.forEach(v -> wanted.add(v.asString()));
+                if (!wanted.equals(violations)) {
+                    return name + ": violations " + violations + " instead of " + wanted;
+                }
+            }
+            return null;
+        }
+        return name + ": " + status + " " + actual + " instead of " + wantedStatus + " " + wantedCode + " (" + body + ")";
+    }
+
+    /** What a route answered to a case of the input catalog. */
+    record Answer(int status, String code, List<String> violations, String body) {
+    }
+
+    /** The answer of a route read leniently: a body that is no JSON, or has no code, has none (a refusal of the server before the application). */
+    static Answer answer(int status, String body) {
+        String code = null;
+        List<String> violations = new ArrayList<>();
+        try {
+            JsonNode json = JSON.readTree(body);
+            if (json.has("code") && json.get("code").isString()) {
+                code = json.get("code").asString();
+            }
+            if (json.has("violations") && json.get("violations").isArray()) {
+                json.get("violations").forEach(v -> violations.add(v.asString()));
+            }
+        } catch (RuntimeException e) {
+            code = null;
+        }
+        return new Answer(status, code, violations, body);
+    }
+
+    /** Sends one case of the input catalog and returns the answer; it may wait for a started execution to end. */
+    @FunctionalInterface
+    interface Sender {
+        Answer send(JsonNode expected) throws InterruptedException;
+    }
+
+    /**
+     * Runs every case of one group of contracts/cases/assist-inputs.json and returns where the answer differs from the catalog. A
+     * case without an expectation only records what the server answered, in target/assist-inputs-observed-GROUP.json, and counts
+     * as a failure, so a new case gets its expectation from the answer of the server on purpose (TASK-149, F6).
+     */
+    static List<String> inputFailures(String group, Sender sender) throws InterruptedException {
+        List<String> failures = new ArrayList<>();
+        Map<String, Object> observed = new LinkedHashMap<>();
+        int run = 0;
+        for (JsonNode expected : inputs().get("cases")) {
+            if (!expected.get("group").asString().equals(group)) {
+                continue;
+            }
+            run++;
+            String name = group + " " + expected.get("case").asString();
+            Answer answer = sender.send(expected);
+            if (!expected.has("status")) {
+                Map<String, Object> seen = new LinkedHashMap<>();
+                seen.put("status", answer.status());
+                seen.put("code", answer.status() >= 400 ? answer.code() : null);
+                if (!answer.violations().isEmpty()) {
+                    seen.put("violations", answer.violations());
+                }
+                observed.put(expected.get("case").asString(), seen);
+                continue;
+            }
+            String disagreement = disagreement(name, expected, answer.status(), answer.status() >= 400 ? answer.code() : null, answer.violations(), answer.body());
+            if (disagreement != null) {
+                failures.add(disagreement);
+            }
+        }
+        if (!observed.isEmpty()) {
+            try {
+                Files.createDirectories(Path.of("target"));
+                Files.writeString(Path.of("target", "assist-inputs-observed-" + group + ".json"), JSON.writeValueAsString(observed));
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+            failures.add(observed.size() + " cases of " + group + " have no expectation yet; the answers are in target/assist-inputs-observed-" + group + ".json");
+        }
+        if (run == 0) {
+            failures.add("the input catalog has no case of the group " + group);
+        }
+        return failures;
+    }
+}

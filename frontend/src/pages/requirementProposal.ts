@@ -2,7 +2,7 @@
 // only prepares the editor, and the person saves with the normal save. A proposal that cannot be placed without doubt is only
 // offered for copying.
 
-import { javaStrip, visibleTextOf } from './visibleText.ts';
+import { isBlank, javaStrip, strip, visibleTextOf } from './visibleText.ts';
 
 export interface Finding {
   readonly kind: string;
@@ -74,12 +74,12 @@ export function starts(text: string, part: string, limit = Number.POSITIVE_INFIN
  */
 export function proposalFor(finding: Finding, content: ReviewedContent, writable: (field: string) => boolean,
   sources: readonly ReviewSource[]): Proposal | null {
-  const suggestion = finding.suggestion?.trim() ?? '';
+  const suggestion = strip(finding.suggestion ?? '');
   if (suggestion === '') return null;
   if (finding.kind === 'missing_criterion') {
     return writable('criteria') && content.criteria !== null && suggestion.length <= CRITERION_MAX ? { kind: 'newCriterion', text: suggestion } : null;
   }
-  const passage = finding.location.trim();
+  const passage = strip(finding.location);
   if (passage === '') return null;
   // Two starts already decide that the passage is not unique.
   const found = sources.map((source) => starts(source.text, passage, 2));
@@ -99,7 +99,7 @@ export function proposalFor(finding: Finding, content: ReviewedContent, writable
     const from = inField(content.title);
     if (from === null) return null;
     const text = replaced(content.title, from);
-    return text.trim() !== '' && text.length <= TITLE_MAX ? { kind: 'title', text } : null;
+    return !isBlank(text) && text.length <= TITLE_MAX ? { kind: 'title', text } : null;
   }
   if (source.part === 'criterion') {
     const item = (content.criteria ?? []).find((criterion) => criterion.id === source.criterion);
@@ -107,7 +107,7 @@ export function proposalFor(finding: Finding, content: ReviewedContent, writable
     const from = inField(item.text);
     if (from === null) return null;
     const text = replaced(item.text, from);
-    return text.trim() !== '' && text.length <= CRITERION_MAX ? { kind: 'criterion', id: item.id, text } : null;
+    return !isBlank(text) && text.length <= CRITERION_MAX ? { kind: 'criterion', id: item.id, text } : null;
   }
   if (source.part !== 'description' || content.description === null || content.description === undefined || !writable('description')
     || suggestion.includes('\n')) return null;

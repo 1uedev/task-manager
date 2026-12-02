@@ -845,6 +845,64 @@ class AssistDocumentsApiTest {
     }
 
     /**
+     * TASK-149, F2 (report): the reads of content of requirement review and wiki revision for start, check of the suggestion,
+     * take over and result, counted from the SQL that ran. Number, current state and content of the named version come from one
+     * statement each (TASK-148), so the version a start names always belongs to the content it sends; the table lists every path.
+     */
+    @Test
+    void everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement() throws Exception {
+        Setup setup = setup();
+        Response requirement = requirement(setup.editor(), setup);
+        Page page = page(setup);
+        java.util.Set<String> tables = java.util.Set.of("requirement", "requirement_revision", "wiki_variant", "wiki_revision");
+        List<String> rows = new ArrayList<>();
+
+        MODEL.answer = REVIEW;
+        HeldStatements.record();
+        Response review = review(setup.editor(), requirement, 1);
+        List<String> reviewStart = HeldStatements.recorded();
+        UUID reviewRun = runId(review);
+        assertEquals("succeeded", finished(setup.editor(), reviewRun).get("state").asString());
+        rows.add(ReadsReport.row("Anforderungsprüfung, Start", reviewStart, tables, "READ COMMITTED, eine Abfrage für Stand und Inhalt"));
+        assertEquals(1, ReadsReport.reading(reviewStart, "requirement").size(), "the requirement is read once by the start of the review");
+        assertEquals(ReadsReport.reading(reviewStart, "requirement"), ReadsReport.reading(reviewStart, "requirement_revision"),
+            "and its revision in the same statement: state and content of one reading");
+        HeldStatements.record();
+        Response reviewCheck = setup.editor().get("/api/v1/ai/runs/" + reviewRun);
+        List<String> reviewChecked = HeldStatements.recorded();
+        rows.add(ReadsReport.row("Anforderungsprüfung, Prüfung des Vorschlags", reviewChecked, tables, "READ COMMITTED, in einer eigenen Transaktion"));
+        assertEquals(1, ReadsReport.reading(reviewChecked, "requirement_revision").size(), "the check reads the revision once");
+        assertEquals(200, reviewCheck.status(), reviewCheck.body());
+        HeldStatements.record();
+        Response takeover = takeover(setup.editor(), requirement, reviewRun, "title");
+        rows.add(ReadsReport.row("Anforderungsprüfung, Übernahme", HeldStatements.recorded(), tables, "READ COMMITTED, ein Stand nach dem Lesen der Ausführung"));
+        assertTrue(takeover.status() == 200 || takeover.status() == 409, takeover.body());
+
+        MODEL.answer = answer("## Ablauf\n\nAnfrage öffnen und prüfen, siehe [[LINK-1]].\n\n[[IMAGE-1]]\n");
+        HeldStatements.record();
+        Response revision = revise(setup.editor(), page, 2, 2, "shorter", null);
+        List<String> revisionStart = HeldStatements.recorded();
+        UUID revisionRun = runId(revision);
+        assertEquals("succeeded", finished(setup.editor(), revisionRun).get("state").asString());
+        rows.add(ReadsReport.row("Wiki Überarbeitung, Start", revisionStart, tables, "READ COMMITTED, eine Abfrage für Fassung und Entwurfsrevision"));
+        assertEquals(1, ReadsReport.reading(revisionStart, "wiki_variant").size(), "the language version is read once by the start of the revision");
+        assertEquals(ReadsReport.reading(revisionStart, "wiki_variant"), ReadsReport.reading(revisionStart, "wiki_revision"),
+            "and its draft revision in the same statement: this is the demand of one query; the binding to the named revision is proved apart, "
+                + "by aSaveOfTheDraftBetweenTheReadingsOfAStartNeverPairsTheBaseRevisionWithNewerContent");
+        HeldStatements.record();
+        Response revisionCheck = setup.editor().get("/api/v1/ai/runs/" + revisionRun);
+        List<String> revisionChecked = HeldStatements.recorded();
+        rows.add(ReadsReport.row("Wiki Überarbeitung, Prüfung des Vorschlags", revisionChecked, tables, "READ COMMITTED, in einer eigenen Transaktion"));
+        assertEquals(1, ReadsReport.reading(revisionChecked, "wiki_revision").size(), "the check reads the draft revision once");
+        assertEquals(200, revisionCheck.status(), revisionCheck.body());
+        HeldStatements.record();
+        Response result = setup.editor().get("/api/v1/wiki/pages/" + page.id() + "/ai/revision/" + revisionRun);
+        rows.add(ReadsReport.row("Wiki Überarbeitung, Ergebnis", HeldStatements.recorded(), tables, "READ COMMITTED, ein Stand nach dem Lesen der Ausführung"));
+        assertEquals(200, result.status(), result.body());
+        ReadsReport.write("assist-reads-documents.md", rows);
+    }
+
+    /**
      * Rule 2, prüffall A05: the section goes to the model as simple Markdown with placeholders instead of the image and the link,
      * and comes back with both in place. The result shows the section before and after and the whole draft with it; the page
      * itself is changed only by the normal save, which makes the suggestion invalid.
@@ -1080,11 +1138,67 @@ class AssistDocumentsApiTest {
         Response shown = setup.editor().get(base + "/ai/revision/" + under);
         assertEquals(200, shown.status(), "a revision that keeps the draft under the limit is shown");
         assertTrue(shown.json().get("document").toString().contains("Kurz ergänzt."));
+        // TASK-149, H1: the size of the document the route returned, in UTF-8 bytes as the wiki counts it, against the limit and
+        // against the expected merged version, not against a size computed from the expected version alone.
+        int returned = bytesOf(shown.json().get("document"));
+        assertTrue(returned <= WikiDocument.MAX_BYTES, "the returned document is within the limit: " + returned);
+        assertEquals(size(document(fits, page.target(), page.image(), "Schluss" + filler)), returned, "and it is the expected merged version");
     }
 
     /** The size of a document as the wiki counts it. */
     private static int size(Map<String, Object> document) {
-        return WikiDocument.check(JSON.valueToTree(document)).json().getBytes(StandardCharsets.UTF_8).length;
+        JsonNode tree = JSON.valueToTree(document);
+        return bytesOf(tree);
+    }
+
+    private static int bytesOf(JsonNode document) {
+        return WikiDocument.check(document).json().getBytes(StandardCharsets.UTF_8).length;
+    }
+
+    /**
+     * TASK-149, F6 and H1: the cases of {@code sizes} in contracts/cases/assist-routes.json. The draft is 100 bytes under the limit
+     * of 1 MiB in UTF-8, built from ASCII or from a letter of two bytes (the é; Greek capital sigmas would send the search projection of the saved draft into the quadratic lower casing of String.toLowerCase, see the report), the revised section grows it by {@code 100 + over} bytes, and
+     * the fetch answers 200 up to exactly the limit and 409 {@code ai.invalid_output} one byte above it. With an answer of 200 the
+     * returned document has exactly the size the case names.
+     */
+    @Test
+    void theMergedVersionAnswersEverySizeCaseOfTheSharedCatalog() throws InterruptedException {
+        JsonNode catalog = catalog();
+        long limit = catalog.get("limits").get("documentBytes").asLong();
+        assertEquals(WikiDocument.MAX_BYTES, limit, "the limit of the catalog is the limit of the wiki");
+        List<String> failures = new ArrayList<>();
+        int run = 0;
+        for (JsonNode expected : catalog.get("sizes")) {
+            run++;
+            String name = expected.get("case").asString();
+            reset();
+            Setup setup = setup();
+            Page page = page(setup);
+            String base = "/api/v1/wiki/pages/" + page.id();
+            String introduction = "Dieser Text ist eine sehr lange und ausführliche Einleitung.";
+            int needed = (int) limit - 100 - size(document(introduction, page.target(), page.image(), "Schluss"));
+            String filler = "two_byte".equals(expected.get("filler").asString())
+                ? "\u00E9".repeat(needed / 2) + (needed % 2 == 1 ? "x" : "") : "x".repeat(needed);
+            Map<String, Object> full = document(introduction, page.target(), page.image(), "Schluss" + filler);
+            assertEquals(limit - 100, size(full), name + ": the draft is 100 bytes under the limit");
+            assertEquals(200, setup.editor().send("PUT", base + "/draft", Map.of("title", "Ablauf", "content", full), "\"2\"").status(), name);
+            int grow = 100 + expected.get("over").asInt();
+            MODEL.answer = answer("## Einleitung\n\n" + introduction + " " + "y".repeat(grow - 1) + "\n");
+            UUID started = runId(revise(setup.editor(), page, 3, 1, "clearer", null));
+            assertEquals("succeeded", finished(setup.editor(), started).get("state").asString(), name + ": the section alone passes the end");
+            Response fetched = setup.editor().get(base + "/ai/revision/" + started);
+            String disagreement = disagreement(name, expected, fetched);
+            if (disagreement != null) {
+                failures.add(disagreement);
+            } else if (fetched.status() == 200) {
+                int returned = bytesOf(fetched.json().get("document"));
+                if (returned != limit + expected.get("over").asInt()) {
+                    failures.add(name + ": the returned document has " + returned + " bytes instead of " + (limit + expected.get("over").asInt()));
+                }
+            }
+        }
+        assertEquals(List.of(), failures);
+        assertEquals(catalog.get("sizes").size(), run);
     }
 
     /** The answer of the result route for a language: the status and, for a problem, its code or first violation. */
@@ -1223,20 +1337,7 @@ class AssistDocumentsApiTest {
         Setup setup = setup();
         Response requirement = requirement(setup.editor(), setup);
         Page page = page(setup);
-        Response customer = setup.admin().send("POST", "/api/v1/helpdesk/customers", Map.of("name", "Nordwerk " + COUNTER.incrementAndGet(),
-            "projects", List.of(setup.project())), null);
-        assertEquals(201, customer.status(), customer.body());
-        Map<String, Object> body = new HashMap<>();
-        body.put("username", "kunde-" + COUNTER.incrementAndGet());
-        body.put("displayName", "Kunde");
-        body.put("organizationId", customer.json().get("id").asString());
-        body.put("contactId", null);
-        body.put("projectIds", List.of(setup.project()));
-        Browser accountsAdmin = person(AdministrationRight.ACCOUNTS_MANAGE);
-        Response created = accountsAdmin.send("POST", "/api/v1/portal-accounts", body, null);
-        assertEquals(201, created.status(), created.body());
-        Browser portal = login(UUID.fromString(created.json().get("account").get("id").asString()),
-            created.json().get("account").get("username").asString(), created.json().get("oneTimePassword").asString());
+        Browser portal = portalAccount(setup);
         List<Response> refused = List.of(portal.get(path(requirement) + "/ai?revision=1"), review(portal, requirement, 1),
             portal.get("/api/v1/wiki/pages/" + page.id() + "/ai"), revise(portal, page, 2, 1, "shorter", null),
             portal.get("/api/v1/wiki/pages/" + page.id() + "/ai/revision/" + UUID.randomUUID()));
@@ -1249,30 +1350,13 @@ class AssistDocumentsApiTest {
     // ---------------------------------------------------------------- TASK-148: shared catalog and concurrent reads
 
     private static JsonNode catalog() {
-        try {
-            return JSON.readTree(java.nio.file.Files.readString(java.nio.file.Path.of("..", "contracts", "cases", "assist-routes.json")));
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
-        }
+        return AssistCatalog.read();
     }
 
     /** The status and code of an answer next to what the catalog expects; null when they agree. */
     private static String disagreement(String name, JsonNode expected, Response answer) {
-        int status = expected.get("status").asInt();
-        String code = expected.get("code").isNull() ? null : expected.get("code").asString();
-        String actual = answer.status() >= 400 ? answer.code() : null;
-        if (answer.status() == status && java.util.Objects.equals(code, actual)) {
-            JsonNode violations = expected.get("violations");
-            if (violations != null) {
-                List<String> wanted = new ArrayList<>();
-                violations.forEach(v -> wanted.add(v.asString()));
-                if (!wanted.equals(answer.violations())) {
-                    return name + ": violations " + answer.violations() + " instead of " + wanted;
-                }
-            }
-            return null;
-        }
-        return name + ": " + answer.status() + " " + actual + " instead of " + status + " " + code + " (" + answer.body() + ")";
+        return AssistCatalog.disagreement(name, expected, answer.status(), answer.status() >= 400 ? answer.code() : null,
+            expected.has("violations") ? answer.violations() : List.of(), answer.body());
     }
 
     private static Response current(Browser who, Response requirement) {
@@ -1298,8 +1382,25 @@ class AssistDocumentsApiTest {
         return next;
     }
 
+    /** How an expired suggestion is stored while a case runs (TASK-149, F3): "kept" with a past expiry or "deleted" like the clean up. */
+    private String rows = "kept";
+
     private void expire(UUID run) {
         jdbc.update("update ai_suggestion set expires_at = now() - interval '1 minute' where run_id = ?", run);
+        if ("deleted".equals(rows)) {
+            assertEquals(1, jdbc.update("delete from ai_suggestion where run_id = ?", run), "the clean up removed the suggestion");
+        }
+    }
+
+    /** The row states a case runs with: both for a case about an expired suggestion, else the stored one only. */
+    private static List<String> rowStates(String name) {
+        if (!name.startsWith("expired")) {
+            return List.of("kept");
+        }
+        List<String> states = new ArrayList<>();
+        catalog().get("expiredRows").forEach(state -> states.add(state.asString()));
+        assertEquals(List.of("kept", "deleted"), states, "the catalog names both row states");
+        return states;
     }
 
     /**
@@ -1310,19 +1411,26 @@ class AssistDocumentsApiTest {
     @Test
     void theTakeOverOfTheRequirementAnswersEveryCaseOfTheSharedCatalog() throws InterruptedException {
         List<String> failures = new ArrayList<>();
+        int ran = 0;
         for (JsonNode expected : catalog().get("takeover").get("requirement")) {
             String name = expected.get("case").asString();
-            reset();
-            try {
-                String disagreement = disagreement(name, expected, requirementTakeover(name));
-                if (disagreement != null) {
-                    failures.add(disagreement);
+            for (String state : rowStates(name)) {
+                reset();
+                rows = state;
+                ran++;
+                try {
+                    String disagreement = disagreement(name + " (" + state + ")", expected, requirementTakeover(name));
+                    if (disagreement != null) {
+                        failures.add(disagreement);
+                    }
+                } finally {
+                    MODEL.gate.countDown();
+                    rows = "kept";
                 }
-            } finally {
-                MODEL.gate.countDown();
             }
         }
         assertEquals(List.of(), failures);
+        assertTrue(ran > catalog().get("takeover").get("requirement").size(), "the cases of an expired suggestion ran for both row states");
     }
 
     private Response requirementTakeover(String name) throws InterruptedException {
@@ -1337,7 +1445,7 @@ class AssistDocumentsApiTest {
         Response shown = created;
         int revision = 1;
         switch (name) {
-            case "started_on_older_revision", "started_on_older_revision_and_saved" -> shown = approveAndOpenRevision2(setup, created);
+            case "started_on_older_revision", "started_on_older_revision_and_saved", "expired_started_on_older_revision" -> shown = approveAndOpenRevision2(setup, created);
             case "started_on_discarded" -> {
                 Response discarded = setup.editor().send("POST", path(created) + "/discard", null, created.etag());
                 assertEquals(200, discarded.status(), discarded.body());
@@ -1371,6 +1479,19 @@ class AssistDocumentsApiTest {
             case "expired_and_saved" -> {
                 expire(run);
                 saveTitle(setup.editor(), created, "Kunden erhalten bald eine Antwort");
+            }
+            case "expired_started_on_older_revision" -> expire(run);
+            case "expired_and_new_revision" -> {
+                expire(run);
+                approveAndOpenRevision2(setup, created);
+            }
+            case "expired_and_discarded" -> {
+                expire(run);
+                assertEquals(200, setup.editor().send("POST", path(created) + "/discard", null, current(setup.editor(), created).etag()).status());
+            }
+            case "expired_and_edit_lost" -> {
+                expire(run);
+                leave(p.id, edit);
             }
             case "ai_use_lost_and_saved" -> {
                 leave(p.id, ai);
@@ -1407,19 +1528,26 @@ class AssistDocumentsApiTest {
     @Test
     void theResultRouteOfTheWikiAnswersEveryCaseOfTheSharedCatalog() throws InterruptedException {
         List<String> failures = new ArrayList<>();
+        int ran = 0;
         for (JsonNode expected : catalog().get("takeover").get("wiki")) {
             String name = expected.get("case").asString();
-            reset();
-            try {
-                String disagreement = disagreement(name, expected, wikiResult(name));
-                if (disagreement != null) {
-                    failures.add(disagreement);
+            for (String state : rowStates(name)) {
+                reset();
+                rows = state;
+                ran++;
+                try {
+                    String disagreement = disagreement(name + " (" + state + ")", expected, wikiResult(name));
+                    if (disagreement != null) {
+                        failures.add(disagreement);
+                    }
+                } finally {
+                    MODEL.gate.countDown();
+                    rows = "kept";
                 }
-            } finally {
-                MODEL.gate.countDown();
             }
         }
         assertEquals(List.of(), failures);
+        assertTrue(ran > catalog().get("takeover").get("wiki").size(), "the cases of an expired suggestion ran for both row states");
     }
 
     private Response saveDraft(Browser who, Page page, Map<String, Object> document) {
@@ -1441,7 +1569,7 @@ class AssistDocumentsApiTest {
         UUID edit = grant(p.id, setup.project(), "wiki.edit");
         UUID publish = grant(p.id, setup.project(), "wiki.publish");
         UUID ai = grant(p.id, setup.project(), "ai.use");
-        if (name.startsWith("edit_lost") && !name.endsWith("unpublished")) {
+        if ((name.startsWith("edit_lost") || name.equals("expired_and_edit_lost")) && !name.endsWith("unpublished")) {
             // A reader without wiki.edit sees only a published page.
             assertEquals(200, setup.editor().send("POST", base + "/publish", Map.of("revision", 2), "\"2\"").status());
         }
@@ -1483,6 +1611,18 @@ class AssistDocumentsApiTest {
             }
             case "ai_use_lost" -> leave(p.id, ai);
             case "expired" -> expire(run);
+            case "expired_and_section_saved" -> {
+                expire(run);
+                saveDraft(setup.editor(), page, sectionSaved);
+            }
+            case "expired_and_edit_lost" -> {
+                expire(run);
+                leave(p.id, edit);
+            }
+            case "expired_and_archived" -> {
+                expire(run);
+                archive(setup, page);
+            }
             case "edit_lost_and_section_saved" -> {
                 leave(p.id, edit);
                 saveDraft(setup.editor(), page, sectionSaved);
@@ -1515,6 +1655,142 @@ class AssistDocumentsApiTest {
     }
 
     /**
+     * TASK-149, F6: every case of the option routes of requirement and wiki page in contracts/cases/assist-routes.json: the required
+     * query parameter {@code revision} as Spring reads it (missing, empty, no number and a number beyond an int are 400 before
+     * anything of the requirement is looked up), the order of the checks and what the person may use.
+     */
+    @Test
+    void theOptionRoutesAnswerEveryCaseOfTheSharedCatalog() {
+        List<String> failures = new ArrayList<>();
+        JsonNode options = catalog().get("options");
+        for (JsonNode expected : options.get("requirement")) {
+            String name = "requirement " + expected.get("case").asString();
+            reset();
+            Response answer = requirementOptions(expected);
+            String disagreement = disagreement(name, expected, answer);
+            if (disagreement == null && answer.status() == 200 && expected.get("review").asBoolean() != answer.json().get("review").asBoolean()) {
+                disagreement = name + ": review " + answer.json().get("review");
+            }
+            if (disagreement != null) {
+                failures.add(disagreement);
+            }
+        }
+        for (JsonNode expected : options.get("wiki")) {
+            String name = "wiki " + expected.get("case").asString();
+            reset();
+            Response answer = wikiOptions(expected);
+            String disagreement = disagreement(name, expected, answer);
+            if (disagreement == null && answer.status() == 200 && expected.get("revision").asBoolean() != answer.json().get("revision").asBoolean()) {
+                disagreement = name + ": revision " + answer.json().get("revision");
+            }
+            if (disagreement != null) {
+                failures.add(disagreement);
+            }
+        }
+        assertEquals(List.of(), failures);
+    }
+
+    /** Raises the daily limits so that the many cases of a test of inputs do not meet them. */
+    private static void raiseLimits(Browser admin) {
+        Response limits = admin.get("/api/v1/ai/admin/limits");
+        assertEquals(200, limits.status(), limits.body());
+        Response saved = admin.send("PUT", "/api/v1/ai/admin/limits", Map.of("personDaily", 100000, "companyDaily", 100000), limits.etag());
+        assertEquals(200, saved.status(), saved.body());
+    }
+
+    /**
+     * TASK-149 (F6): every input class of the routes of requirement and wiki page, from contracts/cases/assist-inputs.json: a path
+     * variable that is no UUID, unknown, in upper case or after a space, query parameters empty, in other case, after a space,
+     * repeated or with a comma, bodies that are no object, with an unknown property or with a value of every other JSON type and
+     * beyond its range. Every case starts from a state in which the route would otherwise succeed, so the answer is the one of the
+     * input alone. The stand in of the browser tests answers the same cases the same way.
+     */
+    @Test
+    void everyInputClassOfTheDocumentRoutesIsAnsweredAsTheSharedCatalogSays() throws InterruptedException {
+        Setup setup = setup();
+        raiseLimits(setup.admin());
+        Browser editor = setup.editor();
+        Response requirement = requirement(editor, setup);
+        Page page = page(setup);
+        MODEL.answer = REVIEW;
+        UUID reviewRun = runId(review(editor, requirement, 1));
+        assertEquals("succeeded", finished(editor, reviewRun).get("state").asString());
+        MODEL.answer = answer("## Einleitung\n\nKurz.\n");
+        UUID revisionRun = runId(revise(editor, page, 2, 1, "shorter", null));
+        assertEquals("succeeded", finished(editor, revisionRun).get("state").asString());
+        assertEquals(1, requirement.json().get("version").asLong(), "the cases of the catalog name version 1 of the requirement");
+        Map<String, String> values = Map.of("requirement", requirement.json().get("id").asString(), "page", page.id().toString(),
+            "reviewRun", reviewRun.toString(), "revisionRun", revisionRun.toString(),
+            "version", String.valueOf(requirement.json().get("version").asLong()), "draftRevision", "2");
+        Browser portal = portalAccount(setup);
+        List<String> failures = AssistCatalog.inputFailures("documents", expected -> {
+            String[] line = expected.get("request").asString().split(" ", 2);
+            Object body = expected.has("body") ? AssistCatalog.body(expected.get("body"), values) : null;
+            Response answer = (expected.has("who") ? portal : editor).send(line[0], AssistCatalog.fill(line[1], values), body, null);
+            if (answer.status() == 202) {
+                finished(editor, UUID.fromString(answer.json().get("runId").asString()));
+            }
+            return AssistCatalog.answer(answer.status(), answer.body());
+        });
+        assertEquals(List.of(), failures);
+    }
+
+    /** A portal account of a customer organization that has the project released, signed in with its one time password. */
+    private Browser portalAccount(Setup setup) {
+        Response customer = setup.admin().send("POST", "/api/v1/helpdesk/customers", Map.of("name", "Nordwerk " + COUNTER.incrementAndGet(),
+            "projects", List.of(setup.project())), null);
+        assertEquals(201, customer.status(), customer.body());
+        Map<String, Object> body = new HashMap<>();
+        body.put("username", "kunde-" + COUNTER.incrementAndGet());
+        body.put("displayName", "Kunde");
+        body.put("organizationId", customer.json().get("id").asString());
+        body.put("contactId", null);
+        body.put("projectIds", List.of(setup.project()));
+        Browser accountsAdmin = person(AdministrationRight.ACCOUNTS_MANAGE);
+        Response created = accountsAdmin.send("POST", "/api/v1/portal-accounts", body, null);
+        assertEquals(201, created.status(), created.body());
+        return login(UUID.fromString(created.json().get("account").get("id").asString()),
+            created.json().get("account").get("username").asString(), created.json().get("oneTimePassword").asString());
+    }
+
+    private Response requirementOptions(JsonNode expected) {
+        Setup setup = setup();
+        Response created = requirement(setup.editor(), setup);
+        String who = expected.has("who") ? expected.get("who").asString() : "editor";
+        Browser asking = switch (who) {
+            case "outsider" -> person();
+            case "without_ai_use" -> member(setup, "requirement.read", "READ:*");
+            case "portal" -> portalAccount(setup);
+            default -> setup.editor();
+        };
+        String query = expected.get("query").asString();
+        return asking.get(path(created) + "/ai" + (query.isEmpty() ? "" : "?" + query));
+    }
+
+    private Response wikiOptions(JsonNode expected) {
+        Setup setup = setup();
+        Page page = page(setup);
+        String base = "/api/v1/wiki/pages/" + (expected.has("unknownPage") ? UUID.randomUUID() : page.id());
+        String who = expected.has("who") ? expected.get("who").asString() : "editor";
+        Browser asking = setup.editor();
+        switch (who) {
+            case "without_ai_use" -> asking = member(setup, "wiki.read", "wiki.edit");
+            case "portal" -> asking = portalAccount(setup);
+            case "reader_without_edit" -> {
+                assertEquals(200, setup.editor().send("POST", "/api/v1/wiki/pages/" + page.id() + "/publish", Map.of("revision", 2), "\"2\"").status());
+                asking = member(setup, "wiki.read", "ai.use");
+            }
+            default -> {
+            }
+        }
+        if (expected.has("archived")) {
+            archive(setup, page);
+        }
+        String query = expected.get("query").asString();
+        return asking.get(base + "/ai" + (query.isEmpty() ? "" : "?" + query));
+    }
+
+    /**
      * TASK-148, F6: every case of the start routes in contracts/cases/assist-routes.json: the form of the request before the
      * object, the language before the page, the version before the section, and the labels of the sources in the language of
      * the review or of the language version.
@@ -1540,6 +1816,10 @@ class AssistDocumentsApiTest {
             }
         }
         assertEquals(List.of(), failures);
+    }
+
+    private static String spec(JsonNode text) {
+        return AssistCatalog.spec(text);
     }
 
     private static List<String> labels(JsonNode expected) {
@@ -1615,6 +1895,22 @@ class AssistDocumentsApiTest {
                     body.put("goal", "custom");
                     body.put("text", " ");
                     route = unknown + "/ai/revision?language=fr";
+                }
+                case "own_goal_of_no_break_space_unknown_page", "own_goal_of_information_separator_unknown_page",
+                    "own_goal_of_ideographic_space_unknown_page", "own_goal_of_500_after_strip_unknown_page", "own_goal_of_501_unknown_page",
+                    "own_goal_of_500_with_no_break_spaces_unknown_page" -> {
+                    body.put("goal", "custom");
+                    body.put("text", spec(expected.get("goalText")));
+                    route = unknown + "/ai/revision";
+                }
+                case "page_of_no_break_space", "page_of_ideographic_space", "page_of_information_separator", "page_of_spaces_and_tabs" -> {
+                    // TASK-149, F6: the whole page holds one paragraph of white space only; the server counts it as blank like isBlank
+                    // (a section always holds its heading, so only the whole page can be empty).
+                    Response saved = setup.editor().send("PUT", base + "/draft", Map.of("title", "Ablauf", "content", node("doc",
+                        paragraph(text(spec(expected.get("pageText")), null)))), "\"2\"");
+                    assertEquals(200, saved.status(), saved.body());
+                    body.put("revision", saved.json().get("draft").get("revision").asInt());
+                    body.put("section", null);
                 }
                 case "unknown_language_unknown_page" -> route = unknown + "/ai/revision?language=fr";
                 case "unknown_page" -> route = unknown + "/ai/revision";
@@ -1695,6 +1991,43 @@ class AssistDocumentsApiTest {
     }
 
     /**
+     * TASK-149, F2, the other separation: the person names an older revision (1) while the requirement moves on. The start reads
+     * the requirement and then the content of the named revision; a save and a further approved revision that commit between the
+     * two readings change nothing of what is sent: the content is that of revision 1, bound to no version.
+     */
+    @Test
+    void aNewerRevisionBetweenTheReadingsOfAStartNeverChangesTheContentOfTheNamedRevision() throws Exception {
+        Setup setup = setup();
+        Response created = requirement(setup.editor(), setup);
+        Response second = approveAndOpenRevision2(setup, created);
+        // The person who approves is set up before the start: a change of the rights in between is another case.
+        Browser approver = member(setup, "requirement.read", "requirement.approve", "READ:*");
+        HeldStatements.arm(sql -> sql.contains("from requirement r") && sql.contains("r.id = ?") && !sql.contains("for update")
+            && !sql.contains("for share"));
+        java.util.concurrent.CompletableFuture<Response> start = java.util.concurrent.CompletableFuture.supplyAsync(
+            () -> reviewWith(setup.editor(), second, 1, null));
+        try {
+            HeldStatements.awaitHeld();
+            Response saved = saveTitle(setup.editor(), created, "Kunden erhalten sofort eine Antwort");
+            Response submitted = setup.editor().send("POST", path(created) + "/submit", null, saved.etag());
+            assertEquals(200, submitted.status(), submitted.body());
+            assertEquals(200, approver.send("POST", path(created) + "/approve", Map.of("revision", 2), submitted.etag()).status());
+            assertEquals(3, saveTitle(setup.editor(), created, "Kunden erhalten bald eine Antwort").json().get("revision").asInt());
+        } finally {
+            HeldStatements.release();
+        }
+        Response started = start.get(20, TimeUnit.SECONDS);
+        assertEquals(202, started.status(), started.body());
+        assertTrue(started.json().get("version").isNull(), "an older revision is bound to no version");
+        assertEquals(1, started.json().get("revision").asInt());
+        UUID run = runId(started);
+        assertEquals("succeeded", finished(setup.editor(), run).get("state").asString());
+        String prompt = MODEL.lastPrompt();
+        assertTrue(prompt.contains("Kunden erhalten zeitnah eine Antwort"), "the title of revision 1");
+        assertFalse(prompt.contains("sofort") || prompt.contains("bald") || prompt.contains("schnell"), "nothing of a later revision");
+    }
+
+    /**
      * TASK-148, F2: the same for the wiki revision. The number of the draft revision and its content come from one statement; a
      * save of the draft committed right after it leaves the start at the revision it named with exactly its content.
      */
@@ -1723,5 +2056,48 @@ class AssistDocumentsApiTest {
         String prompt = MODEL.lastPrompt();
         assertTrue(prompt.contains("sehr lange und ausführliche Einleitung"), "the content of revision 2");
         assertFalse(prompt.contains("Eine andere Einleitung"), "nothing of revision 3");
+    }
+
+    /**
+     * TASK-149, F2, class: a lock wait, a deadlock or a serialization failure of the moment while a suggestion of the requirement
+     * review or of the wiki revision is checked is no statement about its sources. The reading answers 503 {@code ai.db_busy} and
+     * the suggestion stays valid for the next reading; only a failure of another kind (an internal error of the database) makes
+     * the check refuse it. Before the fix the check read every failure as a changed source. The ticket runs have the same test in
+     * {@code AssistApiTest}.
+     */
+    @Test
+    void aLockConflictWhileASuggestionOfADocumentIsCheckedAnswers503AndNeverReadsItAsAChangedSource() throws Exception {
+        Setup setup = setup();
+        Response created = requirement(setup.editor(), setup);
+        UUID reviewRun = runId(review(setup.editor(), created, 1));
+        assertEquals("succeeded", finished(setup.editor(), reviewRun).get("state").asString());
+        Page page = page(setup);
+        MODEL.echo = true;
+        try {
+            UUID revisionRun = runId(revise(setup.editor(), page, 2, 1, "shorter", null));
+            assertEquals("succeeded", finished(setup.editor(), revisionRun).get("state").asString());
+            record Check(String name, UUID run, java.util.function.Predicate<String> read) {
+            }
+            for (Check check : List.of(
+                new Check("requirement", reviewRun, sql -> sql.contains("from requirement r") && sql.contains("r.id = ?") && !sql.contains("for update")
+                    && !sql.contains("for share")),
+                new Check("wiki", revisionRun, sql -> sql.contains("from wiki_variant v")))) {
+                for (String state : List.of("55P03", "40P01", "40001")) {
+                    HeldStatements.failNext(check.read(), state);
+                    Response busy = setup.editor().get("/api/v1/ai/runs/" + check.run());
+                    assertTrue(HeldStatements.failed(), check.name() + " " + state + ": the failure was injected into the check");
+                    assertEquals(503, busy.status(), check.name() + " " + state + " " + busy.body());
+                    assertEquals("ai.db_busy", busy.code());
+                    assertTrue(setup.editor().get("/api/v1/ai/runs/" + check.run()).json().get("invalid").isNull(),
+                        check.name() + " " + state + ": still valid");
+                }
+                HeldStatements.failNext(check.read(), "XX000");
+                JsonNode other = setup.editor().get("/api/v1/ai/runs/" + check.run()).json();
+                assertTrue(HeldStatements.failed(), check.name());
+                assertEquals("ai.source_changed", other.get("invalid").asString(), "another failure refuses the suggestion: " + check.name());
+            }
+        } finally {
+            MODEL.echo = false;
+        }
     }
 }

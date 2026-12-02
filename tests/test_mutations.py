@@ -1,0 +1,69 @@
+"""The executable mutation list of the AI assistance (TASK-149, H2) against the tree.
+
+The list is evidence only while every entry still names one exact, effective replacement and tests that exist. The runs
+themselves (which take minutes and need the backend and browser tests) are made by tools/mutations/run.py in a clean worktree and
+written into the review report; this test keeps the list from rotting between those runs.
+"""
+from __future__ import annotations
+
+import importlib.util
+import sys
+import unittest
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SPEC = importlib.util.spec_from_file_location("mutation_runner", ROOT / "tools" / "mutations" / "run.py")
+runner = importlib.util.module_from_spec(SPEC)
+sys.modules["mutation_runner"] = runner
+SPEC.loader.exec_module(runner)
+
+FINDINGS = {"F1", "F2", "F3", "F4", "F5", "F6", "H1", "H2"}
+
+
+class MutationListTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.entries = runner.load_manifest()
+
+    def test_every_replaced_text_occurs_exactly_once_and_changes_something(self) -> None:
+        problems = [problem for entry in self.entries for problem in runner.check_entry(ROOT, entry)]
+        self.assertEqual([], problems)
+
+    def test_ids_are_unique_and_every_finding_has_entries(self) -> None:
+        counts = Counter(entry["id"] for entry in self.entries)
+        self.assertEqual([], [name for name, number in counts.items() if number > 1])
+        self.assertEqual(FINDINGS, {entry["finding"] for entry in self.entries})
+        for entry in self.entries:
+            self.assertTrue(entry["id"].startswith(entry["finding"] + "-"), entry["id"])
+
+    def test_every_entry_names_a_known_runner_and_its_tests(self) -> None:
+        for entry in self.entries:
+            self.assertIn(entry["runner"], runner.RUNNERS, entry["id"])
+            self.assertTrue(entry["tests"], entry["id"])
+            for test in entry["tests"]:
+                self.assertIsNotNone(runner.test_source(ROOT, entry["runner"], test), f"{entry['id']}: {test}")
+
+    def test_a_replacement_that_does_not_change_anything_is_refused(self) -> None:
+        entry = dict(self.entries[0])
+        entry["with"] = entry["replace"]
+        self.assertTrue(any("does not change" in problem for problem in runner.check_entry(ROOT, entry)))
+
+    def test_a_replaced_text_that_occurs_twice_or_never_is_refused(self) -> None:
+        entry = dict(self.entries[0])
+        entry["replace"] = "import "
+        self.assertTrue(any("occurs" in problem for problem in runner.check_entry(ROOT, entry)))
+        entry["replace"] = "text that is surely not in the file 8f2c1a"
+        self.assertTrue(any("occurs 0 times" in problem for problem in runner.check_entry(ROOT, entry)))
+
+    def test_the_report_of_a_failing_test_with_colour_codes_is_still_read(self) -> None:
+        """A failure message of the browser tests carries ESC characters, which XML refuses: the run counted such an entry as an error."""
+        import xml.etree.ElementTree as ET
+        report = b'<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="a"><testcase name="x"><failure message="\x1b[31mred\x1b[39m"/></testcase></testsuite></testsuites>'
+        with self.assertRaises(ET.ParseError):
+            ET.fromstring(report)
+        root = ET.fromstring(runner.clean_xml(report))
+        self.assertEqual(1, len(list(root.iter("failure"))))
+
+
+if __name__ == "__main__":
+    unittest.main()

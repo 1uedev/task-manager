@@ -228,10 +228,13 @@ describe('AI review of a requirement', () => {
         await until(() => held.length === 1, 'the check of the title proposal');
         await findings.nth(1).getByTestId('requirement-ai-take').click();
         await until(() => held.length === 2, 'the check of the new criterion');
+        // TASK-149: each answer is processed completely before the next one is released. Released together, an unguarded older answer
+        // and the newer one can land in one render, and the test would pass or fail by timing.
         for (const which of order) {
           const index = which === 'old' ? 0 : 1;
           held[index].release();
           await held[index];
+          await pause(500);
         }
         const edit = page.getByTestId('requirement-edit');
         await edit.getByText('Der Vorschlag der KI steht im Editor').waitFor();

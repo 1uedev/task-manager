@@ -545,25 +545,39 @@ public class RunService implements AiRuns {
     /** An execution of the person; another one answers 404 like an unknown one. */
     @Transactional
     public View read(AccessContext actor, UUID runId) {
+        return load(actor, runId).view();
+    }
+
+    /**
+     * The view of an execution together with the references of its suggestion, taken from one reading of the suggestion row and
+     * one moment (TASK-149, F3). The references are present only for a suggestion that is still valid in time: after its expiry
+     * the answer is {@code ai.suggestion_expired} whether the clean up already deleted the row or not, and never depends on that
+     * recurring task.
+     */
+    private Loaded load(AccessContext actor, UUID runId) {
         AiAccess.internal(actor);
         Run run = store.run(runId).filter(r -> r.accountId().equals(actor.userId()) && r.companyId().equals(actor.companyId()))
             .orElseThrow(() -> ApiProblemException.of(404, "ai.run_not_found"));
         if (!"succeeded".equals(run.state())) {
-            return new View(run, null, null);
+            return new Loaded(new View(run, null, null), null);
         }
-        Optional<AiStore.Suggestion> suggestion = store.suggestion(runId).filter(s -> s.expiresAt().isAfter(clock.instant()));
+        Instant now = clock.instant();
+        Optional<AiStore.Suggestion> suggestion = store.suggestion(runId).filter(s -> s.expiresAt().isAfter(now));
         if (suggestion.isEmpty()) {
-            return new View(run, null, "ai.suggestion_expired");
+            return new Loaded(new View(run, null, "ai.suggestion_expired"), null);
         }
+        // TASK-148, F3: the references also of an invalid suggestion, so a take over can tell a changed revision or version from
+        // another invalidation; they carry numbers and digests only, never content.
+        JsonNode stored = JSON.readTree(suggestion.get().sources()).path("references");
         String changed = configurationChanged(run);
         if (changed != null) {
-            return new View(run, null, changed);
+            return new Loaded(new View(run, null, changed), stored);
         }
         if ("use".equals(run.kind())) {
             if (run.projectId() == null || !access.mayUse(actor, run.projectId())) {
-                return new View(run, null, "ai.rights_changed");
+                return new Loaded(new View(run, null, "ai.rights_changed"), stored);
             }
-            JsonNode references = JSON.readTree(suggestion.get().sources()).path("references");
+            JsonNode references = stored;
             boolean guarded = false;
             for (AiSuggestionGuard guard : guards) {
                 if (guard.useCase() != run.useCase() || !guard.objectKind().equals(run.objectKind())) {
@@ -572,30 +586,31 @@ public class RunService implements AiRuns {
                 guarded = true;
                 if (!guard.stillValid(actor, run.projectId(), run.objectKind(), run.objectId(), run.objectVersion(),
                         JSON.writeValueAsString(references))) {
-                    return new View(run, null, "ai.source_changed");
+                    return new Loaded(new View(run, null, "ai.source_changed"), stored);
                 }
             }
             if (!guarded) {
                 // F8: without a responsible guard of its use case no content leaves the foundation.
-                return new View(run, null, "ai.source_unchecked");
+                return new Loaded(new View(run, null, "ai.source_unchecked"), stored);
             }
         } else if (!access.holdsManage()) {
-            return new View(run, null, "ai.rights_changed");
+            return new Loaded(new View(run, null, "ai.rights_changed"), stored);
         }
-        return new View(run, JSON.readTree(suggestion.get().content()), null);
+        return new Loaded(new View(run, JSON.readTree(suggestion.get().content()), null), stored);
+    }
+
+    /** A view with the references of its suggestion; absent when the suggestion is expired or the execution has none. */
+    private record Loaded(View view, JsonNode references) {
     }
 
     @Override
     @Transactional
     public Suggestion suggestion(AccessContext actor, UUID runId) {
-        View view = read(actor, runId);
+        Loaded loaded = load(actor, runId);
+        View view = loaded.view();
         Run run = view.run();
-        // TASK-148, F3: the references also of an invalid suggestion, so a take over can tell a changed revision or version from
-        // another invalidation; they carry numbers and digests only, never content.
-        JsonNode references = !"succeeded".equals(run.state()) ? null
-            : store.suggestion(runId).map(s -> JSON.readTree(s.sources()).path("references")).orElse(null);
-        return new Suggestion(run.useCase(), run.objectKind(), run.objectId(), run.language(), run.state(), run.code(), view.content(), references,
-            view.invalid());
+        return new Suggestion(run.useCase(), run.objectKind(), run.objectId(), run.language(), run.state(), run.code(), view.content(),
+            loaded.references(), view.invalid());
     }
 
     /** Cancels an execution of the person that is still waiting or running; a finished one stays as it is. */

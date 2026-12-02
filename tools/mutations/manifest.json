@@ -1,0 +1,1116 @@
+{
+ "mutations": [
+  {
+   "id": "F1-ticket-text-changed",
+   "finding": "F1",
+   "layer": "Antwortentwurf ersetzt keinen Text, der nach dem Klick geändert wurde (Ticket)",
+   "file": "frontend/src/pages/TicketAi.tsx",
+   "replace": "if (text !== null && current.current !== seen) {",
+   "with": "if (text !== null && current.current !== seen && false) {",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "ai-assist.test.mjs",
+     "pattern": "a text typed while"
+    }
+   ],
+   "expect": "a text typed while"
+  },
+  {
+   "id": "F1-ticket-click-binding",
+   "finding": "F1",
+   "layer": "Antwortentwurf: ein geändertes Ziel verwirft den bereitliegenden Entwurf und die laufende Prüfung (Ticket, erste Schicht)",
+   "file": "frontend/src/pages/TicketAi.tsx",
+   "replace": "if (kept.current && bound.current !== null && bound.current !== inputs) {",
+   "with": "if (false && kept.current && bound.current !== null && bound.current !== inputs) {",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "ai-assist.test.mjs",
+     "pattern": "a changed goal"
+    }
+   ],
+   "expect": "a changed goal"
+  },
+  {
+   "id": "F1-requirement-take-over",
+   "finding": "F1",
+   "layer": "Übernahme in den Anforderungseditor nur für die Eingaben des Klicks (Anforderung, Verwendung der Prüfung)",
+   "file": "frontend/src/pages/RequirementAi.tsx",
+   "replace": "!stillBound(clicked, live.current, bound.current)",
+   "with": "false",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "ai-documents.test.mjs",
+     "pattern": "take over"
+    }
+   ],
+   "expect": "take over"
+  },
+  {
+   "id": "F1-wiki-document-compare",
+   "finding": "F1",
+   "layer": "Einsetzen in den Wiki Editor nur, wenn der Editor noch das Dokument des Klicks zeigt (Entscheidung allein)",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": " || now.document !== clicked.document",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "another document in the editor"
+  },
+  {
+   "id": "F1-wiki-binding",
+   "finding": "F1",
+   "layer": "Einsetzen in den Wiki Editor nur für die Eingaben des Klicks (Entscheidung allein)",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "!sameBinding(binding, live) || bound !== binding",
+   "with": "false",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-wiki-editor-unreadable",
+   "finding": "F1",
+   "layer": "Wiki Editor: ein nicht lesbarer Editor (Speichern läuft, Konflikt, eigene Eingabe) lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "now === null || ",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "cannot be read now"
+  },
+  {
+   "id": "F1-wiki-editor-revision",
+   "finding": "F1",
+   "layer": "Wiki Editor: eine andere Revision im Editor lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "now.revision !== clicked.revision || ",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "another revision"
+  },
+  {
+   "id": "F1-wiki-binding-live",
+   "finding": "F1",
+   "layer": "Wiki: geänderte Eingaben der Seite lassen nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "!sameBinding(binding, live) || ",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-wiki-binding-held",
+   "finding": "F1",
+   "layer": "Wiki: eine verworfene oder ersetzte Ausführung lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": " || bound !== binding",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "a binding the page dropped"
+  },
+  {
+   "id": "F1-wiki-same-null",
+   "finding": "F1",
+   "layer": "Wiki: ohne gebundene Ausführung sind die Eingaben nie gleich",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "a !== null && ",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-wiki-same-pageId",
+   "finding": "F1",
+   "layer": "Wiki: ein geändertes Eingabefeld \"pageId\" lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "a.pageId === b.pageId",
+   "with": "true",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-wiki-same-language",
+   "finding": "F1",
+   "layer": "Wiki: ein geändertes Eingabefeld \"language\" lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "a.language === b.language",
+   "with": "true",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-wiki-same-section",
+   "finding": "F1",
+   "layer": "Wiki: ein geändertes Eingabefeld \"section\" lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "a.section === b.section",
+   "with": "true",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-wiki-same-goal",
+   "finding": "F1",
+   "layer": "Wiki: ein geändertes Eingabefeld \"goal\" lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "a.goal === b.goal",
+   "with": "true",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-wiki-same-own",
+   "finding": "F1",
+   "layer": "Wiki: ein geändertes Eingabefeld \"own\" lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "a.own === b.own",
+   "with": "true",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-wiki-same-revision",
+   "finding": "F1",
+   "layer": "Wiki: ein geändertes Eingabefeld \"revision\" lässt nichts ein",
+   "file": "frontend/src/pages/wikiTakeOver.ts",
+   "replace": "a.revision === b.revision",
+   "with": "true",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "wikiTakeOver.test.ts"
+    }
+   ],
+   "expect": "every input of the click counts"
+  },
+  {
+   "id": "F1-click-state-live",
+   "finding": "F1",
+   "layer": "Gemeinsame Bedingung des Klicks: geänderte Eingaben der Seite stoppen das Schreiben",
+   "file": "frontend/src/pages/clickState.ts",
+   "replace": "  if (live !== clicked) return false;\n",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "clickState.test.ts"
+    }
+   ],
+   "expect": "inputs of the page that changed"
+  },
+  {
+   "id": "F1-click-state-held",
+   "finding": "F1",
+   "layer": "Gemeinsame Bedingung des Klicks: eine verworfene oder ersetzte Ausführung stoppt das Schreiben",
+   "file": "frontend/src/pages/clickState.ts",
+   "replace": "  return bound === clicked;",
+   "with": "  return true;",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "clickState.test.ts"
+    }
+   ],
+   "expect": "a held execution that was dropped"
+  },
+  {
+   "id": "F1-wiki-verdict",
+   "finding": "F1",
+   "layer": "Wiki Editor: die Seite wendet die Entscheidung vor dem Einsetzen an (Editor geändert)",
+   "file": "frontend/src/pages/WikiAi.tsx",
+   "replace": "if (verdict !== 'insert') return setNotice(",
+   "with": "if (false) return setNotice(",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "ai-documents.test.mjs",
+     "pattern": "take over"
+    }
+   ],
+   "expect": "take over"
+  },
+  {
+   "id": "F1-ticket-auto-insert-empty",
+   "finding": "F1",
+   "layer": "Antwortentwurf: automatisch nur in ein Feld, das bei der Ankunft noch leer ist (Mail und Portal)",
+   "file": "frontend/src/pages/TicketAi.tsx",
+   "replace": "if (strip(current.current) === '') {",
+   "with": "if (true) {",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "ai-assist.test.mjs",
+     "pattern": "draft is written stays"
+    }
+   ],
+   "expect": "draft is written stays"
+  },
+  {
+   "id": "F1-requirement-newer-take-over",
+   "finding": "F1",
+   "layer": "Anforderungseditor: von zwei Übernahmen kommt nur die neuere an",
+   "file": "frontend/src/pages/RequirementAi.tsx",
+   "replace": "if (mine !== takes.current) return;\n    if (answer.kind",
+   "with": "if (answer.kind",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "ai-documents.test.mjs",
+     "pattern": "of two take overs only the newer one"
+    }
+   ],
+   "expect": "of two take overs only the newer one"
+  },
+  {
+   "id": "F1-clipboard-one-write",
+   "finding": "F1",
+   "layer": "Eine Zwischenablage Schreibung zur Zeit (Zusammenfassung)",
+   "file": "frontend/src/pages/TicketAi.tsx",
+   "replace": "if (copyingNow.current || clipboardBusy()) return;",
+   "with": "if (clipboardBusy()) return;",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "ai-assist.test.mjs",
+     "pattern": "two clicks right after each other"
+    }
+   ],
+   "expect": "two clicks right after each other"
+  },
+  {
+   "id": "F1-write-sites-guard",
+   "finding": "F1",
+   "layer": "Quelltest der Schreibstellen: Schutz der Übernahme in den Anforderungseditor",
+   "file": "frontend/src/pages/RequirementAi.tsx",
+   "replace": "if (mine !== takes.current) return;",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "writeSites.test.ts"
+    }
+   ],
+   "expect": "each listed write site still holds its comparison"
+  },
+  {
+   "id": "F2-stable-version",
+   "finding": "F2",
+   "layer": "Stabiler Quellenstand der Ticketläufe: gleiche Version in zwei Durchläufen",
+   "file": "backend/src/main/java/taskmanager/assist/internal/TicketAssist.java",
+   "replace": "if (next.version() == previous.version() && next.truncated() == previous.truncated()",
+   "with": "if (next.truncated() == previous.truncated()",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aChangeOfTheVersionAloneBetweenTwoPassesCostsAnotherPass"
+    }
+   ],
+   "expect": "aChangeOfTheVersionAloneBetweenTwoPassesCostsAnotherPass"
+  },
+  {
+   "id": "F2-stable-digest",
+   "finding": "F2",
+   "layer": "Stabiler Quellenstand der Ticketläufe: gleiche Prüfsumme in zwei Durchläufen",
+   "file": "backend/src/main/java/taskmanager/assist/internal/TicketAssist.java",
+   "replace": "&& next.digest(purpose).equals(previous.digest(purpose))) {",
+   "with": ") {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "anEntryThatJoinsInTheMiddleOfAPassOfAStartIsNeverReadHalf"
+    }
+   ],
+   "expect": "anEntryThatJoinsInTheMiddleOfAPassOfAStartIsNeverReadHalf"
+  },
+  {
+   "id": "F2-never-settles",
+   "finding": "F2",
+   "layer": "Ein Stand, der sich nie setzt, endet mit 503 statt mit einem gemischten Stand",
+   "file": "backend/src/main/java/taskmanager/assist/internal/TicketAssist.java",
+   "replace": "throw new CannotAcquireLockException(\"the sources of the ticket changed in every pass\");",
+   "with": "return previous;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aStateThatNeverSettlesEndsTheStartWith503AndNoExecution"
+    }
+   ],
+   "expect": "aStateThatNeverSettlesEndsTheStartWith503AndNoExecution"
+  },
+  {
+   "id": "F2-check-retryable",
+   "finding": "F2",
+   "layer": "Die Prüfung eines Vorschlags meldet einen Sperrkonflikt als 503, nicht als geänderte Quelle",
+   "file": "backend/src/main/java/taskmanager/assist/internal/TicketAssist.java",
+   "replace": "if (Retryable.is(failure)) {\n                throw failure;\n            }\n            return false;\n        } catch (RuntimeException refused) {",
+   "with": "return false;\n        } catch (RuntimeException refused) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aLockConflictWhileTheSourcesAreReadAnswers503AtTheStartAndTheCheckAndNeverReadsItAsAChangedSource"
+    },
+    {
+     "class": "AssistApiTest",
+     "name": "theCheckOfASuggestionSettlesLikeAStart"
+    }
+   ],
+   "expect": "aLockConflictWhileTheSourcesAreRead"
+  },
+  {
+   "id": "F2-requirement-retryable",
+   "finding": "F2",
+   "layer": "Die Prüfung eines Vorschlags der Anforderungsprüfung meldet einen Sperrkonflikt als 503, nicht als geänderte Quelle",
+   "file": "backend/src/main/java/taskmanager/assist/internal/RequirementAssist.java",
+   "replace": "if (Retryable.is(failure)) {\n                throw failure;\n            }\n            return false;",
+   "with": "return false;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aLockConflictWhileASuggestionOfADocumentIsCheckedAnswers503AndNeverReadsItAsAChangedSource"
+    }
+   ],
+   "expect": "aLockConflictWhileASuggestionOfADocument"
+  },
+  {
+   "id": "F2-wiki-retryable",
+   "finding": "F2",
+   "layer": "Die Prüfung eines Vorschlags der Wiki Überarbeitung meldet einen Sperrkonflikt als 503, nicht als geänderte Quelle",
+   "file": "backend/src/main/java/taskmanager/assist/internal/WikiAssist.java",
+   "replace": "if (Retryable.is(failure)) {\n                throw failure;\n            }\n            return false;",
+   "with": "return false;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aLockConflictWhileASuggestionOfADocumentIsCheckedAnswers503AndNeverReadsItAsAChangedSource"
+    }
+   ],
+   "expect": "aLockConflictWhileASuggestionOfADocument"
+  },
+  {
+   "id": "F3-expiry-by-time",
+   "finding": "F3",
+   "layer": "Ein abgelaufener Vorschlag antwortet abgelaufen, auch wenn die Bereinigung die Zeile nicht gelöscht hat (Anforderung)",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": ".filter(s -> s.expiresAt().isAfter(now))",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "theTakeOverOfTheRequirementAnswersEveryCaseOfTheSharedCatalog"
+    }
+   ],
+   "expect": "theTakeOverOfTheRequirementAnswersEveryCaseOfTheSharedCatalog"
+  },
+  {
+   "id": "F3-expiry-wiki",
+   "finding": "F3",
+   "layer": "Ein abgelaufener Vorschlag antwortet abgelaufen, auch wenn die Bereinigung die Zeile nicht gelöscht hat (Wiki)",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": ".filter(s -> s.expiresAt().isAfter(now))",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "theResultRouteOfTheWikiAnswersEveryCaseOfTheSharedCatalog"
+    }
+   ],
+   "expect": "theResultRouteOfTheWikiAnswersEveryCaseOfTheSharedCatalog"
+  },
+  {
+   "id": "F4-java-whitespace-nbsp",
+   "finding": "F4",
+   "layer": "Leerraum von Java in der Oberfläche: U+00A0 gehört nicht dazu",
+   "file": "frontend/src/pages/visibleText.ts",
+   "replace": "if (codePoint === 0xa0 || codePoint === 0x2007 || codePoint === 0x202f) return false;",
+   "with": "if (codePoint === 0x2007 || codePoint === 0x202f) return false;",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "stripWhitespace.test.ts"
+    }
+   ],
+   "expect": "javaWhitespace answers like the list for every code point"
+  },
+  {
+   "id": "F4-java-whitespace-controls",
+   "finding": "F4",
+   "layer": "Leerraum von Java in der Oberfläche: U+001C bis U+001F gehören dazu",
+   "file": "frontend/src/pages/visibleText.ts",
+   "replace": "|| (codePoint >= 0x1c && codePoint <= 0x1f)",
+   "with": "",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "stripWhitespace.test.ts"
+    }
+   ],
+   "expect": "javaWhitespace answers like the list for every code point"
+  },
+  {
+   "id": "F4-requirement-proposal-trim",
+   "finding": "F4",
+   "layer": "Stelle eines Vorschlags mit dem Kürzen von Java gesucht",
+   "file": "frontend/src/pages/requirementProposal.ts",
+   "replace": "const passage = strip(finding.location);",
+   "with": "const passage = finding.location.trim();",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "requirementProposal.test.ts"
+    }
+   ],
+   "expect": "white space of Java at the ends of passage and suggestion is stripped"
+  },
+  {
+   "id": "F4-server-ticket-line",
+   "finding": "F4",
+   "layer": "Server: Zeile eines Felds der Zusammenfassung mit dem Kürzen von Java",
+   "file": "backend/src/main/java/taskmanager/assist/internal/TicketAssist.java",
+   "replace": "out.append(name).append(\": \").append(value.strip().replace('\\n', ' ')).append('\\n');",
+   "with": "out.append(name).append(\": \").append(value.trim().replace('\\n', ' ')).append('\\n');",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "theTicketSourcesAreStrippedLikeJavaForEveryCaseOfTheSharedCatalog"
+    }
+   ],
+   "expect": "theTicketSourcesAreStrippedLikeJavaForEveryCaseOfTheSharedCatalog"
+  },
+  {
+   "id": "F4-server-ticket-entry",
+   "finding": "F4",
+   "layer": "Server: Name, Betreff und Text eines Eintrags mit dem Kürzen von Java",
+   "file": "backend/src/main/java/taskmanager/assist/internal/TicketAssist.java",
+   "replace": "text.append(entry.body() == null ? \"\" : entry.body().strip());",
+   "with": "text.append(entry.body() == null ? \"\" : entry.body().trim());",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "theTicketSourcesAreStrippedLikeJavaForEveryCaseOfTheSharedCatalog"
+    }
+   ],
+   "expect": "theTicketSourcesAreStrippedLikeJavaForEveryCaseOfTheSharedCatalog"
+  },
+  {
+   "id": "F4-server-draft-goal",
+   "finding": "F4",
+   "layer": "Server: Ziel des Antwortentwurfs mit dem Kürzen von Java",
+   "file": "backend/src/main/java/taskmanager/assist/internal/TicketAssist.java",
+   "replace": "String goal = rawGoal == null ? null : rawGoal.strip();",
+   "with": "String goal = rawGoal == null ? null : rawGoal.trim();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "theTicketRoutesAnswerEveryCaseOfTheSharedCatalog"
+    }
+   ],
+   "expect": "theTicketRoutesAnswerEveryCaseOfTheSharedCatalog"
+  },
+  {
+   "id": "F4-stand-in-ticket-line",
+   "finding": "F4",
+   "layer": "Testersatz: Zeile eines Felds der Zusammenfassung mit dem Kürzen von Java",
+   "file": "frontend/tests/browser/backend.mjs",
+   "replace": "javaStrip(String(value)) !== '') lines.push(`${label}: ${javaStrip(String(value)).replaceAll('\\n', ' ')}`);",
+   "with": "String(value).trim() !== '') lines.push(`${label}: ${String(value).trim().replaceAll('\\n', ' ')}`);",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "sources of a ticket"
+    }
+   ],
+   "expect": "sources of a ticket"
+  },
+  {
+   "id": "F5-fence-language",
+   "finding": "F5",
+   "layer": "Sprache eines Codezauns geprüft vor jeder Umwandlung (Wiki Schreiber)",
+   "file": "backend/src/main/java/taskmanager/wiki/internal/WikiMarkdown.java",
+   "replace": "String language = codeLanguage(fence.info());",
+   "with": "String language = fence.info().toLowerCase(java.util.Locale.ROOT);\n            if (!language.matches(\"[a-z0-9+#-]{1,20}\")) {\n                language = null;\n            }",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WikiMarkdownTest",
+     "name": "aLineOfGreekCapitalSigmasIsWrittenReadAndCheckedInBoundedTimeInEveryPlace"
+    }
+   ],
+   "expect": "aLineOfGreekCapitalSigmasIsWrittenReadAndCheckedInBoundedTimeInEveryPlace"
+  },
+  {
+   "id": "F5-link-scheme",
+   "finding": "F5",
+   "layer": "Schema wiki: durch Vergleich von fünf Zeichen (Wiki Leser)",
+   "file": "backend/src/main/java/taskmanager/wiki/internal/WikiMarkdown.java",
+   "replace": "if (startsWithWikiScheme(text.substring(close + 2, end))) {",
+   "with": "if (text.substring(close + 2, end).strip().toLowerCase(java.util.Locale.ROOT).startsWith(\"wiki:\")) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WikiMarkdownTest",
+     "name": "aLineOfGreekCapitalSigmasIsWrittenReadAndCheckedInBoundedTimeInEveryPlace"
+    }
+   ],
+   "expect": "aLineOfGreekCapitalSigmasIsWrittenReadAndCheckedInBoundedTimeInEveryPlace"
+  },
+  {
+   "id": "F5-provider-answer",
+   "finding": "F5",
+   "layer": "Wortsuche in der Antwort eines Anbieters ohne Umwandlung",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiAdapters.java",
+   "replace": "String text = answer.text();\n            return status == 413 || mentions(text, \"context\") || mentions(text, \"too long\") || mentions(text, \"too many tokens\")",
+   "with": "String text = answer.text().toLowerCase(java.util.Locale.ROOT);\n            return status == 413 || text.contains(\"context\") || text.contains(\"too long\") || text.contains(\"too many tokens\")",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiInternalsTest",
+     "name": "aRefusalOfAProviderIsClassifiedByItsWordsInLinearTime"
+    }
+   ],
+   "expect": "aRefusalOfAProviderIsClassifiedByItsWordsInLinearTime"
+  },
+  {
+   "id": "F5-release-entry",
+   "finding": "F5",
+   "layer": "Längengrenze eines Eintrags der Freigabeliste vor der Umwandlung",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiTargets.java",
+   "replace": "if (entry.length() > 260) {",
+   "with": "if (entry.length() > 260000000) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiInternalsTest",
+     "name": "anAddressPartLongerThanAnyValidOneIsRefusedBeforeAnyConversion"
+    }
+   ],
+   "expect": "anAddressPartLongerThanAnyValidOneIsRefusedBeforeAnyConversion"
+  },
+  {
+   "id": "F5-ipv6-literal",
+   "finding": "F5",
+   "layer": "Längengrenze eines IPv6 Literals vor der Umwandlung",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiTargets.java",
+   "replace": "bracketed.length() > 60",
+   "with": "bracketed.length() > 60000000",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiInternalsTest",
+     "name": "anAddressPartLongerThanAnyValidOneIsRefusedBeforeAnyConversion"
+    }
+   ],
+   "expect": "anAddressPartLongerThanAnyValidOneIsRefusedBeforeAnyConversion"
+  },
+  {
+   "id": "F5-unlisted-conversion",
+   "finding": "F5",
+   "layer": "Quelltextprüfung: neue Umwandlung ohne Grenze in der Liste",
+   "file": "backend/src/main/java/taskmanager/wiki/internal/WikiMarkdown.java",
+   "replace": "        int start = 0;\n        while (start < target.length() && Character.isWhitespace(target.charAt(start))) {",
+   "with": "        int start = target.toLowerCase().length() * 0;\n        while (start < target.length() && Character.isWhitespace(target.charAt(start))) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "UnicodeConversionSourceTest",
+     "name": "everyConversionByUnicodeRulesInTheModulesIsListedWithItsBound"
+    }
+   ],
+   "expect": "everyConversionByUnicodeRulesInTheModulesIsListedWithItsBound"
+  },
+  {
+   "id": "F6-server-required-revision",
+   "finding": "F6",
+   "layer": "Server: fehlende Revision der Anforderungsoption ist 400, bevor ein Objekt gelesen wird",
+   "file": "backend/src/main/java/taskmanager/assist/web/RequirementAssistController.java",
+   "replace": "OptionsBody options(@PathVariable UUID requirementId, @RequestParam int revision) {",
+   "with": "OptionsBody options(@PathVariable UUID requirementId, @RequestParam(defaultValue = \"1\") int revision) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "theOptionRoutesAnswerEveryCaseOfTheSharedCatalog"
+    }
+   ],
+   "expect": "theOptionRoutesAnswerEveryCaseOfTheSharedCatalog"
+  },
+  {
+   "id": "F6-stand-in-no-trim",
+   "finding": "F6",
+   "layer": "Testersatz: kein trim in der KI Unterstützung (Quelltest)",
+   "file": "frontend/tests/browser/backend.mjs",
+   "replace": "const goal = typeof body.goal === 'string' && !isBlank(body.goal) ? strip(body.goal) : null;",
+   "with": "const goal = typeof body.goal === 'string' && body.goal.trim() !== '' ? body.goal.trim() : null;",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "never uses trim"
+    }
+   ],
+   "expect": "never uses trim"
+  },
+  {
+   "id": "F6-catalog-required-input",
+   "finding": "F6",
+   "layer": "Fallkatalog: jede Pflichteingabe des Vertrags hat einen Fall",
+   "file": "contracts/cases/assist-routes.json",
+   "replace": "\"required\": {\"revision\": \"options.requirement.missing_revision\"}",
+   "with": "\"required\": {}",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistContractTest",
+     "name": "everyOperationAndEveryRequiredInputOfTheContractHasACaseInTheSharedCatalog"
+    }
+   ],
+   "expect": "everyOperationAndEveryRequiredInputOfTheContractHasACaseInTheSharedCatalog"
+  },
+  {
+   "id": "H1-limit-exactly",
+   "finding": "H1",
+   "layer": "Größengrenze der zusammengeführten Fassung: genau 1 MiB wird angenommen",
+   "file": "backend/src/main/java/taskmanager/wiki/internal/WikiDocument.java",
+   "replace": "getBytes(StandardCharsets.UTF_8).length > MAX_BYTES",
+   "with": "getBytes(StandardCharsets.UTF_8).length >= MAX_BYTES",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "theMergedVersionAnswersEverySizeCaseOfTheSharedCatalog"
+    }
+   ],
+   "expect": "theMergedVersionAnswersEverySizeCaseOfTheSharedCatalog"
+  },
+  {
+   "id": "H1-limit-characters",
+   "finding": "H1",
+   "layer": "Größengrenze der zusammengeführten Fassung zählt Bytes, nicht Zeichen",
+   "file": "backend/src/main/java/taskmanager/wiki/internal/WikiDocument.java",
+   "replace": "document.json.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES",
+   "with": "document.json.length() > MAX_BYTES",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "theMergedVersionAnswersEverySizeCaseOfTheSharedCatalog"
+    }
+   ],
+   "expect": "theMergedVersionAnswersEverySizeCaseOfTheSharedCatalog"
+  },
+  {
+   "id": "H1-stand-in-limit-bytes",
+   "finding": "H1",
+   "layer": "Testersatz: Größengrenze der zusammengeführten Fassung zählt UTF-8 Bytes",
+   "file": "frontend/tests/browser/backend.mjs",
+   "replace": "Buffer.byteLength(JSON.stringify(wikiNormalize(content)), 'utf8') > WIKI_MAX_BYTES",
+   "with": "JSON.stringify(wikiNormalize(content)).length > WIKI_MAX_BYTES",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "size case"
+    }
+   ],
+   "expect": "size case"
+  },
+  {
+   "id": "H2-wiki-split-select",
+   "finding": "H2",
+   "layer": "Wiki: Fassung und Entwurfsrevision in zwei Abfragen (mit der genannten Revision): die Vorgabe einer einzigen Abfrage scheitert, die Revisionsbindung bleibt grün",
+   "file": "backend/src/main/java/taskmanager/wiki/internal/WikiRepository.java",
+   "replace": "return jdbc.sql(\"select \" + VARIANT + \", r.revision, r.title, r.content, r.schema_version, r.saved_at, r.saved_by, r.based_on, \"\n                + \"r.restored_from, r.source_revision from wiki_variant v join wiki_revision r \"\n                + \"on r.page_id = v.page_id and r.language = v.language and r.revision = v.draft_revision where v.page_id = ? and v.language = ?\")\n            .params(pageId, language).query((rs, n) -> new Drafted(variant(rs), revision(rs, true))).optional();",
+   "with": "return variant(pageId, language).flatMap(found -> revision(pageId, language, found.draftRevision()).map(draft -> new Drafted(found, draft)));",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement"
+    },
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aSaveOfTheDraftBetweenTheReadingsOfAStartNeverPairsTheBaseRevisionWithNewerContent"
+    }
+   ],
+   "expect": "everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement",
+   "keep": [
+    "aSaveOfTheDraftBetweenTheReadingsOfAStartNeverPairsTheBaseRevisionWithNewerContent"
+   ]
+  },
+  {
+   "id": "H2-wiki-newest-draft",
+   "finding": "H2",
+   "layer": "Wiki: der Inhalt kommt vom inzwischen neuesten Entwurf statt von der genannten Revision: die Revisionsbindung scheitert",
+   "file": "backend/src/main/java/taskmanager/wiki/internal/WikiRepository.java",
+   "replace": "return jdbc.sql(\"select \" + VARIANT + \", r.revision, r.title, r.content, r.schema_version, r.saved_at, r.saved_by, r.based_on, \"\n                + \"r.restored_from, r.source_revision from wiki_variant v join wiki_revision r \"\n                + \"on r.page_id = v.page_id and r.language = v.language and r.revision = v.draft_revision where v.page_id = ? and v.language = ?\")\n            .params(pageId, language).query((rs, n) -> new Drafted(variant(rs), revision(rs, true))).optional();",
+   "with": "return variant(pageId, language).flatMap(found -> variant(pageId, language).flatMap(again -> revision(pageId, language, again.draftRevision()).map(draft -> new Drafted(found, draft))));",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aSaveOfTheDraftBetweenTheReadingsOfAStartNeverPairsTheBaseRevisionWithNewerContent"
+    }
+   ],
+   "expect": "aSaveOfTheDraftBetweenTheReadingsOfAStartNeverPairsTheBaseRevisionWithNewerContent"
+  },
+  {
+   "id": "H2-requirement-split-select",
+   "finding": "H2",
+   "layer": "Anforderung: Stand und Revision in zwei Abfragen: die Vorgabe einer einzigen Abfrage scheitert",
+   "file": "backend/src/main/java/taskmanager/requirements/internal/RequirementRepository.java",
+   "replace": "return jdbc.sql(\"select \" + REQUIREMENT + \", \" + REVISION + \" from requirement r \"\n                + \"left join requirement_revision v on v.requirement_id = r.id and v.revision = ? where r.company_id = ? and r.id = ?\")\n            .params(revision, companyId, id)\n            .query((rs, n) -> new Revisioned(requirement(rs),\n                rs.getObject(\"requirement_id\", UUID.class) == null ? Optional.empty() : Optional.of(revision(rs))))\n            .optional();",
+   "with": "return find(companyId, id).map(found -> new Revisioned(found, revision(id, revision)));",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement"
+    }
+   ],
+   "expect": "everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement"
+  },
+  {
+   "id": "H2-requirement-split-pairing",
+   "finding": "H2",
+   "layer": "Anforderung: Stand und Revision in zwei Abfragen: ein Speichern dazwischen paart die Version mit neuerem Inhalt",
+   "file": "backend/src/main/java/taskmanager/requirements/internal/RequirementRepository.java",
+   "replace": "return jdbc.sql(\"select \" + REQUIREMENT + \", \" + REVISION + \" from requirement r \"\n                + \"left join requirement_revision v on v.requirement_id = r.id and v.revision = ? where r.company_id = ? and r.id = ?\")\n            .params(revision, companyId, id)\n            .query((rs, n) -> new Revisioned(requirement(rs),\n                rs.getObject(\"requirement_id\", UUID.class) == null ? Optional.empty() : Optional.of(revision(rs))))\n            .optional();",
+   "with": "return find(companyId, id).map(found -> new Revisioned(found, revision(id, revision)));",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aSaveBetweenTheReadingsOfAStartNeverPairsTheNamedVersionWithNewerContent"
+    }
+   ],
+   "expect": "aSaveBetweenTheReadingsOfAStartNeverPairsTheNamedVersionWithNewerContent"
+  },
+  {
+   "id": "F6-binding-trim",
+   "finding": "F6",
+   "layer": "Testersatz: Ränder einer UUID bis U+0020 gekürzt wie Java trim, nicht wie JavaScript",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "export const javaTrim = (text) => text.replace(/^[\\x00-\\x20]+|[\\x00-\\x20]+$/g, '');",
+   "with": "export const javaTrim = (text) => text.trim();",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-whitespace",
+   "finding": "F6",
+   "layer": "Testersatz: Zahl in Pfad und Parameter ohne die Leerzeichen von Java, nicht die von JavaScript",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "const text = [...raw].filter((character) => !javaWhitespace(character.codePointAt(0))).join('');",
+   "with": "const text = [...raw].filter((character) => !/\\s/.test(character)).join('');",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-unicode-digits",
+   "finding": "F6",
+   "layer": "Testersatz: Ziffern anderer Schriften zählen wie bei Character.digit",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "  else if (DECIMAL.test(String.fromCodePoint(codePoint))) value = decimalValue(codePoint);\n",
+   "with": "",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-uuid-length",
+   "finding": "F6",
+   "layer": "Testersatz: eine UUID über 36 Zeichen ist 400",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "  if (text.length > 36) return null;\n",
+   "with": "",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-required-parameter",
+   "finding": "F6",
+   "layer": "Testersatz: eine fehlende oder unlesbare Revision der Anforderungsoption ist 400",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "const number = springNumber(values[0] ?? null, 32);\n      if (number === null) return invalid();",
+   "with": "const number = springNumber(values[0] ?? null, 32) ?? 1n;",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-repeated-text",
+   "finding": "F6",
+   "layer": "Testersatz: wiederholte Textparameter werden mit Komma verbunden",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "bound.set(name, values.join(','));",
+   "with": "bound.set(name, values[0]);",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-text-null",
+   "finding": "F6",
+   "layer": "Testersatz: die Zeichenfolge null im Körper ist kein Wert, wie bei Jackson",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "if (text === '' || text === 'null') return",
+   "with": "if (text === '') return",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-fraction",
+   "finding": "F6",
+   "layer": "Testersatz: ein Bruchteil im Körper wird abgeschnitten, nicht gerundet",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "BigInt(Math.trunc(value))",
+   "with": "BigInt(Math.round(value))",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-text-coercion",
+   "finding": "F6",
+   "layer": "Testersatz: eine Zahl oder ein Wahrheitswert wird als Text gelesen",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "if (typeof value === 'number' || typeof value === 'boolean') return { ok: true, value: String(value) };",
+   "with": "if (typeof value === 'boolean') return { ok: true, value: String(value) };",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-unmapped-tail",
+   "finding": "F6",
+   "layer": "Testersatz: ein Pfad unter /ai ohne Zuordnung ist 404 resource.not_found",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "return UNMAPPED.some((pattern) => pattern.test(path)) ? refused(404, 'resource.not_found') : null;",
+   "with": "return null;",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-method",
+   "finding": "F6",
+   "layer": "Testersatz: eine andere Methode an einer bekannten Route ist 405",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "  if (!found.methods.includes(method)) return refused(405, 'request.method_not_allowed');\n",
+   "with": "",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-ticket-number",
+   "finding": "F6",
+   "layer": "Testersatz: eine Ticketnummer ohne Ticket (null, negativ, riesig) wird wie unbekannt gesucht",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "converted.push(number >= 1n && number <= BigInt(Number.MAX_SAFE_INTEGER) ? String(number) : '0');",
+   "with": "converted.push(String(number));",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "ticket routes answer every input class"
+    }
+   ],
+   "expect": "ticket routes answer every input class"
+  },
+  {
+   "id": "F6-binding-before-portal",
+   "finding": "F6",
+   "layer": "Testersatz: die Bindung der Anfrage kommt vor der Prüfung des Portalkontos",
+   "file": "frontend/tests/browser/backend.mjs",
+   "replace": "    if (bound?.refused) return problem(bound.refused.status, bound.refused.code);\n",
+   "with": "",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-server-ticket-number-type",
+   "finding": "F6",
+   "layer": "Server: die Ticketnummer des Pfads ist eine long, kein int",
+   "file": "backend/src/main/java/taskmanager/assist/web/TicketAssistController.java",
+   "replace": "OptionsBody options(@PathVariable UUID projectId, @PathVariable long number) {",
+   "with": "OptionsBody options(@PathVariable UUID projectId, @PathVariable int number) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "everyInputClassOfTheTicketRoutesIsAnsweredAsTheSharedCatalogSays"
+    }
+   ],
+   "expect": "everyInputClassOfTheTicketRoutesIsAnsweredAsTheSharedCatalogSays"
+  },
+  {
+   "id": "F6-server-body-required",
+   "finding": "F6",
+   "layer": "Server: ein fehlender oder null Körper der Anforderungsprüfung ist ein leerer Körper, kein 400",
+   "file": "backend/src/main/java/taskmanager/assist/web/RequirementAssistController.java",
+   "replace": "@RequestBody(required = false) ReviewRequest body) {",
+   "with": "@RequestBody ReviewRequest body) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "everyInputClassOfTheDocumentRoutesIsAnsweredAsTheSharedCatalogSays"
+    }
+   ],
+   "expect": "everyInputClassOfTheDocumentRoutesIsAnsweredAsTheSharedCatalogSays"
+  },
+  {
+   "id": "F6-catalog-coverage",
+   "finding": "F6",
+   "layer": "Katalog: jede Eingabeklasse jeder Route hat einen Fall (Abdeckung gegen den Vertrag)",
+   "file": "contracts/cases/assist-inputs.json",
+   "replace": "{\"case\": \"wiki_options_page_with_an_information_separator\"",
+   "with": "{\"case\": \"wiki_options_page_with_an_information_separator_gone\"",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistInputsCoverageTest",
+     "name": "everyPathVariableQueryParameterAndBodyPropertyOfTheContractHasItsCasesInTheInputCatalog"
+    }
+   ],
+   "expect": "everyPathVariableQueryParameterAndBodyPropertyOfTheContractHasItsCasesInTheInputCatalog"
+  }
+ ]
+}

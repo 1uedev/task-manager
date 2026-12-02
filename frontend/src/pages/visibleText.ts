@@ -44,6 +44,16 @@ export function javaStrip(value: string): { readonly text: string; readonly star
   return { text: value.slice(start, end), start };
 }
 
+/**
+ * The text as Java's String.strip gives it (TASK-149, F4). Every place of the AI assistance that compares or sends text the server
+ * strips or tests with isBlank uses this and never JavaScript's trim, which also removes U+00A0, U+2007, U+202F and U+FEFF and keeps
+ * U+001C to U+001F; the shared catalog contracts/cases/strip-whitespace.json holds both to the same code points.
+ */
+export const strip = (value: string): string => javaStrip(value).text;
+
+/** Java's String.isBlank: empty or only white space in the sense of Character.isWhitespace. */
+export const isBlank = (value: string): boolean => strip(value) === '';
+
 interface Node {
   readonly type?: unknown;
   readonly text?: unknown;

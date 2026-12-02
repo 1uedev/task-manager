@@ -3,6 +3,7 @@ package taskmanager.assist.internal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -180,6 +181,12 @@ public class WikiAssist {
             WikiDrafts.Section section = separate.execute(status -> wiki.section(actor, objectId, references.language(), null,
                 references.section()));
             return section.projectId().equals(projectId) && section.fingerprint().equals(references.fingerprint());
+        } catch (DataAccessException failure) {
+            // A lock or serialization conflict of the moment is no statement about the sources (TASK-149, F2): the route answers 503.
+            if (Retryable.is(failure)) {
+                throw failure;
+            }
+            return false;
         } catch (RuntimeException refused) {
             return false;
         }
