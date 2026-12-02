@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import glob
+import html
 import json
 import os
 import shlex
@@ -231,6 +232,11 @@ def selected(entries: list[dict], ids: list[str] | None) -> list[dict]:
     return [entry for entry in entries if any(entry["id"].startswith(prefix) for prefix in ids)]
 
 
+def cell(text: str) -> str:
+    """A table cell: the names a test runner reports can hold escaped characters and the bar of a table."""
+    return html.unescape(html.unescape(text)).replace("|", "\\|").replace("\n", " ")
+
+
 def table(results: list[dict]) -> str:
     lines = [
         "| Id | Befund | Schicht | Datei | Test | Erwartete Abweichung | Bleibt grün | Erste Abweichung | Ergebnis |",
@@ -242,8 +248,8 @@ def table(results: list[dict]) -> str:
             for test in item["tests"]
         )
         lines.append(
-            f"| {item['id']} | {item['finding']} | {item['layer']} | `{item['file'].rsplit('/', 1)[-1]}` | {tests} | "
-            f"{item['expect']} | {'<br>'.join(item.get('keep', [])) or '-'} | {item.get('first') or '-'} | {item['verdict']} |"
+            f"| {item['id']} | {item['finding']} | {cell(item['layer'])} | `{item['file'].rsplit('/', 1)[-1]}` | {cell(tests)} | "
+            f"{cell(item['expect'])} | {'<br>'.join(item.get('keep', [])) or 'keiner'} | {cell(item.get('first') or 'keiner')} | {item['verdict']} |"
         )
     return "\n".join(lines) + "\n"
 
