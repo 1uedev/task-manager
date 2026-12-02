@@ -243,19 +243,25 @@ paths:
            `ai.run_not_found`;
         4. der Zustand der Ausführung: läuft sie noch, 409 `assist.not_ready`; fehlgeschlagen oder abgebrochen 409 mit ihrem
            Code;
-        5. eine von Anfang an ältere Revision 409 `assist.review_not_current` (sie bleibt lesbar und kopierbar);
-        6. eine seit dem Start geänderte Version oder aktuelle Revision 412 `requirement.version_conflict`; die Oberfläche
+        5. ein abgelaufener Vorschlag 409 `ai.suggestion_expired` (TASK-149, F3), vor jeder Einordnung von Revision und Version:
+           Die Bereinigung löscht abgelaufene Vorschläge samt ihren Bezügen (Revision, Version, Prüfsumme) zu einem Zeitpunkt,
+           den niemand vorhersagen kann; die Antwort darf nicht davon abhängen, ob sie schon lief. Ein abgelaufener Vorschlag
+           antwortet daher immer gleich, mit bestehender und mit gelöschter Zeile; die Einordnung unten gilt für Vorschläge,
+           die noch gelten;
+        6. eine von Anfang an ältere Revision 409 `assist.review_not_current` (sie bleibt lesbar und kopierbar);
+        7. eine seit dem Start geänderte Version oder aktuelle Revision 412 `requirement.version_conflict`; die Oberfläche
            liest die Anforderung dann neu;
-        7. erst danach eine sonstige Entwertung 409 mit ihrem Grund (`ai.source_changed` für eine entzogene Leseregel einer
-           Quelle, `ai.rights_changed`, `ai.suggestion_expired`, ...);
-        8. ohne `requirement.edit` 403 `auth.forbidden`, eine verworfene Anforderung 409 `requirement.discarded`, ein Zielfeld,
+        8. erst danach eine sonstige Entwertung 409 mit ihrem Grund (`ai.source_changed` für eine entzogene Leseregel einer
+           Quelle, `ai.rights_changed`, ...);
+        9. ohne `requirement.edit` 403 `auth.forbidden`, eine verworfene Anforderung 409 `requirement.discarded`, ein Zielfeld,
            das die Person nicht schreiben darf, 403 `auth.forbidden`. Rechte, Status und Feldregel stammen aus einem Stand nach
            dem Lesen der Ausführung.
 
         Code je Art der Änderung zwischen Start und Übernahme (Fallkatalog contracts/cases/assist-routes.json, den Server und
         Testersatz gleichermaßen ausführen): Speichern eines Felds, auch außerhalb der Quellen, eine neue Revision, Einreichen
         oder Verwerfen 412 `requirement.version_conflict`; Entzug einer Leseregel einer Quelle 409 `ai.source_changed`; Entzug
-        von `ai.use` 409 `ai.rights_changed`; Ablauf 409 `ai.suggestion_expired`; Entzug von `requirement.edit` oder der
+        von `ai.use` 409 `ai.rights_changed`; Ablauf 409 `ai.suggestion_expired` auch zusammen mit jeder dieser Änderungen, vor
+        der Einordnung von Revision und Version (TASK-149, F3); Entzug von `requirement.edit` oder der
         Schreibregel des Felds 403 `auth.forbidden`; Entzug von `requirement.read` 404 `requirement.not_found`. Kommen mehrere
         zusammen, gilt die Reihenfolge oben. Die allgemeine Route `/ai/runs/{runId}` meldet jede dieser Entwertungen weiter
         mit ihrem Grund. Übernehmen darf die Oberfläche nur, wenn sie genau `revision` und `version` der Antwort zeigt, die

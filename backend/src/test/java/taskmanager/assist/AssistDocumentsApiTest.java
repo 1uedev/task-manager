@@ -1298,8 +1298,25 @@ class AssistDocumentsApiTest {
         return next;
     }
 
+    /** How an expired suggestion is stored while a case runs (TASK-149, F3): "kept" with a past expiry or "deleted" like the clean up. */
+    private String rows = "kept";
+
     private void expire(UUID run) {
         jdbc.update("update ai_suggestion set expires_at = now() - interval '1 minute' where run_id = ?", run);
+        if ("deleted".equals(rows)) {
+            assertEquals(1, jdbc.update("delete from ai_suggestion where run_id = ?", run), "the clean up removed the suggestion");
+        }
+    }
+
+    /** The row states a case runs with: both for a case about an expired suggestion, else the stored one only. */
+    private static List<String> rowStates(String name) {
+        if (!name.startsWith("expired")) {
+            return List.of("kept");
+        }
+        List<String> states = new ArrayList<>();
+        catalog().get("expiredRows").forEach(state -> states.add(state.asString()));
+        assertEquals(List.of("kept", "deleted"), states, "the catalog names both row states");
+        return states;
     }
 
     /**
@@ -1310,19 +1327,26 @@ class AssistDocumentsApiTest {
     @Test
     void theTakeOverOfTheRequirementAnswersEveryCaseOfTheSharedCatalog() throws InterruptedException {
         List<String> failures = new ArrayList<>();
+        int ran = 0;
         for (JsonNode expected : catalog().get("takeover").get("requirement")) {
             String name = expected.get("case").asString();
-            reset();
-            try {
-                String disagreement = disagreement(name, expected, requirementTakeover(name));
-                if (disagreement != null) {
-                    failures.add(disagreement);
+            for (String state : rowStates(name)) {
+                reset();
+                rows = state;
+                ran++;
+                try {
+                    String disagreement = disagreement(name + " (" + state + ")", expected, requirementTakeover(name));
+                    if (disagreement != null) {
+                        failures.add(disagreement);
+                    }
+                } finally {
+                    MODEL.gate.countDown();
+                    rows = "kept";
                 }
-            } finally {
-                MODEL.gate.countDown();
             }
         }
         assertEquals(List.of(), failures);
+        assertTrue(ran > catalog().get("takeover").get("requirement").size(), "the cases of an expired suggestion ran for both row states");
     }
 
     private Response requirementTakeover(String name) throws InterruptedException {
@@ -1337,7 +1361,7 @@ class AssistDocumentsApiTest {
         Response shown = created;
         int revision = 1;
         switch (name) {
-            case "started_on_older_revision", "started_on_older_revision_and_saved" -> shown = approveAndOpenRevision2(setup, created);
+            case "started_on_older_revision", "started_on_older_revision_and_saved", "expired_started_on_older_revision" -> shown = approveAndOpenRevision2(setup, created);
             case "started_on_discarded" -> {
                 Response discarded = setup.editor().send("POST", path(created) + "/discard", null, created.etag());
                 assertEquals(200, discarded.status(), discarded.body());
@@ -1371,6 +1395,19 @@ class AssistDocumentsApiTest {
             case "expired_and_saved" -> {
                 expire(run);
                 saveTitle(setup.editor(), created, "Kunden erhalten bald eine Antwort");
+            }
+            case "expired_started_on_older_revision" -> expire(run);
+            case "expired_and_new_revision" -> {
+                expire(run);
+                approveAndOpenRevision2(setup, created);
+            }
+            case "expired_and_discarded" -> {
+                expire(run);
+                assertEquals(200, setup.editor().send("POST", path(created) + "/discard", null, current(setup.editor(), created).etag()).status());
+            }
+            case "expired_and_edit_lost" -> {
+                expire(run);
+                leave(p.id, edit);
             }
             case "ai_use_lost_and_saved" -> {
                 leave(p.id, ai);
@@ -1407,19 +1444,26 @@ class AssistDocumentsApiTest {
     @Test
     void theResultRouteOfTheWikiAnswersEveryCaseOfTheSharedCatalog() throws InterruptedException {
         List<String> failures = new ArrayList<>();
+        int ran = 0;
         for (JsonNode expected : catalog().get("takeover").get("wiki")) {
             String name = expected.get("case").asString();
-            reset();
-            try {
-                String disagreement = disagreement(name, expected, wikiResult(name));
-                if (disagreement != null) {
-                    failures.add(disagreement);
+            for (String state : rowStates(name)) {
+                reset();
+                rows = state;
+                ran++;
+                try {
+                    String disagreement = disagreement(name + " (" + state + ")", expected, wikiResult(name));
+                    if (disagreement != null) {
+                        failures.add(disagreement);
+                    }
+                } finally {
+                    MODEL.gate.countDown();
+                    rows = "kept";
                 }
-            } finally {
-                MODEL.gate.countDown();
             }
         }
         assertEquals(List.of(), failures);
+        assertTrue(ran > catalog().get("takeover").get("wiki").size(), "the cases of an expired suggestion ran for both row states");
     }
 
     private Response saveDraft(Browser who, Page page, Map<String, Object> document) {
@@ -1441,7 +1485,7 @@ class AssistDocumentsApiTest {
         UUID edit = grant(p.id, setup.project(), "wiki.edit");
         UUID publish = grant(p.id, setup.project(), "wiki.publish");
         UUID ai = grant(p.id, setup.project(), "ai.use");
-        if (name.startsWith("edit_lost") && !name.endsWith("unpublished")) {
+        if ((name.startsWith("edit_lost") || name.equals("expired_and_edit_lost")) && !name.endsWith("unpublished")) {
             // A reader without wiki.edit sees only a published page.
             assertEquals(200, setup.editor().send("POST", base + "/publish", Map.of("revision", 2), "\"2\"").status());
         }
@@ -1483,6 +1527,18 @@ class AssistDocumentsApiTest {
             }
             case "ai_use_lost" -> leave(p.id, ai);
             case "expired" -> expire(run);
+            case "expired_and_section_saved" -> {
+                expire(run);
+                saveDraft(setup.editor(), page, sectionSaved);
+            }
+            case "expired_and_edit_lost" -> {
+                expire(run);
+                leave(p.id, edit);
+            }
+            case "expired_and_archived" -> {
+                expire(run);
+                archive(setup, page);
+            }
             case "edit_lost_and_section_saved" -> {
                 leave(p.id, edit);
                 saveDraft(setup.editor(), page, sectionSaved);
@@ -1692,6 +1748,43 @@ class AssistDocumentsApiTest {
         assertTrue(prompt.contains("Kunden erhalten zeitnah eine Antwort"), "the title of the named version");
         assertFalse(prompt.contains("sofort"), "nothing of the save after the named version");
         assertEquals("ai.source_changed", setup.editor().get("/api/v1/ai/runs/" + run).json().get("invalid").asString());
+    }
+
+    /**
+     * TASK-149, F2, the other separation: the person names an older revision (1) while the requirement moves on. The start reads
+     * the requirement and then the content of the named revision; a save and a further approved revision that commit between the
+     * two readings change nothing of what is sent: the content is that of revision 1, bound to no version.
+     */
+    @Test
+    void aNewerRevisionBetweenTheReadingsOfAStartNeverChangesTheContentOfTheNamedRevision() throws Exception {
+        Setup setup = setup();
+        Response created = requirement(setup.editor(), setup);
+        Response second = approveAndOpenRevision2(setup, created);
+        // The person who approves is set up before the start: a change of the rights in between is another case.
+        Browser approver = member(setup, "requirement.read", "requirement.approve", "READ:*");
+        HeldStatements.arm(sql -> sql.contains("from requirement r") && sql.contains("r.id = ?") && !sql.contains("for update")
+            && !sql.contains("for share"));
+        java.util.concurrent.CompletableFuture<Response> start = java.util.concurrent.CompletableFuture.supplyAsync(
+            () -> reviewWith(setup.editor(), second, 1, null));
+        try {
+            HeldStatements.awaitHeld();
+            Response saved = saveTitle(setup.editor(), created, "Kunden erhalten sofort eine Antwort");
+            Response submitted = setup.editor().send("POST", path(created) + "/submit", null, saved.etag());
+            assertEquals(200, submitted.status(), submitted.body());
+            assertEquals(200, approver.send("POST", path(created) + "/approve", Map.of("revision", 2), submitted.etag()).status());
+            assertEquals(3, saveTitle(setup.editor(), created, "Kunden erhalten bald eine Antwort").json().get("revision").asInt());
+        } finally {
+            HeldStatements.release();
+        }
+        Response started = start.get(20, TimeUnit.SECONDS);
+        assertEquals(202, started.status(), started.body());
+        assertTrue(started.json().get("version").isNull(), "an older revision is bound to no version");
+        assertEquals(1, started.json().get("revision").asInt());
+        UUID run = runId(started);
+        assertEquals("succeeded", finished(setup.editor(), run).get("state").asString());
+        String prompt = MODEL.lastPrompt();
+        assertTrue(prompt.contains("Kunden erhalten zeitnah eine Antwort"), "the title of revision 1");
+        assertFalse(prompt.contains("sofort") || prompt.contains("bald") || prompt.contains("schnell"), "nothing of a later revision");
     }
 
     /**

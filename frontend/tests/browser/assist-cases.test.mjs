@@ -88,7 +88,7 @@ function requirementTakeover(name) {
   const ai = group(backend, p, ['ai.use']);
   let revision = 1;
   switch (name) {
-    case 'started_on_older_revision': case 'started_on_older_revision_and_saved': openRevision2(backend, item); break;
+    case 'started_on_older_revision': case 'started_on_older_revision_and_saved': case 'expired_started_on_older_revision': openRevision2(backend, item); break;
     case 'started_on_discarded': change(backend, item, 'POST', '/discard'); break;
     case 'running': backend.state.ai.aiHold = true; break;
     case 'failed': backend.state.ai.aiFail = 'ai.invalid_output'; break;
@@ -107,8 +107,12 @@ function requirementTakeover(name) {
     case 'discarded': change(backend, item, 'POST', '/discard'); break;
     case 'title_read_rule_lost': leave(p, titleRead); break;
     case 'ai_use_lost': leave(p, ai); break;
-    case 'expired': backend.state.ai.aiInvalid = 'ai.suggestion_expired'; break;
-    case 'expired_and_saved': backend.state.ai.aiInvalid = 'ai.suggestion_expired'; saveTitle(backend, item); break;
+    case 'expired': backend.state.ai.aiExpired = true; break;
+    case 'expired_and_saved': backend.state.ai.aiExpired = true; saveTitle(backend, item); break;
+    case 'expired_started_on_older_revision': backend.state.ai.aiExpired = true; break;
+    case 'expired_and_new_revision': backend.state.ai.aiExpired = true; openRevision2(backend, item); break;
+    case 'expired_and_discarded': backend.state.ai.aiExpired = true; change(backend, item, 'POST', '/discard'); break;
+    case 'expired_and_edit_lost': backend.state.ai.aiExpired = true; leave(p, edit); break;
     case 'ai_use_lost_and_saved': leave(p, ai); saveTitle(backend, item); break;
     case 'title_read_rule_lost_and_saved': leave(p, titleRead); saveTitle(backend, item); break;
     case 'edit_lost': leave(p, edit); break;
@@ -124,8 +128,14 @@ function requirementTakeover(name) {
   return backend.call(who, 'GET', `/api/v1/requirements/${target.id}/ai/review/${run}`, {}, `field=${name.endsWith('unknown_field') ? 'owner' : 'title'}`);
 }
 
+// TASK-149, F3: a case about an expired suggestion runs once per row state of the catalog; the stand in keeps no rows, so both
+// states are the same expiry and must give the same answer (the server runs them with the row kept and with the row deleted).
+const rowStates = (name) => (name.startsWith('expired') ? catalog.expiredRows : ['kept']);
+
 test('the take over route of the requirement answers every case of the shared catalog like the server', () => {
-  const failures = catalog.takeover.requirement.map((expected) => disagreement(expected.case, expected, requirementTakeover(expected.case))).filter(Boolean);
+  assert.deepEqual(catalog.expiredRows, ['kept', 'deleted']);
+  const failures = catalog.takeover.requirement.flatMap((expected) => rowStates(expected.case)
+    .map((state) => disagreement(`${expected.case} (${state})`, expected, requirementTakeover(expected.case)))).filter(Boolean);
   assert.deepEqual(failures, []);
 });
 
@@ -192,7 +202,7 @@ function wikiResult(name) {
   const edit = group(backend, p, ['wiki.edit']);
   const publishing = group(backend, p, ['wiki.publish']);
   const ai = group(backend, p, ['ai.use']);
-  if (name.startsWith('edit_lost') && !name.endsWith('unpublished')) publish(backend, added);
+  if ((name.startsWith('edit_lost') || name === 'expired_and_edit_lost') && !name.endsWith('unpublished')) publish(backend, added);
   if (name === 'running') backend.state.ai.aiHold = true;
   if (name === 'failed') backend.state.ai.aiFail = 'ai.invalid_output';
   const started = backend.call(p, 'POST', `/api/v1${wikiBase(added)}/ai/revision`, { revision: added.draftRevision, section: 1, goal: 'shorter' });
@@ -212,7 +222,10 @@ function wikiResult(name) {
     case 'archived': archive(backend, added); break;
     case 'archived_without_publish': leave(p, publishing); archive(backend, added); break;
     case 'ai_use_lost': leave(p, ai); break;
-    case 'expired': backend.state.ai.aiInvalid = 'ai.suggestion_expired'; break;
+    case 'expired': backend.state.ai.aiExpired = true; break;
+    case 'expired_and_section_saved': backend.state.ai.aiExpired = true; saveDraft(backend, added, sectionSaved); break;
+    case 'expired_and_edit_lost': backend.state.ai.aiExpired = true; leave(p, edit); break;
+    case 'expired_and_archived': backend.state.ai.aiExpired = true; archive(backend, added); break;
     case 'edit_lost_and_section_saved': leave(p, edit); saveDraft(backend, added, sectionSaved); break;
     case 'archived_and_section_saved': saveDraft(backend, added, sectionSaved); archive(backend, added); break;
     case 'ai_use_lost_and_section_saved': leave(p, ai); saveDraft(backend, added, sectionSaved); break;
@@ -225,7 +238,8 @@ function wikiResult(name) {
 }
 
 test('the result route of the wiki answers every case of the shared catalog like the server', () => {
-  const failures = catalog.takeover.wiki.map((expected) => disagreement(expected.case, expected, wikiResult(expected.case))).filter(Boolean);
+  const failures = catalog.takeover.wiki.flatMap((expected) => rowStates(expected.case)
+    .map((state) => disagreement(`${expected.case} (${state})`, expected, wikiResult(expected.case)))).filter(Boolean);
   assert.deepEqual(failures, []);
 });
 

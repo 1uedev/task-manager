@@ -1,5 +1,6 @@
 {
-  "description": "TASK-148 (F3, F6): the answers of the routes of the AI review of a requirement and of the AI revision of a wiki draft, the same for the server (AssistDocumentsApiTest) and for the stand in of the browser tests (assist-cases.test.mjs). Each side carries out every case with its own steps; a case one side does not know fails its test. Takeover cases: the person P starts the review of the current revision 1 (requirement) or the revision of section 1 of the draft (wiki) and the execution ends; then `change` happens, then P (with requirement.read, requirement.edit, the field rules and ai.use, or with wiki.read, wiki.edit, wiki.publish and ai.use, each in a group of its own; a case named edit_lost publishes the page first, since a reader without wiki.edit sees only published pages) calls the take over route of the requirement for the field `title` or the result route of the wiki. Request cases: P sends exactly the named request. The order of the checks follows from the cases where two changes come together.",
+  "description": "TASK-148 (F3, F6): the answers of the routes of the AI review of a requirement and of the AI revision of a wiki draft, the same for the server (AssistDocumentsApiTest) and for the stand in of the browser tests (assist-cases.test.mjs). Each side carries out every case with its own steps; a case one side does not know fails its test. Takeover cases: the person P starts the review of the current revision 1 (requirement) or the revision of section 1 of the draft (wiki) and the execution ends; then `change` happens, then P (with requirement.read, requirement.edit, the field rules and ai.use, or with wiki.read, wiki.edit, wiki.publish and ai.use, each in a group of its own; a case named edit_lost publishes the page first, since a reader without wiki.edit sees only published pages) calls the take over route of the requirement for the field `title` or the result route of the wiki. Request cases: P sends exactly the named request. The order of the checks follows from the cases where two changes come together. TASK-149 (F3): a suggestion that expired answers 409 ai.suggestion_expired before revision, version or any other classification, whether the clean up already deleted its row or not. Every case whose name starts with `expired` therefore runs once per entry of `expiredRows` (the row kept with a past expiry, the row physically deleted) and expects the same answer both times.",
+  "expiredRows": ["kept", "deleted"],
   "takeover": {
     "requirement": [
       { "case": "unchanged", "status": 200, "code": null },
@@ -21,7 +22,11 @@
       { "case": "title_read_rule_lost", "status": 409, "code": "ai.source_changed" },
       { "case": "ai_use_lost", "status": 409, "code": "ai.rights_changed" },
       { "case": "expired", "status": 409, "code": "ai.suggestion_expired" },
-      { "case": "expired_and_saved", "status": 412, "code": "requirement.version_conflict" },
+      { "case": "expired_and_saved", "status": 409, "code": "ai.suggestion_expired" },
+      { "case": "expired_started_on_older_revision", "status": 409, "code": "ai.suggestion_expired" },
+      { "case": "expired_and_new_revision", "status": 409, "code": "ai.suggestion_expired" },
+      { "case": "expired_and_discarded", "status": 409, "code": "ai.suggestion_expired" },
+      { "case": "expired_and_edit_lost", "status": 409, "code": "ai.suggestion_expired" },
       { "case": "ai_use_lost_and_saved", "status": 412, "code": "requirement.version_conflict" },
       { "case": "title_read_rule_lost_and_saved", "status": 412, "code": "requirement.version_conflict" },
       { "case": "edit_lost", "status": 403, "code": "auth.forbidden" },
@@ -48,6 +53,9 @@
       { "case": "archived_without_publish", "status": 404, "code": "wiki.page_not_found" },
       { "case": "ai_use_lost", "status": 409, "code": "ai.rights_changed" },
       { "case": "expired", "status": 409, "code": "ai.suggestion_expired" },
+      { "case": "expired_and_section_saved", "status": 409, "code": "ai.suggestion_expired" },
+      { "case": "expired_and_edit_lost", "status": 403, "code": "auth.forbidden" },
+      { "case": "expired_and_archived", "status": 409, "code": "wiki.page_archived" },
       { "case": "edit_lost_and_section_saved", "status": 403, "code": "auth.forbidden" },
       { "case": "archived_and_section_saved", "status": 409, "code": "wiki.page_archived" },
       { "case": "ai_use_lost_and_section_saved", "status": 409, "code": "ai.rights_changed" }

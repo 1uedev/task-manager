@@ -158,10 +158,10 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     // skips the provider: the authorize address leads straight back with a new page load with `connected`, or with `error` when the provider has `failWith`.
     // The AI foundation (TASK-125): accesses, models, assignments, limits, skills per use case and language, and executions.
     // A trial ends at once; `aiAnswer` is the content of a successful one, `aiFail` the code of a failing one. `aiHold` keeps a
-    // trial running until it is cancelled or `aiRelease` is called; `aiInvalid` names the reason a stored suggestion no longer
+    // trial running until it is cancelled or `aiRelease` is called; `aiExpired` is an expired suggestion (before everything else), `aiInvalid` names the reason a stored suggestion no longer
     // counts (TASK-129, H3). `plainHttpHosts` are the hosts the operation releases for plain http.
     ai: { secretKey: true, providers: [], models: [], assignments: new Map(), limits: { personDaily: 50, companyDaily: 500, version: 0 }, skills: new Map(),
-      runs: [], aiAnswer: { state: [{ text: 'Bericht bricht mit DEMO-42 ab', sources: ['S1'] }], open: [] }, aiFail: null, aiHold: false, aiInvalid: null,
+      runs: [], aiAnswer: { state: [{ text: 'Bericht bricht mit DEMO-42 ab', sources: ['S1'] }], open: [] }, aiFail: null, aiHold: false, aiInvalid: null, aiExpired: false,
       draftAnswer: { body: 'Guten Tag,\nwir prüfen den Drucker heute noch.', questions: [], notes: [], sources: ['S2'] }, contexts: [],
       // TASK-127: the content of a requirement review, and how the revision of a wiki section changes its blocks.
       reviewAnswer: { findings: [] }, wikiRevise: null,
@@ -4008,6 +4008,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   // the use case.
   function aiRunInvalid(account, run) {
     if (run.state !== 'succeeded') return null;
+    // An expired suggestion is expired first, whether the clean up deleted its row or not (TASK-149, F3).
+    if (ai.aiExpired) return 'ai.suggestion_expired';
     if (ai.aiInvalid) return ai.aiInvalid;
     if (run.assist && !may(account, 'ai.use', run.projectId)) return 'ai.rights_changed';
     if (run.assist && !assistStillValid(account, run)) return 'ai.source_changed';
@@ -4222,6 +4224,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         const run = ai.runs.find((entry) => entry.id === takeover[1] && entry.accountId === account.id);
         if (!run || run.useCase !== 'requirement_review' || run.objectId !== item.id) return problem(404, 'ai.run_not_found');
         if (run.state !== 'succeeded') return assistRunRefusal(account, run);
+        // TASK-149, F3: an expired suggestion answers expired before revision and version are classified; the server then has no
+        // references any more, or ignores them.
+        if (ai.aiExpired) return problem(409, 'ai.suggestion_expired');
         if (run.assist.version === null) return problem(409, 'assist.review_not_current');
         if (run.assist.version !== item.version || run.assist.revision !== item.revision) return problem(412, 'requirement.version_conflict');
         const invalid = aiRunInvalid(account, run);

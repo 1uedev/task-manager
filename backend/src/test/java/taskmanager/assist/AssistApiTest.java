@@ -52,6 +52,7 @@ import tools.jackson.databind.json.JsonMapper;
  * call leaves the machine.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@org.springframework.context.annotation.Import(HeldStatements.class)
 class AssistApiTest {
     private static final String DATABASE = freshDatabase();
     private static final String STRONG = "Correct-Horse-Battery-9";
@@ -826,5 +827,189 @@ class AssistApiTest {
         assertFalse(prompt.contains("Kurz 21\\n"), "the oldest entries stay out");
         assertTrue(prompt.contains("Kurz 22\\n"));
         assertTrue(prompt.contains("Ältere Einträge wurden wegen der Größe weggelassen"));
+    }
+
+
+    // ---------------------------------------------------------------- one stable state (TASK-149, F2)
+
+    private static final java.util.function.Predicate<String> TICKET_ROW = sql -> sql.contains("custom::text") && sql.contains("from ticket where");
+    private static final java.util.function.Predicate<String> PRIORITY = sql -> sql.contains("from sla_ticket where ticket_id");
+    private static final java.util.function.Predicate<String> MAILS = sql -> sql.contains("from helpdesk_message") && sql.contains("mailbox_id")
+        && !sql.contains("joined_at");
+    private static final java.util.function.Predicate<String> REPLIES = sql -> sql.contains("from helpdesk_reply") && sql.contains("mailbox_id");
+    private static final java.util.function.Predicate<String> POSTS = sql -> sql.contains("from helpdesk_portal_post where ticket_id");
+    private static final java.util.function.Predicate<String> CUSTOMER = sql -> sql.contains("from helpdesk_ticket_customer");
+
+    private static final String OLD_TITLE = "Titel Alt";
+    private static final String NEW_TITLE = "Titel Neu";
+    private static final String NEW_MAIL = "Neue Mail nach dem Lesen";
+
+    /**
+     * Changes the ticket as someone else would between two statements of a read: a new title (version up), the priority
+     * {@code critical} and a new mail of the customer, in this order.
+     */
+    private Runnable change(Setup setup, long number, boolean priority) {
+        return () -> {
+            Response ticket = setup.agent().get(base(setup, number));
+            assertEquals(200, ticket.status(), ticket.body());
+            Response saved = setup.agent().send("PATCH", base(setup, number), Map.of("title", NEW_TITLE), ticket.etag());
+            assertEquals(200, saved.status(), saved.body());
+            if (priority) {
+                Response set = setup.agent().send("PUT", base(setup, number) + "/sla/priority", Map.of("priority", "critical"), null);
+                assertEquals(200, set.status(), set.body());
+            }
+            mail(setup, number, setup.nordwerk(), "Export", NEW_MAIL, 1);
+        };
+    }
+
+    /** The most passes of the assembly, as in the application; a test of the exhaustion names it here and keeps them equal. */
+    private static final int PASSES = 4;
+
+    /** Runs the change once, right after the first query of the read that the predicate matches; answers whether it ran. */
+    private static java.util.concurrent.atomic.AtomicBoolean disturbOnce(java.util.function.Predicate<String> where, Runnable change) {
+        java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
+        HeldStatements.disturbEvery(where, () -> {
+            if (done.compareAndSet(false, true)) {
+                change.run();
+            }
+        });
+        return done;
+    }
+
+    /** What the model got and the version the execution names must belong to exactly one state of the ticket. */
+    private void assertOneState(Setup setup, long number, UUID run, String prompt, long oldVersion, long newVersion, boolean priority) {
+        long named = setup.agent().get("/api/v1/ai/runs/" + run).json().get("objectVersion").asLong();
+        boolean oldState = prompt.contains(OLD_TITLE);
+        boolean newState = prompt.contains(NEW_TITLE);
+        assertTrue(oldState ^ newState, "the title of one state only: " + prompt);
+        assertEquals(newState ? newVersion : oldVersion, named, "the version belongs to the state the sources come from");
+        assertEquals(newState, prompt.contains(NEW_MAIL), "the entries belong to that state");
+        if (priority) {
+            assertEquals(newState, prompt.contains("kritisch"), "the priority belongs to that state");
+            assertEquals(!newState, prompt.contains("Priorität: normal"), "the old priority only with the old title");
+        }
+    }
+
+    /**
+     * F2, summary: a save, a new priority and a new mail commit between any two reads of the start (ticket, priority, mails,
+     * replies, posts). The model gets the sources of one state with the version of that state; never the old title with the new
+     * priority or a newer entry under the old version. Before the fix the first pass was used as read.
+     */
+    @Test
+    void aChangeBetweenTheReadingsOfASummaryStartNeverMixesStates() throws Exception {
+        for (var where : List.of(TICKET_ROW, PRIORITY, MAILS, REPLIES, POSTS)) {
+            Setup setup = setup();
+            long number = ticket(setup, OLD_TITLE, "Text", setup.nordwerk(), setup.contact());
+            mail(setup, number, setup.nordwerk(), "Export", "Erste Mail", 20);
+            long oldVersion = setup.agent().get(base(setup, number)).json().get("version").asLong();
+            MODEL.seen.clear();
+            var ran = disturbOnce(where, change(setup, number, true));
+            Response started;
+            try {
+                started = setup.agent().send("POST", base(setup, number) + "/ai/summary", null, null);
+            } finally {
+                HeldStatements.stopDisturbing();
+            }
+            assertTrue(ran.get(), "the change ran after " + where);
+            UUID run = runId(started);
+            assertEquals("succeeded", finished(setup.agent(), run).get("state").asString());
+            long newVersion = setup.agent().get(base(setup, number)).json().get("version").asLong();
+            assertTrue(newVersion > oldVersion);
+            assertOneState(setup, number, run, MODEL.lastPrompt(), oldVersion, newVersion, true);
+            assertTrue(MODEL.lastPrompt().contains(NEW_TITLE), "the pass that settles is the new state");
+            assertTrue(setup.agent().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), "and the suggestion is valid");
+        }
+    }
+
+    /**
+     * F2, drafts: the conversation with the customer is read first, then the ticket (title). A save and a new mail between the
+     * two reads give one state, for both channels.
+     */
+    @Test
+    void aChangeBetweenTheReadingsOfADraftStartNeverMixesStates() throws Exception {
+        for (String channel : List.of("mail", "portal")) {
+            for (var where : List.of(CUSTOMER, MAILS, REPLIES, POSTS, TICKET_ROW)) {
+                Setup setup = setup();
+                long number = ticket(setup, OLD_TITLE, "Text", setup.nordwerk(), setup.contact());
+                mail(setup, number, setup.nordwerk(), "Export", "Erste Mail", 20);
+                long oldVersion = setup.agent().get(base(setup, number)).json().get("version").asLong();
+                MODEL.seen.clear();
+                MODEL.answer = DRAFT;
+                var ran = disturbOnce(where, change(setup, number, false));
+                Response started;
+                try {
+                    started = setup.agent().send("POST", base(setup, number) + "/ai/reply-draft", draft(channel, null), null);
+                } finally {
+                    HeldStatements.stopDisturbing();
+                }
+                assertTrue(ran.get(), "the change ran for " + channel + " " + where);
+                UUID run = runId(started);
+                assertEquals("succeeded", finished(setup.agent(), run).get("state").asString());
+                long newVersion = setup.agent().get(base(setup, number)).json().get("version").asLong();
+                assertOneState(setup, number, run, MODEL.lastPrompt(), oldVersion, newVersion, false);
+                assertTrue(MODEL.lastPrompt().contains(NEW_TITLE), "the pass that settles is the new state " + channel + " " + where);
+                assertTrue(setup.agent().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull());
+            }
+        }
+    }
+
+    /** F2: a state that changes in every pass ends the start with 503 and no execution; the person repeats. */
+    @Test
+    void aStateThatNeverSettlesEndsTheStartWith503AndNoExecution() throws Exception {
+        for (String route : List.of("/ai/summary", "/ai/reply-draft")) {
+            Setup setup = setup();
+            long number = ticket(setup, OLD_TITLE, "Text", setup.nordwerk(), setup.contact());
+            mail(setup, number, setup.nordwerk(), "Export", "Erste Mail", 20);
+            MODEL.seen.clear();
+            java.util.concurrent.atomic.AtomicInteger entries = new java.util.concurrent.atomic.AtomicInteger();
+            HeldStatements.disturbEvery(route.endsWith("summary") ? PRIORITY : CUSTOMER,
+                () -> mail(setup, number, setup.nordwerk(), "Export", "Noch eine Mail " + entries.incrementAndGet(), 1));
+            Response started;
+            try {
+                started = setup.agent().send("POST", base(setup, number) + route, route.endsWith("summary") ? null : draft("mail", null), null);
+            } finally {
+                assertTrue(HeldStatements.stopDisturbing() >= PASSES, "every pass was disturbed");
+            }
+            assertEquals(503, started.status(), started.body());
+            assertEquals("assist.busy", started.code());
+            assertTrue(MODEL.seen.isEmpty(), "the model saw nothing");
+            assertEquals(0, jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class, ticketId(setup, number)));
+        }
+    }
+
+    /**
+     * F2, check: the reading of a suggestion assembles the sources like a start. A change that does not touch the sources (the
+     * version only) leaves it valid; a state that never settles answers 503 and never "changed"; a real change is still
+     * ai.source_changed.
+     */
+    @Test
+    void theCheckOfASuggestionSettlesLikeAStart() throws Exception {
+        Setup setup = setup();
+        long number = ticket(setup, OLD_TITLE, "Text", setup.nordwerk(), setup.contact());
+        mail(setup, number, setup.nordwerk(), "Export", "Erste Mail", 20);
+        UUID run = runId(setup.agent().send("POST", base(setup, number) + "/ai/summary", null, null));
+        assertEquals("succeeded", finished(setup.agent(), run).get("state").asString());
+
+        // A change of the assignee raises the version and is no source of the summary.
+        var ran = disturbOnce(PRIORITY, () -> {
+            Response ticket = setup.agent().get(base(setup, number));
+            Response saved = setup.agent().send("PATCH", base(setup, number), Map.of("assignee", setup.agent().id), ticket.etag());
+            assertEquals(200, saved.status(), saved.body());
+        });
+        Response untouched = setup.agent().get("/api/v1/ai/runs/" + run);
+        HeldStatements.stopDisturbing();
+        assertTrue(ran.get());
+        assertEquals(200, untouched.status(), untouched.body());
+        assertTrue(untouched.json().get("invalid").isNull(), "a change of the version alone leaves the sources as they were");
+
+        java.util.concurrent.atomic.AtomicInteger entries = new java.util.concurrent.atomic.AtomicInteger();
+        HeldStatements.disturbEvery(PRIORITY, () -> mail(setup, number, setup.nordwerk(), "Export", "Noch eine " + entries.incrementAndGet(), 1));
+        Response busy = setup.agent().get("/api/v1/ai/runs/" + run);
+        assertTrue(HeldStatements.stopDisturbing() >= PASSES);
+        assertEquals(503, busy.status(), busy.body());
+        assertEquals("ai.db_busy", busy.code());
+
+        JsonNode changed = setup.agent().get("/api/v1/ai/runs/" + run).json();
+        assertEquals("ai.source_changed", changed.get("invalid").asString(), changed.toString());
     }
 }
