@@ -1,0 +1,100 @@
+{
+ "mutations": [
+  {
+   "id": "F5-fence-language",
+   "finding": "F5",
+   "layer": "Sprache eines Codezauns geprüft vor jeder Umwandlung (Wiki Schreiber)",
+   "file": "backend/src/main/java/taskmanager/wiki/internal/WikiMarkdown.java",
+   "replace": "String language = codeLanguage(fence.info());",
+   "with": "String language = fence.info().toLowerCase(java.util.Locale.ROOT);\n            if (!language.matches(\"[a-z0-9+#-]{1,20}\")) {\n                language = null;\n            }",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WikiMarkdownTest",
+     "name": "aLineOfGreekCapitalSigmasIsWrittenReadAndCheckedInBoundedTimeInEveryPlace"
+    }
+   ],
+   "expect": "aLineOfGreekCapitalSigmasIsWrittenReadAndCheckedInBoundedTimeInEveryPlace"
+  },
+  {
+   "id": "F5-link-scheme",
+   "finding": "F5",
+   "layer": "Schema wiki: durch Vergleich von fünf Zeichen (Wiki Leser)",
+   "file": "backend/src/main/java/taskmanager/wiki/internal/WikiMarkdown.java",
+   "replace": "if (startsWithWikiScheme(text.substring(close + 2, end))) {",
+   "with": "if (text.substring(close + 2, end).strip().toLowerCase(java.util.Locale.ROOT).startsWith(\"wiki:\")) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WikiMarkdownTest",
+     "name": "aLineOfGreekCapitalSigmasIsWrittenReadAndCheckedInBoundedTimeInEveryPlace"
+    }
+   ],
+   "expect": "aLineOfGreekCapitalSigmasIsWrittenReadAndCheckedInBoundedTimeInEveryPlace"
+  },
+  {
+   "id": "F5-provider-answer",
+   "finding": "F5",
+   "layer": "Wortsuche in der Antwort eines Anbieters ohne Umwandlung",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiAdapters.java",
+   "replace": "String text = answer.text();\n            return status == 413 || mentions(text, \"context\") || mentions(text, \"too long\") || mentions(text, \"too many tokens\")",
+   "with": "String text = answer.text().toLowerCase(java.util.Locale.ROOT);\n            return status == 413 || text.contains(\"context\") || text.contains(\"too long\") || text.contains(\"too many tokens\")",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiInternalsTest",
+     "name": "aRefusalOfAProviderIsClassifiedByItsWordsInLinearTime"
+    }
+   ],
+   "expect": "aRefusalOfAProviderIsClassifiedByItsWordsInLinearTime"
+  },
+  {
+   "id": "F5-release-entry",
+   "finding": "F5",
+   "layer": "Längengrenze eines Eintrags der Freigabeliste vor der Umwandlung",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiTargets.java",
+   "replace": "if (entry.length() > 260) {",
+   "with": "if (entry.length() > 260000000) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiInternalsTest",
+     "name": "anAddressPartLongerThanAnyValidOneIsRefusedBeforeAnyConversion"
+    }
+   ],
+   "expect": "anAddressPartLongerThanAnyValidOneIsRefusedBeforeAnyConversion"
+  },
+  {
+   "id": "F5-ipv6-literal",
+   "finding": "F5",
+   "layer": "Längengrenze eines IPv6 Literals vor der Umwandlung",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiTargets.java",
+   "replace": "bracketed.length() > 60",
+   "with": "bracketed.length() > 60000000",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiInternalsTest",
+     "name": "anAddressPartLongerThanAnyValidOneIsRefusedBeforeAnyConversion"
+    }
+   ],
+   "expect": "anAddressPartLongerThanAnyValidOneIsRefusedBeforeAnyConversion"
+  },
+  {
+   "id": "F5-unlisted-conversion",
+   "finding": "F5",
+   "layer": "Quelltextprüfung: neue Umwandlung ohne Grenze in der Liste",
+   "file": "backend/src/main/java/taskmanager/wiki/internal/WikiMarkdown.java",
+   "replace": "        int start = 0;\n        while (start < target.length() && Character.isWhitespace(target.charAt(start))) {",
+   "with": "        int start = target.toLowerCase().length() * 0;\n        while (start < target.length() && Character.isWhitespace(target.charAt(start))) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "UnicodeConversionSourceTest",
+     "name": "everyConversionByUnicodeRulesInTheModulesIsListedWithItsBound"
+    }
+   ],
+   "expect": "everyConversionByUnicodeRulesInTheModulesIsListedWithItsBound"
+  }
+ ]
+}

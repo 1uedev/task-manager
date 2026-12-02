@@ -4,7 +4,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -191,11 +190,36 @@ class AiAdapters {
             return "ai.model_unsuitable";
         }
         if (status == 400 || status == 413 || status == 422) {
-            String text = answer.text().toLowerCase(Locale.ROOT);
-            return text.contains("context") || text.contains("too long") || text.contains("too many tokens") || status == 413
+            // TASK-149 (F5): the answer of a provider is up to 2 MB of anything. String.toLowerCase reads the context of every
+            // Greek sigma and takes quadratic time for a long run of them, so the words are searched with a lowering of ASCII
+            // letters by hand, linear in the text and without a conversion of the whole answer.
+            String text = answer.text();
+            return status == 413 || mentions(text, "context") || mentions(text, "too long") || mentions(text, "too many tokens")
                 ? "ai.context_too_large" : "ai.model_unsuitable";
         }
         return "ai.provider_failed";
+    }
+
+    /**
+     * Whether {@code text} holds {@code lowerWord} when the ASCII capitals of the text are read as lower case; every other
+     * character stands for itself (TASK-149, F5). No character is converted and no copy of the text is made.
+     */
+    static boolean mentions(String text, String lowerWord) {
+        int length = lowerWord.length();
+        for (int start = 0; start + length <= text.length(); start++) {
+            int at = 0;
+            while (at < length && asciiLower(text.charAt(start + at)) == lowerWord.charAt(at)) {
+                at++;
+            }
+            if (at == length) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static char asciiLower(char c) {
+        return c >= 'A' && c <= 'Z' ? (char) (c + ('a' - 'A')) : c;
     }
 
     private static String text(JsonNode node) {

@@ -4,9 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -297,5 +299,50 @@ class AiInternalsTest {
         assertThrows(AiFormats.Invalid.class, () -> AiFormats.object("```json\n" + json + "\n```\n```json\n" + json + "\n```"));
         assertThrows(AiFormats.Invalid.class, () -> AiFormats.object("```json\n" + json + "\n``` und mehr"));
         assertThrows(AiFormats.Invalid.class, () -> AiFormats.object("Hier: ```json\n" + json + "\n```"));
+    }
+
+    private static AiHttp.Answer refusal(int status, String text) {
+        return new AiHttp.Answer(status, Map.of(), text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * TASK-149 (F5): the words of a refusal are searched with ASCII letters lowered by hand, not by converting the whole answer of a
+     * provider, which can hold a million Greek capital sigmas and takes quadratic time in {@code toLowerCase}.
+     */
+    @Test
+    void aRefusalOfAProviderIsClassifiedByItsWordsInLinearTime() {
+        assertEquals("ai.context_too_large", AiAdapters.failureCode(refusal(400, "{\"error\":\"This model's maximum CONTEXT length is 8192\"}")));
+        assertEquals("ai.context_too_large", AiAdapters.failureCode(refusal(422, "Prompt is Too Long")));
+        assertEquals("ai.context_too_large", AiAdapters.failureCode(refusal(400, "too many tokens")));
+        assertEquals("ai.context_too_large", AiAdapters.failureCode(refusal(413, "")));
+        assertEquals("ai.model_unsuitable", AiAdapters.failureCode(refusal(400, "no such model")));
+        assertEquals("ai.model_unsuitable", AiAdapters.failureCode(refusal(404, "context")));
+        assertEquals("ai.auth_failed", AiAdapters.failureCode(refusal(401, "context")));
+        assertEquals("ai.rate_limited", AiAdapters.failureCode(refusal(429, "")));
+        assertEquals("ai.provider_failed", AiAdapters.failureCode(refusal(500, "context")));
+        assertTrue(AiAdapters.mentions("xxCoNtExT", "context"));
+        assertFalse(AiAdapters.mentions("conte", "context"));
+        assertFalse(AiAdapters.mentions("", "context"));
+        String sigmas = "\u03A3".repeat(1_000_000);
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            assertEquals("ai.model_unsuitable", AiAdapters.failureCode(refusal(400, sigmas)));
+            assertEquals("ai.context_too_large", AiAdapters.failureCode(refusal(422, sigmas + " Too Long")));
+            assertEquals("ai.context_too_large", AiAdapters.failureCode(refusal(400, "CONTEXT " + sigmas)));
+        });
+    }
+
+    /** TASK-149 (F5): an entry of the release list or a literal longer than any valid one is refused before any conversion. */
+    @Test
+    void anAddressPartLongerThanAnyValidOneIsRefusedBeforeAnyConversion() {
+        String sigmas = "\u03A3".repeat(1_000_000);
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            assertNull(AiTargets.releasedEntry(sigmas));
+            assertNull(AiTargets.releasedEntry("[" + sigmas + "]"));
+            assertNull(AiTargets.ipv6("[" + sigmas + "]"));
+            assertNull(AiTargets.canonical("https://" + sigmas));
+        });
+        assertEquals("ollama.lan:80", AiTargets.releasedEntry("Ollama.LAN:80"));
+        assertEquals("[::1]", AiTargets.releasedEntry("[::1]"));
+        assertEquals("[::1]", AiTargets.ipv6("[::1]"));
     }
 }
