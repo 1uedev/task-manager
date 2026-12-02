@@ -453,38 +453,6 @@
    "expect": "theOptionRoutesAnswerEveryCaseOfTheSharedCatalog"
   },
   {
-   "id": "F6-stand-in-required-revision",
-   "finding": "F6",
-   "layer": "Testersatz: fehlende Revision der Anforderungsoption ist 400 wie bei Spring",
-   "file": "frontend/tests/browser/backend.mjs",
-   "replace": "if (area === 'requirements' && tail === '' && method === 'GET' && springInt(query.get('revision')) === null) return problem(400, 'request.invalid');",
-   "with": "",
-   "runner": "browser",
-   "tests": [
-    {
-     "file": "assist-cases.test.mjs",
-     "pattern": "option routes"
-    }
-   ],
-   "expect": "option routes"
-  },
-  {
-   "id": "F6-stand-in-spring-int",
-   "finding": "F6",
-   "layer": "Testersatz: Zahl einer Revision wie die Umwandlung von Spring gelesen",
-   "file": "frontend/tests/browser/backend.mjs",
-   "replace": "function springInt(raw) {",
-   "with": "function springInt(raw) {\n    if (raw !== null && /[^0-9]/.test(raw)) return null;",
-   "runner": "browser",
-   "tests": [
-    {
-     "file": "assist-cases.test.mjs",
-     "pattern": "option routes"
-    }
-   ],
-   "expect": "option routes"
-  },
-  {
    "id": "F6-stand-in-no-trim",
    "finding": "F6",
    "layer": "Testersatz: kein trim in der KI Unterstützung (Quelltest)",
@@ -634,6 +602,262 @@
     }
    ],
    "expect": "aSaveBetweenTheReadingsOfAStartNeverPairsTheNamedVersionWithNewerContent"
+  },
+  {
+   "id": "F6-binding-trim",
+   "finding": "F6",
+   "layer": "Testersatz: Ränder einer UUID bis U+0020 gekürzt wie Java trim, nicht wie JavaScript",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "export const javaTrim = (text) => text.replace(/^[\\x00-\\x20]+|[\\x00-\\x20]+$/g, '');",
+   "with": "export const javaTrim = (text) => text.trim();",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-whitespace",
+   "finding": "F6",
+   "layer": "Testersatz: Zahl in Pfad und Parameter ohne die Leerzeichen von Java, nicht die von JavaScript",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "const text = [...raw].filter((character) => !javaWhitespace(character.codePointAt(0))).join('');",
+   "with": "const text = [...raw].filter((character) => !/\\s/.test(character)).join('');",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-unicode-digits",
+   "finding": "F6",
+   "layer": "Testersatz: Ziffern anderer Schriften zählen wie bei Character.digit",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "  else if (DECIMAL.test(String.fromCodePoint(codePoint))) value = decimalValue(codePoint);\n",
+   "with": "",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-uuid-length",
+   "finding": "F6",
+   "layer": "Testersatz: eine UUID über 36 Zeichen ist 400",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "  if (text.length > 36) return null;\n",
+   "with": "",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-required-parameter",
+   "finding": "F6",
+   "layer": "Testersatz: eine fehlende oder unlesbare Revision der Anforderungsoption ist 400",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "const number = springNumber(values[0] ?? null, 32);\n      if (number === null) return invalid();",
+   "with": "const number = springNumber(values[0] ?? null, 32) ?? 1n;",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-repeated-text",
+   "finding": "F6",
+   "layer": "Testersatz: wiederholte Textparameter werden mit Komma verbunden",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "bound.set(name, values.join(','));",
+   "with": "bound.set(name, values[0]);",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-text-null",
+   "finding": "F6",
+   "layer": "Testersatz: die Zeichenfolge null im Körper ist kein Wert, wie bei Jackson",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "if (text === '' || text === 'null') return",
+   "with": "if (text === '') return",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-fraction",
+   "finding": "F6",
+   "layer": "Testersatz: ein Bruchteil im Körper wird abgeschnitten, nicht gerundet",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "BigInt(Math.trunc(value))",
+   "with": "BigInt(Math.round(value))",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-text-coercion",
+   "finding": "F6",
+   "layer": "Testersatz: eine Zahl oder ein Wahrheitswert wird als Text gelesen",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "if (typeof value === 'number' || typeof value === 'boolean') return { ok: true, value: String(value) };",
+   "with": "if (typeof value === 'boolean') return { ok: true, value: String(value) };",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-unmapped-tail",
+   "finding": "F6",
+   "layer": "Testersatz: ein Pfad unter /ai ohne Zuordnung ist 404 resource.not_found",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "return UNMAPPED.some((pattern) => pattern.test(path)) ? refused(404, 'resource.not_found') : null;",
+   "with": "return null;",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-method",
+   "finding": "F6",
+   "layer": "Testersatz: eine andere Methode an einer bekannten Route ist 405",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "  if (!found.methods.includes(method)) return refused(405, 'request.method_not_allowed');\n",
+   "with": "",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-binding-ticket-number",
+   "finding": "F6",
+   "layer": "Testersatz: eine Ticketnummer ohne Ticket (null, negativ, riesig) wird wie unbekannt gesucht",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "converted.push(number >= 1n && number <= BigInt(Number.MAX_SAFE_INTEGER) ? String(number) : '0');",
+   "with": "converted.push(String(number));",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "ticket routes answer every input class"
+    }
+   ],
+   "expect": "ticket routes answer every input class"
+  },
+  {
+   "id": "F6-binding-before-portal",
+   "finding": "F6",
+   "layer": "Testersatz: die Bindung der Anfrage kommt vor der Prüfung des Portalkontos",
+   "file": "frontend/tests/browser/backend.mjs",
+   "replace": "    if (bound?.refused) return problem(bound.refused.status, bound.refused.code);\n",
+   "with": "",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "document routes answer every input class"
+    }
+   ],
+   "expect": "document routes answer every input class"
+  },
+  {
+   "id": "F6-server-ticket-number-type",
+   "finding": "F6",
+   "layer": "Server: die Ticketnummer des Pfads ist eine long, kein int",
+   "file": "backend/src/main/java/taskmanager/assist/web/TicketAssistController.java",
+   "replace": "OptionsBody options(@PathVariable UUID projectId, @PathVariable long number) {",
+   "with": "OptionsBody options(@PathVariable UUID projectId, @PathVariable int number) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "everyInputClassOfTheTicketRoutesIsAnsweredAsTheSharedCatalogSays"
+    }
+   ],
+   "expect": "everyInputClassOfTheTicketRoutesIsAnsweredAsTheSharedCatalogSays"
+  },
+  {
+   "id": "F6-server-body-required",
+   "finding": "F6",
+   "layer": "Server: ein fehlender oder null Körper der Anforderungsprüfung ist ein leerer Körper, kein 400",
+   "file": "backend/src/main/java/taskmanager/assist/web/RequirementAssistController.java",
+   "replace": "@RequestBody(required = false) ReviewRequest body) {",
+   "with": "@RequestBody ReviewRequest body) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "everyInputClassOfTheDocumentRoutesIsAnsweredAsTheSharedCatalogSays"
+    }
+   ],
+   "expect": "everyInputClassOfTheDocumentRoutesIsAnsweredAsTheSharedCatalogSays"
+  },
+  {
+   "id": "F6-catalog-coverage",
+   "finding": "F6",
+   "layer": "Katalog: jede Eingabeklasse jeder Route hat einen Fall (Abdeckung gegen den Vertrag)",
+   "file": "contracts/cases/assist-inputs.json",
+   "replace": "{\"case\": \"wiki_options_page_with_an_information_separator\"",
+   "with": "{\"case\": \"wiki_options_page_with_an_information_separator_gone\"",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistInputsCoverageTest",
+     "name": "everyPathVariableQueryParameterAndBodyPropertyOfTheContractHasItsCasesInTheInputCatalog"
+    }
+   ],
+   "expect": "everyPathVariableQueryParameterAndBodyPropertyOfTheContractHasItsCasesInTheInputCatalog"
   }
  ]
 }
