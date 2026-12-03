@@ -1,57 +1,111 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import ts from 'typescript';
 
-// TASK-149, F1: every place where the AI assistance writes into a field, an editor or the clipboard compares, right before it
-// writes, the state the decision of the person referred to. This list names each place, the comparison that guards it and the
-// browser tests that prove the guard; a new or removed place fails here until it is listed with its guard and its tests.
-interface Site {
-  readonly file: string;
-  readonly pattern: 'onDraft' | 'onTakeOver' | 'writeClipboard' | 'clipboard api';
-  readonly count: number;
-  /** Texts that must stand in the file: the comparison with the state of the click right before the write. */
-  readonly guards: readonly string[];
-  /** Titles (parts) of browser tests that prove the guard in the named file. */
-  readonly tests: readonly { readonly file: string; readonly title: string }[];
-  readonly what: string;
-}
+// TASK-149, F1 and TASK-150, H2: the one recorded interface of every place where the AI assistance writes into a field, an
+// editor or the clipboard, or hands a text or document on to the place that writes it. The places are found in the syntax
+// tree of every source file (TypeScript compiler), not by text patterns: every call of a write function (WRITES) and every JSX
+// attribute that hands a write on, wherever it stands and however it is spaced. Each found place is keyed by its file, the
+// chain of named functions around it and the write it makes, and must stand in SITES: an AI write with the state of the click it
+// holds (TASK-150, F1: the raw state, never a property derived from it), the comparisons that must run before it inside the
+// same function, and the browser tests that prove them; or an editor write that is no AI write, with the reason. A new, moved or
+// removed place fails here until it is recorded.
 
-const PATTERNS: Readonly<Record<Site['pattern'], RegExp>> = {
-  onDraft: /\bonDraft[(=]/g,
-  onTakeOver: /\bonTakeOver[(=]/g,
-  writeClipboard: /\bwriteClipboard\(/g,
-  'clipboard api': /navigator\.clipboard/g,
+/** The calls that write a field, an editor or the clipboard, by the name of the called function or method. */
+const WRITES = {
+  /** Identifiers that are write callbacks of the AI assistance. */
+  calls: new Set(['onDraft', 'onTakeOver', 'writeClipboard']),
+  /** Methods of the editor and of the browser clipboard; an identifier of the same name (a React state setter) is no write. */
+  methods: new Set(['setContent', 'insertContent', 'insertContentAt', 'writeText', 'onDraft', 'onTakeOver']),
+  /** JSX attributes that hand a write of the AI assistance on to the component that holds the field or the editor. */
+  attributes: new Set(['onDraft', 'onTakeOver']),
 };
 
+interface Found {
+  readonly file: string;
+  readonly owner: string;
+  readonly write: string;
+  readonly node: ts.Node;
+  readonly scope: ts.Node;
+}
+
+type Site = {
+  readonly file: string;
+  /** The named functions around the write, outermost first, joined with "/". */
+  readonly owner: string;
+  /** The write: the called function or method as written (for example `editor.commands.setContent`), or `<onDraft=` for a JSX attribute. */
+  readonly write: string;
+} & ({
+  readonly kind: 'ai';
+  readonly what: string;
+  /** The state of the click this write compares with (TASK-150, F1), as the names of the variables that hold it. */
+  readonly held: readonly string[];
+  /** Calls (`name(`) or comparisons (`a !== b`) that must stand in the same function before the write, as syntax. */
+  readonly guards: readonly string[];
+  readonly tests: readonly { readonly file: string; readonly title: string }[];
+} | {
+  /** A component that receives an AI write already guarded at its source and hands it into its field or editor. */
+  readonly kind: 'handover';
+  readonly what: string;
+  /** The AI site whose guard holds before this hand over runs. */
+  readonly from: string;
+} | {
+  readonly kind: 'not ai';
+  readonly why: string;
+});
+
 const SITES: readonly Site[] = [
-  { file: 'pages/TicketAi.tsx', pattern: 'onDraft', count: 2, what: 'draft into an empty field and replacing the own text after the check (two calls)',
-    guards: ["strip(current.current) === ''", 'current.current !== seen', 'stillBound(clicked, live.current, bound.current)'],
-    tests: [{ file: 'ai-assist.test.mjs', title: 'a text typed while the mail draft is written stays' },
-      { file: 'ai-assist.test.mjs', title: 'a text typed while the portal draft is written stays' },
-      { file: 'ai-assist.test.mjs', title: 'answer binds the text of the click' }] },
-  { file: 'pages/TicketHelpdesk.tsx', pattern: 'onDraft', count: 2, what: 'the two answer forms (portal and mail) that hand their field to the draft',
-    guards: ['<AiDraft'], tests: [{ file: 'ai-assist.test.mjs', title: 'answer binds the text of the click' }] },
-  { file: 'pages/TicketAi.tsx', pattern: 'writeClipboard', count: 1, what: 'copying the summary after the check of the copy',
-    guards: ['copyingNow.current', 'clipboardBusy()'],
-    tests: [{ file: 'ai-assist.test.mjs', title: 'copying checks the summary again and refuses one whose source changed meanwhile' }] },
-  { file: 'pages/RequirementAi.tsx', pattern: 'writeClipboard', count: 1, what: 'copying the suggestion of a finding (no field, no editor)',
-    guards: ['clipboardBusy()'], tests: [{ file: 'ai-documents.test.mjs', title: 'rule 1: the findings of the shown revision go into the editor' }] },
-  { file: 'pages/RequirementAi.tsx', pattern: 'onTakeOver', count: 1, what: 'the take over into the requirement editor, only for the placement the server confirms',
-    guards: ['!stillBound(clicked, live.current, bound.current)', 'mine !== takes.current'],
+  { file: 'pages/TicketAi.tsx', owner: 'AiDraft/draft', write: 'onDraft', kind: 'ai',
+    what: 'a draft that arrives goes into the field by itself only when the field was blank at the click and is unchanged to the character',
+    held: ['clicked', 'fieldAtClick'], guards: ['stillBound(', 'draftArrival('],
+    tests: [{ file: 'ai-assist.test.mjs', title: 'white space typed into the empty field' }, { file: 'ai-assist.test.mjs', title: 'the own text cleared' },
+      { file: 'ai-assist.test.mjs', title: 'white space at the click, unchanged' },
+      { file: 'ai-assist.test.mjs', title: 'a text typed while the mail draft is written stays' }] },
+  { file: 'pages/TicketAi.tsx', owner: 'AiDraft/replace', write: 'onDraft', kind: 'ai',
+    what: '"Text ersetzen" replaces exactly the text the person saw at the click, after the server confirmed the draft',
+    held: ['clicked', 'seen'], guards: ['stillBound(', 'current.current !== seen'],
+    tests: [{ file: 'ai-assist.test.mjs', title: 'a text typed while the one check waits stays, the draft stays ready, and a new click replaces it' },
+      { file: 'ai-assist.test.mjs', title: 'an older check of "Text ersetzen" never overwrites what the person corrected after the newer one' }] },
+  { file: 'pages/TicketAi.tsx', owner: 'TicketAiSummary/copy', write: 'writeClipboard', kind: 'ai',
+    what: 'copying the summary the newest check confirmed, one write at a time for the whole page',
+    held: ['mine'], guards: ['clipboardBusy(', 'checkedContent('],
+    tests: [{ file: 'ai-assist.test.mjs', title: 'copying checks the summary again and refuses one whose source changed meanwhile' },
+      { file: 'ai-assist.test.mjs', title: 'two clicks right after each other start one check and one write' }] },
+  { file: 'pages/RequirementAi.tsx', owner: 'RequirementAiReview/takeOver', write: 'onTakeOver', kind: 'ai',
+    what: 'the take over into the requirement editor, only for the placement the server confirms for the shown revision and version',
+    held: ['clicked', 'shown', 'mine'], guards: ['mine !== takes.current', 'stillBound('],
     tests: [{ file: 'ai-documents.test.mjs', title: 'of two take overs only the newer one reaches the editor' },
       { file: 'ai-documents.test.mjs', title: 'a switch of the language while the take over is checked inserts nothing' }] },
-  { file: 'pages/RequirementsPage.tsx', pattern: 'onTakeOver', count: 1, what: 'the editor that opens fresh with the proposal; saved only by the normal save with If-Match',
-    guards: ['setProposal(next)'], tests: [{ file: 'ai-documents.test.mjs', title: 'rule 1: the findings of the shown revision go into the editor' }] },
-  { file: 'pages/WikiAi.tsx', pattern: 'onTakeOver', count: 1, what: 'the take over into the wiki editor after the comparison with the state of the click',
-    guards: ['takeOverVerdict(clicked, shown(), binding, live.current, bound.current)'],
+  { file: 'pages/RequirementAi.tsx', owner: 'RequirementAiReview/copy', write: 'writeClipboard', kind: 'ai',
+    what: 'copying the suggestion of a finding as text; no field and no editor, one clipboard write at a time',
+    held: ['finding'], guards: ['clipboardBusy('],
+    tests: [{ file: 'ai-documents.test.mjs', title: 'rule 1: the findings of the shown revision go into the editor' }] },
+  { file: 'pages/WikiAi.tsx', owner: 'WikiAiRevision/takeOver', write: 'onTakeOver', kind: 'ai',
+    what: 'the take over into the wiki editor only while the editor shows exactly the state of the click',
+    held: ['clicked', 'binding'], guards: ['mine !== round.current', 'takeOverVerdict('],
     tests: [{ file: 'ai-documents.test.mjs', title: 'a late result of the take over leaves the editor as it is when the person' },
       { file: 'ai-documents.test.mjs', title: 'a take over whose editor shows the same as at the click is inserted' }] },
-  { file: 'pages/WikiPage.tsx', pattern: 'onTakeOver', count: 1, what: 'the prop that hands the checked document to the editor',
-    guards: ['onTakeOver={'], tests: [{ file: 'ai-documents.test.mjs', title: 'a late result of the take over leaves the editor as it is when the person' }] },
-  { file: 'app/clipboard.ts', pattern: 'writeClipboard', count: 1, what: 'the one function that writes the clipboard', guards: ['export async function writeClipboard'],
-    tests: [{ file: 'ai-assist.test.mjs', title: 'copying checks the summary again and refuses one whose source changed meanwhile' }] },
-  { file: 'app/clipboard.ts', pattern: 'clipboard api', count: 1, what: 'the only use of the browser clipboard', guards: ['navigator.clipboard.writeText'],
-    tests: [{ file: 'ai-assist.test.mjs', title: 'copying checks the summary again and refuses one whose source changed meanwhile' }] },
+  { file: 'app/clipboard.ts', owner: 'writeClipboard', write: 'navigator.clipboard.writeText', kind: 'handover',
+    what: 'the one function that writes the browser clipboard', from: 'TicketAiSummary/copy, RequirementAiReview/copy' },
+  { file: 'pages/TicketHelpdesk.tsx', owner: 'PortalAnswer', write: '<onDraft=', kind: 'handover',
+    what: 'the portal answer hands its field to the draft', from: 'AiDraft/draft, AiDraft/replace' },
+  { file: 'pages/TicketHelpdesk.tsx', owner: 'ReplyComposer', write: '<onDraft=', kind: 'handover',
+    what: 'the mail answer hands its field to the draft', from: 'AiDraft/draft, AiDraft/replace' },
+  { file: 'pages/RequirementsPage.tsx', owner: 'DetailView', write: '<onTakeOver=', kind: 'handover',
+    what: 'the checked proposal opens the editor fresh; saved only by the normal save with If-Match', from: 'RequirementAiReview/takeOver' },
+  { file: 'pages/RequirementsPage.tsx', owner: 'EditorPanel', write: 'editor.commands.setContent', kind: 'handover',
+    what: 'the editor that opened fresh with the proposal sets the proposed description once, after its baseline', from: 'RequirementAiReview/takeOver' },
+  { file: 'pages/WikiPage.tsx', owner: 'EditorPanel', write: '<onTakeOver=', kind: 'handover',
+    what: 'the prop that hands the checked document to the wiki editor', from: 'WikiAiRevision/takeOver' },
+  { file: 'pages/WikiPage.tsx', owner: 'EditorPanel/onTakeOver', write: 'editor.commands.setContent', kind: 'handover',
+    what: 'the wiki editor takes the document the take over checked', from: 'WikiAiRevision/takeOver' },
+  { file: 'pages/RequirementsPage.tsx', owner: 'EditorPanel/save', write: 'editor.commands.setContent', kind: 'not ai', why: 'the saved description after an own save' },
+  { file: 'pages/RequirementsPage.tsx', owner: 'EditorPanel/keepMine', write: 'editor.commands.setContent', kind: 'not ai', why: 'the own text kept after a conflict' },
+  { file: 'pages/RequirementsPage.tsx', owner: 'EditorPanel/takeTheirs', write: 'editor.commands.setContent', kind: 'not ai', why: 'the newer saved text after a conflict' },
+  { file: 'pages/WikiPage.tsx', owner: 'EditorPanel/save', write: 'editor.commands.setContent', kind: 'not ai', why: 'the saved draft after an own save' },
+  { file: 'pages/WikiPage.tsx', owner: 'EditorPanel/takeTheirs', write: 'editor.commands.setContent', kind: 'not ai', why: 'the newer saved draft after a conflict' },
+  { file: 'pages/WikiEditor.tsx', owner: 'WikiToolbar/applyLink', write: 'chain().insertContent', kind: 'not ai', why: 'a link the person enters in the toolbar' },
 ];
 
 async function sources(directory: URL, prefix = ''): Promise<{ name: string; text: string }[]> {
@@ -67,37 +121,138 @@ async function sources(directory: URL, prefix = ''): Promise<{ name: string; tex
   return found;
 }
 
-test('every write of the AI assistance into a field, an editor or the clipboard is listed with its guard and its tests', async () => {
-  const files = await sources(new URL('../src/', import.meta.url));
-  const found = new Map<string, number>();
-  for (const { name, text } of files) {
-    for (const [pattern, expression] of Object.entries(PATTERNS)) {
-      const count = text.match(expression)?.length ?? 0;
-      if (count > 0) found.set(`${name} ${pattern}`, count);
+/** The chain of named functions around a node and the innermost function itself (the scope its guards must stand in). */
+function owner(node: ts.Node): { name: string; scope: ts.Node } {
+  const names: string[] = [];
+  let scope: ts.Node | null = null;
+  for (let at = node.parent; at !== undefined; at = at.parent) {
+    let name: string | null = null;
+    if ((ts.isFunctionDeclaration(at) || ts.isMethodDeclaration(at)) && at.name !== undefined) name = at.name.getText();
+    else if (ts.isArrowFunction(at) || ts.isFunctionExpression(at)) {
+      const parent = at.parent;
+      if (ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent)) name = parent.name.getText();
+      else if (ts.isJsxExpression(parent) && ts.isJsxAttribute(parent.parent)) name = parent.parent.name.getText();
+    }
+    if (name !== null) {
+      names.unshift(name);
+      scope ??= at;
     }
   }
-  const listed = new Map<string, number>();
-  for (const site of SITES) listed.set(`${site.file} ${site.pattern}`, (listed.get(`${site.file} ${site.pattern}`) ?? 0) + site.count);
-  assert.deepEqual([...found].sort(), [...listed].sort(),
-    'a write site of the AI assistance that is not listed here has no proof of its guard: list it with the comparison and the browser test');
+  return { name: names.join('/'), scope: scope ?? node.getSourceFile() };
+}
+
+/** The callee as written, without the whitespace and line breaks between its parts. */
+const callee = (call: ts.CallExpression): string => call.expression.getText().replace(/\s+/g, '').replace(/\?\./g, '.');
+
+function writesOf(name: string, text: string): Found[] {
+  const file = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true, name.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const found: Found[] = [];
+  const visit = (node: ts.Node): void => {
+    let write: string | null = null;
+    if (ts.isCallExpression(node)) {
+      const expression = node.expression;
+      if (ts.isIdentifier(expression) && WRITES.calls.has(expression.text)) write = expression.text;
+      else if (ts.isPropertyAccessExpression(expression) && WRITES.methods.has(expression.name.text)) write = callee(node);
+      else if (ts.isElementAccessExpression(expression) && ts.isStringLiteralLike(expression.argumentExpression)
+        && (WRITES.methods.has(expression.argumentExpression.text) || WRITES.calls.has(expression.argumentExpression.text))) write = callee(node);
+    } else if (ts.isJsxAttribute(node) && WRITES.attributes.has(node.name.getText())) {
+      write = `<${node.name.getText()}=`;
+    }
+    if (write !== null) {
+      const { name: chain, scope } = owner(node);
+      found.push({ file: name, owner: chain, write, node, scope });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
+const key = (site: { file: string; owner: string; write: string }): string => `${site.file} ${site.owner} ${site.write}`;
+
+/** Whether the guard stands as syntax inside the scope before the write: a call of that name, or a comparison of that text. */
+function guarded(scope: ts.Node, before: number, guard: string): boolean {
+  const wanted = guard.replace(/\s+/g, '');
+  let seen = false;
+  const visit = (node: ts.Node): void => {
+    if (seen || node.getStart() >= before) return;
+    if (wanted.endsWith('(') && ts.isCallExpression(node) && callee(node) === wanted.slice(0, -1)) seen = true;
+    else if (!wanted.endsWith('(') && ts.isBinaryExpression(node) && node.getText().replace(/\s+/g, '') === wanted) seen = true;
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(scope, visit);
+  return seen;
+}
+
+/** Whether a variable or parameter of that name is declared by the scope before the write: the state the click holds. */
+function holds(scope: ts.Node, before: number, name: string): boolean {
+  let seen = ts.isFunctionLike(scope) && scope.parameters.some((parameter) => ts.isIdentifier(parameter.name) && parameter.name.text === name);
+  const visit = (node: ts.Node): void => {
+    if (seen || node.getStart() >= before) return;
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name) seen = true;
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(scope, visit);
+  return seen;
+}
+
+async function found(): Promise<Found[]> {
+  const all: Found[] = [];
+  for (const { name, text } of await sources(new URL('../src/', import.meta.url))) all.push(...writesOf(name, text));
+  return all;
+}
+
+test('every write of the AI assistance into a field, an editor or the clipboard is found in the syntax and recorded', async () => {
+  const keys = (await found()).map(key).sort();
+  assert.deepEqual(keys, SITES.map(key).sort(),
+    'a write into a field, an editor or the clipboard that is not recorded here has no proof of its guard: record it with its state, comparisons and tests');
+  assert.equal(new Set(keys).size, keys.length, 'every recorded place is unique; two writes in one function need a function each');
 });
 
-test('each listed write site still holds its comparison and its browser tests exist', async () => {
+test('each AI write compares the held state of the click right before it, in its own function, and its browser tests exist', async () => {
+  const all = new Map((await found()).map((place) => [key(place), place]));
   const missing: string[] = [];
   for (const site of SITES) {
-    const text = await readFile(new URL(`../src/${site.file}`, import.meta.url), 'utf8');
-    for (const guard of site.guards) if (!text.includes(guard)) missing.push(`${site.file}: guard "${guard}"`);
-    for (const proof of site.tests) {
-      const tests = await readFile(new URL(`./browser/${proof.file}`, import.meta.url), 'utf8');
-      if (!tests.includes(proof.title)) missing.push(`${site.file}: test "${proof.title}" in ${proof.file}`);
+    const place = all.get(key(site));
+    if (place === undefined) continue;
+    if (site.kind === 'ai') {
+      const at = place.node.getStart();
+      for (const guard of site.guards) if (!guarded(place.scope, at, guard)) missing.push(`${key(site)}: comparison ${guard} before the write`);
+      for (const name of site.held) if (!holds(place.scope, at, name)) missing.push(`${key(site)}: the held state ${name}`);
+      for (const proof of site.tests) {
+        const tests = await readFile(new URL(`./browser/${proof.file}`, import.meta.url), 'utf8');
+        if (!tests.includes(proof.title)) missing.push(`${key(site)}: test "${proof.title}" in ${proof.file}`);
+      }
+    } else if (site.kind === 'handover') {
+      for (const from of site.from.split(', ')) {
+        if (!SITES.some((other) => other.kind === 'ai' && other.owner === from)) missing.push(`${key(site)}: no AI site ${from}`);
+      }
     }
   }
   assert.deepEqual(missing, []);
 });
 
+test('the syntax finds a write however it is spaced or reached', () => {
+  const sample = [
+    'function Page() {',
+    '  async function a() { onDraft (text); }',
+    '  const b = () => editor\n    .commands\n    .setContent(doc);',
+    '  const c = () => props["onTakeOver"](doc);',
+    '  const d = () => { const [content, setContent] = useState(""); setContent("x"); };',
+    '  return <Draft onDraft={setBody} />;',
+    '}',
+  ].join('\n');
+  assert.deepEqual(writesOf('pages/Sample.tsx', sample).map(key), [
+    'pages/Sample.tsx Page/a onDraft',
+    'pages/Sample.tsx Page/b editor.commands.setContent',
+    'pages/Sample.tsx Page/c props["onTakeOver"]',
+    'pages/Sample.tsx Page <onDraft=',
+  ]);
+});
+
 test('the comparisons the sites share are functions of their own, each with a unit test that proves every condition alone', async () => {
   const units = [
-    { source: 'pages/clickState.ts', test: 'clickState.test.ts', needs: ['live !== clicked', 'bound === clicked'] },
+    { source: 'pages/clickState.ts', test: 'clickState.test.ts', needs: ['live !== clicked', 'bound === clicked', 'now !== atClick', 'isBlank(atClick)'] },
     { source: 'pages/wikiTakeOver.ts', test: 'wikiTakeOver.test.ts', needs: ['now === null', 'now.revision !== clicked.revision', 'now.document !== clicked.document',
       '!sameBinding(binding, live)', 'bound !== binding'] },
   ];

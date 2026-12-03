@@ -550,7 +550,7 @@ public class RunService implements AiRuns {
 
     /**
      * The view of an execution together with the references of its suggestion, taken from one reading of the suggestion row and
-     * one moment (TASK-149, F3). The references are present only for a suggestion that is still valid in time: after its expiry
+     * one moment read after it (TASK-149, F3; TASK-150, F4). The references are present only for a suggestion that is still valid in time: after its expiry
      * the answer is {@code ai.suggestion_expired} whether the clean up already deleted the row or not, and never depends on that
      * recurring task.
      */
@@ -561,8 +561,13 @@ public class RunService implements AiRuns {
         if (!"succeeded".equals(run.state())) {
             return new Loaded(new View(run, null, null), null);
         }
+        Optional<AiStore.Suggestion> row = store.suggestion(runId);
+        // TASK-150, F4: the clock is read after the row. The clean up deletes only suggestions expired for CLEAN_UP_GRACE already,
+        // so a row read here that is expired by this clock answers expired, and a row the clean up deleted was expired by this
+        // clock too; both orders of reading and cleaning give the same answer, also with clocks of the processes apart by less
+        // than the grace.
         Instant now = clock.instant();
-        Optional<AiStore.Suggestion> suggestion = store.suggestion(runId).filter(s -> s.expiresAt().isAfter(now));
+        Optional<AiStore.Suggestion> suggestion = row.filter(s -> s.expiresAt().isAfter(now));
         if (suggestion.isEmpty()) {
             return new Loaded(new View(run, null, "ai.suggestion_expired"), null);
         }
@@ -689,12 +694,18 @@ public class RunService implements AiRuns {
         }
     }
 
+    /**
+     * How long an expired suggestion stays in the table before the clean up deletes it (TASK-150, F4). Its content is never handed
+     * out after the expiry; the grace only makes the answer at the expiry independent of when the clean up runs.
+     */
+    static final Duration CLEAN_UP_GRACE = Duration.ofSeconds(60);
+
     /** The clean up of the recurring task: expired suggestions and executions no process finishes any more. */
     public void cleanUp() {
         Instant now = clock.instant();
         Duration longest = properties.timeout().multipliedBy(properties.waiting() + 2L).plusMinutes(5);
         transaction.executeWithoutResult(status -> {
-            int deleted = store.deleteExpired(now);
+            int deleted = store.deleteExpired(now.minus(CLEAN_UP_GRACE));
             int stale = store.failStale(now.minus(longest), now);
             if (deleted > 0 || stale > 0) {
                 LOG.info("AI clean up removed {} suggestions and ended {} interrupted runs", deleted, stale);

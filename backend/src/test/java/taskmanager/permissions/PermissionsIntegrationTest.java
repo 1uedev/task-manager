@@ -170,10 +170,89 @@ class PermissionsIntegrationTest {
             jdbc.update("insert into test_business_effect values (?)", UUID.randomUUID());
         });
         assertEquals(1, effects());
-        var repeatable = new TransactionTemplate(transactions);
-        repeatable.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
-        assertThrows(PermissionDenied.class, () -> repeatable.executeWithoutResult(status ->
+        var serializable = new TransactionTemplate(transactions);
+        serializable.setIsolationLevel(TransactionDefinition.ISOLATION_SERIALIZABLE);
+        assertThrows(PermissionDenied.class, () -> serializable.executeWithoutResult(status ->
             permissions.require(actor(USER), scope(), "ticket.edit", Set.of(), Set.of("title"))));
+        assertFalse(serializable.execute(status -> permissions.inspect(actor(USER), scope(), "ticket.read", Set.of())).allowed());
+        var uncommitted = new TransactionTemplate(transactions);
+        uncommitted.setIsolationLevel(TransactionDefinition.ISOLATION_READ_UNCOMMITTED);
+        assertFalse(uncommitted.execute(status -> permissions.inspect(actor(USER), scope(), "ticket.read", Set.of())).allowed());
+    }
+
+    /**
+     * TASK-150, F2: a check inside a REPEATABLE READ snapshot either sees the current rights and identity and holds them, or fails
+     * with SQLSTATE 40001; it never decides on a state from before a change that committed after the snapshot, not even when the
+     * change wrote back the same value. Each change is committed after the snapshot was taken and before the check, and once while
+     * the check waits for the lock of the change.
+     */
+    @Test
+    void aSnapshotChecksOnlyTheCurrentRightsOrFailsRetryably() throws Exception {
+        TransactionTemplate snapshot = new TransactionTemplate(transactions);
+        snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        // Without a change in between the check runs and decides like under READ COMMITTED.
+        assertEquals(Boolean.TRUE, snapshot.execute(status -> permissions.inspect(actor(USER), scope(), "ticket.edit", Set.of("title")).allowed()));
+        snapshot.executeWithoutResult(status -> permissions.require(actor(USER), scope(), "ticket.edit", Set.of("title"), Set.of("title")));
+
+        List<Runnable> changes = List.of(
+            // a revocation of the rights core: the rights version grows
+            () -> administration.setMember(actor(ADMIN), READERS, USER, false),
+            // a rights change that keeps the rights of USER: the version still grows
+            () -> administration.setAction(actor(ADMIN), DELEGATES, scope(), "ticket.comment", true),
+            // a deactivation in the identity check
+            () -> jdbc.update("update test_identity_state set active = false where user_id = ?", USER),
+            // the same value written again: still a newer row version
+            () -> jdbc.update("update test_identity_state set active = true where user_id = ?", USER),
+            // the resource context of the project
+            () -> jdbc.update("update test_resource_state set member = member where project_id = ?", PROJECT));
+        for (int i = 0; i < changes.size(); i++) {
+            for (boolean waiting : new boolean[] {false, true}) {
+                seedOnlySyntheticPolicy();
+                Runnable change = changes.get(i);
+                Throwable failure;
+                if (!waiting) {
+                    failure = assertThrows(Throwable.class, () -> snapshot.executeWithoutResult(status -> {
+                        jdbc.queryForObject("select 1", Integer.class); // the snapshot is taken here
+                        TransactionTemplate separate = new TransactionTemplate(transactions);
+                        separate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                        separate.executeWithoutResult(inner -> change.run());
+                        permissions.require(actor(USER), scope(), "ticket.edit", Set.of(), Set.of("title"));
+                    }), "change " + i + " committed before the check");
+                } else {
+                    CountDownLatch held = new CountDownLatch(1), release = new CountDownLatch(1);
+                    AtomicInteger checkPid = new AtomicInteger();
+                    try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+                        Future<?> holder = pool.submit(() -> mutate(() -> {
+                            change.run();
+                            held.countDown();
+                            await(release);
+                        }));
+                        assertTrue(held.await(10, TimeUnit.SECONDS));
+                        AccessContext fresh = i < 2 ? new AccessContext(COMPANY, USER, SESSION, permissions.currentVersion(COMPANY) + 1, false,
+                            false, null) : actor(USER);
+                        Future<?> check = pool.submit(() -> snapshot.executeWithoutResult(status -> {
+                            checkPid.set(jdbc.queryForObject("select pg_backend_pid()", Integer.class)); // the snapshot is taken here
+                            permissions.require(fresh, scope(), "ticket.edit", Set.of(), Set.of("title"));
+                        }));
+                        try { assertBlocked(checkPid); } finally { release.countDown(); }
+                        holder.get(10, TimeUnit.SECONDS);
+                        ExecutionException thrown = assertThrows(ExecutionException.class, () -> check.get(10, TimeUnit.SECONDS),
+                            "change " + i + " committed while the check waited");
+                        failure = thrown.getCause();
+                    } finally {
+                        release.countDown();
+                    }
+                }
+                assertEquals("40001", sqlState(failure), "change " + i + (waiting ? " while waiting" : " before the check") + ": " + failure);
+            }
+        }
+    }
+
+    private static String sqlState(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql) return sql.getSQLState();
+        }
+        return null;
     }
 
     @Test

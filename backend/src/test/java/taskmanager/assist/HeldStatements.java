@@ -95,7 +95,36 @@ public class HeldStatements implements BeanPostProcessor {
     /** Records the SQL of every executed query and update from now on. */
     public static void record() {
         RECORDED.clear();
+        READS.clear();
         recording = true;
+    }
+
+    /**
+     * TASK-150, F2 (report): one executed statement with what the connection said right after it, in the same transaction: its
+     * isolation level and the virtual transaction it ran in, so a test sees the boundaries of transactions and the isolation that
+     * really applied instead of a text it passes itself.
+     */
+    public record Read(String sql, String isolation, String transaction) {
+    }
+
+    private static final java.util.List<Read> READS = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /** Stops recording and answers the statements with isolation and transaction in the order they ran. */
+    public static java.util.List<Read> recordedReads() {
+        recording = false;
+        return java.util.List.copyOf(READS);
+    }
+
+    /** The isolation level and the virtual transaction of the connection, read through a plain statement nobody records. */
+    private static Read observed(String sql, PreparedStatement statement) {
+        try (java.sql.Statement probe = statement.getConnection().createStatement();
+             java.sql.ResultSet row = probe.executeQuery("select current_setting('transaction_isolation'), (select virtualtransaction "
+                 + "from pg_locks where locktype = 'virtualxid' and pid = pg_backend_pid() and granted limit 1)")) {
+            row.next();
+            return new Read(sql, row.getString(1), row.getString(2));
+        } catch (java.sql.SQLException failed) {
+            return new Read(sql, "unknown", "unknown");
+        }
     }
 
     /** Stops recording and answers the SQL in the order it ran. */
@@ -135,6 +164,7 @@ public class HeldStatements implements BeanPostProcessor {
                         && (a == null || a.length == 0)) {
                     if (recording) {
                         RECORDED.add(sql);
+                        READS.add(observed(sql, statement));
                     }
                     if ("executeQuery".equals(m.getName())) {
                         failIfDue(sql);

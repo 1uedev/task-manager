@@ -111,11 +111,12 @@ paths:
       description: |
         In der Sprache der Person (`de` oder `en`, ohne Angabe Deutsch). Format des Vorschlags `ticket_summary`.
 
-        Quellen (TASK-149, F2 und F6): Rechte, Ticket mit seiner Version, Priorität und Gespräch stammen aus einem stabilen Stand.
-        Der Server liest sie in zwei vollständigen Durchläufen, bis beide in Version und Prüfsumme übereinstimmen; ändert sich
-        das Ticket in jedem Durchlauf, antwortet er 503 `assist.busy` mit `Retry-After`, und die Person beginnt neu. Eine
-        einzige Transaktion mit wiederholbarem Lesen ist nicht möglich, weil der Rechtekern jede Verbindung außerhalb von
-        READ COMMITTED verweigert (P5, DEC-072). Titel, Beschreibung, Felder, Namen, Betreffe und Texte werden mit dem
+        Quellen (TASK-150, F2; TASK-149, F6): Rechte, Ticket mit seiner Version, Priorität, Gespräch und die Namen von Personen
+        stammen aus genau einem bestätigten Datenbankstand, gelesen in einer einzigen Transaktion mit Schnappschuss
+        (`REPEATABLE READ`); `objectVersion` der Ausführung gehört zu diesem Stand. Trifft das Lesen auf eine Sperre, die nicht
+        rechtzeitig frei wird, oder auf eine nach dem Schnappschuss geänderte Zeile der Rechte- oder Identitätsprüfung
+        (SQLSTATE 40001), antwortet der Server 503 `assist.busy` mit `Retry-After`, und die Person beginnt neu; einen Stand von
+        vor einem Entzug verwendet er nie. Titel, Beschreibung, Felder, Namen, Betreffe und Texte werden mit dem
         Leerraum von Java gekürzt (`String.strip`): U+00A0, U+2007, U+202F und U+FEFF bleiben, U+001C bis U+001F entfallen; ein
         in diesem Sinn leerer Wert lässt seine Zeile aus. Fallkatalog contracts/cases/assist-routes.json (`ticketSources`).
       requestBody:
@@ -150,7 +151,9 @@ paths:
         `channel` ist `mail` (Antwort an Kunden) oder `portal` (Portalantwort des Supports). `goal` ist ein optionales kurzes
         Ziel der Person mit höchstens 500 Zeichen (nach dem Kürzen mit dem Leerraum von Java, U+00A0 bleibt). Format des
         Vorschlags `reply_draft`: `body` ohne Anrede und Signatur, `questions` und `notes` nur für die prüfende Person.
-        Die Quellen stammen wie bei der Zusammenfassung aus einem stabilen Stand (TASK-149, F2), sonst 503 `assist.busy`.
+        Die Quellen stammen wie bei der Zusammenfassung aus genau einem Datenbankstand (TASK-150, F2), einschließlich
+        Kundenzuordnung, Kontakt mit Name, Sprache und Adressen, die zusätzlich in einer Abfrage gelesen werden; sonst 503
+        `assist.busy`.
       requestBody:
         required: true
         content:

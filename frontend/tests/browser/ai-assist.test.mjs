@@ -723,6 +723,51 @@ describe('draft of an answer', () => {
     });
   });
 
+  // TASK-150, F1: the draft goes in by itself only into a field that was blank at the click and is unchanged to the character.
+  for (const channel of ['mail', 'portal']) {
+    for (const [name, atClick, during, inserted] of [
+      ['white space typed into the empty field', '', '\n', false],
+      ['the own text cleared', 'Mein Text', '', false],
+      ['white space at the click, unchanged', '  ', null, true],
+    ]) {
+      test(`${channel}: ${name} while the draft is written ${inserted ? 'takes the draft' : 'keeps the field and offers the draft with the reason'} (TASK-150, F1)`, async () => {
+        await withApp({ as: channel === 'portal' ? ANNA : undefined, prepare: (backend) => {
+          const prepared = withTicket(backend);
+          if (channel === 'portal') {
+            backend.state.groups.push({ id: '00000000-0000-4000-8000-0000000150f1', name: 'KI Anna', members: [backend.anna.id],
+              actions: ['helpdesk.reply', 'ai.use'].map((action) => ({ action, projectId: backend.project.id })),
+              fields: ['customer', 'contact', 'mail'].map((field) => ({ resourceType: 'ticket', field, projectId: backend.project.id, operation: 'read', effect: 'allow' })) });
+          }
+          backend.state.ai.aiHold = true;
+          return prepared;
+        } }, async (page, backend) => {
+          const section = page.getByTestId('ticket-helpdesk');
+          await section.getByRole('button', { name: channel === 'portal' ? 'Im Portal antworten' : 'Dem Kunden antworten' }).click();
+          const form = section.getByTestId(channel === 'portal' ? 'portal-answer' : 'reply-form');
+          const text = form.getByLabel('Text');
+          const draft = form.getByTestId(`assist-draft-${channel}`);
+          await text.fill(atClick);
+          await draft.getByRole('button', { name: 'Entwurf mit KI' }).click();
+          await draft.getByText('Die KI arbeitet …', { exact: false }).waitFor();
+          if (during !== null) await text.fill(during);
+          release(backend);
+          if (inserted) {
+            await draft.getByText('Der Entwurf steht im Textfeld.', { exact: false }).waitFor();
+            assert.equal(await text.inputValue(), 'Guten Tag,\nwir prüfen den Drucker heute noch.');
+            return;
+          }
+          const replace = draft.getByTestId('assist-replace');
+          await replace.waitFor();
+          await draft.getByText('Das Textfeld hat sich geändert, während der Entwurf geschrieben wurde.', { exact: false }).waitFor();
+          assert.equal(await text.inputValue(), during, 'the field stays exactly as the person left it');
+          await replace.getByRole('button', { name: 'Text ersetzen' }).click();
+          await draft.getByText('Der Entwurf steht im Textfeld.', { exact: false }).waitFor();
+          assert.equal(await text.inputValue(), 'Guten Tag,\nwir prüfen den Drucker heute noch.');
+        });
+      });
+    }
+  }
+
   // TASK-148, F1: a draft is bound from the click on to ticket, channel and goal.
   test('from the click until the draft ended the goal and the start are locked, and the start carries the goal of the click (F1)', async () => {
     await withApp({ prepare: (backend) => withTicket(backend) }, async (page, backend) => {

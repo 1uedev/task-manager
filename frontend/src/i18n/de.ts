@@ -2169,6 +2169,7 @@ export const de = {
   'assist.draft': 'Entwurf mit KI',
   'assist.draftInserted': 'Der Entwurf steht im Textfeld. Bitte prüfen und anpassen, gesendet wird erst nach deiner Bestätigung.',
   'assist.draftReady': 'Der Entwurf liegt vor. Dein Text im Feld bleibt, bis du ihn ersetzt.',
+  'assist.draftFieldChanged': 'Das Textfeld hat sich geändert, während der Entwurf geschrieben wurde. Dein Text bleibt, wie er ist; der Entwurf liegt bereit, bis du ihn einsetzt.',
   'assist.draftTextChanged': 'Dein Text im Feld hat sich geändert, während der Entwurf geprüft wurde. Er bleibt, wie du ihn geschrieben hast. Der Entwurf liegt weiter bereit; ersetze den Text erneut, wenn du ihn willst.',
   'assist.replace': 'Text ersetzen',
   'assist.discard': 'Entwurf verwerfen',

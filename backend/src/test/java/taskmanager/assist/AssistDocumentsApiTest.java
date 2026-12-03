@@ -54,8 +54,19 @@ import tools.jackson.databind.json.JsonMapper;
  * call leaves the machine.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@org.springframework.context.annotation.Import(HeldStatements.class)
+@org.springframework.context.annotation.Import({HeldStatements.class, AssistDocumentsApiTest.Clocks.class})
 class AssistDocumentsApiTest {
+    /** TASK-150, F4: the clock of the application, the real time unless a test moves it. */
+    @org.springframework.boot.test.context.TestConfiguration
+    static class Clocks {
+        @org.springframework.context.annotation.Bean
+        @org.springframework.context.annotation.Primary
+        OffsetClock offsetClock() {
+            return CLOCK;
+        }
+    }
+
+    static final OffsetClock CLOCK = new OffsetClock();
     private static final String DATABASE = freshDatabase();
     private static final String STRONG = "Correct-Horse-Battery-9";
     private static final String KEY = Base64.getEncoder().encodeToString("0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.US_ASCII));
@@ -92,6 +103,7 @@ class AssistDocumentsApiTest {
 
     @BeforeEach
     void reset() {
+        CLOCK.reset();
         MODEL.seen.clear();
         MODEL.answer = REVIEW;
         MODEL.echo = false;
@@ -104,6 +116,7 @@ class AssistDocumentsApiTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired CompanyContext companies;
     @Autowired PlatformTransactionManager transactions;
+    @Autowired taskmanager.ai.internal.RunService runService;
 
     // ---------------------------------------------------------------- the model of this test
 
@@ -845,8 +858,9 @@ class AssistDocumentsApiTest {
     }
 
     /**
-     * TASK-149, F2 (report): the reads of content of requirement review and wiki revision for start, check of the suggestion,
-     * take over and result, counted from the SQL that ran. Number, current state and content of the named version come from one
+     * TASK-149 and TASK-150, F2 (report): the reads of content of requirement review and wiki revision for start, check of the
+     * suggestion, take over and result, counted from the SQL that ran, with the isolation and the transactions the connection
+     * reported (since TASK-150 one REPEATABLE READ transaction for the rights and the content of each path). Number, current state and content of the named version come from one
      * statement each (TASK-148), so the version a start names always belongs to the content it sends; the table lists every path.
      */
     @Test
@@ -854,52 +868,83 @@ class AssistDocumentsApiTest {
         Setup setup = setup();
         Response requirement = requirement(setup.editor(), setup);
         Page page = page(setup);
-        java.util.Set<String> tables = java.util.Set.of("requirement", "requirement_revision", "wiki_variant", "wiki_revision");
+        java.util.Set<String> tables = java.util.Set.of("requirement", "requirement_revision", "wiki_variant", "wiki_revision", "permissions_revision",
+            "ai_run", "ai_suggestion");
         List<String> rows = new ArrayList<>();
+        List<String> failures = new ArrayList<>();
 
         MODEL.answer = REVIEW;
         HeldStatements.record();
         Response review = review(setup.editor(), requirement, 1);
-        List<String> reviewStart = HeldStatements.recorded();
+        List<HeldStatements.Read> reviewStartReads = HeldStatements.recordedReads();
+        List<String> reviewStart = reviewStartReads.stream().map(HeldStatements.Read::sql).toList();
         UUID reviewRun = runId(review);
         assertEquals("succeeded", finished(setup.editor(), reviewRun).get("state").asString());
-        rows.add(ReadsReport.row("Anforderungsprüfung, Start", reviewStart, tables, "READ COMMITTED, eine Abfrage für Stand und Inhalt"));
+        rows.add(ReadsReport.row("Anforderungsprüfung, Start", reviewStartReads, tables));
+        snapshot("Anforderungsprüfung, Start", reviewStartReads, 1, failures);
         assertEquals(1, ReadsReport.reading(reviewStart, "requirement").size(), "the requirement is read once by the start of the review");
         assertEquals(ReadsReport.reading(reviewStart, "requirement"), ReadsReport.reading(reviewStart, "requirement_revision"),
             "and its revision in the same statement: state and content of one reading");
         HeldStatements.record();
         Response reviewCheck = setup.editor().get("/api/v1/ai/runs/" + reviewRun);
-        List<String> reviewChecked = HeldStatements.recorded();
-        rows.add(ReadsReport.row("Anforderungsprüfung, Prüfung des Vorschlags", reviewChecked, tables, "READ COMMITTED, in einer eigenen Transaktion"));
+        List<HeldStatements.Read> reviewCheckedReads = HeldStatements.recordedReads();
+        List<String> reviewChecked = reviewCheckedReads.stream().map(HeldStatements.Read::sql).toList();
+        rows.add(ReadsReport.row("Anforderungsprüfung, Prüfung des Vorschlags", reviewCheckedReads, tables));
+        snapshot("Anforderungsprüfung, Prüfung des Vorschlags", reviewCheckedReads, 1, failures);
         assertEquals(1, ReadsReport.reading(reviewChecked, "requirement_revision").size(), "the check reads the revision once");
         assertEquals(200, reviewCheck.status(), reviewCheck.body());
         HeldStatements.record();
         Response takeover = takeover(setup.editor(), requirement, reviewRun, "title");
-        rows.add(ReadsReport.row("Anforderungsprüfung, Übernahme", HeldStatements.recorded(), tables, "READ COMMITTED, ein Stand nach dem Lesen der Ausführung"));
+        List<HeldStatements.Read> later = HeldStatements.recordedReads();
+        rows.add(ReadsReport.row("Anforderungsprüfung, Übernahme", later, tables));
+        snapshot("Anforderungsprüfung, Übernahme", later, 3, failures);
         assertTrue(takeover.status() == 200 || takeover.status() == 409, takeover.body());
 
         MODEL.answer = answer("## Ablauf\n\nAnfrage öffnen und prüfen, siehe [[LINK-1]].\n\n[[IMAGE-1]]\n");
         HeldStatements.record();
         Response revision = revise(setup.editor(), page, 2, 2, "shorter", null);
-        List<String> revisionStart = HeldStatements.recorded();
+        List<HeldStatements.Read> revisionStartReads = HeldStatements.recordedReads();
+        List<String> revisionStart = revisionStartReads.stream().map(HeldStatements.Read::sql).toList();
         UUID revisionRun = runId(revision);
         assertEquals("succeeded", finished(setup.editor(), revisionRun).get("state").asString());
-        rows.add(ReadsReport.row("Wiki Überarbeitung, Start", revisionStart, tables, "READ COMMITTED, eine Abfrage für Fassung und Entwurfsrevision"));
+        rows.add(ReadsReport.row("Wiki Überarbeitung, Start", revisionStartReads, tables));
+        snapshot("Wiki Überarbeitung, Start", revisionStartReads, 1, failures);
         assertEquals(1, ReadsReport.reading(revisionStart, "wiki_variant").size(), "the language version is read once by the start of the revision");
         assertEquals(ReadsReport.reading(revisionStart, "wiki_variant"), ReadsReport.reading(revisionStart, "wiki_revision"),
             "and its draft revision in the same statement: this is the demand of one query; the binding to the named revision is proved apart, "
                 + "by aSaveOfTheDraftBetweenTheReadingsOfAStartNeverPairsTheBaseRevisionWithNewerContent");
         HeldStatements.record();
         Response revisionCheck = setup.editor().get("/api/v1/ai/runs/" + revisionRun);
-        List<String> revisionChecked = HeldStatements.recorded();
-        rows.add(ReadsReport.row("Wiki Überarbeitung, Prüfung des Vorschlags", revisionChecked, tables, "READ COMMITTED, in einer eigenen Transaktion"));
+        List<HeldStatements.Read> revisionCheckedReads = HeldStatements.recordedReads();
+        List<String> revisionChecked = revisionCheckedReads.stream().map(HeldStatements.Read::sql).toList();
+        rows.add(ReadsReport.row("Wiki Überarbeitung, Prüfung des Vorschlags", revisionCheckedReads, tables));
+        snapshot("Wiki Überarbeitung, Prüfung des Vorschlags", revisionCheckedReads, 1, failures);
         assertEquals(1, ReadsReport.reading(revisionChecked, "wiki_revision").size(), "the check reads the draft revision once");
         assertEquals(200, revisionCheck.status(), revisionCheck.body());
         HeldStatements.record();
         Response result = setup.editor().get("/api/v1/wiki/pages/" + page.id() + "/ai/revision/" + revisionRun);
-        rows.add(ReadsReport.row("Wiki Überarbeitung, Ergebnis", HeldStatements.recorded(), tables, "READ COMMITTED, ein Stand nach dem Lesen der Ausführung"));
+        List<HeldStatements.Read> resultReads = HeldStatements.recordedReads();
+        rows.add(ReadsReport.row("Wiki Überarbeitung, Ergebnis", resultReads, tables));
+        snapshot("Wiki Überarbeitung, Ergebnis", resultReads, 2, failures);
         assertEquals(200, result.status(), result.body());
         ReadsReport.write("assist-reads-documents.md", rows);
+        assertEquals(List.of(), failures);
+    }
+
+    /**
+     * Every reading of the content of the path is one transaction that the connection reports as repeatable read, and the path has
+     * exactly as many of them as it needs: one for start and check; at the take over of a review the reading for the 404 before
+     * anything of the execution is told, the check of the suggestion and the one reading that version, current revision, rights,
+     * status and field rule of the answer come from; at the result of a revision the check of the suggestion and the one reading of
+     * right, state and draft the result is checked against (TASK-150, F2).
+     */
+    private static void snapshot(String path, List<HeldStatements.Read> reads, int expected, List<String> failures) {
+        var reading = ReadsReport.readingTransactions(reads, java.util.Set.of("requirement", "requirement_revision", "wiki_variant", "wiki_revision"));
+        if (reading.size() != expected) {
+            failures.add(path + ": the content is read in " + reading.size() + " transactions, not " + expected);
+        }
+        reading.forEach(transaction -> transaction.stream().filter(read -> !read.isolation().equals("repeatable read"))
+            .forEach(read -> failures.add(path + ": " + read.isolation() + " for " + read.sql())));
     }
 
     /**
@@ -2061,8 +2106,8 @@ class AssistDocumentsApiTest {
     /**
      * TASK-149, F2, class: a lock wait, a deadlock or a serialization failure of the moment while a suggestion of the requirement
      * review or of the wiki revision is checked is no statement about its sources. The reading answers 503 {@code ai.db_busy} and
-     * the suggestion stays valid for the next reading; only a failure of another kind (an internal error of the database) makes
-     * the check refuse it. Before the fix the check read every failure as a changed source. The ticket runs have the same test in
+     * the suggestion stays valid for the next reading. A failure of another kind (an internal error of the database) is a technical
+     * error since TASK-150 (F3): 500, and the suggestion stays valid as well. The ticket runs have the same test in
      * {@code AssistApiTest}.
      */
     @Test
@@ -2091,13 +2136,140 @@ class AssistDocumentsApiTest {
                     assertTrue(setup.editor().get("/api/v1/ai/runs/" + check.run()).json().get("invalid").isNull(),
                         check.name() + " " + state + ": still valid");
                 }
+                // TASK-150, F3: a technical failure of another kind is a technical error (500) and never a changed source.
                 HeldStatements.failNext(check.read(), "XX000");
-                JsonNode other = setup.editor().get("/api/v1/ai/runs/" + check.run()).json();
+                Response other = setup.editor().get("/api/v1/ai/runs/" + check.run());
                 assertTrue(HeldStatements.failed(), check.name());
-                assertEquals("ai.source_changed", other.get("invalid").asString(), "another failure refuses the suggestion: " + check.name());
+                assertEquals(500, other.status(), check.name() + " " + other.body());
+                assertTrue(setup.editor().get("/api/v1/ai/runs/" + check.run()).json().get("invalid").isNull(),
+                    "the suggestion stays valid after a technical error: " + check.name());
             }
         } finally {
             MODEL.echo = false;
         }
     }
+
+    /**
+     * TASK-150, F3, the stored references of requirement review and wiki revision: a record that cannot be read is a technical error
+     * (500) at the run route, never a changed source, and the suggestion is valid again once the record is whole.
+     */
+    @Test
+    void storedReferencesOfADocumentThatCannotBeReadAreATechnicalError() throws Exception {
+        Setup setup = setup();
+        Response created = requirement(setup.editor(), setup);
+        UUID reviewRun = runId(review(setup.editor(), created, 1));
+        assertEquals("succeeded", finished(setup.editor(), reviewRun).get("state").asString());
+        Page page = page(setup);
+        MODEL.echo = true;
+        try {
+            UUID revisionRun = runId(revise(setup.editor(), page, 2, 1, "shorter", null));
+            assertEquals("succeeded", finished(setup.editor(), revisionRun).get("state").asString());
+            Map<UUID, List<String>> broken = Map.of(
+                reviewRun, List.of("'{references,purpose}', '\"other\"'", "'{references,revision}', '\"1\"'", "'{references,digest}', 'null'"),
+                revisionRun, List.of("'{references,purpose}', '\"other\"'", "'{references,fingerprint}', '7'"));
+            for (var entry : broken.entrySet()) {
+                UUID run = entry.getKey();
+                String whole = jdbc.queryForObject("select sources::text from ai_suggestion where run_id = ?", String.class, run);
+                for (String change : entry.getValue()) {
+                    jdbc.update("update ai_suggestion set sources = jsonb_set(sources, " + change + ") where run_id = ?", run);
+                    Response read = setup.editor().get("/api/v1/ai/runs/" + run);
+                    assertEquals(500, read.status(), change + " " + read.body());
+                    jdbc.update("update ai_suggestion set sources = ?::jsonb where run_id = ?", whole, run);
+                    assertTrue(setup.editor().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), change + ": whole again");
+                }
+            }
+        } finally {
+            MODEL.echo = false;
+        }
+    }
+
+    // ---------------------------------------------------------------- TASK-150, F4
+
+    /**
+     * TASK-150, F4: the answer at the expiry of a suggestion never depends on when the clean up runs. Each route reads the row of the
+     * suggestion, is held right after that statement, the clock passes the expiry and the grace of the clean up, the clean up deletes
+     * the row, and the route goes on: it answers expired like a route that ran after the clean up and like one that found the row
+     * expired by its clock. Before the fix the clock was read before the row, and the held route handed out the content. A row
+     * expired by less than the grace stays in the table and still answers expired.
+     */
+    @Test
+    void theAnswerAtTheExpiryDoesNotDependOnWhenTheCleanUpRuns() throws Exception {
+        Setup setup = setup();
+        Response created = requirement(setup.editor(), setup);
+        UUID review = runId(review(setup.editor(), created, 1));
+        finished(setup.editor(), review);
+        Page page = page(setup);
+        MODEL.answer = answer("## Einleitung\n\nEine kurze Einleitung.\n");
+        UUID revision = runId(revise(setup.editor(), page, 2, 1, "shorter", null));
+        finished(setup.editor(), revision);
+        for (UUID run : List.of(review, revision)) {
+            suggestions.put(run, jdbc.queryForMap("select * from ai_suggestion where run_id = ?", run));
+        }
+        Map<String, java.util.function.Supplier<String>> routes = new LinkedHashMap<>();
+        routes.put("run of the review", () -> {
+            Response read = setup.editor().get("/api/v1/ai/runs/" + review);
+            return read.status() + " " + (read.json().get("content").isNull() ? read.json().get("invalid").asString() : "content");
+        });
+        routes.put("take over of the requirement", () -> {
+            Response read = takeover(setup.editor(), current(setup.editor(), created), review, "title");
+            return read.status() + " " + (read.status() == 200 ? "content" : read.code());
+        });
+        routes.put("run of the wiki revision", () -> {
+            Response read = setup.editor().get("/api/v1/ai/runs/" + revision);
+            return read.status() + " " + (read.json().get("content").isNull() ? read.json().get("invalid").asString() : "content");
+        });
+        routes.put("result of the wiki revision", () -> {
+            Response read = setup.editor().get("/api/v1/wiki/pages/" + page.id() + "/ai/revision/" + revision);
+            return read.status() + " " + (read.status() == 200 ? "content" : read.code());
+        });
+        Map<String, String> expired = Map.of("run of the review", "200 ai.suggestion_expired", "take over of the requirement",
+            "409 ai.suggestion_expired", "run of the wiki revision", "200 ai.suggestion_expired", "result of the wiki revision",
+            "409 ai.suggestion_expired");
+        for (var route : routes.entrySet()) {
+            UUID run = route.getKey().contains("review") || route.getKey().contains("requirement") ? review : revision;
+            CLOCK.reset();
+            assertTrue(route.getValue().get().endsWith(" content"), route.getKey() + " before the expiry: " + route.getValue().get());
+            // The suggestion expires 30 seconds from now.
+            jdbc.update("update ai_suggestion set expires_at = ? where run_id = ?", java.sql.Timestamp.from(CLOCK.instant().plusSeconds(30)), run);
+            // Order 1: the clean up runs after the route read the row.
+            HeldStatements.arm(sql -> sql.contains("from ai_suggestion where run_id"));
+            java.util.concurrent.CompletableFuture<String> held = java.util.concurrent.CompletableFuture.supplyAsync(route.getValue());
+            try {
+                HeldStatements.awaitHeld();
+                CLOCK.advance(java.time.Duration.ofSeconds(120));
+                runService.cleanUp();
+                assertEquals(0, jdbc.queryForObject("select count(*) from ai_suggestion where run_id = ?", Integer.class, run),
+                    "the clean up deleted the expired row while the route was held");
+            } finally {
+                HeldStatements.release();
+            }
+            assertEquals(expired.get(route.getKey()), held.get(20, TimeUnit.SECONDS), route.getKey() + ", clean up after the row was read");
+            // Order 2: the clean up ran before the route.
+            assertEquals(expired.get(route.getKey()), route.getValue().get(), route.getKey() + ", clean up before the route");
+            // Restore the row for the next route from the stored run: put it back expiring in 30 seconds of the moved clock.
+            restoreSuggestion(run);
+            jdbc.update("update ai_suggestion set expires_at = ? where run_id = ?", java.sql.Timestamp.from(CLOCK.instant().plusSeconds(30)), run);
+            assertTrue(route.getValue().get().endsWith(" content"), route.getKey() + " with the restored row");
+            // Within the grace: expired by the clock, the clean up keeps the row, the answer is the same.
+            CLOCK.advance(java.time.Duration.ofSeconds(31));
+            runService.cleanUp();
+            assertEquals(1, jdbc.queryForObject("select count(*) from ai_suggestion where run_id = ?", Integer.class, run),
+                "a row expired by less than the grace stays");
+            assertEquals(expired.get(route.getKey()), route.getValue().get(), route.getKey() + ", expired within the grace");
+            restoreSuggestion(run);
+        }
+    }
+
+    private final Map<UUID, Map<String, Object>> suggestions = new HashMap<>();
+
+    /** Puts the suggestion row of the execution back as it was first seen (the clean up of the test deletes it). */
+    private void restoreSuggestion(UUID run) {
+        Map<String, Object> row = suggestions.get(run);
+        jdbc.update("delete from ai_suggestion where run_id = ?", run);
+        jdbc.update("insert into ai_suggestion (run_id, company_id, account_id, sources, content, created_at, expires_at) "
+            + "values (?, ?, ?, ?::jsonb, ?::jsonb, ?, ?)", row.get("run_id"), row.get("company_id"), row.get("account_id"),
+            row.get("sources").toString(), row.get("content").toString(), row.get("created_at"),
+            java.sql.Timestamp.from(CLOCK.instant().plus(java.time.Duration.ofHours(1))));
+    }
+
 }

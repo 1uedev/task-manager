@@ -37,7 +37,12 @@ export interface paths {
         };
         /**
          * Eigene Ausführung mit Vorschlag
-         * @description Mit `Cache-Control no-store`. `content` nur bei `succeeded` und gültigem Vorschlag.
+         * @description Mit `Cache-Control no-store`. `content` nur bei `succeeded` und gültigem Vorschlag. Ein ungültiger Vorschlag, auch ein
+         *     abgelaufener, antwortet hier 200 mit seinem Grund in `invalid` und ohne Inhalt; nur die Übernahmeroute der Anforderung
+         *     und die Ergebnisroute des Wikis antworten mit diesem Grund 409 (TASK-150, H3). Die Quellen prüft der zuständige Prüfer
+         *     in einem Schnappschuss mit wiederholbarem Lesen (TASK-150, F2). Ein Sperrkonflikt dabei (55P03, 40P01, 40001) ist 503
+         *     `ai.db_busy` mit `Retry-After`, jeder andere Fehler ein technischer Fehler (500); beides ist nie eine Entwertung, der
+         *     Vorschlag bleibt für das nächste Lesen gültig (TASK-150, F3).
          */
         get: operations["getAiRun"];
         put?: never;
@@ -763,6 +768,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
         };
     };
     cancelAiRun: {

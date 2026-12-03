@@ -3,16 +3,15 @@ package taskmanager.assist.internal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import taskmanager.ai.AiRequest;
 import taskmanager.ai.AiRuns;
 import taskmanager.ai.AiSource;
 import taskmanager.ai.AiUseCase;
 import taskmanager.permissions.AccessContext;
+import taskmanager.permissions.PermissionDenied;
 import taskmanager.platform.ApiProblemException;
 import taskmanager.wiki.WikiDrafts;
 import tools.jackson.databind.JsonNode;
@@ -43,9 +42,9 @@ public class WikiAssist {
     WikiAssist(WikiDrafts wiki, AiRuns runs, PlatformTransactionManager transactions) {
         this.wiki = wiki;
         this.runs = runs;
-        this.read = new TransactionTemplate(transactions);
-        this.separate = new TransactionTemplate(transactions);
-        this.separate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        // TASK-150, F2: every reading over several statements reads one snapshot of the database, see Snapshot.
+        this.read = Snapshot.of(transactions);
+        this.separate = Snapshot.of(transactions);
     }
 
     /** The fixed goals of the interface; {@code custom} takes the own text of the person. */
@@ -154,17 +153,20 @@ public class WikiAssist {
             throw ApiProblemException.of(409, "cancelled".equals(suggestion.state()) ? "ai.cancelled" : "assist.not_ready");
         }
         // TASK-148, F3: the right to edit and the state of the page, read after the execution, before the general reason, which
-        // would tell a lost wiki.edit or an archived page as ai.source_changed.
-        read.executeWithoutResult(status -> wiki.drafting(actor, pageId, version));
-        if (suggestion.content() == null) {
-            throw ApiProblemException.of(409, suggestion.invalid() != null ? suggestion.invalid() : "ai.suggestion_expired");
-        }
+        // would tell a lost wiki.edit or an archived page as ai.source_changed. TASK-150, F2: right, state and the draft the result
+        // is checked against come from one snapshot, so a page archived or a right lost between the two readings is never missed.
         References references = references(suggestion.references());
-        if (references == null || !version.equals(references.language())) {
-            throw ApiProblemException.of(404, "ai.run_not_found");
-        }
-        WikiDrafts.Revised revised = read.execute(status -> wiki.revise(actor, pageId, references.language(), references.section(),
-            references.fingerprint(), suggestion.content().path("text").asString()));
+        WikiDrafts.Revised revised = read.execute(status -> {
+            wiki.drafting(actor, pageId, version);
+            if (suggestion.content() == null) {
+                throw ApiProblemException.of(409, suggestion.invalid() != null ? suggestion.invalid() : "ai.suggestion_expired");
+            }
+            if (references == null || !version.equals(references.language())) {
+                throw ApiProblemException.of(404, "ai.run_not_found");
+            }
+            return wiki.revise(actor, pageId, references.language(), references.section(), references.fingerprint(),
+                suggestion.content().path("text").asString());
+        });
         List<String> notes = new ArrayList<>();
         suggestion.content().path("notes").forEach(note -> notes.add(note.asString()));
         return new Result(revised.revision(), references.section(), references.heading(), revised.original(), revised.revised(),
@@ -176,18 +178,16 @@ public class WikiAssist {
         try {
             References references = references(JSON.readTree(referencesJson));
             if (references == null) {
-                return false;
+                // TASK-150, F3: unreadable stored references are a broken record, no statement about the sources.
+                throw new IllegalStateException("the stored references of a suggestion are unreadable");
             }
             WikiDrafts.Section section = separate.execute(status -> wiki.section(actor, objectId, references.language(), null,
                 references.section()));
             return section.projectId().equals(projectId) && section.fingerprint().equals(references.fingerprint());
-        } catch (DataAccessException failure) {
-            // A lock or serialization conflict of the moment is no statement about the sources (TASK-149, F2): the route answers 503.
-            if (Retryable.is(failure)) {
-                throw failure;
-            }
-            return false;
-        } catch (RuntimeException refused) {
+        } catch (ApiProblemException | PermissionDenied refused) {
+            // TASK-150, F3: only a refusal of the business rules (a lost right, a lost object) makes the suggestion invalid. A lock
+            // conflict is passed on and answered 503 with a hint to repeat; every other failure, of the database or of the stored
+            // references, takes the technical path and is never told as a changed source.
             return false;
         }
     }

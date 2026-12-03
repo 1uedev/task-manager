@@ -911,7 +911,12 @@ class AiApiTest {
 
         // After 24 hours the suggestion is gone and the clean up deletes it. The session would end with a moved clock, so the
         // stored expiry is moved instead.
-        jdbc.update("update ai_suggestion set expires_at = now() - interval '1 minute' where run_id = ?", run);
+        // TASK-150, F4: the clean up keeps a suggestion expired for less than its grace of 60 seconds, which still answers expired.
+        jdbc.update("update ai_suggestion set expires_at = now() - interval '20 seconds' where run_id = ?", run);
+        assertEquals("ai.suggestion_expired", agent.get("/api/v1/ai/runs/" + run).json().get("invalid").asString());
+        runService.cleanUp();
+        assertEquals(1, jdbc.queryForObject("select count(*) from ai_suggestion where run_id = ?", Integer.class, run));
+        jdbc.update("update ai_suggestion set expires_at = now() - interval '2 minutes' where run_id = ?", run);
         assertEquals("ai.suggestion_expired", agent.get("/api/v1/ai/runs/" + run).json().get("invalid").asString());
         runService.cleanUp();
         assertEquals(0, jdbc.queryForObject("select count(*) from ai_suggestion where run_id = ?", Integer.class, run));

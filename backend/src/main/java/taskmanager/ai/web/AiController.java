@@ -180,6 +180,12 @@ class AiController {
             new TodayBody(today[0], today[1], limits.personDaily(), limits.companyDaily()));
     }
 
+    /**
+     * The execution with its suggestion (TASK-150, H3): an invalid suggestion, expired ones included, is 200 with its reason in
+     * {@code invalid} and without content; only the take over route of a requirement and the result route of the wiki answer 409
+     * with that reason. A lock conflict while the sources are checked is 503 {@code ai.db_busy}; any other failure a technical
+     * error (500), never an invalidation (TASK-150, F3).
+     */
     @GetMapping("/api/v1/ai/runs/{id}")
     ResponseEntity<RunBody> run(@PathVariable UUID id) {
         var actor = requests.actor();

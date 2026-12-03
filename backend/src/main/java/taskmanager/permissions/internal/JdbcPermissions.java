@@ -446,11 +446,16 @@ public class JdbcPermissions implements Permissions, PermissionAdministration, C
      * Runs the check of rights, identity and resource with a lock timeout of five seconds and afterwards puts back the
      * timeout the transaction had before (P5), so the business statements of the caller keep their own. A database error
      * leaves the transaction aborted; nothing more can run in it, so the old value is not restored then.
-     * An older snapshot must not reuse pre-revocation group rows after waiting for the lock, hence READ COMMITTED only.
+     * An older snapshot must not reuse pre-revocation group rows after waiting for the lock. READ COMMITTED reads every statement
+     * after the lock afresh. REPEATABLE READ is admitted too (TASK-150, F2) because every lock of the check lies on a row that every
+     * revocation changes (the rights version here, account and session rows in the identity check): PostgreSQL refuses to lock a
+     * row changed after the snapshot with SQLSTATE 40001 instead of handing out the older row version, so a check either sees the
+     * current rights and holds them until commit or fails with a retryable error. Every other level is refused: SERIALIZABLE
+     * would add failures nobody here expects, READ UNCOMMITTED is not a level of its own in PostgreSQL.
      */
     private <T> T bounded(Supplier<T> check) {
-        if (!Boolean.TRUE.equals(jdbc.execute((ConnectionCallback<Boolean>) connection ->
-                connection.getTransactionIsolation() == Connection.TRANSACTION_READ_COMMITTED))) throw new PermissionDenied();
+        if (!Boolean.TRUE.equals(jdbc.execute((ConnectionCallback<Boolean>) connection -> admitted(connection.getTransactionIsolation()))))
+            throw new PermissionDenied();
         String previous = jdbc.queryForObject("select current_setting('lock_timeout')", String.class);
         jdbc.queryForObject("select set_config('lock_timeout', ?, true)", String.class, LOCK_TIMEOUT);
         T result;
@@ -464,6 +469,11 @@ public class JdbcPermissions implements Permissions, PermissionAdministration, C
         }
         restore(previous);
         return result;
+    }
+
+    /** The isolation levels a check may run in, see {@link #bounded(Supplier)}. */
+    static boolean admitted(int isolation) {
+        return isolation == Connection.TRANSACTION_READ_COMMITTED || isolation == Connection.TRANSACTION_REPEATABLE_READ;
     }
 
     private void bounded(Runnable check) {
