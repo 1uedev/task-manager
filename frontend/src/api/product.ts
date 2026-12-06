@@ -18,6 +18,7 @@ import type { components as TimeTypes } from './generated/time';
 import type { components as WikiTypes } from './generated/wiki';
 import type { components as RequirementTypes } from './generated/requirements';
 import { readProblem, type ProblemInfo } from './problem.ts';
+import { strip } from '../pages/visibleText.ts';
 
 // The product API of TASK-030. Types come from the published contracts; every answer is checked again at runtime for
 // the fields the interface relies on, so a server that breaks the contract yields a problem instead of a broken page.
@@ -293,7 +294,7 @@ export const portalTicketTags = (api: ServerApi, projectId: string, number: numb
   run(() => api.tags.GET('/portal/projects/{projectId}/tickets/{number}/tags', { params: { path: { projectId, number } } }),
     one<PortalTicketTags>((v) => record(v) && Array.isArray(v.items) && v.items.every(isPortalTag) && typeof v.writable === 'boolean'));
 export const portalTagSuggestions = (api: ServerApi, projectId: string, q: string) =>
-  run(() => api.tags.GET('/portal/projects/{projectId}/tags', { params: { path: { projectId }, query: q.trim() === '' ? {} : { q: q.trim() } } }),
+  run(() => api.tags.GET('/portal/projects/{projectId}/tags', { params: { path: { projectId }, query: strip(q) === '' ? {} : { q: strip(q) } } }),
     one<PortalTagSuggestions>((v) => record(v) && Array.isArray(v.items) && v.items.every(isPortalTag) && typeof v.create === 'boolean'));
 export const assignPortalTag = (api: ServerApi, projectId: string, number: number, target: { readonly tagId: string } | { readonly name: string }) =>
   run(() => api.tags.POST('/portal/projects/{projectId}/tickets/{number}/tags', { params: { path: { projectId, number } }, body: target }),
@@ -440,7 +441,7 @@ export interface CatalogQuery {
 export const CATALOG_PAGE = 50;
 
 export const catalogTags = (api: ServerApi, scope: TagScope, query: CatalogQuery) => {
-  const params = { ...(query.q.trim() === '' ? {} : { q: query.q.trim() }), archived: query.archived, usage: true, limit: CATALOG_PAGE,
+  const params = { ...(strip(query.q) === '' ? {} : { q: strip(query.q) }), archived: query.archived, usage: true, limit: CATALOG_PAGE,
     ...(query.after === null ? {} : { after: query.after.name, afterId: query.after.id }) };
   return scope.kind === 'company'
     ? run(() => api.tags.GET('/tags', { params: { query: params } }), listOf<Tag>(isTag))
@@ -475,7 +476,7 @@ export const mergeTag = (api: ServerApi, scope: TagScope, id: string, version: n
 // Suggestions while typing: from the company catalog for projects, with the catalog of the project for its tickets.
 // Filters and removals also offer archived tags, new assignments never (TASK-086, Codex F3).
 export const tagSuggestions = (api: ServerApi, projectId: string | null, q: string, archived = false) => {
-  const query = { ...(q.trim() === '' ? {} : { q: q.trim() }), ...(archived ? { archived: true } : {}) };
+  const query = { ...(strip(q) === '' ? {} : { q: strip(q) }), ...(archived ? { archived: true } : {}) };
   return projectId === null
     ? run(() => api.tags.GET('/tags/suggestions', { params: { query } }), one<TagSuggestions>(isSuggestions))
     : run(() => api.tags.GET('/projects/{projectId}/catalog/suggestions', { params: { path: { projectId }, query } }), one<TagSuggestions>(isSuggestions));

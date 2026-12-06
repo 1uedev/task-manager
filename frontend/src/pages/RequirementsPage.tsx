@@ -28,6 +28,7 @@ import { CUSTOM_ERROR, CustomFieldInput, useCustomText } from './CustomFieldInpu
 import { WikiContent } from './WikiContent.tsx';
 import { GitLinksPanel, useGitHistoryText } from './GitLinks.tsx';
 import { useWikiEditor, WikiEditorContent, WikiToolbar } from './WikiEditor.tsx';
+import { strip } from './visibleText.ts';
 
 // Requirements of a project (TASK-096, DEC-126). The server decides what a person sees and may do: `access` names the
 // actions and the readable and writable fields, a field without a read rule comes as null. The interface offers only what
@@ -81,7 +82,7 @@ const textsOf = (content: RequirementContent): Record<string, string> =>
   Object.fromEntries(Object.entries(valuesOf(content)).map(([key, value]) => [key, customText(value)]));
 function customJson(field: RequirementField, text: string): CustomValue | null {
   if (text === '') return null;
-  if (field.type === 'integer') return /^-?\d+$/.test(text.trim()) ? Number(text.trim()) : text;
+  if (field.type === 'integer') return /^-?\d+$/.test(strip(text)) ? Number(strip(text)) : text;
   if (field.type === 'boolean') return text === 'true';
   return text;
 }
@@ -140,7 +141,7 @@ function CreateForm({ projectId, access }: { readonly projectId: string; readonl
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (title.trim() === '') return setError(t('requirements.error.title'));
+    if (strip(title) === '') return setError(t('requirements.error.title'));
     setError(null);
     setBusy(true);
     const body: RequirementInput = writable(access, 'priority') ? { title, priority } : { title };
@@ -201,7 +202,7 @@ function ListView({ project }: { readonly project: RequirementProject }) {
       status: status === '' ? null : status as RequirementStatus,
       priority: priority === '' ? null : priority as RequirementPriority,
       owner: owner === '' ? null : owner,
-      text: text.trim() === '' ? null : text.trim(),
+      text: strip(text) === '' ? null : strip(text),
     });
   }
 
@@ -473,8 +474,8 @@ function EditorPanel({ requirement, proposal = null, onSaved, onClose }: {
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (writable(access, 'title') && title.trim() === '') return setTitleError(t('requirements.error.title'));
-    if (criteria.some((item) => item.text.trim() === '')) return setNotice({ kind: 'info', text: t('requirements.error.criterionEmpty') });
+    if (writable(access, 'title') && strip(title) === '') return setTitleError(t('requirements.error.title'));
+    if (criteria.some((item) => strip(item.text) === '')) return setNotice({ kind: 'info', text: t('requirements.error.criterionEmpty') });
     setTitleError(null);
     const body = changes();
     if (Object.keys(body).length === 0) return;
@@ -713,12 +714,12 @@ function ReasonDialog({ requirement, kind, onDone, onCancel }: {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (kind === 'return' && reason.trim() === '') return setError(t('requirements.error.reason'));
+    if (kind === 'return' && strip(reason) === '') return setError(t('requirements.error.reason'));
     setError(null);
     setBusy(true);
     const result = kind === 'return'
       ? await returnRequirement(api, requirement.id, requirement.version, reason)
-      : await discardRequirement(api, requirement.id, requirement.version, reason.trim() === '' ? null : reason);
+      : await discardRequirement(api, requirement.id, requirement.version, strip(reason) === '' ? null : reason);
     setBusy(false);
     if (result.kind !== 'ok') return setNotice({ kind: 'info', text: problem(result.problem) });
     onDone(result.data.value);

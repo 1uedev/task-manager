@@ -4,8 +4,8 @@
 
 import { createHash } from 'node:crypto';
 // The visible text of a document exactly as the server builds it, shared with the interface (TASK-148, F4 and F6).
-import { isBlank, javaStrip as stripLikeJava, javaWhitespace, strip, visibleText } from '../../src/pages/visibleText.ts';
-import { bindAssistRequest } from './springBinding.mjs';
+import { isBlank, javaStrip as stripLikeJava, javaTrim, javaWhitespace, present, strip, stripTrailing, visibleText } from '../../src/pages/visibleText.ts';
+import { bindAssistRequest, bindsTransport } from './springBinding.mjs';
 
 export const TOKEN = 'csrf-token-for-browser-tests-0001';
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000' + '1f15c4890000000d49444154789c6360f8cfc0f01f0005000201' + 'e2d1b0a50000000049454e44ae426082', 'hex');
@@ -65,8 +65,8 @@ function unknownPlaceholders(text) {
   const rest = text.replace(PLACEHOLDER_TOKEN, ' ');
   const open = rest.indexOf('{{');
   const close = rest.indexOf('}}');
-  if (open >= 0) unknown.push(rest.slice(open, open + 30).trim());
-  else if (close >= 0) unknown.push(rest.slice(Math.max(0, close - 28), close + 2).trim());
+  if (open >= 0) unknown.push(strip(rest.slice(open, open + 30)));
+  else if (close >= 0) unknown.push(strip(rest.slice(Math.max(0, close - 28), close + 2)));
   return [...new Set(unknown)];
 }
 
@@ -74,9 +74,9 @@ const escapeHtml = (text) => text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<
 const trimLines = (lines) => {
   let from = 0;
   let to = lines.length;
-  while (from < to && lines[from].trim() === '') from += 1;
-  while (to > from && lines[to - 1].trim() === '') to -= 1;
-  return lines.slice(from, to).map((line) => line.trimEnd());
+  while (from < to && strip(lines[from]) === '') from += 1;
+  while (to > from && strip(lines[to - 1]) === '') to -= 1;
+  return lines.slice(from, to).map((line) => stripTrailing(line));
 };
 
 function fillTemplate(template, values, html) {
@@ -87,7 +87,7 @@ function fillTemplate(template, values, html) {
     let last = 0;
     for (const match of line.matchAll(PLACEHOLDER_TOKEN)) {
       out += html ? escapeHtml(line.slice(last, match.index)) : line.slice(last, match.index);
-      const value = String(values[match[1]] ?? '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim();
+      const value = strip(String(values[match[1]] ?? '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' '));
       out += html ? escapeHtml(value) : value;
       last = match.index + match[0].length;
     }
@@ -297,7 +297,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     }
     return ok(result);
   };
-  const tagKey = (name) => name.trim().replace(/\s+/g, ' ').toUpperCase().toLowerCase();
+  const tagKey = (name) => strip(name).replace(/\s+/g, ' ').toUpperCase().toLowerCase();
   const tagView = (account, tag, usage = false) => {
     const target = tag.mergedInto === null ? null : state.tags.find((entry) => entry.id === tag.mergedInto);
     const ticketCount = state.ticketTags.filter((entry) => entry.tag === tag.id).filter((entry) => {
@@ -368,7 +368,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (body.color !== undefined && body.color !== null && !['red', 'orange', 'amber', 'yellow', 'lime', 'green', 'teal', 'cyan', 'blue', 'indigo', 'violet', 'pink'].includes(body.color)) {
       return problem(400, 'request.invalid', { violations: ['color.invalid'] });
     }
-    if (typeof body.description === 'string' && body.description.trim().length > 500) return problem(400, 'request.invalid', { violations: ['description.invalid'] });
+    if (typeof body.description === 'string' && strip(body.description).length > 500) return problem(400, 'request.invalid', { violations: ['description.invalid'] });
     if (body.visibility !== undefined && !['internal', 'customer'].includes(body.visibility)) return problem(400, 'request.invalid', { violations: ['visibility.invalid'] });
     // Tags in the portal (TASK-077): a tag of one organization becomes one for every customer when released or made internal.
     const visibility = body.visibility ?? tag.visibility;
@@ -378,8 +378,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       && entry.mergedInto === null && entry.organizationId === organizationId && tagKey(entry.name) === tagKey(name))) {
       return problem(409, 'tag.name_taken');
     }
-    const next = { ...tag, ...(body.name !== undefined ? { name: body.name.trim() } : {}), ...(body.archived !== undefined ? { archived: body.archived } : {}),
-      ...(body.description !== undefined ? { description: body.description === null || body.description.trim() === '' ? null : body.description.trim() } : {}),
+    const next = { ...tag, ...(body.name !== undefined ? { name: strip(body.name) } : {}), ...(body.archived !== undefined ? { archived: body.archived } : {}),
+      ...(body.description !== undefined ? { description: body.description === null || strip(body.description) === '' ? null : strip(body.description) } : {}),
       ...(body.color !== undefined ? { color: body.color } : {}), visibility, organizationId };
     const changed = ['name', 'archived', 'description', 'color', 'visibility', 'organizationId'].some((key) => next[key] !== tag[key]);
     if (changed) Object.assign(tag, next, { version: tag.version + 1, updatedAt: now(), updatedBy: account.id });
@@ -398,7 +398,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     const existing = state.tags.find((entry) => entry.projectId === catalog && entry.mergedInto === null && entry.organizationId === null && tagKey(entry.name) === tagKey(body.name));
     if (existing) return existing.archived ? { problem: problem(409, 'tag.archived') } : { tag: existing };
     if (!createTags(account, catalog)) return { problem: problem(403, 'auth.forbidden') };
-    return { tag: newTag(body.name.trim(), catalog, account), created: true };
+    return { tag: newTag(strip(body.name), catalog, account), created: true };
   };
 
   const configurationOf = (projectId) => state.configurations.get(projectId).configuration;
@@ -441,7 +441,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   const ok = (body, etag) => ({ status: 200, body, etag });
   const empty = () => ({ status: 204 });
 
-  function handle(session, method, path, query, headers, body) {
+  function handle(session, method, path, query, headers, body, transport = null) {
     let p = path.replace(/^\/api\/v1/, '');
     if (p === '/session' && method === 'GET') return ok(sessionBody(session));
     if (p === '/session' && method === 'POST') {
@@ -478,10 +478,18 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (account.passwordChangeRequired) return problem(403, 'auth.password_change_required');
     // The routes of the AI assistance first meet what Spring and Jackson do with a request: the method and the mapping, the path
     // variables, the parameters and the body (TASK-149, F6; springBinding.mjs). Only then do the rights, the portal and the object count.
-    const bound = bindAssistRequest(method, p, query, body);
-    if (bound?.refused) return problem(bound.refused.status, bound.refused.code);
+    // Through the Playwright adapter the request also meets the transport (TASK-150, F6): HEAD, OPTIONS, Allow, media types and bytes.
+    const bound = bindAssistRequest(method, p, query, body, transport);
+    if (bound?.refused) {
+      const { status, code, allow, empty: none, page } = bound.refused;
+      const headers = allow ? { Allow: allow.join(',') } : {};
+      if (page) return { status, raw: '<!doctype html><title>Bad Request</title>', type: 'text/html' };
+      if (none) return { status, empty: true, headers };
+      return { ...problem(status, code), headers };
+    }
     if (bound) {
       p = bound.path;
+      method = bound.method;
       query = bound.query;
       body = bound.body;
     }
@@ -500,7 +508,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
             body: 'Thank you for your message.\nWe have restarted the printer; it works again.\nPlease let us know if anything is still wrong.' }
           : { contact: 'Erika Beispiel', number: 'HELP-42', title: 'Drucker in Halle 2 startet nicht', sender: 'Max Support', mailbox: 'support@example.com',
             body: 'Vielen Dank für Ihre Nachricht.\nWir haben den Drucker neu gestartet, er läuft wieder.\nBitte melden Sie sich, falls noch etwas nicht stimmt.' };
-        return ok(renderMail(code, body.texts, (body.applicationUrl?.trim().replace(/^https:/i, 'https:') || null), body.name ?? state.appearance.name,
+        return ok(renderMail(code, body.texts, (present(strip, body.applicationUrl)?.replace(/^https:/i, 'https:') || null), body.name ?? state.appearance.name,
           (body.accentColor ?? state.appearance.accent).toLowerCase(), state.appearance.logo !== null, sample));
       }
       if (!headers['if-match']) return problem(428, 'mail_template.precondition_required');
@@ -509,7 +517,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         if (!body.de || !body.en) return problem(400, 'mail_template.languages_missing');
         const refused = checkAddress(body.applicationUrl) ?? checkTexts('de', body.de) ?? checkTexts('en', body.en);
         if (refused) return refused;
-        Object.assign(template, { applicationUrl: (body.applicationUrl?.trim().replace(/^https:/i, 'https:') || null), de: { ...body.de }, en: { ...body.en }, version: template.version + 1 });
+        Object.assign(template, { applicationUrl: (present(strip, body.applicationUrl)?.replace(/^https:/i, 'https:') || null), de: { ...body.de }, en: { ...body.en }, version: template.version + 1 });
         return ok(mailTemplateBody(), `"${template.version}"`);
       }
       if (p === '/appearance/mail-template' && method === 'DELETE') {
@@ -559,7 +567,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         const type = content.subarray(0, 8).equals(PNG.subarray(0, 8)) ? 'image/png'
           : content[0] === 0xff && content[1] === 0xd8 && content[2] === 0xff ? 'image/jpeg'
             : content.subarray(0, 4).toString('latin1') === 'RIFF' && content.subarray(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : null;
-        const declared = (headers['content-type'] ?? '').toLowerCase().split(';')[0].trim();
+        // AppearanceService: the media type of a header, trimmed like Java's String.trim.
+        const declared = javaTrim((headers['content-type'] ?? '').toLowerCase().split(';')[0]);
         if (type === null || declared !== type) return problem(415, 'appearance.logo_type_invalid');
         logo = { type, content };
       }
@@ -652,11 +661,11 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
           .sort((a, b) => (a.organizationId === null) - (b.organizationId === null) || (a.projectId === null) - (b.projectId === null))[0];
       if (!tag && body.tagId !== undefined) return problem(404, 'tag.not_found');
       if (!tag) {
-        if (!body.name?.trim()) return problem(400, 'request.invalid', { violations: ['name.invalid'] });
+        if (!present(strip, body.name)) return problem(400, 'request.invalid', { violations: ['name.invalid'] });
         if (!may(account, 'tag.create', projectId)) return problem(403, 'auth.forbidden');
         // Like the server, a refused assignment leaves no new tag behind (TASK-079, H3): the limit is checked first.
         if (held().length >= TAG_LIMIT) return problem(409, 'tag.limit_reached');
-        tag = newTag(body.name.trim(), projectId, account, { visibility: 'customer', organizationId: account.organizationId });
+        tag = newTag(strip(body.name), projectId, account, { visibility: 'customer', organizationId: account.organizationId });
         state.tags.push(tag);
       }
       if (tag.archived) return problem(409, 'tag.archived');
@@ -702,11 +711,11 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         if (!may(account, 'ticket.create', projectId)) return problem(403, 'auth.forbidden');
         const configuration = configurationOf(projectId);
         if (!configuration.ticketTypes.some((type) => type.portal === true && type.key === body.type)) return problem(400, 'request.invalid', { violations: ['type.not_offered'] });
-        if (!body.title?.trim()) return problem(400, 'request.invalid', { violations: ['title.invalid'] });
+        if (!present(strip, body.title)) return problem(400, 'request.invalid', { violations: ['title.invalid'] });
         const item = state.projects.find((entry) => entry.id === projectId);
         const next = state.tickets.filter((entry) => entry.projectId === projectId).length + 1;
         const ticket = { id: uuid(), projectId, key: item.key, number: next, version: 1, configurationVersion: state.configurations.get(projectId).version,
-          values: { title: body.title.trim(), description: body.description ?? null, type: body.type, status: configuration.initialStatus, assignee: null }, custom: {},
+          values: { title: strip(body.title), description: body.description ?? null, type: body.type, status: configuration.initialStatus, assignee: null }, custom: {},
           createdAt: now(), createdBy: account.id, updatedAt: now(), updatedBy: account.id };
         state.tickets.push(ticket);
         portalHd.ticketCustomers.set(ticket.id, { customerId: account.organizationId, contactId: account.contactId ?? null });
@@ -743,13 +752,13 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       }
       if (tail === '/conversation' && method === 'POST') {
         if (!may(account, 'portal.answer', projectId)) return problem(403, 'auth.forbidden');
-        if (!body.body?.trim()) return problem(400, 'request.invalid', { violations: ['body.invalid'] });
+        if (!present(strip, body.body)) return problem(400, 'request.invalid', { violations: ['body.invalid'] });
         const ids = body.attachmentIds ?? [];
         const taken = portalHd.posts.flatMap((post) => post.attachmentIds);
         if (!ids.every((fileId) => files.some((file) => file.id === fileId && file.uploadedBy === account.id) && !taken.includes(fileId))) {
           return problem(400, 'request.invalid', { violations: ['attachmentIds.invalid'] });
         }
-        const post = { id: uuid(), ticketId: ticket.id, authorKind: 'customer', authorId: account.id, body: body.body.trim(), createdAt: now(), attachmentIds: ids,
+        const post = { id: uuid(), ticketId: ticket.id, authorKind: 'customer', authorId: account.id, body: strip(body.body), createdAt: now(), attachmentIds: ids,
           organizationId: account.organizationId };
         portalHd.posts.push(post);
         return { status: 201, body: { kind: 'post', id: post.id, at: post.createdAt, author: 'customer', own: true, subject: null, body: post.body,
@@ -847,7 +856,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         const target = state.accounts.find((item) => item.id === single[1]);
         if (!target) return problem(404, 'account.not_found');
         if (target.authKind === 'ldap') return problem(409, 'account.directory_managed');
-        const name = typeof body.displayName === 'string' && body.displayName.trim() !== '' ? body.displayName.trim() : null;
+        // AccountService: a display name is trimmed like Java's String.trim (code points up to U+0020).
+        const name = typeof body.displayName === 'string' && javaTrim(body.displayName) !== '' ? javaTrim(body.displayName) : null;
         if (name !== null && name.length > 100) return problem(400, 'request.invalid', { violations: ['displayName.too_long'] });
         if (name !== target.displayName) {
           target.displayName = name;
@@ -931,7 +941,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (p === '/tags' && method === 'POST') {
       if (!createTags(account, null)) return problem(403, 'auth.forbidden');
       if (state.tags.some((tag) => tag.projectId === null && tag.mergedInto === null && tagKey(tag.name) === tagKey(body.name))) return problem(409, 'tag.name_taken');
-      const tag = newTag(body.name.trim(), null, account);
+      const tag = newTag(strip(body.name), null, account);
       state.tags.push(tag);
       return ok(tagView(account, tag), '"1"');
     }
@@ -1023,7 +1033,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (rest === '/catalog/tags' && method === 'POST') {
       if (!createTags(account, item.id)) return problem(403, 'auth.forbidden');
       if (state.tags.some((tag) => tag.projectId === item.id && tag.mergedInto === null && tag.organizationId === null && tagKey(tag.name) === tagKey(body.name))) return problem(409, 'tag.name_taken');
-      const tag = newTag(body.name.trim(), item.id, account);
+      const tag = newTag(strip(body.name), item.id, account);
       state.tags.push(tag);
       return ok(tagView(account, tag), '"1"');
     }
@@ -1062,7 +1072,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     }
     if (rest === '/tickets' && method === 'POST') {
       if (!may(account, 'ticket.create', item.id)) return problem(403, 'auth.forbidden');
-      if (typeof body.title !== 'string' || body.title.trim() === '') return problem(400, 'request.invalid', { violations: ['title.invalid'] });
+      if (typeof body.title !== 'string' || strip(body.title) === '') return problem(400, 'request.invalid', { violations: ['title.invalid'] });
       const missing = customFieldsOf(item.id).filter((entry) => entry.required && entry.active !== false && body.customFields?.[entry.key] === undefined)
         .map((entry) => `custom.${entry.key}.required`);
       if (missing.length > 0) return problem(400, 'request.invalid', { violations: missing });
@@ -1150,7 +1160,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       if (method === 'POST') {
         const name = query.get('name');
         const content = Buffer.isBuffer(body) ? body : Buffer.alloc(0);
-        if (!name || name.replace(/[\\/]/g, '').trim() === '') return problem(400, 'request.invalid', { violations: ['name.invalid'] });
+        if (!name || strip(name.replace(/[\\/]/g, '')) === '') return problem(400, 'request.invalid', { violations: ['name.invalid'] });
         if (content.length === 0) return problem(400, 'attachment.empty');
         if (content.length > state.attachmentLimit) return problem(413, 'attachment.too_large');
         if (/\.(exe|bat|js|sh|html)$/i.test(name)) return problem(415, 'attachment.type_blocked');
@@ -1420,9 +1430,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (p === '/helpdesk/status') return ok({ secretKey: hd.secretKey, pollIntervalSeconds: 60, maxBytes: 25000000 });
     if (p === '/helpdesk/customers' && method === 'GET') return ok([...hd.customers].sort((a, b) => a.name.localeCompare(b.name)));
     if (p === '/helpdesk/customers' && method === 'POST') {
-      if (!body.name?.trim()) return problem(400, 'request.invalid', { violations: ['name.invalid'] });
-      if (hd.customers.some((entry) => entry.name.toLowerCase() === body.name.trim().toLowerCase())) return problem(409, 'customer.name_taken');
-      const customer = { id: uuid(), name: body.name.trim(), projects: body.projects ?? [], version: 1, createdAt: now(), createdBy: account.id, updatedAt: now(), updatedBy: account.id };
+      if (!present(strip, body.name)) return problem(400, 'request.invalid', { violations: ['name.invalid'] });
+      if (hd.customers.some((entry) => entry.name.toLowerCase() === strip(body.name).toLowerCase())) return problem(409, 'customer.name_taken');
+      const customer = { id: uuid(), name: strip(body.name), projects: body.projects ?? [], version: 1, createdAt: now(), createdBy: account.id, updatedAt: now(), updatedBy: account.id };
       hd.customers.push(customer);
       return { status: 201, body: customer, etag: '"1"' };
     }
@@ -1432,16 +1442,16 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       if (!customer) return problem(404, 'customer.not_found');
       const refused = versioned(headers, customer, 'customer');
       if (refused) return refused;
-      Object.assign(customer, { name: body.name.trim(), projects: body.projects ?? [], version: customer.version + 1, updatedAt: now(), updatedBy: account.id });
+      Object.assign(customer, { name: strip(body.name), projects: body.projects ?? [], version: customer.version + 1, updatedAt: now(), updatedBy: account.id });
       return ok(customer, `"${customer.version}"`);
     }
     if (p === '/helpdesk/contacts' && method === 'GET') return ok([...hd.contacts].sort((a, b) => a.name.localeCompare(b.name)));
     if (p === '/helpdesk/contacts' && method === 'POST') {
-      const addresses = (body.addresses ?? []).map((value) => value.trim().toLowerCase());
+      const addresses = (body.addresses ?? []).map((value) => strip(value).toLowerCase());
       if (addresses.length === 0 || addresses.some((value) => !/^[^@\s]+@[^@\s]+$/.test(value))) return problem(400, 'request.invalid', { violations: ['addresses.invalid'] });
       if (hd.contacts.some((entry) => entry.addresses.some((value) => addresses.includes(value)))) return problem(409, 'contact.address_taken');
       if (body.language !== undefined && !['de', 'en'].includes(body.language)) return problem(400, 'request.invalid', { violations: ['language.invalid'] });
-      const contact = { id: uuid(), customerId: body.customerId, name: body.name.trim(), addresses, language: body.language ?? 'de', version: 1, createdAt: now(),
+      const contact = { id: uuid(), customerId: body.customerId, name: strip(body.name), addresses, language: body.language ?? 'de', version: 1, createdAt: now(),
         createdBy: account.id, updatedAt: now(), updatedBy: account.id };
       hd.contacts.push(contact);
       return { status: 201, body: contact, etag: '"1"' };
@@ -1453,21 +1463,21 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       const refused = versioned(headers, contact, 'contact');
       if (refused) return refused;
       if (body.language !== undefined && !['de', 'en'].includes(body.language)) return problem(400, 'request.invalid', { violations: ['language.invalid'] });
-      Object.assign(contact, { customerId: body.customerId, name: body.name.trim(), addresses: body.addresses.map((value) => value.trim().toLowerCase()),
+      Object.assign(contact, { customerId: body.customerId, name: strip(body.name), addresses: body.addresses.map((value) => strip(value).toLowerCase()),
         language: body.language ?? contact.language ?? 'de', version: contact.version + 1 });
       return ok(contact, `"${contact.version}"`);
     }
     if (p === '/helpdesk/mailboxes' && method === 'GET') return ok(hd.mailboxes.map(mailboxView));
     const settings = (mailbox) => {
       const violations = [];
-      if (!body.name?.trim()) violations.push('name.invalid');
-      if (!body.imapHost?.trim()) violations.push('imapHost.invalid');
+      if (!present(strip, body.name)) violations.push('name.invalid');
+      if (!present(strip, body.imapHost)) violations.push('imapHost.invalid');
       if (!(body.imapPort >= 1 && body.imapPort <= 65535)) violations.push('imapPort.invalid');
-      if (!body.username?.trim()) violations.push('username.invalid');
+      if (!present(strip, body.username)) violations.push('username.invalid');
       if (violations.length > 0) return problem(400, 'request.invalid', { violations });
       const password = body.password === undefined || body.password === null ? mailbox?.password ?? null : body.password === '' ? null : body.password;
-      return { name: body.name.trim(), enabled: body.enabled ?? true, projectId: body.projectId, ticketType: body.ticketType, imapHost: body.imapHost.trim(), imapPort: body.imapPort,
-        imapSecurity: body.imapSecurity, username: body.username.trim(), password, folder: body.folder ?? 'INBOX', smtpHost: body.smtpHost ?? null, smtpPort: body.smtpPort ?? null,
+      return { name: strip(body.name), enabled: body.enabled ?? true, projectId: body.projectId, ticketType: body.ticketType, imapHost: strip(body.imapHost), imapPort: body.imapPort,
+        imapSecurity: body.imapSecurity, username: strip(body.username), password, folder: body.folder ?? 'INBOX', smtpHost: body.smtpHost ?? null, smtpPort: body.smtpPort ?? null,
         smtpSecurity: body.smtpSecurity ?? null, address: body.address ?? null, authservId: body.authservId ?? null, maxBytes: body.maxBytes ?? 25000000 };
     };
     if (p === '/helpdesk/mailboxes' && method === 'POST') {
@@ -1532,8 +1542,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (!['review', 'automatic'].includes(message.state)) return problem(409, 'helpdesk.message_processed');
     if (headers['if-match'] !== `"${message.version}"`) return problem(412, 'helpdesk.version_conflict');
     if (tail === '/discard') {
-      if (!body.reason?.trim()) return problem(400, 'request.invalid', { violations: ['reason.invalid'] });
-      Object.assign(message, { state: 'discarded', discardReason: body.reason.trim(), processedAt: now(), processedBy: account.id, version: message.version + 1 });
+      if (!present(strip, body.reason)) return problem(400, 'request.invalid', { violations: ['reason.invalid'] });
+      Object.assign(message, { state: 'discarded', discardReason: strip(body.reason), processedAt: now(), processedBy: account.id, version: message.version + 1 });
       return ok(messageView(message, true), `"${message.version}"`);
     }
     if (tail === '/attach') {
@@ -1592,7 +1602,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (!body.date) violations.push('date.required');
     else if (body.date > new Date(Date.now() + 86400000).toISOString().slice(0, 10)) violations.push('date.future');
     if (!Number.isInteger(body.minutes) || body.minutes < 1 || body.minutes > 1440) violations.push('minutes.invalid');
-    const description = (body.description ?? '').trim();
+    const description = strip(body.description ?? '');
     if (description === '') violations.push('description.required');
     else if (description.length > 1000) violations.push('description.too_long');
     let ticketId = null;
@@ -1601,7 +1611,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       if (!ticket || !may(account, 'ticket.read', projectId)) violations.push('ticket.unknown');
       else ticketId = ticket.id;
     }
-    if (own === false && !(body.reason ?? '').trim()) violations.push('reason.required');
+    if (own === false && !strip(body.reason ?? '')) violations.push('reason.required');
     return { violations, values: { ticketId, date: body.date, minutes: body.minutes, description } };
   };
 
@@ -1818,7 +1828,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     return view.draft ? ok(view, `"${view.draft.revision}"`) : ok(view);
   };
   const wikiTitle = (title, violations) => {
-    const clean = (title ?? '').trim();
+    const clean = strip(title ?? '');
     if (clean === '') violations.push('title.required');
     else if (clean.length > 200) violations.push('title.too_long');
     return clean;
@@ -2116,7 +2126,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   function requirementChanges(body, access, violations, context) {
     const known = ['title', 'description', 'priority', 'ownerId', 'criteria', 'customFields'];
     for (const name of Object.keys(body ?? {})) if (!known.includes(name)) violations.push(`${name}.unknown`);
-    if (body.title !== undefined && (typeof body.title !== 'string' || body.title.trim() === '')) violations.push('title.required');
+    if (body.title !== undefined && (typeof body.title !== 'string' || strip(body.title) === '')) violations.push('title.required');
     else if (body.title !== undefined && body.title.length > 200) violations.push('title.too_long');
     if (body.priority !== undefined && !PRIORITIES.includes(body.priority)) violations.push('priority.invalid');
     if (body.criteria !== undefined) {
@@ -2127,7 +2137,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         for (const criterion of body.criteria) {
           if (criterion?.id != null && (!context.known.has(criterion.id) || seen.has(criterion.id))) violations.push('criteria.unknown');
           if (criterion?.id != null) seen.add(criterion.id);
-          if (typeof criterion?.text === 'string') criterion.text = criterion.text.replace(/\r\n?/g, '\n').trim();
+          if (typeof criterion?.text === 'string') criterion.text = strip(criterion.text.replace(/\r\n?/g, '\n'));
           if (typeof criterion?.text !== 'string' || criterion.text === '') violations.push('criteria.text_required');
           else if ([...criterion.text].length > 2000) violations.push('criteria.text_too_long');
           // eslint-disable-next-line no-control-regex
@@ -2489,7 +2499,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     }
     if (part === 'return' && method === 'POST') {
       if (item.status !== 'review') return problem(409, 'requirement.status_invalid');
-      if (typeof body?.reason !== 'string' || body.reason.trim() === '') return problem(400, 'request.invalid', { violations: ['reason.required'] });
+      if (typeof body?.reason !== 'string' || strip(body.reason) === '') return problem(400, 'request.invalid', { violations: ['reason.required'] });
       return move('returned', 'draft', body.reason);
     }
     if (part === 'discard' && method === 'POST') {
@@ -2727,7 +2737,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   };
   // As SearchSnippet.of: 240 units from 60 before the first found word, cut at spaces, never inside a surrogate pair.
   const searchSnippet = (body, words) => {
-    if (body.trim() === '') return null;
+    if (strip(body) === '') return null;
     const text = body.replace(/[\r\n\t]/g, ' ');
     const all = searchMarks(text, words);
     const first = all.length === 0 ? -1 : all[0].start;
@@ -2850,7 +2860,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     const statuses = query.getAll('status');
     const types = query.getAll('type');
     const assignees = query.getAll('assignee');
-    const custom = query.getAll('custom').map((entry) => [entry.slice(0, entry.indexOf('=')).trim(), entry.slice(entry.indexOf('=') + 1).trim()]);
+    const custom = query.getAll('custom').map((entry) => [strip(entry.slice(0, entry.indexOf('='))), strip(entry.slice(entry.indexOf('=') + 1))]);
     const filtered = (ticket, name, values) => values.length === 0 || (readable(account, ticket.projectId).includes(name) && values.includes(ticket.values[name] ?? ''));
     const texts = (ticket) => {
       const shown = readable(account, ticket.projectId);
@@ -2946,7 +2956,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     const projects = area(may(account, 'projects.manage') || state.projects.some((item) => projectVisible(account, item)), () => projectSearch(account, five()));
     const wiki = area(state.projects.some((item) => wikiAny(wikiAccess(account, item.id))), () => wikiSearch(account, five({ preferred })));
     const requirements = area(state.projects.some((item) => requirementAccess(account, item.id).read), () => requirementSearch(account, five()));
-    const text = q.normalize('NFKC').trim().toUpperCase();
+    const text = strip(q.normalize('NFKC')).toUpperCase();
     let direct = null;
     const ticketKey = text.match(/^([A-Z][A-Z0-9]{1,9})-([0-9]{1,18})$/);
     const requirementKey = text.match(/^([A-Z][A-Z0-9]{1,9})\s+ANF-([0-9]{1,18})$/);
@@ -2985,7 +2995,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     const filter = query.getAll('project');
     if (filter.some((id) => !projects.includes(id))) return problem(400, 'request.invalid', { violations: ['project.unknown'] });
     const words = searchWords(q);
-    const key = q.normalize('NFKC').trim().toUpperCase().match(/^(?:([A-Z][A-Z0-9]{1,9})\s+)?ANF-([0-9]{1,18})$/);
+    const key = strip(q.normalize('NFKC')).toUpperCase().match(/^(?:([A-Z][A-Z0-9]{1,9})\s+)?ANF-([0-9]{1,18})$/);
     const found = (text) => { const terms = searchWords(text ?? ''); return (word) => terms.some((term) => term.startsWith(word)); };
     const hits = [];
     for (const item of req.items) {
@@ -3317,10 +3327,10 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       if (!view.changeable) return problem(403, 'auth.forbidden');
       const at = now();
       if (match[2] && method === 'POST') {
-        if (!view.own && !(body?.reason ?? '').trim()) return problem(400, 'request.invalid', { violations: ['reason.required'] });
+        if (!view.own && !strip(body?.reason ?? '')) return problem(400, 'request.invalid', { violations: ['reason.required'] });
         Object.assign(entry, { cancelledAt: at, cancelledBy: account.id, updatedAt: at, updatedBy: account.id, version: entry.version + 1 });
         entry.revisions.push({ revision: entry.revisions.length + 1, kind: 'cancelled', occurredAt: at, actorId: account.id, ticketId: entry.ticketId, date: entry.date,
-          minutes: entry.minutes, description: entry.description, reason: (body?.reason ?? '').trim() || null });
+          minutes: entry.minutes, description: entry.description, reason: strip(body?.reason ?? '') || null });
         return ok(timeDetail(account, entry), `"${entry.version}"`);
       }
       if (!match[2] && method === 'PUT') {
@@ -3329,7 +3339,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         // A hidden ticket stays unless a number is given or its removal is asked for (TASK-092, F2).
         if ((body.ticketNumber ?? null) === null && view.ticketHidden && body.removeHiddenTicket !== true) values.ticketId = entry.ticketId;
         Object.assign(entry, values, { updatedAt: at, updatedBy: account.id, version: entry.version + 1 });
-        entry.revisions.push({ revision: entry.revisions.length + 1, kind: 'corrected', occurredAt: at, actorId: account.id, ...values, reason: (body.reason ?? '').trim() || null });
+        entry.revisions.push({ revision: entry.revisions.length + 1, kind: 'corrected', occurredAt: at, actorId: account.id, ...values, reason: strip(body.reason ?? '') || null });
         return ok(timeDetail(account, entry), `"${entry.version}"`);
       }
     }
@@ -3344,7 +3354,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     const version = () => Number((headers['if-match'] ?? '').replaceAll('"', ''));
     const invalidCalendar = (input) => {
       const violations = [];
-      if (!input.name?.trim()) violations.push('name.invalid');
+      if (!present(strip, input.name)) violations.push('name.invalid');
       if (!/^[A-Za-z]+\/[A-Za-z_]+$/.test(input.timeZone ?? '') && input.timeZone !== 'UTC') violations.push('timeZone.invalid');
       const spans = (hours) => hours.every((span) => /^\d\d:\d\d$/.test(span.from) && /^(\d\d:\d\d)$/.test(span.to) && span.from < span.to);
       if (!(input.week ?? []).every((day) => spans(day.hours))) violations.push('week.hours_invalid');
@@ -3357,8 +3367,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (p === '/sla/calendars' && method === 'POST') {
       const violations = invalidCalendar(body);
       if (violations.length > 0) return problem(400, 'request.invalid', { violations });
-      if (sla.calendars.some((item) => item.name.toLowerCase() === body.name.trim().toLowerCase())) return problem(409, 'sla.calendar_name_taken');
-      const calendar = { id: uuid(), name: body.name.trim(), timeZone: body.timeZone, week: body.week, exceptions: body.exceptions ?? [], version: 1,
+      if (sla.calendars.some((item) => item.name.toLowerCase() === strip(body.name).toLowerCase())) return problem(409, 'sla.calendar_name_taken');
+      const calendar = { id: uuid(), name: strip(body.name), timeZone: body.timeZone, week: body.week, exceptions: body.exceptions ?? [], version: 1,
         createdAt: now(), createdBy: account.id, updatedAt: now(), updatedBy: account.id };
       sla.calendars.push(calendar);
       return { status: 201, body: calendar, etag: '"1"' };
@@ -3371,7 +3381,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       if (version() !== calendar.version) return problem(412, 'sla.version_conflict');
       const violations = invalidCalendar(body);
       if (violations.length > 0) return problem(400, 'request.invalid', { violations });
-      Object.assign(calendar, { name: body.name.trim(), timeZone: body.timeZone, week: body.week, exceptions: body.exceptions ?? [], version: calendar.version + 1, updatedAt: now() });
+      Object.assign(calendar, { name: strip(body.name), timeZone: body.timeZone, week: body.week, exceptions: body.exceptions ?? [], version: calendar.version + 1, updatedAt: now() });
       return ok(calendar, `"${calendar.version}"`);
     }
     if (p === '/sla/options' && method === 'GET') {
@@ -3381,7 +3391,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     }
     const checkedRule = (input, projectId, id) => {
       const violations = [];
-      if (!input.name?.trim()) violations.push('name.invalid');
+      if (!present(strip, input.name)) violations.push('name.invalid');
       if (!state.projects.some((item) => item.id === projectId)) violations.push('projectId.unknown');
       if (input.customerId && !hd.customers.find((item) => item.id === input.customerId)?.projects.includes(projectId)) violations.push('customerId.not_released');
       if (input.ticketType && !input.customerId) violations.push('ticketType.requires_customer');
@@ -3411,7 +3421,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (p === '/sla/rules' && method === 'POST') {
       const refused = checkedRule(body, body.projectId, null);
       if (refused) return refused;
-      const rule = { id: uuid(), name: body.name.trim(), projectId: body.projectId, customerId: body.customerId ?? null, ticketType: body.ticketType ?? null,
+      const rule = { id: uuid(), name: strip(body.name), projectId: body.projectId, customerId: body.customerId ?? null, ticketType: body.ticketType ?? null,
         calendarId: body.calendarId, budgets: body.budgets, escalations: body.escalations ?? [], version: 1, createdAt: now(), createdBy: account.id, updatedAt: now(), updatedBy: account.id };
       sla.rules.push(rule);
       return { status: 201, body: rule, etag: '"1"' };
@@ -3427,7 +3437,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     }
     const refused = checkedRule(body, rule.projectId, rule.id);
     if (refused) return refused;
-    Object.assign(rule, { name: body.name.trim(), customerId: body.customerId ?? null, ticketType: body.ticketType ?? null, calendarId: body.calendarId,
+    Object.assign(rule, { name: strip(body.name), customerId: body.customerId ?? null, ticketType: body.ticketType ?? null, calendarId: body.calendarId,
       budgets: body.budgets, escalations: body.escalations ?? [], version: rule.version + 1, updatedAt: now() });
     return ok(rule, `"${rule.version}"`);
   }
@@ -3497,8 +3507,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       }
       if (!mayReply(account, item.id)) return problem(403, 'auth.forbidden');
       if (!hd.ticketCustomers.get(ticket.id)?.customerId) return problem(409, 'helpdesk.portal_no_customer');
-      if (!body.body?.trim()) return problem(400, 'request.invalid', { violations: ['body.invalid'] });
-      const post = { id: uuid(), ticketId: ticket.id, authorKind: 'support', authorId: account.id, body: body.body.trim(), createdAt: now(), attachmentIds: [],
+      if (!present(strip, body.body)) return problem(400, 'request.invalid', { violations: ['body.invalid'] });
+      const post = { id: uuid(), ticketId: ticket.id, authorKind: 'support', authorId: account.id, body: strip(body.body), createdAt: now(), attachmentIds: [],
         organizationId: hd.ticketCustomers.get(ticket.id).customerId, position: nextPosition(ticket.id) };
       hd.posts.push(post);
       return { status: 201, body: postView(post) };
@@ -3519,8 +3529,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         const violations = [];
         if (!mailbox) violations.push('mailboxId.unavailable');
         if (!contact.addresses.includes(body.to)) violations.push('to.not_of_contact');
-        if (!body.subject?.trim() || /[\r\n]/.test(body.subject)) violations.push('subject.invalid');
-        if (!body.body?.trim()) violations.push('body.invalid');
+        if (!present(strip, body.subject) || /[\r\n]/.test(body.subject)) violations.push('subject.invalid');
+        if (!present(strip, body.body)) violations.push('body.invalid');
         if (violations.length > 0) return problem(400, 'request.invalid', { violations });
         const code = contact.language === 'en' ? 'en' : 'de';
         const project = state.projects.find((entry) => entry.id === item.id);
@@ -3529,7 +3539,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
             sender: account.displayName ?? account.username, mailbox: mailbox.address, body: body.body });
         if (tail === '/helpdesk/reply/preview') return ok(mail);
         const reply = { id: uuid(), ticketId: ticket.id, mail, projectId: item.id, contactId: contact.id, mailboxId: mailbox.id, fromAddress: mailbox.address, toAddress: body.to,
-          subject: body.subject.trim(), body: body.body, state: 'pending', errorCode: null, sends: 1, createdAt: now(), createdBy: account.id, attemptedAt: null, sentAt: null, version: 1,
+          subject: strip(body.subject), body: body.body, state: 'pending', errorCode: null, sends: 1, createdAt: now(), createdBy: account.id, attemptedAt: null, sentAt: null, version: 1,
           customerId: contact.customerId, portalPosition: null };
         hd.replies.push(reply);
         state.history.push({ ticket: ticket.id, version: ticket.version, occurredAt: now(), actor: account.id,
@@ -3613,7 +3623,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   }
 
   function checkAddress(address) {
-    const value = address?.trim() ?? '';
+    const value = present(strip, address) ?? '';
     if (value === '') return null;
     try {
       const url = new URL(value);
@@ -3667,15 +3677,23 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       ...(slot.draft ? [{ number: slot.draft.number, label: `draft-${slot.draft.number}.${slot.draft.round}`, name: slot.draft.name, state: 'draft',
         updatedAt: slot.draft.updatedAt, updatedBy: null, activatedAt: null, activatedBy: null, archivedAt: null }] : [])].sort((a, b) => b.number - a.number) : [] };
   }
+  // ConfigService.clean (TASK-150, F5): control and format characters removed, then stripped like Java; nothing left is no name.
+  function aiCleanName(value) {
+    if (typeof value !== 'string') return null;
+    const cleaned = strip(value.replace(/[\u0000-\u001f\u007f-\u009f]|\p{Cf}/gu, ''));
+    return cleaned === '' ? null : cleaned;
+  }
   function aiSettings(input, current) {
     const violations = [];
     const kind = current?.kind ?? input.kind;
     if (!['openai', 'anthropic', 'ollama'].includes(kind)) violations.push('kind.invalid');
-    const name = (input.name ?? '').trim();
-    if (name === '' || name.length > 80) violations.push('name.invalid');
+    const name = aiCleanName(input.name);
+    if (name === null || name.length > 80) violations.push('name.invalid');
     // TASK-129, F3: the canonical address; http only for a released host with the local data path, OpenAI and Anthropic always
     // external.
     const canonical = (raw) => {
+      // As AiTargets.canonical: stripped like Java, then 8 to 200 characters, then the form.
+      if (raw.length < 8 || raw.length > 200) return null;
       const found = /^(https?):\/\/([^/?#@\s:]+)(?::(\d{1,5}))?(\/[A-Za-z0-9._~\-/]*)?$/i.exec(raw);
       if (!found) return null;
       const scheme = found[1].toLowerCase();
@@ -3689,7 +3707,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       const path = (found[4] ?? '').replace(/\/+$/, '');
       return { url: `${scheme}://${host}${port ? `:${port}` : ''}${path}`, scheme, host, port: port ?? (scheme === 'https' ? 443 : 80) };
     };
-    const raw = (input.baseUrl ?? '').trim();
+    const raw = strip(input.baseUrl ?? '');
     const given = raw === '' ? null : canonical(raw);
     const openai = kind === 'openai' && (raw === '' || given?.url === 'https://api.openai.com');
     const custom = kind === 'ollama' || (kind === 'openai' && !openai);
@@ -3701,8 +3719,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       && (dataPath !== 'local' || !(ai.plainHttpHosts.includes(given.host) || ai.plainHttpHosts.includes(`${given.host}:${given.port}`)))))) {
       violations.push('baseUrl.invalid');
     }
-    const key = input.apiKey === undefined || input.apiKey === null ? null : input.apiKey === '' ? '' : input.apiKey.trim();
-    if (key && !/^[\x21-\x7e]{1,500}$/.test(key)) violations.push('apiKey.invalid');
+    // As ConfigService: an empty key stays empty; any other is stripped like Java, and one that strips to nothing is invalid.
+    const key = input.apiKey === undefined || input.apiKey === null ? null : input.apiKey === '' ? '' : strip(input.apiKey);
+    if (key !== null && input.apiKey !== '' && !/^[\x21-\x7e]{1,500}$/.test(key)) violations.push('apiKey.invalid');
     const caCertificate = input.caCertificate ?? null;
     // TASK-129, F1: a stored key stays only with its address and CA.
     const moved = current !== null && (current.baseUrl !== baseUrl || (current.caCertificate ?? null) !== caCertificate);
@@ -3713,9 +3732,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   }
   function aiModelSettings(input, current) {
     const violations = [];
-    const name = (input.name ?? '').trim();
-    if (name === '' || name.length > 80) violations.push('name.invalid');
-    const modelKey = (input.modelKey ?? '').trim();
+    const name = aiCleanName(input.name);
+    if (name === null || name.length > 80) violations.push('name.invalid');
+    const modelKey = strip(input.modelKey ?? '');
     if (!/^[\x21-\x7e]{1,200}$/.test(modelKey)) violations.push('modelKey.invalid');
     const contextTokens = input.contextTokens;
     const outputTokens = input.outputTokens;
@@ -3861,8 +3880,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       };
       if (!action && method === 'GET') return answer();
       if (action === 'trial' && method === 'POST') {
-        const sample = body.sample ?? '';
-        if (sample.trim() === '' || sample.length > 20000) return problem(400, 'request.invalid', { violations: ['sample.invalid'] });
+        // As RunService.trial: stripped like Java first, then empty and length of the stripped text.
+        const sample = typeof body.sample === 'string' ? strip(body.sample) : '';
+        if (sample === '' || sample.length > 20000) return problem(400, 'request.invalid', { violations: ['sample.invalid'] });
         const availability = aiAvailability(useCase, false);
         if (!availability.available) return aiRefuse(account, useCase, language, availability.reason, problem(409, 'ai.unavailable', { violations: [availability.reason] }));
         if (aiToday(account.id) >= ai.limits.personDaily) return aiRefuse(account, useCase, language, 'ai.daily_limit_person', problem(429, 'ai.daily_limit_person'));
@@ -3892,12 +3912,15 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       if (version.value !== tag) return problem(412, 'ai.version_conflict');
       if (action === 'draft' && method === 'PUT') {
         const violations = [];
-        const name = (body.name ?? '').trim();
-        if (name === '' || name.length > 80) violations.push('name.invalid');
-        if ((body.content ?? '').trim() === '' || body.content.length > 20000) violations.push('content.invalid');
+        // As SkillService.saveDraft: the name cleaned and stripped, the content without control characters but line breaks and
+        // tabs, stripped like Java; both lengths counted after that, and the cleaned content is what is kept.
+        const name = aiCleanName(body.name);
+        if (name === null || name.length > 80) violations.push('name.invalid');
+        const content = typeof body.content === 'string' ? strip(body.content.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')) : '';
+        if (content === '' || content.length > 20000) violations.push('content.invalid');
         if (violations.length > 0) return problem(400, 'request.invalid', { violations });
         if (!slot.draft) slot.draft = { number: ++slot.number, round: 0 };
-        Object.assign(slot.draft, { name, content: body.content, round: slot.draft.round + 1, updatedAt: now() });
+        Object.assign(slot.draft, { name, content, round: slot.draft.round + 1, updatedAt: now() });
         return answer();
       }
       if (!slot.draft) return problem(404, 'ai.skill_draft_not_found');
@@ -4334,14 +4357,14 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     const kind = current?.kind ?? input.kind;
     if (!['github', 'gitlab_com', 'gitlab'].includes(input.kind ?? kind)) violations.push('kind.invalid');
     if (current && input.kind && input.kind !== current.kind) violations.push('kind.unchangeable');
-    const name = (input.name ?? '').trim();
+    const name = strip(input.name ?? '');
     if (name === '' || name.length > 80) violations.push('name.invalid');
-    const baseUrl = kind === 'github' ? 'https://github.com' : kind === 'gitlab_com' ? 'https://gitlab.com' : (input.baseUrl ?? '').trim().replace(/\/+$/, '');
+    const baseUrl = kind === 'github' ? 'https://github.com' : kind === 'gitlab_com' ? 'https://gitlab.com' : strip(input.baseUrl ?? '').replace(/\/+$/, '');
     if (kind === 'gitlab' && !/^https:\/\/[A-Za-z0-9.\-:]+(\/[A-Za-z0-9._~\-/]*)?$/.test(baseUrl)) violations.push('baseUrl.invalid');
-    if ((input.clientId ?? '').trim() === '') violations.push('clientId.invalid');
+    if (strip(input.clientId ?? '') === '') violations.push('clientId.invalid');
     if (input.caCertificate && !input.caCertificate.includes('-----BEGIN CERTIFICATE-----')) violations.push('caCertificate.invalid');
     if (violations.length > 0) return { refused: problem(400, 'request.invalid', { violations }) };
-    return { kind, name, baseUrl, clientId: input.clientId.trim(), caCertificate: kind === 'gitlab' ? input.caCertificate ?? null : null };
+    return { kind, name, baseUrl, clientId: strip(input.clientId), caCertificate: kind === 'gitlab' ? input.caCertificate ?? null : null };
   }
   function gitRoute(account, method, p, headers, body) {
     if (account.kind === 'portal') return problem(403, 'auth.forbidden');
@@ -4439,7 +4462,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (area === 'candidates' && method === 'GET') {
       const found = usable(query.get('provider'));
       if (found.refused) return found.refused;
-      const part = (query.get('q') ?? '').trim().toLowerCase();
+      const part = strip((query.get('q') ?? '')).toLowerCase();
       return ok(gitReadable(account, found.provider.id).filter((repo) => part === '' || repo.name.toLowerCase().includes(part)
         || repo.path.toLowerCase().includes(part)).slice(0, 100).map(gitRepo));
     }
@@ -4514,7 +4537,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   // contracts/cases/git-addresses.json run against both.
   const GIT_NUMBER = /^[1-9][0-9]{0,9}$/;
   function gitAddressCandidates(address) {
-    let clean = String(address ?? '').trim().replace(/[?#].*$/, '');
+    let clean = strip(String(address ?? '')).replace(/[?#].*$/, '');
     while (clean.endsWith('/')) clean = clean.slice(0, -1);
     const lower = clean.toLowerCase();
     const repository = (name) => (name.endsWith('.git') ? name.slice(0, -4) : name);
@@ -4591,7 +4614,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (!rest && method === 'POST') {
       let readings;
       if (typeof body.url === 'string') {
-        if (body.url.trim() === '' || body.url.length > 2000) return problem(400, 'request.invalid', { violations: ['url.invalid'] });
+        if (strip(body.url) === '' || body.url.length > 2000) return problem(400, 'request.invalid', { violations: ['url.invalid'] });
         const parsed = gitAddressCandidates(body.url);
         if (parsed.length === 0) return problem(400, 'git.address_unknown');
         // Only an instance with a repository released for the project can lead to a link, otherwise 409 at once.
@@ -4663,6 +4686,34 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     return problem(404, 'resource.not_found');
   }
 
+  /**
+   * What the adapter answers to one request from the browser, before Playwright fulfils it (TASK-150, F6). The CSRF check knows the
+   * safe methods of AuthenticationFilter; the routes of the AI assistance read the raw query, the header lines and the bytes of the
+   * body (springBinding.mjs), every other route the body parsed as JSON where its media type names JSON. A HEAD answer has no body.
+   */
+  function exchange(session, method, url, headers, raw) {
+    const p = url.pathname.replace(/^\/api\/v1/, '');
+    const transport = bindsTransport(p) ? { rawQuery: url.search.replace(/^\?/, ''), headers, raw } : null;
+    let json;
+    let unreadable = false;
+    if (!transport && raw && (headers['content-type'] ?? '').includes('json')) {
+      // A body that is no JSON is 400 like the message converter of the server, never an error of the adapter (TASK-150, F6).
+      try {
+        json = JSON.parse(raw.toString('utf8'));
+      } catch {
+        unreadable = true;
+      }
+    } else if (!transport) {
+      json = raw;
+    }
+    const unsafe = !['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method);
+    const answer = unsafe && headers['x-csrf-token'] !== TOKEN ? problem(403, 'auth.csrf_invalid')
+      : unreadable ? problem(400, 'request.invalid')
+      : anonymousAppearance && url.pathname === '/api/v1/session' ? ok({ authenticated: false })
+        : handle(session, method, url.pathname, url.searchParams, headers, json ?? {}, transport);
+    return method === 'HEAD' ? { ...answer, raw: undefined, empty: true } : answer;
+  }
+
   async function install(context, page, { as = null } = {}) {
     const session = { account: as ? state.accounts.find((item) => item.username === as.username) : null };
     await context.addCookies([{ name: '__Host-tm-csrf', value: TOKEN, domain: 'localhost', path: '/', secure: true, sameSite: 'Lax' }]);
@@ -4671,14 +4722,10 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       const url = new URL(request.url());
       const headers = request.headers();
       const raw = request.postDataBuffer();
-      const json = raw && (headers['content-type'] ?? '').includes('json') ? JSON.parse(raw.toString('utf8')) : raw;
       state.requests.push({ method: request.method(), path: url.pathname, query: url.search, ifMatch: headers['if-match'] ?? null, csrf: headers['x-csrf-token'] ?? null, type: headers['content-type'] ?? null, body: raw, user: session.account?.username ?? null });
       // A test can hold the answer of one path until it resolves the promise (TASK-091, R1: a list that is still loading).
       if (state.hold?.[url.pathname]) await state.hold[url.pathname];
-      const unsafe = !['GET', 'HEAD'].includes(request.method());
-      const answer = unsafe && headers['x-csrf-token'] !== TOKEN ? problem(403, 'auth.csrf_invalid')
-        : anonymousAppearance && url.pathname === '/api/v1/session' ? ok({ authenticated: false })
-          : await handle(session, request.method(), url.pathname, url.searchParams, headers, json ?? {});
+      const answer = await exchange(session, request.method(), url, headers, raw);
       // Like the server: logging out removes the CSRF cookie, GET /session issues a new one.
       if (url.pathname === '/api/v1/session' && request.method() === 'DELETE' && answer.status === 204) {
         await context.clearCookies({ name: '__Host-tm-csrf' });
@@ -4690,6 +4737,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         }
       }
       if (answer.raw) return route.fulfill({ status: answer.status, contentType: answer.type, headers: answer.headers ?? {}, body: answer.raw });
+      if (answer.empty) return route.fulfill({ status: answer.status, headers: answer.headers ?? {}, body: '' });
       return route.fulfill({
         status: answer.status,
         contentType: answer.status < 400 ? 'application/json' : 'application/problem+json',
@@ -4722,7 +4770,10 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     // Any GET of the API without a browser, as the person, for checks of the same answers as the server (TASK-110, F7).
     getCall: (account, path, query = '') => handle({ account }, 'GET', path, new URLSearchParams(query), {}, {}),
     // Any request of the API without a browser, as the person (TASK-142): for the order of rights and lookups at a route.
-    call: (account, method, path, body = {}, query = '') => handle({ account }, method, path, new URLSearchParams(query), {}, body),
+    call: (account, method, path, body = {}, query = '', headers = {}) => handle({ account }, method, path, new URLSearchParams(query), headers, body),
+    // A raw request through the adapter, as the browser would send it (TASK-150, F6): method, path with query, header lines, bytes.
+    exchange: (account, method, target, headers = {}, raw = null) => exchange({ account }, method, new URL(target, 'https://localhost'),
+      { 'x-csrf-token': TOKEN, ...Object.fromEntries(Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value])) }, raw),
     // A prepared cycle of a ticket, as the server would report it (TASK-068).
     addCycle: (ticket, cycle) => sla.cycles.set(ticket.id, [...(sla.cycles.get(ticket.id) ?? []), cycle]),
     addReply: (ticket, extra = {}) => {

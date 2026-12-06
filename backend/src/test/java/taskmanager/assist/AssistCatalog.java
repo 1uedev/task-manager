@@ -208,4 +208,81 @@ final class AssistCatalog {
         }
         return failures;
     }
+
+    /** What a route answered to a raw request: status, code, the sorted methods of the Allow header and whether a body came. */
+    record RawAnswer(int status, String code, List<String> allow, boolean empty, String body) {
+    }
+
+    /** Sends one raw case of the input catalog (method, header lines, body bytes) and returns the answer. */
+    @FunctionalInterface
+    interface RawSender {
+        RawAnswer send(JsonNode expected) throws InterruptedException;
+    }
+
+    /** The bytes of the body of a raw case: {@code body} as UTF-8 text, {@code bodyBase64} as bytes, else none. */
+    static byte[] rawBody(JsonNode expected) {
+        if (expected.has("bodyBase64")) {
+            return java.util.Base64.getDecoder().decode(expected.get("bodyBase64").asString());
+        }
+        return expected.has("body") ? expected.get("body").asString().getBytes(java.nio.charset.StandardCharsets.UTF_8) : null;
+    }
+
+    /** The sorted methods of an Allow header, or an empty list without one. */
+    static List<String> allow(String header) {
+        if (header == null || header.isBlank()) {
+            return List.of();
+        }
+        return java.util.Arrays.stream(header.split(",")).map(String::strip).filter(m -> !m.isEmpty()).sorted().toList();
+    }
+
+    /**
+     * TASK-150 (F6): runs every raw case of one group ({@code raw} of contracts/cases/assist-inputs.json) and returns where the answer
+     * differs from the catalog in status, code, Allow header or the presence of a body. A case without an expectation records what
+     * the server answered in target/assist-raw-observed-GROUP.json and counts as a failure.
+     */
+    static List<String> rawFailures(String group, RawSender sender) throws InterruptedException {
+        List<String> failures = new ArrayList<>();
+        Map<String, Object> observed = new LinkedHashMap<>();
+        int run = 0;
+        for (JsonNode expected : inputs().get("raw")) {
+            if (!expected.get("group").asString().equals(group)) {
+                continue;
+            }
+            run++;
+            String name = group + " raw " + expected.get("case").asString();
+            RawAnswer answer = sender.send(expected);
+            String code = answer.status() >= 400 ? answer.code() : null;
+            if (!expected.has("status")) {
+                Map<String, Object> seen = new LinkedHashMap<>();
+                seen.put("status", answer.status());
+                seen.put("code", code);
+                seen.put("allow", answer.allow());
+                seen.put("empty", answer.empty());
+                observed.put(expected.get("case").asString(), seen);
+                continue;
+            }
+            List<String> wantedAllow = new ArrayList<>();
+            expected.get("allow").forEach(v -> wantedAllow.add(v.asString()));
+            String wantedCode = expected.get("code").isNull() ? null : expected.get("code").asString();
+            if (answer.status() != expected.get("status").asInt() || !Objects.equals(code, wantedCode) || !wantedAllow.equals(answer.allow())
+                || answer.empty() != expected.get("empty").asBoolean()) {
+                failures.add(name + ": " + answer.status() + " " + code + " allow " + answer.allow() + " empty " + answer.empty() + " instead of "
+                    + expected.get("status").asInt() + " " + wantedCode + " allow " + wantedAllow + " empty " + expected.get("empty").asBoolean()
+                    + " (" + answer.body() + ")");
+            }
+        }
+        if (!observed.isEmpty()) {
+            try {
+                Files.createDirectories(Path.of("target"));
+                Files.writeString(Path.of("target", "assist-raw-observed-" + group + ".json"), JSON.writeValueAsString(observed));
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+            failures.add(observed.size() + " raw cases of " + group + " have no expectation yet; the answers are in target/assist-raw-observed-" + group + ".json");
+        }
+        if (run == 0) {
+            failures.add("the input catalog has no raw case of the group " + group);
+        }
+        return failures;
+    }
 }

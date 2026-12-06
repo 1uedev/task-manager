@@ -4,6 +4,7 @@ import { useBrand } from '../brand/BrandProvider.tsx';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import { NoticeView, PageHead, TextField, type Notice } from '../app/ui.tsx';
 import { TagCatalog, useTagProblemText } from './TagParts.tsx';
+import { strip } from './visibleText.ts';
 
 export const TAGS_RIGHT = 'tags.manage';
 
@@ -18,8 +19,8 @@ export function TagsPage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (name.trim() === '') return;
-    const result = await createCompanyTag(api, name.trim());
+    if (strip(name) === '') return;
+    const result = await createCompanyTag(api, strip(name));
     if (result.kind === 'ok') {
       setName('');
       setNotice({ kind: 'success', text: t('tags.created', { name: result.data.value.name }) });
@@ -37,7 +38,7 @@ export function TagsPage() {
         <NoticeView notice={notice} />
         <form className="inline-form" onSubmit={(event) => void submit(event)}>
           <TextField label={t('tags.name')} value={name} onChange={setName} maxLength={50} />
-          <button type="submit" disabled={name.trim() === ''}>{t('tags.createSubmit')}</button>
+          <button type="submit" disabled={strip(name) === ''}>{t('tags.createSubmit')}</button>
         </form>
       </section>
       <section aria-labelledby="tags-catalog">

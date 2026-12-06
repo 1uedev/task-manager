@@ -11,6 +11,7 @@ import { de } from '../i18n/de.ts';
 import { formatDateTime } from '../i18n/format.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
+import { strip } from './visibleText.ts';
 
 const KINDS: readonly GitKind[] = ['github', 'gitlab_com', 'gitlab'];
 
@@ -256,10 +257,10 @@ function ProviderForm({ provider, onCancel, onSaved, onConflict }: {
     setViolations([]);
     const body: GitProviderRequest = {
       kind,
-      name: name.trim(),
-      baseUrl: kind === 'gitlab' ? baseUrl.trim() : null,
-      clientId: clientId.trim(),
-      caCertificate: kind === 'gitlab' && ca.trim() !== '' ? ca.trim() : null,
+      name: strip(name),
+      baseUrl: kind === 'gitlab' ? strip(baseUrl) : null,
+      clientId: strip(clientId),
+      caCertificate: kind === 'gitlab' && strip(ca) !== '' ? strip(ca) : null,
       ...(provider === null || secret !== '' ? { clientSecret: secret } : {}),
     };
     setBusy(true);

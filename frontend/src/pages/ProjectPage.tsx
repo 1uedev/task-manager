@@ -20,6 +20,7 @@ import { CUSTOM_ERROR, CustomFieldInput } from './CustomFieldInput.tsx';
 import { ProjectConfigurationEditor } from './ProjectConfigurationEditor.tsx';
 import { ProjectRightsTab } from './ProjectRights.tsx';
 import { GitRepositoriesTab } from './GitRepositoriesTab.tsx';
+import { strip } from './visibleText.ts';
 
 const TAB_LABEL: Record<ProjectTab, MessageKey> = {
   tickets: 'project.tab.tickets', members: 'project.tab.members', tags: 'project.tab.tags', git: 'project.tab.git', settings: 'project.tab.settings', rights: 'project.tab.rights',
@@ -231,7 +232,7 @@ function CreateTicket({ project }: { readonly project: Project }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (title.trim() === '') return setError(t('tickets.error.title'));
+    if (strip(title) === '') return setError(t('tickets.error.title'));
     const values: Record<string, string | number | boolean> = {};
     const errors: Record<string, string> = {};
     for (const field of fields) {
@@ -246,8 +247,8 @@ function CreateTicket({ project }: { readonly project: Project }) {
     setError(null);
     const result = await createTicket(api, project.id, {
       type,
-      title: title.trim(),
-      ...(description.trim() !== '' ? { description: description.trim() } : {}),
+      title: strip(title),
+      ...(strip(description) !== '' ? { description: strip(description) } : {}),
       ...(assignee !== '' ? { assignee } : {}),
       ...(Object.keys(values).length > 0 ? { customFields: values } : {}),
     });
@@ -366,8 +367,8 @@ function TagsTab({ project }: { readonly project: Project }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (tagName.trim() === '') return;
-    const result = await createProjectTag(api, project.id, tagName.trim());
+    if (strip(tagName) === '') return;
+    const result = await createProjectTag(api, project.id, strip(tagName));
     if (result.kind === 'ok') {
       setTagName('');
       setNotice({ kind: 'success', text: t('tags.created', { name: result.data.value.name }) });
@@ -419,7 +420,7 @@ function TagsTab({ project }: { readonly project: Project }) {
         <NoticeView notice={notice} />
         <form className="inline-form" onSubmit={(event) => void submit(event)}>
           <TextField label={t('tags.new')} value={tagName} onChange={setTagName} maxLength={50} />
-          <button type="submit" disabled={tagName.trim() === ''}>{t('tags.createSubmit')}</button>
+          <button type="submit" disabled={strip(tagName) === ''}>{t('tags.createSubmit')}</button>
         </form>
         <TagCatalog scope={{ kind: 'project', projectId: project.id }} round={round} />
       </section>
@@ -439,8 +440,8 @@ function SettingsTab({ project, etag, onSaved }: { readonly project: Project; re
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (name.trim() === '') return setNotice({ kind: 'info', text: t('projects.error.name') });
-    const result = await updateProject(api, project.id, etag, name.trim(), description.trim() === '' ? null : description.trim());
+    if (strip(name) === '') return setNotice({ kind: 'info', text: t('projects.error.name') });
+    const result = await updateProject(api, project.id, etag, strip(name), strip(description) === '' ? null : strip(description));
     if (result.kind === 'ok') {
       onSaved(result.data.value, result.data.etag);
       return setNotice({ kind: 'success', text: t('settings.saved') });

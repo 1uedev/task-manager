@@ -276,6 +276,31 @@ class AssistDocumentsApiTest {
             }
         }
 
+        /** TASK-150 (F6): a raw request of the input catalog with its header lines and body bytes, with cookie and CSRF header. */
+        AssistCatalog.RawAnswer raw(String method, String path, JsonNode headers, byte[] body) {
+            try {
+                HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
+                request.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(body));
+                if (headers != null) {
+                    headers.properties().forEach(header -> request.header(header.getKey(), header.getValue().asString()));
+                }
+                List<String> pairs = new ArrayList<>();
+                cookies.forEach((name, value) -> pairs.add(name + "=" + value));
+                request.header("Cookie", String.join("; ", pairs));
+                request.header("X-CSRF-Token", cookies.get("__Host-tm-csrf"));
+                HttpResponse<byte[]> response = http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+                String text = new String(response.body(), java.nio.charset.StandardCharsets.UTF_8);
+                AssistCatalog.Answer read = AssistCatalog.answer(response.statusCode(), text);
+                return new AssistCatalog.RawAnswer(response.statusCode(), read.code(), AssistCatalog.allow(response.headers().firstValue("Allow").orElse(null)),
+                    response.body().length == 0, text);
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+
         Response get(String path) {
             return send("GET", path, null, null);
         }
@@ -1777,6 +1802,15 @@ class AssistDocumentsApiTest {
             }
             return AssistCatalog.answer(answer.status(), answer.body());
         });
+        // TASK-150 (F6): the raw requests of the catalog (HEAD, OPTIONS, other methods, broken JSON, media types, revision[], hex minima).
+        failures.addAll(AssistCatalog.rawFailures("documents", expected -> {
+            AssistCatalog.RawAnswer answer = editor.raw(expected.get("method").asString(), AssistCatalog.fill(expected.get("path").asString(), values),
+                expected.get("headers"), AssistCatalog.rawBody(expected));
+            if (answer.status() == 202) {
+                finished(editor, UUID.fromString(JSON.readTree(answer.body()).get("runId").asString()));
+            }
+            return answer;
+        }));
         assertEquals(List.of(), failures);
     }
 
@@ -2121,12 +2155,13 @@ class AssistDocumentsApiTest {
         try {
             UUID revisionRun = runId(revise(setup.editor(), page, 2, 1, "shorter", null));
             assertEquals("succeeded", finished(setup.editor(), revisionRun).get("state").asString());
-            record Check(String name, UUID run, java.util.function.Predicate<String> read) {
+            record Check(String name, UUID run, String route, java.util.function.Predicate<String> read) {
             }
+            String requirementId = created.json().get("id").asString();
             for (Check check : List.of(
-                new Check("requirement", reviewRun, sql -> sql.contains("from requirement r") && sql.contains("r.id = ?") && !sql.contains("for update")
-                    && !sql.contains("for share")),
-                new Check("wiki", revisionRun, sql -> sql.contains("from wiki_variant v")))) {
+                new Check("requirement", reviewRun, "/api/v1/requirements/" + requirementId + "/ai/review/" + reviewRun + "?field=title",
+                    sql -> sql.contains("from requirement r") && sql.contains("r.id = ?") && !sql.contains("for update") && !sql.contains("for share")),
+                new Check("wiki", revisionRun, "/api/v1/wiki/pages/" + page.id() + "/ai/revision/" + revisionRun, sql -> sql.contains("from wiki_variant v")))) {
                 for (String state : List.of("55P03", "40P01", "40001")) {
                     HeldStatements.failNext(check.read(), state);
                     Response busy = setup.editor().get("/api/v1/ai/runs/" + check.run());
@@ -2143,6 +2178,18 @@ class AssistDocumentsApiTest {
                 assertEquals(500, other.status(), check.name() + " " + other.body());
                 assertTrue(setup.editor().get("/api/v1/ai/runs/" + check.run()).json().get("invalid").isNull(),
                     "the suggestion stays valid after a technical error: " + check.name());
+                // The same at the take over of the requirement and the result of the wiki revision, which read the suggestion
+                // through the same check and then the sources of their own.
+                for (String state : List.of("55P03", "40P01", "40001", "XX000")) {
+                    HeldStatements.failNext(check.read(), state);
+                    Response failed = setup.editor().get(check.route());
+                    assertTrue(HeldStatements.failed(), check.name() + " route " + state);
+                    assertEquals(state.equals("XX000") ? 500 : 503, failed.status(), check.name() + " route " + state + " " + failed.body());
+                    Response again = setup.editor().get(check.route());
+                    assertEquals(200, again.status(), check.name() + " route after " + state + ": " + again.body());
+                    assertTrue(setup.editor().get("/api/v1/ai/runs/" + check.run()).json().get("invalid").isNull(),
+                        check.name() + " route " + state + ": still valid");
+                }
             }
         } finally {
             MODEL.echo = false;

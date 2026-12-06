@@ -10,6 +10,7 @@ import { formatDateTime } from '../i18n/format.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { useGitProblem, useGitReason } from './GitPage.tsx';
+import { strip } from './visibleText.ts';
 
 const KIND_LABEL: Record<GitObjectKind, MessageKey> = {
   repository: 'gitLinks.kind.repository', commit: 'gitLinks.kind.commit', pull_request: 'gitLinks.kind.pull_request',
@@ -176,13 +177,13 @@ function LinkForm({ target, onLinked }: { readonly target: GitTarget; readonly o
     event.preventDefault();
     setNotice(null);
     setError(null);
-    if (!choosing && address.trim() === '') return setError(t('gitLinks.addressRequired'));
+    if (!choosing && strip(address) === '') return setError(t('gitLinks.addressRequired'));
     if (choosing && chosen === undefined) return;
-    if (choosing && shownKind !== 'repository' && objectKey.trim() === '') return setError(t('gitLinks.keyRequired'));
+    if (choosing && shownKind !== 'repository' && strip(objectKey) === '') return setError(t('gitLinks.keyRequired'));
     setBusy(true);
     const result = await linkGit(api, target, choosing && chosen
-      ? { releaseId: chosen.releaseId, kind: shownKind, key: shownKind === 'repository' ? '' : objectKey.trim() }
-      : { url: address.trim() });
+      ? { releaseId: chosen.releaseId, kind: shownKind, key: shownKind === 'repository' ? '' : strip(objectKey) }
+      : { url: strip(address) });
     setBusy(false);
     if (result.kind !== 'ok') return setNotice({ kind: 'info', text: problem(result.problem) });
     setAddress('');

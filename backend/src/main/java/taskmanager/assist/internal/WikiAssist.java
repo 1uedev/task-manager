@@ -184,7 +184,14 @@ public class WikiAssist {
             WikiDrafts.Section section = separate.execute(status -> wiki.section(actor, objectId, references.language(), null,
                 references.section()));
             return section.projectId().equals(projectId) && section.fingerprint().equals(references.fingerprint());
-        } catch (ApiProblemException | PermissionDenied refused) {
+        } catch (ApiProblemException refused) {
+            // TASK-150, F3: a 5xx answer of a port (an unavailable store, a busy service) is a technical failure, never a statement
+            // about the sources; only a refusal of the business rules (4xx) makes the suggestion invalid.
+            if (refused.status() >= 500) {
+                throw refused;
+            }
+            return false;
+        } catch (PermissionDenied refused) {
             // TASK-150, F3: only a refusal of the business rules (a lost right, a lost object) makes the suggestion invalid. A lock
             // conflict is passed on and answered 503 with a hint to repeat; every other failure, of the database or of the stored
             // references, takes the technical path and is never told as a changed source.

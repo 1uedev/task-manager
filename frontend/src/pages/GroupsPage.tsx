@@ -12,6 +12,7 @@ import { EmptyText, LoadedView, NoticeView, PageHead, SelectField, TextField, us
 import { formatDateTime } from '../i18n/format.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
+import { strip } from './visibleText.ts';
 
 export const PERMISSIONS_RIGHT = 'permissions.manage';
 
@@ -28,8 +29,8 @@ export function GroupsPage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (name.trim() === '' || name.trim().length > 80) return setError(t('groups.error.name'));
-    const result = await createGroup(api, name.trim());
+    if (strip(name) === '' || strip(name).length > 80) return setError(t('groups.error.name'));
+    const result = await createGroup(api, strip(name));
     if (result.kind === 'ok') return navigate({ name: 'group', id: result.data.value.id });
     setError(text(result.problem, { 'permissions.group_name_taken': 'groups.error.nameTaken' }));
   }

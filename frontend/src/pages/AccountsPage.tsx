@@ -14,6 +14,7 @@ import { PortalAccountsPanel } from './PortalAccountsPanel.tsx';
 import { formatDateTime } from '../i18n/format.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
+import { javaTrim } from './visibleText.ts';
 
 export const ACCOUNTS_RIGHT = 'accounts.manage';
 const USERNAME = /^[a-z0-9][a-z0-9._@+-]{2,63}$/;
@@ -44,10 +45,10 @@ export function AccountsPage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const name = username.trim().toLowerCase();
+    const name = javaTrim(username).toLowerCase();
     if (!USERNAME.test(name)) return setError(t('accounts.error.username'));
     setError(null);
-    const result = await createAccount(api, name, displayName.trim() === '' ? null : displayName.trim());
+    const result = await createAccount(api, name, javaTrim(displayName) === '' ? null : javaTrim(displayName));
     if (result.kind !== 'ok') return setError(text(result.problem, { 'account.username_taken': 'accounts.error.taken', 'request.invalid': 'accounts.error.username' }));
     setUsername('');
     setDisplayName('');
@@ -58,7 +59,7 @@ export function AccountsPage() {
 
   async function rename(account: Account, value: string, list: readonly Account[]) {
     setNotice(null);
-    const result = await renameAccount(api, account.id, value.trim() === '' ? null : value.trim());
+    const result = await renameAccount(api, account.id, javaTrim(value) === '' ? null : javaTrim(value));
     if (result.kind !== 'ok') return setNotice({ kind: 'info', text: text(result.problem, { 'request.invalid': 'accounts.error.displayName' }) });
     replace({ value: list.map((item) => (item.id === account.id ? result.data.value : item)), etag: null });
     setEditing(null);

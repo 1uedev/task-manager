@@ -24,6 +24,7 @@ import { TicketSla } from './TicketSla.tsx';
 import { TicketTime } from './TimePage.tsx';
 import { TagLabel, TagPicker, useTagProblemText } from './TagParts.tsx';
 import { statusName, typeName } from './ProjectPage.tsx';
+import { strip } from './visibleText.ts';
 
 const FIELDS = ['title', 'description', 'type', 'status', 'assignee'] as const;
 // The parts of the ticket page whose loads carry sources of the AI summary (TASK-144): helpdesk data with mails and sent
@@ -165,10 +166,10 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
   async function save(event: FormEvent) {
     event.preventDefault();
     if (changed.length === 0 && customChanged.length === 0) return;
-    if (changed.includes('title') && draft.title.trim() === '') return setNotice({ kind: 'info', text: t('tickets.error.title') });
+    if (changed.includes('title') && strip(draft.title) === '') return setNotice({ kind: 'info', text: t('tickets.error.title') });
     const change: TicketChange = {};
     for (const field of changed) {
-      const value = field === 'title' ? draft.title.trim() : draft[field];
+      const value = field === 'title' ? strip(draft.title) : draft[field];
       Object.assign(change, { [field]: (field === 'description' || field === 'assignee') && value === '' ? null : value });
     }
     const values: Record<string, string | number | boolean | null> = {};

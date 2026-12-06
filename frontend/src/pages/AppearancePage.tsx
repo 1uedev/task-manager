@@ -9,6 +9,7 @@ import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { LoadingView, ProblemView } from '../states/StateViews.tsx';
 import { MailTemplateSection } from './MailTemplateSection.tsx';
+import { strip } from './visibleText.ts';
 
 type Pending = ReturnType<typeof changeAccentColor>;
 // Which part a saving step changes: only its own unsaved input is replaced by the answer of the server (TASK-087, F2).
@@ -252,7 +253,7 @@ export function AppearancePage() {
                 <input id={ids.hex} value={hex} spellCheck={false} autoComplete="off" maxLength={7}
                   aria-invalid={!hexValid || undefined} aria-describedby={hexValid ? undefined : ids.hexError}
                   onChange={(event) => {
-                    const value = event.target.value.trim();
+                    const value = strip(event.target.value);
                     // Typing counts as an edit even before the value is complete, so the saved color arriving late does not
                     // overwrite it (TASK-085).
                     edited.current = true;

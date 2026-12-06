@@ -226,6 +226,31 @@ class AssistApiTest {
             }
         }
 
+        /** TASK-150 (F6): a raw request of the input catalog with its header lines and body bytes, with cookie and CSRF header. */
+        AssistCatalog.RawAnswer raw(String method, String path, JsonNode headers, byte[] body) {
+            try {
+                HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
+                request.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(body));
+                if (headers != null) {
+                    headers.properties().forEach(header -> request.header(header.getKey(), header.getValue().asString()));
+                }
+                List<String> pairs = new ArrayList<>();
+                cookies.forEach((name, value) -> pairs.add(name + "=" + value));
+                request.header("Cookie", String.join("; ", pairs));
+                request.header("X-CSRF-Token", cookies.get("__Host-tm-csrf"));
+                HttpResponse<byte[]> response = http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+                String text = new String(response.body(), java.nio.charset.StandardCharsets.UTF_8);
+                AssistCatalog.Answer read = AssistCatalog.answer(response.statusCode(), text);
+                return new AssistCatalog.RawAnswer(response.statusCode(), read.code(), AssistCatalog.allow(response.headers().firstValue("Allow").orElse(null)),
+                    response.body().length == 0, text);
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+
         Response get(String path) {
             return send("GET", path, null, null);
         }
@@ -1258,6 +1283,15 @@ class AssistApiTest {
             }
             return AssistCatalog.answer(answer.status(), answer.body());
         });
+        // TASK-150 (F6): the raw requests of the catalog (HEAD, OPTIONS, other methods, broken JSON, media types, revision[], hex minima).
+        failures.addAll(AssistCatalog.rawFailures("ticket", expected -> {
+            AssistCatalog.RawAnswer answer = setup.agent().raw(expected.get("method").asString(), AssistCatalog.fill(expected.get("path").asString(), values),
+                expected.get("headers"), AssistCatalog.rawBody(expected));
+            if (answer.status() == 202) {
+                finished(setup.agent(), UUID.fromString(JSON.readTree(answer.body()).get("runId").asString()));
+            }
+            return answer;
+        }));
         assertEquals(List.of(), failures);
     }
 

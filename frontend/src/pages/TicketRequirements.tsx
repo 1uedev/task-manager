@@ -8,6 +8,7 @@ import { EmptyText, NoticeView, TextField, useProblemText, type Notice } from '.
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
+import { strip } from './visibleText.ts';
 
 // The answer of every change of links.
 type LinkAnswer = ReturnType<typeof linkRequirementTicket>;
@@ -49,7 +50,7 @@ export function TicketRequirements({ project, ticket, round, onChanged }: {
   async function find(event: FormEvent) {
     event.preventDefault();
     const request = ++search.current;
-    const text = query.trim();
+    const text = strip(query);
     const result = await listRequirements(api, project.id, { status: null, priority: null, owner: null, text: text === '' ? null : text });
     if (request !== search.current) return;
     if (result.kind !== 'ok') return setNotice({ kind: 'info', text: problemText(result.problem, PROBLEMS) });

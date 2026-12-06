@@ -4,6 +4,7 @@
 // the server keeps (heading level, list start, code language, cell spans). Link targets and images of a block are named
 // beside its text, so an exchanged target or image is visible even when the text stayed. A removed block directly followed by an added one at the same
 // place is shown as changed. The comparison never merges anything; it only shows.
+import { strip } from './visibleText.ts';
 
 export interface DocNode {
   readonly type?: string;
@@ -52,7 +53,7 @@ function kept(node: DocNode): Record<string, unknown> {
     case 'heading': return { level: number(attrs.level, 1) };
     case 'orderedList': return { start: number(attrs.start, 1) };
     case 'codeBlock': return { language: typeof attrs.language === 'string' && attrs.language !== '' ? attrs.language : null };
-    case 'image': return { src: String(attrs.src ?? ''), alt: String(attrs.alt ?? '').trim() };
+    case 'image': return { src: String(attrs.src ?? ''), alt: strip(String(attrs.alt ?? '')) };
     case 'tableCell':
     case 'tableHeader': return { colspan: number(attrs.colspan, 1), rowspan: number(attrs.rowspan, 1) };
     default: return {};
@@ -60,7 +61,7 @@ function kept(node: DocNode): Record<string, unknown> {
 }
 
 function hrefOf(mark: DocNode): string {
-  return String(mark.attrs?.href ?? '').trim();
+  return strip(String(mark.attrs?.href ?? ''));
 }
 
 function normalized(node: DocNode): unknown {

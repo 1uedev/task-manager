@@ -1,4 +1,5 @@
 import { formatNumber, parseDecimal } from '../i18n/format.ts';
+import { strip } from '../pages/visibleText.ts';
 
 // Durations of time entries (TASK-069, rule 2): whole minutes from 1 to 1440. The input accepts "1:15", "75m", "1,25 h"
 // (decimal in the notation of the language) and "1h 15m"; a bare number is refused, because it could mean hours or minutes.
@@ -8,7 +9,7 @@ const UNIT_HOURS = /^(h|std\.?|stunden?|hours?)$/i;
 const UNIT_MINUTES = /^(m|min\.?|minuten?|minutes?)$/i;
 
 export function parseDuration(text: string, language: string): number | null {
-  const input = text.trim();
+  const input = strip(text);
   if (input === '') return null;
   const clock = /^(\d{1,2}):([0-5]\d)$/.exec(input);
   if (clock !== null) return valid(Number(clock[1]) * 60 + Number(clock[2]));
@@ -18,10 +19,10 @@ export function parseDuration(text: string, language: string): number | null {
   let minutes = 0;
   const seen = new Set<string>();
   for (const part of parts) {
-    const match = /^([0-9.,]+)\s*(.+)$/.exec(part.trim());
+    const match = /^([0-9.,]+)\s*(.+)$/.exec(strip(part));
     if (match === null) return null;
     const value = parseDecimal(match[1] ?? '', language);
-    const unit = (match[2] ?? '').trim();
+    const unit = strip((match[2] ?? ''));
     if (value === null || value < 0) return null;
     const kind = UNIT_HOURS.test(unit) ? 'h' : UNIT_MINUTES.test(unit) ? 'm' : null;
     if (kind === null || seen.has(kind)) return null;

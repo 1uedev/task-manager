@@ -14,6 +14,7 @@ import { useHelpdeskCode } from './HelpdeskPage.tsx';
 import { ANSWER_PROBLEMS } from './InboxPage.tsx';
 import { MailView } from './MailView.tsx';
 import { AiDraft } from './TicketAi.tsx';
+import { strip } from './visibleText.ts';
 
 // Customer, contact and the mails of a ticket (TASK-057). Each part follows the rules of its ticket field, which only the
 // server knows: a part without the read rule is not shown, and the choice is offered only with the write rules.
@@ -138,7 +139,7 @@ function PortalAnswer({ project, ticket, onSent }: { readonly project: Project; 
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const [notice, setNotice] = useState<Notice | null>(null);
-  useUnsavedGuard(open && body.trim() !== '');
+  useUnsavedGuard(open && strip(body) !== '');
 
   if (!open) {
     return (
@@ -154,7 +155,7 @@ function PortalAnswer({ project, ticket, onSent }: { readonly project: Project; 
     // One sending at a time: a second press while the first one runs sends nothing (prüffall A11, TASK-126).
     if (sending.current) return;
     setNotice(null);
-    if (body.trim() === '') return setNotice({ kind: 'info', text: t('ticketHelpdesk.error.replyInvalid') });
+    if (strip(body) === '') return setNotice({ kind: 'info', text: t('ticketHelpdesk.error.replyInvalid') });
     sending.current = true;
     setBusy(true);
     const result = await answerInPortal(api, project.id, ticket.number, body);
@@ -351,7 +352,7 @@ function ReplyComposer({ project, ticket, onSent }: { readonly project: Project;
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
-  useUnsavedGuard(open && body.trim() !== '');
+  useUnsavedGuard(open && strip(body) !== '');
   // The focus goes to the checked mail and, on the way back, to the button of the check (H1 of the review).
   useEffect(() => {
     if (checked !== null) checkRegion.current?.focus();
@@ -392,11 +393,11 @@ function ReplyComposer({ project, ticket, onSent }: { readonly project: Project;
   async function check(event: FormEvent) {
     event.preventDefault();
     setNotice(null);
-    if (chosenSubject.trim() === '' || body.trim() === '') {
+    if (strip(chosenSubject) === '' || strip(body) === '') {
       return setNotice({ kind: 'info', text: t('ticketHelpdesk.error.replyInvalid') });
     }
     const mine = ++round.current;
-    const draft: ReplyDraft = { mailbox: chosenMailbox, to: chosenTo, subject: chosenSubject.trim(), body };
+    const draft: ReplyDraft = { mailbox: chosenMailbox, to: chosenTo, subject: strip(chosenSubject), body };
     setBusy(true);
     const result = await previewReply(api, project.id, ticket.number, draft.mailbox, draft.to, draft.subject, draft.body);
     if (mine !== round.current) return;

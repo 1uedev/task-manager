@@ -10,6 +10,7 @@ import { useUnsavedGuard } from '../app/hooks.ts';
 import { EmptyText, NoticeView, SelectField, TextField, useProblemText, type Notice } from '../app/ui.tsx';
 import { LoadingView, ProblemView } from '../states/StateViews.tsx';
 import type { ProblemInfo } from '../api/problem.ts';
+import { strip } from './visibleText.ts';
 
 // Tag catalog care, colors and suggestions (TASK-072). Rights stay on the server: every control that changes a catalog
 // appears only when the server marks the tag as manageable, and every refusal of the server is shown.
@@ -87,7 +88,7 @@ export function TagPicker({ label, projectId, exclude, only, onPick, onCreate, d
     return () => clearTimeout(timer);
   }, [api, projectId, text, open, archived]);
 
-  const typed = text.trim();
+  const typed = strip(text);
   const items = (found?.items ?? []).filter((tag) => !exclude.has(tag.id) && (only === undefined || tag.catalog === only));
   const exact = (found?.items ?? []).some((tag) => tag.name.toLocaleLowerCase() === typed.toLocaleLowerCase());
   const options: Option[] = [
@@ -215,7 +216,7 @@ export function TagCatalog({ scope, round }: { readonly scope: TagScope; readonl
       <NoticeView notice={notice} />
       {problem !== null && <ProblemView problem={problem} onAction={() => reload(null)} actionLabel="states.retry" />}
       {problem === null && pages === null && <LoadingView />}
-      {problem === null && pages !== null && (pages.length === 0 ? <EmptyText text={t(q.trim() === '' ? 'tags.empty' : 'tags.noMatch')} /> : (
+      {problem === null && pages !== null && (pages.length === 0 ? <EmptyText text={t(strip(q) === '' ? 'tags.empty' : 'tags.noMatch')} /> : (
         <ul className="catalog-list" data-testid={`catalog-${scope.kind}`}>
           {pages.map((tag) => (
             <li key={tag.id} className={tag.archived ? 'archived' : undefined}>
@@ -283,12 +284,12 @@ function TagEditor({ scope, tag, onDone, onCancel }: {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (name.trim() === '') return setNotice({ kind: 'info', text: t('tags.error.name') });
+    if (strip(name) === '') return setNotice({ kind: 'info', text: t('tags.error.name') });
     if (!dirty) return onCancel();
     setBusy(true);
     const result = await changeTag(api, scope, tag.id, `"${tag.version}"`, {
-      ...(name !== tag.name ? { name: name.trim() } : {}),
-      ...(description !== (tag.description ?? '') ? { description: description.trim() === '' ? null : description } : {}),
+      ...(name !== tag.name ? { name: strip(name) } : {}),
+      ...(description !== (tag.description ?? '') ? { description: strip(description) === '' ? null : description } : {}),
       ...(color !== (tag.color ?? '') ? { color: color === '' ? null : color as TagColor } : {}),
       ...(archived !== tag.archived ? { archived } : {}),
       ...(visibility !== tag.visibility ? { visibility: visibility as TagVisibility } : {}),
@@ -307,7 +308,7 @@ function TagEditor({ scope, tag, onDone, onCancel }: {
       <TextField label={t('tags.description')} value={description} onChange={setDescription} maxLength={500} multiline hint={t('tags.descriptionHint')} />
       <SelectField label={t('tags.color')} value={color} onChange={setColor}
         options={[{ value: '', label: t('tags.color.none') }, ...TAG_COLORS.map((value) => ({ value, label: t(`tags.color.${value}` as MessageKey) }))]} />
-      <p className="tag-preview" aria-hidden="true"><TagLabel tag={{ name: name.trim() === '' ? tag.name : name, color: color === '' ? null : color as TagColor }} /></p>
+      <p className="tag-preview" aria-hidden="true"><TagLabel tag={{ name: strip(name) === '' ? tag.name : name, color: color === '' ? null : color as TagColor }} /></p>
       <label className="check">
         <input type="checkbox" checked={archived} onChange={(event) => setArchived(event.target.checked)} />
         {t('tags.archived')}

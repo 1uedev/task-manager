@@ -12,6 +12,7 @@ import { EmptyText, LoadedView, NoticeView, PageHead, SelectField, TextField, us
 import { formatDate, formatDateTime } from '../i18n/format.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
+import { strip } from './visibleText.ts';
 
 // Time tracking (TASK-069, DEC-099). The server decides what is visible and changeable: `time.book` for own entries,
 // `time.read` for everybody's, `time.manage` for booking and changing for others. The interface only offers what the
@@ -100,14 +101,14 @@ function EntryForm({ initial, projects, fixedProject, fixedTicket, people, corre
     const found: Record<string, string> = {};
     if (date === '') found.date = t('time.error.date');
     if (minutes === null) found.duration = t('time.error.duration');
-    if (description.trim() === '') found.description = t('time.error.description');
+    if (strip(description) === '') found.description = t('time.error.description');
     if (ticket !== '' && !/^[1-9][0-9]{0,8}$/.test(ticket)) found.ticket = t('time.error.ticket');
-    if (correcting?.reasonRequired && reason.trim() === '') found.reason = t('time.error.reason');
+    if (correcting?.reasonRequired && strip(reason) === '') found.reason = t('time.error.reason');
     setErrors(found);
     if (Object.keys(found).length > 0 || minutes === null) return;
     setBusy(true);
     const result = await onSubmit(projectId, { date, minutes, description, ticketNumber: ticket === '' ? null : Number(ticket) }, person === '' ? null : person,
-      reason.trim() === '' ? null : reason, hiddenTicket && removeHidden);
+      strip(reason) === '' ? null : reason, hiddenTicket && removeHidden);
     setBusy(false);
     setNotice(result);
     if (result?.kind === 'success' && correcting === null) {
@@ -180,9 +181,9 @@ function EntryItem({ entry, projects, showProject, onChanged }: {
 
   async function cancel(event: FormEvent) {
     event.preventDefault();
-    if (!entry.own && reason.trim() === '') return setNotice({ kind: 'info', text: t('time.error.reason') });
+    if (!entry.own && strip(reason) === '') return setNotice({ kind: 'info', text: t('time.error.reason') });
     setBusy(true);
-    const result = await cancelTime(api, entry.id, entry.version, reason.trim() === '' ? null : reason);
+    const result = await cancelTime(api, entry.id, entry.version, strip(reason) === '' ? null : reason);
     setBusy(false);
     if (result.kind !== 'ok') return setNotice({ kind: 'info', text: violation(result.problem) });
     setMode('view');

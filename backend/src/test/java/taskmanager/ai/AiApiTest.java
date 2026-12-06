@@ -1673,4 +1673,61 @@ class AiApiTest {
         assertEquals(400, admin.send("POST", "/api/v1/ai/admin/providers",
             access("ollama", "Sechs " + COUNTER.incrementAndGet(), "https://[1:2:3]:8443", null, "local"), null).status());
     }
+
+    /**
+     * TASK-150, F5: the shared catalog contracts/cases/ai-admin-inputs.json of the inputs of the AI administration, which the stand
+     * in of the browser tests (assist-cases.test.mjs) runs too. Whitespace counts as Java counts it (strip, U+001C yes, U+00A0 no),
+     * names and skill content lose their controls before the strip, and every length is counted after it.
+     */
+    @Test
+    void theInputsOfTheAiAdministrationFollowTheSharedCatalog() throws IOException {
+        JsonNode catalog = JSON.readTree(java.nio.file.Files.readString(java.nio.file.Path.of("..", "contracts", "cases", "ai-admin-inputs.json")));
+        Setup setup = setup("ollama");
+        Browser admin = setup.admin();
+        int checked = 0;
+        for (JsonNode entry : catalog.get("cases")) {
+            String name = entry.get("case").asString();
+            String field = entry.get("field").asString();
+            String value = entry.has("value") ? entry.get("value").asString()
+                : entry.get("prefix").asString() + entry.get("fill").asString().repeat(entry.get("count").asInt()) + entry.get("suffix").asString();
+            Response answer = switch (field) {
+                case "sample" -> trial(admin, value);
+                case "accessName" -> admin.send("POST", "/api/v1/ai/admin/providers", access("ollama", value, STUB.url(), null, "local"), null);
+                case "apiKey" -> admin.send("POST", "/api/v1/ai/admin/providers", access("openai", "Katalog " + COUNTER.incrementAndGet(), null, value, null), null);
+                case "modelName", "modelKey" -> {
+                    Map<String, Object> body = new LinkedHashMap<>();
+                    body.put("providerId", setup.provider());
+                    body.put("name", field.equals("modelName") ? value : "Katalog " + COUNTER.incrementAndGet());
+                    body.put("modelKey", field.equals("modelKey") ? value : "llama3.2");
+                    body.put("contextTokens", 32000);
+                    body.put("outputTokens", 2000);
+                    yield admin.send("POST", "/api/v1/ai/admin/models", body, null);
+                }
+                case "skillName", "skillContent" -> {
+                    String tag = admin.get("/api/v1/ai/admin/skills/ticket_summary/en").json().get("draftTag").asString();
+                    Map<String, Object> body = Map.of("name", field.equals("skillName") ? value : "Katalog", "content", field.equals("skillContent") ? value : "Regel");
+                    yield admin.send("PUT", "/api/v1/ai/admin/skills/ticket_summary/en/draft", body, "\"" + tag + "\"");
+                }
+                default -> throw new AssertionError("unknown field " + field + " in " + name);
+            };
+            if (entry.get("valid").asBoolean()) {
+                assertTrue(answer.status() >= 200 && answer.status() < 300, name + ": " + answer.status() + " " + answer.body());
+                if (entry.has("stored")) {
+                    JsonNode body = answer.json();
+                    String stored = switch (field) {
+                        case "skillName" -> body.get("draft").get("name").asString();
+                        case "skillContent" -> body.get("draft").get("content").asString();
+                        default -> body.get("name").asString();
+                    };
+                    assertEquals(entry.get("stored").asString(), stored, name);
+                }
+            } else {
+                assertEquals(400, answer.status(), name + ": " + answer.body());
+                String violation = catalog.get("violations").get(field).asString();
+                assertTrue(answer.json().get("violations").toString().contains("\"" + violation + "\""), name + ": " + answer.body());
+            }
+            checked++;
+        }
+        assertEquals(catalog.get("cases").size(), checked);
+    }
 }

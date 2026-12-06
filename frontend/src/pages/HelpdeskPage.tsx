@@ -12,6 +12,7 @@ import { formatDateTime } from '../i18n/format.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { typeName } from './ProjectPage.tsx';
+import { strip } from './visibleText.ts';
 
 export const HELPDESK_RIGHT = 'helpdesk.manage';
 
@@ -181,16 +182,16 @@ function MailboxForm({ mailbox, projects, onDone }: {
   const chosenType = types.some((type) => type.key === ticketType) ? ticketType : types[0]?.key ?? ticketType;
   useUnsavedGuard(name !== (mailbox?.name ?? '') || password !== '' || imapHost !== (mailbox?.imapHost ?? '') || username !== (mailbox?.username ?? ''));
 
-  const optional = (value: string) => (value.trim() === '' ? null : value.trim());
-  const port = (value: string) => (/^[0-9]{1,5}$/.test(value.trim()) ? Number(value.trim()) : -1);
+  const optional = (value: string) => (strip(value) === '' ? null : strip(value));
+  const port = (value: string) => (/^[0-9]{1,5}$/.test(strip(value)) ? Number(strip(value)) : -1);
 
   async function save(event: FormEvent) {
     event.preventDefault();
     setNotice(null);
     const body: MailboxRequest = {
-      name: name.trim(), enabled, projectId, ticketType: chosenType, imapHost: imapHost.trim(), imapPort: port(imapPort), imapSecurity,
-      username: username.trim(), folder: optional(folder), authservId: optional(authservId), smtpHost: optional(smtpHost),
-      smtpPort: smtpPort.trim() === '' ? null : port(smtpPort), smtpSecurity: optional(smtpHost) === null ? null : smtpSecurity, address: optional(address),
+      name: strip(name), enabled, projectId, ticketType: chosenType, imapHost: strip(imapHost), imapPort: port(imapPort), imapSecurity,
+      username: strip(username), folder: optional(folder), authservId: optional(authservId), smtpHost: optional(smtpHost),
+      smtpPort: strip(smtpPort) === '' ? null : port(smtpPort), smtpSecurity: optional(smtpHost) === null ? null : smtpSecurity, address: optional(address),
       ...(removePassword ? { password: '' } : password !== '' ? { password } : {}),
     };
     setBusy(true);
@@ -309,7 +310,7 @@ function CustomerForm({ customer, projects, onDone }: {
     event.preventDefault();
     setNotice(null);
     setBusy(true);
-    const result = customer === null ? await createCustomer(api, name.trim(), released) : await updateCustomer(api, customer.id, customer.version, name.trim(), released);
+    const result = customer === null ? await createCustomer(api, strip(name), released) : await updateCustomer(api, customer.id, customer.version, strip(name), released);
     setBusy(false);
     if (result.kind !== 'ok') return setNotice({ kind: 'info', text: reasons(result.problem) });
     onDone(result.data.value);
@@ -411,10 +412,10 @@ function ContactForm({ contact, customers, onDone }: {
   async function save(event: FormEvent) {
     event.preventDefault();
     setNotice(null);
-    const list = addresses.split(/[\s,;]+/).map((value) => value.trim()).filter((value) => value !== '');
+    const list = addresses.split(/[\s,;]+/).map((value) => strip(value)).filter((value) => value !== '');
     setBusy(true);
-    const result = contact === null ? await createContact(api, customerId, name.trim(), list, language)
-      : await updateContact(api, contact.id, contact.version, customerId, name.trim(), list, language);
+    const result = contact === null ? await createContact(api, customerId, strip(name), list, language)
+      : await updateContact(api, contact.id, contact.version, customerId, strip(name), list, language);
     setBusy(false);
     if (result.kind !== 'ok') return setNotice({ kind: 'info', text: reasons(result.problem) });
     onDone(result.data.value);

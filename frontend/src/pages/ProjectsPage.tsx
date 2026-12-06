@@ -6,6 +6,7 @@ import { hrefFor, navigate } from '../app/route.ts';
 import { useSession } from '../app/session.tsx';
 import { EmptyText, LoadedView, PageHead, TextField, useProblemText } from '../app/ui.tsx';
 import { useI18n } from '../i18n/I18nProvider.tsx';
+import { strip } from './visibleText.ts';
 
 export const PROJECTS_RIGHT = 'projects.manage';
 const KEY = /^[A-Za-z][A-Za-z0-9]{1,9}$/;
@@ -61,12 +62,12 @@ function CreateProject() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     const found: typeof errors = {};
-    if (!KEY.test(key.trim())) found.key = t('projects.error.key');
-    if (name.trim() === '' || name.trim().length > 80) found.name = t('projects.error.name');
+    if (!KEY.test(strip(key))) found.key = t('projects.error.key');
+    if (strip(name) === '' || strip(name).length > 80) found.name = t('projects.error.name');
     setErrors(found);
     if (Object.keys(found).length > 0) return;
     setBusy(true);
-    const result = await createProject(api, key.trim(), name.trim(), description.trim() === '' ? null : description.trim());
+    const result = await createProject(api, strip(key), strip(name), strip(description) === '' ? null : strip(description));
     setBusy(false);
     if (result.kind === 'ok') return navigate({ name: 'project', id: result.data.value.id, tab: 'tickets' });
     setErrors({ general: text(result.problem, { 'project.key_taken': 'projects.error.keyTaken' }) });

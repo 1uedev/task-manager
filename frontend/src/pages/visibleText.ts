@@ -54,6 +54,29 @@ export const strip = (value: string): string => javaStrip(value).text;
 /** Java's String.isBlank: empty or only white space in the sense of Character.isWhitespace. */
 export const isBlank = (value: string): boolean => strip(value) === '';
 
+/** Java's String.stripLeading and String.stripTrailing: white space in the sense of Character.isWhitespace at one end only. */
+export const stripLeading = (value: string): string => value.slice(javaStrip(value).start);
+export const stripTrailing = (value: string): string => {
+  const { text, start } = javaStrip(value);
+  return value.slice(0, start + text.length);
+};
+
+/**
+ * Java's String.trim (TASK-150, F5): every code unit up to U+0020 at both ends, nothing else. The few server rules that trim
+ * instead of strip (account names, display names, media types of a header) use this, never JavaScript's trim.
+ */
+export function javaTrim(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) <= 0x20) start += 1;
+  while (end > start && value.charCodeAt(end - 1) <= 0x20) end -= 1;
+  return value.slice(start, end);
+}
+
+/** The value through a strip or trim of Java when it is present, else undefined: the place of JavaScript's `value?.trim()`. */
+export const present = (cut: (value: string) => string, value: string | null | undefined): string | undefined =>
+  value === null || value === undefined ? undefined : cut(value);
+
 interface Node {
   readonly type?: unknown;
   readonly text?: unknown;

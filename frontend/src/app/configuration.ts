@@ -1,4 +1,5 @@
 import type { Configuration } from '../api/product.ts';
+import { strip } from '../pages/visibleText.ts';
 
 // The rules of a project configuration the interface needs (TASK-044). They only read the configuration the server sent;
 // whether a change is allowed stays with the server, which checks everything again.
@@ -78,8 +79,8 @@ export function formText(value: CustomValue | undefined): string {
  * {@code undefined} says the text is not a valid value of the kind, so the form shows an error and sends nothing.
  */
 export function sendValue(kind: FieldKind, text: string): CustomValue | null | undefined {
-  const trimmed = kind === 'longtext' ? text : text.trim();
-  if (trimmed.trim() === '') return null;
+  const trimmed = kind === 'longtext' ? text : strip(text);
+  if (strip(trimmed) === '') return null;
   switch (kind) {
     case 'integer':
       return /^-?(0|[1-9][0-9]{0,15})$/.test(trimmed) && Number.isSafeInteger(Number(trimmed)) ? Number(trimmed) : undefined;
