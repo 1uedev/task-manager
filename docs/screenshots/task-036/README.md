@@ -1,5 +1,7 @@
 # Screenshots zu TASK-036
 
+Historische Aufnahme. Den heutigen Stand aller Bereiche mit dem Beispiellogo zeigt [task-152](../task-152/README.md).
+
 Aufgenommen am 19. Oktober 2026 in Chromium bei 1440 mal 900 Pixeln (mobil 390 Pixel breit) aus einem lokalen Durchlauf mit dem gebauten Backend und PostgreSQL hinter `vite preview`. Konten, Logo und Firmenname „Muster AG“ sind synthetisch; die Bilder sind auf 256 Farben reduziert.
 
 | Datei | Inhalt |

@@ -434,6 +434,7 @@ def seed_demo(args) -> None:
     nordwerk = seed_deadlines(admin, project_ids["HELP"])
     seed_portal(admin, project_ids["HELP"], nordwerk, password)
     seed_mail_template(admin)
+    seed_logo(admin)
     page = seed_wiki(admin, project_ids["HELP"])
     leads = [admin_id] + [people[u] for u, _, group, _ in DEMO_PEOPLE if group == "Projektleitung"]
     seed_requirements(admin, project_ids["HELP"], page, leads, [people["david"]])
@@ -553,6 +554,24 @@ def seed_git(admin: Client) -> None:
     print("git instances")
     for kind, name in GIT_INSTANCES:
         admin.call("POST", "/git/admin/providers", {"kind": kind, "name": name, "clientId": GIT_CLIENT_PLACEHOLDER})
+
+
+# The example logo of the demonstration (TASK-152, DEC-183): orange letters "HG" as PNG next to this file. The demo tool
+# sets it through the appearance endpoints, so application, login page, portal and the sample mail show it.
+DEMO_LOGO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "demo-logo.png")
+
+
+def demo_logo() -> bytes:
+    with open(DEMO_LOGO, "rb") as file:
+        return file.read()
+
+
+def seed_logo(admin: Client) -> None:
+    """The example logo (TASK-152): replaces the logo with the PNG next to this file, accent color and name stay as they are."""
+    print("example logo")
+    current = admin.call("GET", "/appearance")
+    admin.call("PUT", "/appearance/logo", content=demo_logo(),
+               headers={"Content-Type": "image/png", "If-Match": current.headers.get("etag")})
 
 
 def seed_mail_template(admin: Client) -> None:
@@ -964,6 +983,15 @@ def verify(args) -> None:
             check(kept.status == 200 and hashlib.sha256(kept.body).hexdigest() == state["attachment"]["sha256"],
                   "the attachment is still there after the restart, byte for byte")
     else:
+        # The example logo (TASK-152): before any login, the login page gets exactly the PNG of tools/demo/demo-logo.png.
+        visitor = Client(args.url)
+        public = visitor.call("GET", "/appearance/public", expect=None)
+        logo_url = public.body.get("logoUrl") if public.status == 200 and isinstance(public.body, dict) else None
+        check(isinstance(logo_url, str), f"the login page names a logo ({logo_url})")
+        if isinstance(logo_url, str):
+            shown = visitor.call("GET", "/appearance/public/logo", as_bytes=True, expect=None)
+            check(shown.status == 200 and shown.body == demo_logo() and shown.headers.get("content-type", "").startswith("image/png"),
+                  "the logo before the login is the example logo, byte for byte")
         anna = Client(args.url)
         session = anna.login("anna", password)
         hours = hours_left(session["expiresAt"], datetime.datetime.now(datetime.timezone.utc))

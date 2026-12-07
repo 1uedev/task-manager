@@ -1,5 +1,7 @@
 # Screenshots und echte Browserprüfung zu TASK-030
 
+Historische Aufnahme. Den heutigen Stand aller Bereiche mit dem Beispiellogo zeigt [task-152](../task-152/README.md).
+
 Aufgenommen am 21. Oktober 2026 in Chromium (1280 mal 860 Pixel, mobil 320 Pixel breit) gegen das gebaute Backend (JAR dieses Stands) mit PostgreSQL 16 hinter `vite preview`, das `/api` an das Backend weiterleitet. Die Datenbank war leer; das erste Konto entstand mit `bootstrap-admin`, alles Weitere über die Oberfläche. Konten (admin, Berta Beispiel, Carl Muster), Projekt PLAT und Tickets sind synthetisch; Passwörter und Einmalpasswörter des Durchlaufs stehen nirgends im Repository, die Datenbank wurde danach verworfen. Die Bilder sind auf 256 Farben reduziert.
 
 ## Ablauf

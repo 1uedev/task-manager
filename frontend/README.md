@@ -1,6 +1,6 @@
-# React Oberfläche (TASK-023, TASK-036, TASK-030)
+# React Oberfläche
 
-Oberfläche des Task Managers mit React und TypeScript. TASK-023 legte Rahmen, Navigation, Sprachumschaltung, erzeugten API Client und gemeinsame Zustände an, TASK-036 die Gestaltung mit Seitenleiste, Hell und Dunkel, Drag and Drop und dem Erscheinungsbild. TASK-030 macht daraus die durchgängige Oberfläche: Anmeldung mit Pflichtwechsel, Konten, Projekte mit Mitgliedern und Tags, Tickets mit Feldrechten, Historie und Konfliktbehandlung, Suche sowie Gruppen und Rechte, alles gegen die echten Endpunkte. Nur das Board ist weiterhin eine Vorschau mit Beispieldaten (Kanban folgt nach V1, DEC-041). Versionen stammen aus [TECHNICAL_BASELINE.md](../docs/TECHNICAL_BASELINE.md).
+Oberfläche des Task Managers mit React und TypeScript. TASK-023 legte Rahmen, Navigation, Sprachumschaltung, erzeugten API Client und gemeinsame Zustände an, TASK-036 die Gestaltung mit Seitenleiste, Hell und Dunkel, Drag and Drop und dem Erscheinungsbild. TASK-030 macht daraus die durchgängige Oberfläche: Anmeldung mit Pflichtwechsel, Konten, Projekte mit Mitgliedern und Tags, Tickets mit Feldrechten, Historie und Konfliktbehandlung, Suche sowie Gruppen und Rechte, alles gegen die echten Endpunkte. Seitdem kamen mit jedem Paket die Seiten der Fachmodule dazu (Abschnitt Fachseiten seit TASK-030 unten); Screenshots aller Bereiche mit dem Beispiellogo stehen in [docs/screenshots/task-152](../docs/screenshots/task-152/README.md). Nur das Board ist weiterhin eine Vorschau mit Beispieldaten (Kanban folgt nach V1, DEC-041). Versionen stammen aus [TECHNICAL_BASELINE.md](../docs/TECHNICAL_BASELINE.md).
 
 ## Voraussetzungen und Befehle
 
@@ -29,7 +29,7 @@ Als Browserziel gelten aktuelle Chromium basierte Browser (Entscheidung DEC-056)
 | `src/brand` | Unternehmensauftritt: Akzentfarbe, Schrift auf dem Akzent, abgeleitete Farben, Hell und Dunkel, Laden vom Server |
 | `src/api` | Erzeugte Typen aller Verträge, Client mit CSRF-Token und Sitzungsende, Fachaufrufe mit Laufzeitprüfung (`product.ts`), Fehlerabbildung, synthetische Antworten für Unit-Tests |
 | `src/states` | Gemeinsame Zustandsansichten (Laden, leer, Fehler, Erfolg) |
-| `src/pages` | Anmeldung und Passwortwechsel, Start, Projekte, Projekt, Ticket, Suche, Konten, Gruppen und Rechte, Erscheinungsbild, Board-Vorschau |
+| `src/pages` | Anmeldung und Passwortwechsel, Start, Projekte, Projekt mit Konfiguration, Rechten und Git, Ticket mit Anhängen, Helpdesk, Fristen, Zeiten, Anforderungen, Git und KI, Suche, Prüfwarteschlange, SLA Eskalationen, Zeiten, Wiki, Anforderungen, Konten mit LDAP und Portalkonten, Gruppen und Rechte, Helpdesk, Servicefristen, Hintergrundaufträge, Tags, Erscheinungsbild mit Mailvorlage, Git, KI, Kundenportal, Board-Vorschau; dazu die Hilfen der KI Unterstützung (`assistRun.ts`, `clickState.ts`, `copyAttempt.ts` und weitere) |
 | `tests` | Unit-Tests (`node --test`), `tests/browser` für die Browserprüfung mit einem Testbackend nach den Verträgen (`backend.mjs`) |
 
 Es gibt bewusst nur drei Laufzeitabhängigkeiten: React, React DOM und openapi-fetch. Eine Routing-, Übersetzungs- oder Komponentenbibliothek ist nicht gewählt; das bleibt eine spätere Entscheidung (TECHNICAL_CONTRACTS.md).
@@ -58,7 +58,7 @@ Es gibt bewusst nur drei Laufzeitabhängigkeiten: React, React DOM und openapi-f
 
 ## API Client und Fehler
 
-Die Typen werden mit `npm run generate` aus [qualification.openapi.yaml](../contracts/qualification.openapi.yaml) (synthetischer Vertrag aus TASK-021, nur noch für Unit-Tests des Clients), [identity](../contracts/identity.openapi.yaml), [appearance](../contracts/appearance.openapi.yaml), [projects](../contracts/projects.openapi.yaml), [tickets](../contracts/tickets.openapi.yaml), [tags](../contracts/tags.openapi.yaml), [search](../contracts/search.openapi.yaml) und [permissions](../contracts/permissions.openapi.yaml) erzeugt und nie von Hand geändert; CI weist Abweichungen und fehlende Dateien ab.
+Die Typen werden mit `npm run generate` aus [qualification.openapi.yaml](../contracts/qualification.openapi.yaml) (synthetischer Vertrag aus TASK-021, nur noch für Unit-Tests des Clients), [identity](../contracts/identity.openapi.yaml), [appearance](../contracts/appearance.openapi.yaml), [projects](../contracts/projects.openapi.yaml), [tickets](../contracts/tickets.openapi.yaml), [tags](../contracts/tags.openapi.yaml), [search](../contracts/search.openapi.yaml), [permissions](../contracts/permissions.openapi.yaml), [files](../contracts/files.openapi.yaml), [jobs](../contracts/jobs.openapi.yaml), [helpdesk](../contracts/helpdesk.openapi.yaml), [sla](../contracts/sla.openapi.yaml), [portal](../contracts/portal.openapi.yaml), [time](../contracts/time.openapi.yaml), [wiki](../contracts/wiki.openapi.yaml), [requirements](../contracts/requirements.openapi.yaml), [git](../contracts/git.openapi.yaml), [ai](../contracts/ai.openapi.yaml) und [assist](../contracts/assist.openapi.yaml) erzeugt und nie von Hand geändert; CI weist Abweichungen und fehlende Dateien ab.
 
 - Antworten werden zur Laufzeit zusätzlich geprüft; erzeugte Typen sind nur Übersetzungszeitprüfung.
 - `ETag` (Darstellungsversion, wird als `If-Match` gesendet) und `version` (Fachversion) bleiben getrennt.
@@ -76,7 +76,7 @@ Umgesetzt und im Browser geprüft: Sprunglink als erster Tabulatorstopp, Landmar
 
 **Anmeldung.** Vor der vollständigen Anmeldung zeigt die Oberfläche nur die Anmeldung, den Pflichtwechsel des Passworts oder den Hinweis, dass der Server nicht erreichbar ist. Fehlercodes der Identität werden übersetzt, die Wartezeit nach zu vielen Versuchen genannt. Jede 401 Antwort außerhalb der Sitzungsabfrage, etwa nach Deaktivierung oder Ablauf, führt zurück zur Anmeldung mit Hinweis. Abmelden beendet die Sitzung am Server.
 
-**Rechte.** Welche Bereiche erscheinen, folgt der Rechteliste der Sitzung (`accounts.manage`, `permissions.manage`, `projects.manage`, `appearance.manage`) und bei Tickets `writableFields`. Das ist nur Bedienhilfe; jede Prüfung macht der Server. Projektaktionen nennt die Projektantwort nicht, deshalb wird die Ticketanlage angeboten und eine Ablehnung verständlich gemeldet.
+**Rechte.** Welche Bereiche erscheinen, folgt der Rechteliste der Sitzung (unter anderem `accounts.manage`, `permissions.manage`, `projects.manage`, `appearance.manage`, `tags.manage`, `helpdesk.manage`, `sla.manage`, `jobs.manage`, `git.manage`, `ai.manage`), den Zugriffsangaben der Fachantworten (etwa `access` bei Wiki und Anforderungen) und bei Tickets `writableFields`. Das ist nur Bedienhilfe; jede Prüfung macht der Server. Projektaktionen nennt die Projektantwort nicht, deshalb wird die Ticketanlage angeboten und eine Ablehnung verständlich gemeldet.
 
 **Tickets.** Lesbare Felder werden gezeigt, schreibbare als Eingabe, verborgene als „für Sie verborgen“. Gesendet werden nur geänderte Felder mit `If-Match`. Bei einem Versionskonflikt lädt die Seite den aktuellen Stand und behält die eigenen Änderungen; bei einer Ablehnung (zum Beispiel weil ein Recht inzwischen entzogen wurde) lädt sie Ticket und Rechte neu. Statuswechsel bietet sie nur entlang der Übergänge an. Historie mit Namen, Werten in der Sprache der Konfiguration und Tagänderungen.
 
@@ -84,6 +84,28 @@ Umgesetzt und im Browser geprüft: Sprunglink als erster Tabulatorstopp, Landmar
 
 **Verwaltung.** Konten anlegen, deaktivieren, wieder aktivieren und neues Einmalpasswort ausstellen; das Einmalpasswort erscheint nur einmal. Gruppen anlegen, Mitglieder, Aktionen je Unternehmen oder Projekt und Feldregeln Lesen und Schreiben setzen; jede Änderung gilt sofort. Wer sich selbst das Recht zur Gruppenverwaltung nimmt, landet auf der Startseite.
 
-**Prüfung.** `tests/browser/app.test.mjs` prüft die Abläufe mit zwei unterschiedlich berechtigten Konten in mehreren Browserkontexten auf einem gemeinsamen Testbackend, `design.test.mjs` Kontrast aller Seiten in Hell und Dunkel, Erscheinungsbild und Drag and Drop. Die echte Browserprüfung gegen Backend und PostgreSQL ist in [docs/screenshots/task-030](../docs/screenshots/task-030/README.md) beschrieben.
+**Prüfung.** `tests/browser/app.test.mjs` prüft die Abläufe mit zwei unterschiedlich berechtigten Konten in mehreren Browserkontexten auf einem gemeinsamen Testbackend, `design.test.mjs` Kontrast aller Seiten in Hell und Dunkel, Erscheinungsbild und Drag and Drop; je Fachmodul gibt es eine eigene Datei unter `tests/browser` (zum Beispiel `helpdesk.test.mjs`, `portal.test.mjs`, `wiki.test.mjs`, `requirements.test.mjs`, `time.test.mjs`, `git.test.mjs`, `ai-assist.test.mjs`) gegen dasselbe Testbackend `backend.mjs`. Die echte Browserprüfung gegen Backend und PostgreSQL ist in [docs/screenshots/task-030](../docs/screenshots/task-030/README.md) beschrieben.
 
-**Grenzen.** Typen, Status und Übergänge sind fest und nur lesbar; Gruppen lassen sich nicht umbenennen oder löschen; kein Rechteprotokoll in der Oberfläche; keine Kommentare, Anhänge, Filter nach Status oder Tag in der Suchoberfläche und keine Projektarchivierung. Ein Screenreader und andere Browser als Chromium sind nicht geprüft.
+**Grenzen.** Diese Grenzen galten für den Stand von TASK-030; Typen, Status, Übergänge und eigene Felder sind seit TASK-044 je Projekt konfigurierbar, Anhänge kamen mit TASK-051, Tagfilter mit TASK-073. Weiterhin gilt: Gruppen lassen sich nicht umbenennen oder löschen, es gibt keine Kommentare und keine Projektarchivierung. Ein Screenreader und andere Browser als Chromium sind nicht geprüft.
+
+## Fachseiten seit TASK-030
+
+Kurzer Wegweiser; die Regeln stehen in der jeweiligen Aufgabe in DONE.md oder TODO.md und im Vertrag unter contracts/, die Bilder in [docs/screenshots/task-152](../docs/screenshots/task-152/README.md).
+
+| Bereich | Seiten und Teile | Aufgaben |
+|---|---|---|
+| Projektkonfiguration | Reiter Einstellungen: Tickettypen, Status, Abläufe je Typ, Pflichtfelder je Übergang, eigene Felder, Entwurf und Veröffentlichung | TASK-044, TASK-052 |
+| Konten | Einmalpasswort, Anzeigename, Protokoll, Wartezeit beenden, LDAP Anbindung, Umstellen auf lokal, Portalkonten | TASK-045 bis TASK-050, TASK-075 |
+| Anhänge | Bereich Anhänge im Ticket mit Ablegen, Herunterladen und Entfernen, Sichtbarkeit für Kunden | TASK-051, TASK-053, TASK-076 |
+| Hintergrundaufträge | Zustand der Warteschlange, Liste, Wiederholen und Abbrechen | TASK-054 bis TASK-056, TASK-065, TASK-066 |
+| Helpdesk | Postfächer, Kunden, Kontakte, Prüfwarteschlange, neue Kundenantworten, Antwort per Mail mit Prüfung und Bestätigung | TASK-057 bis TASK-067, TASK-088, TASK-091 |
+| Servicefristen | Kalender, Regeln mit Eskalationsstufen, Priorität und Fristen am Ticket, Liste SLA Eskalationen | TASK-068, TASK-070, TASK-071 |
+| Tags | Seite Tags und Projektreiter mit Farbe, Beschreibung und Zusammenführen, Massenänderung und Tagfilter in Ticketliste und Suche | TASK-072, TASK-073, TASK-086 |
+| Kundenportal | eigene Oberfläche für Portalkonten mit Anfragen, Gespräch, Anhängen und Tags; Portalantwort im Ticket | TASK-075 bis TASK-080, TASK-083, TASK-084 |
+| Unternehmensauftritt | Name, Farbe und Logo auf Anmeldeseite und im Portal, Vorschau, Mailvorlage „Antwort an Kunden“ | TASK-081, TASK-082, TASK-085, TASK-087, TASK-089, TASK-090 |
+| Zeiten | Bereich Zeiten im Ticket, Seite Zeiten mit eigener Woche, Auswertung und CSV Export | TASK-069, TASK-092 |
+| Wiki | Seitenbaum, Tiptap Editor, Entwurf, Veröffentlichung, Historie, Archiv, Sprachfassungen | TASK-093 bis TASK-095 |
+| Anforderungen | Liste mit Filtern, Kriterien, Revisionen, Freigabe, Vergleich, Verknüpfungen, eigene Felder | TASK-096 bis TASK-101 |
+| Suche | Übersicht „Alle“ und Reiter je Bereich, Schnellsuche oben mit Kennung | TASK-102 bis TASK-110 |
+| Git | eigene Verbindungen, Verwaltung der Instanzen, Freigabe je Projekt, Verknüpfungen an Ticket und Anforderung | TASK-111 bis TASK-124 |
+| KI | Verwaltung von Anbietern, Modellen, Skills und Grenzen; Zusammenfassung und Antwortentwurf am Ticket, Prüfung der Anforderung, Überarbeitung im Wiki | TASK-125 bis TASK-127, TASK-129, TASK-130, TASK-138, TASK-141 bis TASK-150 |

@@ -1,6 +1,6 @@
-# Backend (Grundlage TASK-022, Identität TASK-024, Berechtigungen TASK-025)
+# Backend
 
-Spring-Boot-Anwendung des modularen Monolithen mit PostgreSQL. Dieser Stand enthält Build, Modulgrenzen, Konfiguration, gemeinsame Fehlerbehandlung, Datenbankanbindung und den Migrationsweg. TASK-025 ergänzt Gruppen-, Aktions-/Projekt-/Feldrechte und Audit; der [Berechtigungsvertrag](PERMISSIONS.md) beschreibt Nutzung und Grenzen, und ohne echten Identitätsadapter verweigert das Modul Zugriff. TASK-024 ergänzt das Identitätsmodul (lokale Konten, Anmeldung, feste Sitzungsdauer, siehe [Identität](#identität-task-024)). TASK-036 ergänzt das Erscheinungsbild (Akzentfarbe und Logo), TASK-081 den Namen und den Auftritt vor der Anmeldung (siehe [Erscheinungsbild](#erscheinungsbild-task-036-task-081)). Projekte, Tickets, Tags und Suche stehen weiter unten. Versionen stammen aus [TECHNICAL_BASELINE.md](../docs/TECHNICAL_BASELINE.md).
+Spring-Boot-Anwendung des modularen Monolithen mit PostgreSQL. Dieser Stand enthält Build, Modulgrenzen, Konfiguration, gemeinsame Fehlerbehandlung, Datenbankanbindung und den Migrationsweg. TASK-025 ergänzt Gruppen-, Aktions-/Projekt-/Feldrechte und Audit; der [Berechtigungsvertrag](PERMISSIONS.md) beschreibt Nutzung und Grenzen, und ohne echten Identitätsadapter verweigert das Modul Zugriff. TASK-024 ergänzt das Identitätsmodul (lokale Konten, Anmeldung, feste Sitzungsdauer, siehe [Identität](#identität-task-024)). TASK-036 ergänzt das Erscheinungsbild (Akzentfarbe und Logo), TASK-081 den Namen und den Auftritt vor der Anmeldung (siehe [Erscheinungsbild](#erscheinungsbild-task-036-task-081)). Projekte, Tickets, Tags und Suche stehen weiter unten, ebenso je ein Abschnitt zu jedem später beauftragten Modul (Anhänge, Hintergrundaufträge, Helpdesk, Servicefristen, Portal, Zeiterfassung, Wiki, Anforderungen, Git und KI); die Module mit ihren erlaubten Abhängigkeiten nennt die Tabelle unter Module. Versionen stammen aus [TECHNICAL_BASELINE.md](../docs/TECHNICAL_BASELINE.md).
 
 ## Voraussetzungen und Befehle
 
@@ -55,10 +55,20 @@ Jedes direkte Unterpaket von `taskmanager` ist ein Modul. Spring Modulith prüft
 | `projects` | Projekte und Konfigurationsversionen (TASK-026) | platform, identity, permissions |
 | `tickets` | Ticketkern (TASK-027) | platform, identity, permissions, projects |
 | `tags` | Tag Kataloge und Zuordnungen (TASK-028) | platform, identity, permissions, projects, tickets |
-| `search` | Berechtigte Suche mit eigener Projektion (TASK-029) | platform, identity, permissions, projects, tickets, tags |
+| `search` | Berechtigte Suche mit eigener Projektion (TASK-029), auch über Wiki und Anforderungen (TASK-102 bis TASK-104) | platform, identity, permissions, projects, tickets, tags, wiki, requirements |
 | `files` | Dateispeicher und Anhänge von Tickets (TASK-051) | platform, identity, permissions, projects, tickets, jobs |
 | `jobs` | Dauerhafte Hintergrundaufträge, wiederkehrende Aufgaben und ihre Sicht für den Betrieb (TASK-054) | platform, identity |
-| `helpdesk` | Eingang über IMAP, Kunden, Kontakte, Postfächer, Prüfwarteschlange (TASK-057), Antworten über SMTP (TASK-058) und neue Kundenantworten (TASK-067) | platform, identity, permissions, projects, tickets, files, jobs |
+| `helpdesk` | Eingang über IMAP, Kunden, Kontakte, Postfächer, Prüfwarteschlange (TASK-057), Antworten über SMTP (TASK-058) und neue Kundenantworten (TASK-067) | platform, identity, permissions, projects, tickets, files, jobs, appearance |
+| `sla` | Kalender, SLA Regeln, Priorität, Fristuhren (TASK-068) und Eskalationen (TASK-070) | platform, identity, permissions, projects, tickets, helpdesk, jobs |
+| `time` | Zeiterfassung mit Korrektur, Storno, Auswertung und CSV Export (TASK-069) | platform, identity, permissions, projects, tickets |
+| `wiki` | Wikiseiten mit Entwurf, Revisionen, Veröffentlichung und Sprachfassungen (TASK-093, TASK-094) | platform, identity, permissions, projects, files |
+| `requirements` | Anforderungen mit Kriterien, Revisionen, Freigabe, Verknüpfungen und eigenen Feldern (TASK-096 bis TASK-098) | platform, identity, permissions, projects, tickets, wiki |
+| `git` | Git Instanzen, Verbindungen über OAuth, Freigaben und Verknüpfungen (TASK-111, TASK-112) | platform, identity, permissions, projects, tickets, requirements |
+| `ai` | KI Anbieter, Modelle, Skills, Grenzen und Vorschläge (TASK-125) | platform, identity, permissions, projects, jobs |
+| `assist` | KI Unterstützung an Ticket, Antwort, Anforderung und Wikiseite (TASK-126, TASK-127) | platform, identity, permissions, projects, tickets, helpdesk, sla, requirements, wiki, ai |
+| `operations` | Befehl `after-restore` und Sperre bis dahin (TASK-131) | platform, identity, permissions, helpdesk, ai, files |
+
+Das Kundenportal hat kein eigenes Modul: Die Verwaltung der Portalkonten (TASK-075) liegt im Wurzelpaket `taskmanager` neben dem Adapter zwischen Identität und Berechtigungen, die Portalendpunkte liegen bei den Modulen, deren Daten sie zeigen (`tickets`, `projects`, `files`, `helpdesk`).
 
 Die Tabelle folgt der Ordnung aus [TECHNICAL_CONTRACTS.md](../docs/TECHNICAL_CONTRACTS.md). Wie Tickets, Tags und Suche in einem gemeinsamen Ablauf zusammengesetzt werden, entscheiden TASK-027 bis TASK-029; eine neue erlaubte Abhängigkeit wird dort begründet und im selben PR eingetragen. Öffentlich ist jeweils nur das Modulpaket selbst; Unterpakete sind intern.
 

@@ -4,7 +4,7 @@ Shared planning and AI collaboration workspace for an independent project manage
 
 [![Repository checks](https://github.com/1uedev/task-manager/actions/workflows/repository-checks.yml/badge.svg)](https://github.com/1uedev/task-manager/actions/workflows/repository-checks.yml)
 
-**Current phase: backend and frontend foundations (TASK-022, DEC-055; TASK-023, DEC-056) plus the separately authorized permissions module (TASK-025, DEC-057, claim PR #69), after the isolated technical qualification (TASK-021). The identity module (local accounts, login, fixed session periods) is authorized separately through TASK-024 (DEC-058, claim PR #73), without a login page, and the adapter between identity and permissions is authorized through TASK-039 (DEC-063, claim PR #94) and for replacing the administrator marker with company rights through TASK-040 (DEC-064, claim PR #99), and fixing findings F1 and F2 of the TASK-040 review through TASK-041 (DEC-066, claim PR #106). The projects module with memberships and minimal configuration is authorized through TASK-026 (DEC-065, claim PR #104), without tickets or a project interface, and the ticket core with field rights, history and version conflicts through TASK-027 (DEC-067, claim PR #111), without comments, tags, search or a ticket interface, and the tag core of TASK-028 (DEC-068, claim PR #117), without search, filters or a tag interface, with its follow-up TASK-042 showing tag changes in the ticket history (claim PR #122), and the authorized search for tickets and projects TASK-029 (DEC-069, claim PR #127) without wiki, requirements, portal or a search interface, and the continuous interface with minimal administration TASK-030 (DEC-070) and the demonstration image with search measurement TASK-031 (DEC-071), both reserved in claim PR #131; other business modules remain future work.** Java with Spring Boot, React with TypeScript, a modular monolith and HTTP/JSON in REST style with OpenAPI are confirmed (DEC-039, DEC-042 through DEC-044). Detailed contracts, versions and the product specification still need review.
+**Current phase: V1 implementation by work packages.** Since the foundations (TASK-021 to TASK-031) the authorized packages have added project configuration, account administration with LDAP, attachments, background jobs, the email helpdesk with SLAs and escalations, the extended tag system, the customer portal, company branding with mail template, time tracking, the wiki, requirements, unified search, GitHub/GitLab links, the four AI use cases and the operations tooling for backup, restore, install and update. Each package needs its own order and claim; AGENTS.md lists what is authorized, TODO.md and DONE.md show what is in review and what Holger accepted. Screenshots of every area with the example logo are in [docs/screenshots/task-152](docs/screenshots/task-152/README.md), the walk through in [docs/DEMO.md](docs/DEMO.md). Java with Spring Boot, React with TypeScript, a modular monolith and HTTP/JSON in REST style with OpenAPI are confirmed (DEC-039, DEC-042 through DEC-044). Detailed contracts, versions and the product specification still need review.
 
 ## Start here
 
@@ -29,7 +29,7 @@ Shared planning and AI collaboration workspace for an independent project manage
 - Git and migration review: [provider variants, source permissions and staged Redmine import](docs/GIT_MIGRATION.md).
 - Git link setup (TASK-113): [registering a GitHub App and a GitLab application, the return address, an own CA, the proxy and what happens when a token is revoked](docs/GIT_MIGRATION.md#einrichtung-und-betrieb-task-113); `TASK_MANAGER_SECRET_KEY` and `TASK_MANAGER_PUBLIC_URL` must be set, and tools/git/gitlab-check.sh runs the link against a real GitLab 16.
 - Operations review: [Docker, recovery targets, storage calculation and proposed load tests](docs/OPERATIONS.md).
-- Demonstration: [Docker image, synthetic demo data, acceptance walk through and search measurement](docs/DEMO.md) (TASK-031, German).
+- Demonstration: [Docker image, synthetic demo data with the example logo, acceptance walk through for all areas and search measurement](docs/DEMO.md) (German); [screenshots of the current interface](docs/screenshots/task-152/README.md) (TASK-152).
 - Review policy proposal: [risk-based checks, responsibilities and coordination examples](docs/DEVELOPMENT_REVIEW.md).
 - AI contributors: [shared instructions](AGENTS.md), then [workflow and starter prompts](docs/AI_WORKFLOW.md).
 - Work state: [central TODO](TODO.md), [central DONE](DONE.md), [GitHub task discussions](https://github.com/1uedev/task-manager/issues).
@@ -77,8 +77,8 @@ After changing task metadata, run `python3 scripts/task_board.py --write` to upd
 | TODO.md / DONE.md | Central task ledger and accepted history |
 | AGENTS.md / CLAUDE.md | Shared AI instructions and Claude import |
 | docs/TECHNICAL_BASELINE.md | Isolated qualification, exact version candidates, contracts and measured evidence |
-| backend/ | Backend and PostgreSQL foundation from TASK-022; empty module boundaries, no business features |
-| frontend/ | React and TypeScript foundation from TASK-023; shell, languages, branding, API client and shared states, no business features |
+| backend/ | Spring Boot modular monolith with PostgreSQL and Flyway: identity, permissions, projects, tickets, tags, search, files, jobs, helpdesk, SLA, portal, time, wiki, requirements, Git, AI and operations; see backend/README.md |
+| frontend/ | React and TypeScript interface for all modules and the customer portal, German and English, light and dark; see frontend/README.md |
 | qualification/ / contracts/ | Synthetic test sources and OpenAPI specimen; not product modules |
 | docs/DEVELOPMENT_START.md | Confirmed first slice and account/session choices, proposed tools and blocked task dependencies |
 | docs/ARCHITECTURE_READINESS.md | Consolidated decision package and evidence; architecture is not yet approved |
@@ -92,6 +92,8 @@ After changing task metadata, run `python3 scripts/task_board.py --write` to upd
 | docs/HELPDESK_SLA.md | Mail and portal flows, confirmed queue/pause rules and proposed SLA calculations |
 | docs/WIKI_I18N_BRANDING.md | Confirmed draft/publication flow and proposed editor, language, branding and template rules |
 | docs/AI_USE_CASES.md | Four confirmed internal V1 use cases and proposed skills, provider, data, confirmation and operating contracts |
+| docs/screenshots/ | Screenshots of the interface: task-152 shows every area as of December 2026, task-030 and task-036 the earlier checks |
+| tools/ | Demo data and measurement (tools/demo), screenshot recording (tools/screenshots), Git, restore, update and release checks |
 | docs/GIT_MIGRATION.md | Confirmed Git variants and Redmine priority, setup and operation of the Git link (TASK-113); proposed import mapping and cutover |
 | docs/FUNCTION_INVENTORY.md | Core scope, proposed V1 priorities, later modules and AI use assessment |
 | docs/OPERATIONS.md | Confirmed recovery targets and proposed deployment, backup, retention, resource and performance profiles |
