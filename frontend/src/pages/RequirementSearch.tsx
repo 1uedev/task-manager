@@ -10,6 +10,7 @@ import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { SearchStart } from './WikiSearch.tsx';
 import { LoadingView, ProblemView } from '../states/StateViews.tsx';
 import { Marked } from './WikiSearch.tsx';
+import { strip } from './visibleText.ts';
 
 type Status = '' | 'draft' | 'review' | 'approved' | 'discarded';
 type Priority = '' | 'low' | 'normal' | 'high' | 'critical';
@@ -79,7 +80,7 @@ export function RequirementSearch({ start }: { readonly start?: SearchStart | un
     asked.current = nextOffset;
     focusAfter.current = paging;
     setFound({ state: 'loading' });
-    const result = await searchRequirements(api, { q: next.q.trim(), approved: next.approved, offset: nextOffset,
+    const result = await searchRequirements(api, { q: strip(next.q), approved: next.approved, offset: nextOffset,
       ...(next.project === '' ? {} : { project: next.project }), ...(next.status === '' ? {} : { status: next.status }),
       ...(next.priority === '' ? {} : { priority: next.priority }), ...(next.owner === '' ? {} : { owner: next.owner }),
       ...(next.everApproved === '' ? {} : { everApproved: next.everApproved === 'yes' }) });
@@ -97,7 +98,7 @@ export function RequirementSearch({ start }: { readonly start?: SearchStart | un
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (query.q.trim().length > 200) return setError(t('search.error.long'));
+    if (strip(query.q).length > 200) return setError(t('search.error.long'));
     setError(null);
     void run(0, query);
   }

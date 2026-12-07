@@ -8,6 +8,7 @@ import { EmptyText, SelectField, TextField } from '../app/ui.tsx';
 import { formatDateTime } from '../i18n/format.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import { LoadingView, ProblemView } from '../states/StateViews.tsx';
+import { strip } from './visibleText.ts';
 
 interface WikiQuery {
   readonly q: string;
@@ -91,7 +92,7 @@ export function WikiSearch({ start }: { readonly start?: SearchStart | undefined
     asked.current = nextOffset;
     focusAfter.current = paging;
     setFound({ state: 'loading' });
-    const result = await searchWiki(api, { q: next.q.trim(), ...(next.project === '' ? {} : { project: next.project }),
+    const result = await searchWiki(api, { q: strip(next.q), ...(next.project === '' ? {} : { project: next.project }),
       ...(next.language === '' ? {} : { language: next.language }), preferred: uiLanguage, drafts: next.drafts, archived: next.archived, offset: nextOffset });
     if (ticket !== latest.current) return;
     if (result.kind !== 'ok') {
@@ -107,7 +108,7 @@ export function WikiSearch({ start }: { readonly start?: SearchStart | undefined
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (query.q.trim().length > 200) return setError(t('search.error.long'));
+    if (strip(query.q).length > 200) return setError(t('search.error.long'));
     setError(null);
     void run(0, query);
   }

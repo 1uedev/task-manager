@@ -14,7 +14,7 @@ import { formatDateTime } from '../i18n/format.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { useAiProblem, useAiReason } from './AiPage.tsx';
-import { stillBound } from './clickState.ts';
+import { draftArrival, stillBound } from './clickState.ts';
 import { strip } from './visibleText.ts';
 
 const ASSIST_PROBLEMS: Readonly<Record<string, MessageKey>> = {
@@ -348,16 +348,21 @@ export function AiDraft({ project, ticket, channel, body, onDraft }: {
     const trimmed = strip(goal);
     const clicked = live.current;
     bound.current = clicked;
+    // TASK-150, F1: the raw text of the reply field at the click. The draft goes in by itself only into a field that was blank
+    // then and is unchanged to the character; any change while the draft was written keeps the draft ready with the reason.
+    const fieldAtClick = current.current;
     const result = await start(() => startReplyDraft(api, project.id, ticket.number, channel, trimmed === '' ? null : trimmed));
     if (result === null || !stillBound(clicked, live.current, bound.current)) return;
     const content = usable(result.run);
     const text = content && typeof content.body === 'string' ? content.body : null;
     if (text === null) return;
-    if (strip(current.current) === '') {
+    const arrival = draftArrival(fieldAtClick, current.current);
+    if (arrival === 'insert') {
       onDraft(text);
       setNotice({ kind: 'success', text: t('assist.draftInserted') });
     } else {
       setPending(text);
+      if (arrival === 'keep_changed') setNotice({ kind: 'info', text: t('assist.draftFieldChanged') });
     }
   }
 

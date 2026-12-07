@@ -6,6 +6,7 @@ import { LoadedView, NoticeView, SelectField, TextField, useProblemText, type No
 import { de } from '../i18n/de.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
+import { javaTrim } from './visibleText.ts';
 
 type Security = 'none' | 'starttls' | 'ldaps';
 const SECURITIES: readonly Security[] = ['starttls', 'ldaps', 'none'];
@@ -50,13 +51,13 @@ function LdapForm({ settings, onSaved }: { readonly settings: LdapSettings; read
 
   const body = (): LdapSettingsRequest => ({
     enabled,
-    url: url.trim(),
+    url: javaTrim(url),
     security,
-    bindDn: bindDn.trim() === '' ? null : bindDn.trim(),
-    searchBase: searchBase.trim(),
-    userFilter: userFilter.trim(),
-    idAttribute: idAttribute.trim(),
-    nameAttribute: nameAttribute.trim() === '' ? null : nameAttribute.trim(),
+    bindDn: javaTrim(bindDn) === '' ? null : javaTrim(bindDn),
+    searchBase: javaTrim(searchBase),
+    userFilter: javaTrim(userFilter),
+    idAttribute: javaTrim(idAttribute),
+    nameAttribute: javaTrim(nameAttribute) === '' ? null : javaTrim(nameAttribute),
   });
 
   const dirty = enabled !== settings.enabled || url !== (settings.url ?? '') || security !== asSecurity(settings.security)
@@ -80,7 +81,7 @@ function LdapForm({ settings, onSaved }: { readonly settings: LdapSettings; read
     setNotice(null);
     setChecked(null);
     setBusy(true);
-    const result = await testLdapSettings(api, body(), sampleName.trim() === '' ? null : sampleName.trim());
+    const result = await testLdapSettings(api, body(), javaTrim(sampleName) === '' ? null : javaTrim(sampleName));
     setBusy(false);
     if (result.kind !== 'ok') return setNotice({ kind: 'info', text: text(result.problem, { 'request.invalid': 'ldap.error.invalid' }) });
     const reason = result.data.value.reason;

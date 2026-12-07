@@ -10,6 +10,7 @@ import { LoadingView, ProblemView } from '../states/StateViews.tsx';
 import { RequirementHitItem, RequirementSearch } from './RequirementSearch.tsx';
 import { WikiHitItem, WikiSearch, type SearchStart } from './WikiSearch.tsx';
 import { NO_TAG_FILTER, SelectionBar, SelectPage, SelectTicket, TagFilter, useTicketSelection, type TagFilterValue } from './TagParts.tsx';
+import { strip } from './visibleText.ts';
 
 interface Query {
   readonly q: string;
@@ -94,7 +95,7 @@ function OverviewSearch({ start, onShowAll }: { readonly start: SearchStart | un
     const ticket = ++latest.current;
     sent.current = text;
     setFound({ state: 'loading' });
-    const result = await searchAll(api, text.trim(), language);
+    const result = await searchAll(api, strip(text), language);
     if (ticket !== latest.current) return;
     if (result.kind !== 'ok') {
       if (result.problem.status === 400) {
@@ -115,7 +116,7 @@ function OverviewSearch({ start, onShowAll }: { readonly start: SearchStart | un
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (q.trim().length > 200) return setError(t('search.error.long'));
+    if (strip(q).length > 200) return setError(t('search.error.long'));
     setError(null);
     void run(q);
   }
@@ -207,7 +208,7 @@ function ProjectSearch({ start }: { readonly start: SearchStart | undefined }) {
     const ticket = ++latest.current;
     sent.current = query;
     setFound({ state: 'loading' });
-    const result = await searchProjects(api, { q: query.q.trim(), tag: query.tagFilter.tags.map((tag) => tag.id), tagMatch: query.tagFilter.match, offset: nextOffset });
+    const result = await searchProjects(api, { q: strip(query.q), tag: query.tagFilter.tags.map((tag) => tag.id), tagMatch: query.tagFilter.match, offset: nextOffset });
     if (ticket !== latest.current) return;
     if (result.kind !== 'ok') {
       if (result.problem.status === 400) {
@@ -229,7 +230,7 @@ function ProjectSearch({ start }: { readonly start: SearchStart | undefined }) {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (q.trim().length > 200) return setError(t('search.error.long'));
+    if (strip(q).length > 200) return setError(t('search.error.long'));
     setError(null);
     void run(0, { q, tagFilter });
   }
@@ -283,7 +284,7 @@ function TicketSearch({ start }: { readonly start: SearchStart | undefined }) {
   async function run(nextOffset: number, query: Query = sent.current) {
     const ticket = ++latest.current;
     sent.current = query;
-    const text = query.q.trim();
+    const text = strip(query.q);
     setFound({ state: 'loading' });
     const tickets = await searchTickets(api, { q: text, project: query.project === '' ? [] : [query.project], offset: nextOffset,
       tag: query.tagFilter.tags.map((tag) => tag.id), tagMatch: query.tagFilter.match });
@@ -308,7 +309,7 @@ function TicketSearch({ start }: { readonly start: SearchStart | undefined }) {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (q.trim().length > 200) return setError(t('search.error.long'));
+    if (strip(q).length > 200) return setError(t('search.error.long'));
     setError(null);
     void run(0, { q, project, tagFilter });
   }

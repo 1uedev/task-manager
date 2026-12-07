@@ -8,6 +8,7 @@ import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { ProblemView } from '../states/StateViews.tsx';
 import { MailView } from './MailView.tsx';
+import { strip } from './visibleText.ts';
 
 type Code = 'de' | 'en';
 type Saving = ReturnType<typeof saveMailTemplate>;
@@ -96,7 +97,7 @@ function Editor({ template, etag, name, accentColor, logoUrl, onSaved, onConflic
   const [notice, setNotice] = useState<{ readonly kind: 'problem'; readonly problem: ProblemInfo } | null>(null);
   const [preview, setPreview] = useState<{ readonly mail: MailPreview } | { readonly problem: ProblemInfo } | null>(null);
   const ids = { address: useId(), addressHint: useId(), group: useId() };
-  const dirty = !same(texts, saved) || address.trim() !== (template.applicationUrl ?? '');
+  const dirty = !same(texts, saved) || strip(address) !== (template.applicationUrl ?? '');
   useUnsavedGuard(dirty);
 
   // The preview follows the input after a short pause; an older answer never replaces a newer one.
@@ -104,7 +105,7 @@ function Editor({ template, etag, name, accentColor, logoUrl, onSaved, onConflic
   useEffect(() => {
     const ticket = ++round.current;
     const timer = setTimeout(() => {
-      void previewMailTemplate(api, { language: code, applicationUrl: address.trim() === '' ? null : address.trim(), texts: texts[code], accentColor,
+      void previewMailTemplate(api, { language: code, applicationUrl: strip(address) === '' ? null : strip(address), texts: texts[code], accentColor,
         ...(name === null ? {} : { name }) }).then((result) => {
         if (ticket !== round.current) return;
         setPreview(result.kind === 'ok' ? { mail: result.data.value } : { problem: result.problem });
@@ -173,7 +174,7 @@ function Editor({ template, etag, name, accentColor, logoUrl, onSaved, onConflic
         </details>
         <p className="actions">
           <button type="button" disabled={busy || !dirty} onClick={() => void finish(() => saveMailTemplate(api, etag,
-            address.trim() === '' ? null : address.trim(), texts.de, texts.en), 'mailTemplate.saved')}>
+            strip(address) === '' ? null : strip(address), texts.de, texts.en), 'mailTemplate.saved')}>
             {t('mailTemplate.save')}
           </button>
           {!confirmReset

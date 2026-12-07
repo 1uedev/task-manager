@@ -10,6 +10,7 @@ import type { ProblemInfo } from '../api/problem.ts';
 import type { MessageKey } from '../i18n/index.ts';
 import { formatDateTime } from '../i18n/format.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
+import { javaTrim } from './visibleText.ts';
 
 const USERNAME = /^[a-z0-9][a-z0-9._@+-]{2,63}$/;
 const PROBLEMS = {
@@ -161,11 +162,11 @@ function PortalAccountForm({ options: list, account, onDone }: {
     event.preventDefault();
     setError(null);
     if (account === null) {
-      const name = username.trim().toLowerCase();
+      const name = javaTrim(username).toLowerCase();
       if (!USERNAME.test(name)) return setError(t('accounts.error.username'));
       setBusy(true);
       const result = await createPortalAccount(api, {
-        username: name, displayName: displayName.trim() === '' ? null : displayName.trim(), organizationId,
+        username: name, displayName: javaTrim(displayName) === '' ? null : javaTrim(displayName), organizationId,
         contactId: contactId === '' ? null : contactId, projectIds,
       });
       setBusy(false);

@@ -6,6 +6,7 @@ import { TextField } from '../app/ui.tsx';
 import { problemMessageKey } from '../api/problem.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
+import { javaTrim } from './visibleText.ts';
 
 const LOGIN_CODES: Readonly<Record<string, MessageKey>> = {
   'auth.invalid_credentials': 'login.error.invalid',
@@ -48,10 +49,10 @@ export function LoginPage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (username.trim() === '' || password === '') return setError(t('login.error.missing'));
+    if (javaTrim(username) === '' || password === '') return setError(t('login.error.missing'));
     setBusy(true);
     setError(null);
-    const result = await login(api, username.trim(), password);
+    const result = await login(api, javaTrim(username), password);
     setBusy(false);
     if (result.kind === 'ok') {
       setPassword('');

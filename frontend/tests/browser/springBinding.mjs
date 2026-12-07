@@ -15,7 +15,8 @@ import { javaWhitespace } from '../../src/pages/visibleText.ts';
 //     a whole number is read from a JSON number (a fraction is cut off), from a string after Java trim ("" and "null" are no value)
 //     and from nothing else, a string from a string, a number or a truth value, from nothing else.
 // The limits of the stand in: a JSON number above 2^53 loses its exact value in JavaScript, and the digit tables are those of the
-// Unicode version of this Node.js.
+// Unicode version of this Node.js. Requests through the Playwright adapter (TASK-150, F6) also meet the transport: Tomcat's refusal of
+// unencoded square brackets in the query, HEAD and OPTIONS as Spring MVC answers them, the media type and the bytes of a body.
 
 const DECIMAL = /^\p{Nd}$/u;
 
@@ -95,8 +96,11 @@ export function springNumber(raw, bits) {
   const text = [...raw].filter((character) => !javaWhitespace(character.codePointAt(0))).join('');
   const prefix = /^-?(0[xX]|#)/.exec(text);
   if (prefix) {
-    const value = javaParse(text.slice(prefix[0].length), 16, bits, false);
-    return value === null ? null : text.startsWith('-') ? -value : value;
+    // As Integer.decode and Long.decode: the sign goes in front of the digits before they are parsed, so the minimum of the type
+    // (-0x80000000, -#8000000000000000) is read and one beyond it is refused (TASK-150, F6).
+    const digits = text.slice(prefix[0].length);
+    if (/^[+-]/.test(digits)) return null;
+    return javaParse(`${text.startsWith('-') ? '-' : ''}${digits}`, 16, bits);
   }
   return javaParse(text, 10, bits);
 }
@@ -152,9 +156,14 @@ const ROUTES = [
     path: ([id, number]) => `/projects/${id}/tickets/${number}/ai/summary` },
   { pattern: /^\/projects\/([^/]+)\/tickets\/([^/]+)\/ai\/reply-draft$/, methods: ['POST'], variables: ['uuid', LONG], body: { channel: TEXT, goal: TEXT },
     path: ([id, number]) => `/projects/${id}/tickets/${number}/ai/reply-draft` },
+  // The run and suggestion route of the AI module (AiController, TASK-150, F6): read and cancel.
+  { pattern: /^\/ai\/runs\/([^/]+)$/, methods: ['GET', 'DELETE'], variables: ['uuid'], path: ([id]) => `/ai/runs/${id}` },
 ];
-// A path under /ai that no mapping names, with or without a trailing slash, is 404 resource.not_found.
-const UNMAPPED = [/^\/requirements\/[^/]+\/ai(\/.*)?$/, /^\/wiki\/pages\/[^/]+\/ai(\/.*)?$/, /^\/projects\/[^/]+\/tickets\/[^/]+\/ai(\/.*)?$/];
+// A path under /ai that no mapping names, with or without a trailing slash, is 404 resource.not_found; so is /ai/runs without an id.
+const UNMAPPED = [/^\/requirements\/[^/]+\/ai(\/.*)?$/, /^\/wiki\/pages\/[^/]+\/ai(\/.*)?$/, /^\/projects\/[^/]+\/tickets\/[^/]+\/ai(\/.*)?$/, /^\/ai\/runs(\/.*)?$/];
+
+/** Whether a path (without /api/v1) belongs to a route whose transport the stand in models: the mapped and the unmapped AI paths. */
+export const bindsTransport = (path) => ROUTES.some((route) => route.pattern.test(path)) || UNMAPPED.some((pattern) => pattern.test(path));
 
 const refused = (status, code) => ({ refused: { status, code } });
 const invalid = () => refused(400, 'request.invalid');
@@ -164,10 +173,20 @@ const invalid = () => refused(400, 'request.invalid');
  * handles (it goes its usual way); `{ refused: { status, code } }` for a refusal of the library; else the request with converted
  * values: the path with canonical ids, the query with one value per parameter and the body as the record the route reads.
  */
-export function bindAssistRequest(method, path, query, body) {
+export function bindAssistRequest(method, path, query, body, transport = null) {
+  // Tomcat refuses a query with an unencoded square bracket before any filter, with a page of its own and no code.
+  if (transport && /[[\]]/.test(transport.rawQuery)) return { refused: { status: 400, code: null, page: true } };
   const found = ROUTES.find((route) => route.pattern.test(path));
   if (!found) return UNMAPPED.some((pattern) => pattern.test(path)) ? refused(404, 'resource.not_found') : null;
-  if (!found.methods.includes(method)) return refused(405, 'request.method_not_allowed');
+  // Spring MVC: OPTIONS answers the methods of the mapping, HEAD runs a GET mapping without a body and is refused without a body
+  // where only POST is mapped; any other method is 405 with the methods of the mapping in Allow.
+  const allow = found.methods;
+  if (method === 'OPTIONS') {
+    return { refused: { status: 200, code: null, empty: true, allow: [...allow, ...(allow.includes('GET') ? ['HEAD'] : []), 'OPTIONS'] } };
+  }
+  if (method === 'HEAD' && !allow.includes('GET')) return { refused: { status: 405, code: null, empty: true, allow } };
+  const mapped = method === 'HEAD' ? 'GET' : method;
+  if (!allow.includes(mapped)) return { refused: { status: 405, code: 'request.method_not_allowed', allow } };
   const segments = found.pattern.exec(path).slice(1);
   const converted = [];
   for (const [index, kind] of found.variables.entries()) {
@@ -190,7 +209,8 @@ export function bindAssistRequest(method, path, query, body) {
   }
   const bound = new URLSearchParams();
   for (const [name, parameter] of Object.entries(found.parameters ?? {})) {
-    const values = query.getAll(name);
+    // RequestParamMethodArgumentResolver: without the name, the name with "[]" (TASK-150, F6).
+    const values = query.has(name) ? query.getAll(name) : query.getAll(`${name}[]`);
     if (parameter.kind === INT) {
       const number = springNumber(values[0] ?? null, 32);
       if (number === null) return invalid();
@@ -200,6 +220,23 @@ export function bindAssistRequest(method, path, query, body) {
     }
   }
   let record = body;
+  if (found.body && transport) {
+    // The bytes as the message converter of Jackson reads them: no bytes are no body (each route takes an optional body), bytes
+    // without a media type or of a media type other than application/json or application/*+json are 415, bytes that are no
+    // UTF-8 or no single JSON value are 400 (TASK-150, F6).
+    const bytes = transport.raw;
+    if (!bytes || bytes.length === 0) {
+      body = null;
+    } else {
+      const type = (transport.headers['content-type'] ?? '').split(';')[0].replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').toLowerCase();
+      if (type !== 'application/json' && !/^application\/[^/]+\+json$/.test(type)) return refused(415, 'request.unsupported_media_type');
+      try {
+        body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+      } catch {
+        return invalid();
+      }
+    }
+  }
   if (found.body) {
     if (body !== null && body !== undefined && (typeof body !== 'object' || Array.isArray(body))) return invalid();
     record = {};
@@ -210,5 +247,5 @@ export function bindAssistRequest(method, path, query, body) {
       record[name] = typeof read.value === 'bigint' ? Number(read.value) : read.value;
     }
   }
-  return { path: found.path(converted), query: bound, body: record };
+  return { path: found.path(converted), method: mapped, query: bound, body: record };
 }

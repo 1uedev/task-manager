@@ -10,6 +10,7 @@ import { EmptyText, LoadedView, NoticeView, PageHead, SelectField, TextField, us
 import { de } from '../i18n/de.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
+import { strip } from './visibleText.ts';
 
 export const SLA_RIGHT = 'sla.manage';
 
@@ -20,7 +21,7 @@ type Span = SlaCalendarRequest['week'][number]['hours'][number];
 
 /** Business hours as a person writes them: "08:00-12:00, 13:00-17:00". Anything unreadable goes to the server as it is, which names it. */
 export function parseSpans(text: string): Span[] {
-  return text.split(/[,;]/).map((part) => part.trim()).filter((part) => part !== '').map((part) => {
+  return text.split(/[,;]/).map((part) => strip(part)).filter((part) => part !== '').map((part) => {
     const [from = '', to = ''] = part.split(/\s*[-–]\s*/);
     return { from, to };
   });
@@ -30,7 +31,7 @@ export const spansText = (spans: readonly Span[]) => spans.map((span) => `${span
 
 /** One exception per line: a date, then its hours; a date alone closes the day. */
 export function parseExceptions(text: string): NonNullable<SlaCalendarRequest['exceptions']> {
-  return text.split('\n').map((line) => line.trim()).filter((line) => line !== '').map((line) => {
+  return text.split('\n').map((line) => strip(line)).filter((line) => line !== '').map((line) => {
     const [date = '', ...rest] = line.split(/\s+/);
     return { date, hours: parseSpans(rest.join(' ')) };
   });
@@ -143,7 +144,7 @@ function CalendarForm({ calendar, onDone }: { readonly calendar: SlaCalendar | n
     event.preventDefault();
     setNotice(null);
     const body: SlaCalendarRequest = {
-      name: name.trim(), timeZone: timeZone.trim(),
+      name: strip(name), timeZone: strip(timeZone),
       week: DAYS.map((day) => ({ day, hours: parseSpans(week[day] ?? '') })).filter((item) => item.hours.length > 0),
       exceptions: parseExceptions(exceptions),
     };
@@ -305,7 +306,7 @@ function RuleForm({ rule, options, calendars, onDone }: {
   useUnsavedGuard(name !== (rule?.name ?? ''));
   const project = options.projects.find((item) => item.id === projectId);
   const customers = options.customers.filter((customer) => customer.projects.includes(projectId));
-  const minutes = (value: string | undefined) => (/^[0-9]{1,6}$/.test((value ?? '').trim()) ? Number((value ?? '').trim()) : -1);
+  const minutes = (value: string | undefined) => (/^[0-9]{1,6}$/.test(strip((value ?? ''))) ? Number(strip((value ?? ''))) : -1);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -314,7 +315,7 @@ function RuleForm({ rule, options, calendars, onDone }: {
       firstResponse: minutes(budgets[priority]?.firstResponse), resolution: minutes(budgets[priority]?.resolution),
     }])) as SlaBudgets;
     const body = {
-      name: name.trim(), projectId, customerId: customerId === '' ? null : customerId,
+      name: strip(name), projectId, customerId: customerId === '' ? null : customerId,
       ticketType: customerId === '' || ticketType === '' ? null : ticketType, calendarId, budgets: values,
       escalations: stages.map((stage) => ({ clock: stage.clock, percent: percentOf(stage.percent), groupId: stage.groupId })),
     };
@@ -381,7 +382,7 @@ function RuleForm({ rule, options, calendars, onDone }: {
 
 type StageDraft = { readonly clock: SlaStage['clock']; readonly percent: string; readonly groupId: string };
 const CLOCKS: readonly SlaStage['clock'][] = ['first_response', 'resolution'];
-const percentOf = (value: string) => (/^[0-9]{1,4}$/.test(value.trim()) ? Number(value.trim()) : -1);
+const percentOf = (value: string) => (/^[0-9]{1,4}$/.test(strip(value)) ? Number(strip(value)) : -1);
 
 /** The stages of a rule; a new rule proposes a warning at 80 % and the due stage at 100 % of both clocks for the first group (rule 1). */
 function initialStages(rule: SlaRule | null, options: SlaOptions): StageDraft[] {

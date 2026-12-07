@@ -1,8 +1,9 @@
 // Company branding: logo and colors from a setting. Values are validated data, never executable code.
+import { strip } from '../pages/visibleText.ts';
 
 // The version in an ETag such as "9" or W/"9"; null when it is not a whole number.
 export function etagVersion(etag: string): number | null {
-  const match = /^(?:W\/)?"(\d+)"$/.exec(etag.trim());
+  const match = /^(?:W\/)?"(\d+)"$/.exec(etag.trim()); // HTTP header: the optional white space of RFC 9110, no text of the server (TASK-150, F5)
   return match ? Number(match[1]) : null;
 }
 
@@ -79,7 +80,7 @@ export const DEFAULT_NAME = 'Task Manager';
 
 export function accentBrand(accent: string, logoUrl: string | null, surface: Surface, name: string = DEFAULT_NAME): Brand {
   const primary = isAccentColor(accent) ? accent.toLowerCase() : DEFAULT_ACCENT;
-  return { name: name.trim() === '' ? DEFAULT_NAME : name, logoUrl, colors: { primary, onPrimary: textOn(primary), ...SURFACES[surface] } };
+  return { name: strip(name) === '' ? DEFAULT_NAME : name, logoUrl, colors: { primary, onPrimary: textOn(primary), ...SURFACES[surface] } };
 }
 
 export const defaultBrand: Brand = accentBrand(DEFAULT_ACCENT, null, 'light');
@@ -112,7 +113,7 @@ export function parseBrand(input: unknown): BrandResult {
   const problems: string[] = [];
   const item = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
   const colors = (typeof item.colors === 'object' && item.colors !== null ? item.colors : {}) as Record<string, unknown>;
-  const name = typeof item.name === 'string' ? item.name.trim() : '';
+  const name = typeof item.name === 'string' ? strip(item.name) : '';
   if (name === '' || name.length > 80) problems.push('name');
   let logoUrl: string | null = null;
   if (item.logoUrl !== undefined && item.logoUrl !== null) {

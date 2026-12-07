@@ -8,10 +8,8 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import taskmanager.ai.AiRequest;
 import taskmanager.ai.AiRuns;
@@ -19,6 +17,7 @@ import taskmanager.ai.AiSource;
 import taskmanager.ai.AiUseCase;
 import taskmanager.identity.AccountNames;
 import taskmanager.permissions.AccessContext;
+import taskmanager.permissions.PermissionDenied;
 import taskmanager.platform.ApiProblemException;
 import taskmanager.projects.ProjectConfiguration;
 import taskmanager.requirements.RequirementReviews;
@@ -57,9 +56,9 @@ public class RequirementAssist {
         this.requirements = requirements;
         this.runs = runs;
         this.names = names;
-        this.read = new TransactionTemplate(transactions);
-        this.separate = new TransactionTemplate(transactions);
-        this.separate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        // TASK-150, F2: every reading over several statements reads one snapshot of the database, see Snapshot.
+        this.read = Snapshot.of(transactions);
+        this.separate = Snapshot.of(transactions);
     }
 
     /**
@@ -152,14 +151,17 @@ public class RequirementAssist {
      * The suggestion of a review for a take over into the editor of {@code field} (TASK-147, F3; TASK-148, F3), in this order:
      * 400 for an unknown field (in the controller); 404 {@code requirement.not_found} when the person may not read the requirement,
      * before anything of the execution is told; 404 {@code ai.run_not_found} for an execution of another person, use case or
-     * requirement; 409 {@code assist.not_ready} while it runs and 409 with the code of a failed or cancelled one. Only then the
-     * revision and the version, before the general check of the suggestion can hide them behind its reason: 409
+     * requirement; 409 {@code assist.not_ready} while it runs and 409 with the code of a failed or cancelled one. Then an expired
+     * suggestion 409 {@code ai.suggestion_expired}, before any classification of revision and version (TASK-149, F3; TASK-150, H3):
+     * the clean up deletes expired suggestions with their references at a moment nobody can tell, so an expired one carries no
+     * references and answers the same with and without its row. Only then, for a suggestion still valid in time, the revision and
+     * the version, before the general check of the suggestion can hide them behind its reason: 409
      * {@code assist.review_not_current} for a review started on an older revision, 412 {@code requirement.version_conflict} when
      * the version or the current revision changed since the start; after that 409 with the reason of any other invalidation
-     * (expired, configuration or rights of the AI changed, a read rule changed); then 403 {@code auth.forbidden} without
+     * (configuration or rights of the AI changed, a read rule changed); then 403 {@code auth.forbidden} without
      * {@code requirement.edit}, 409 {@code requirement.discarded} at a discarded requirement and 403 {@code auth.forbidden} when the
-     * person may not write the field. Version, current revision, rights, status and field rule come from a reading after the
-     * reading of the execution, so a change that happened before the answer is never missed.
+     * person may not write the field. Version, current revision, rights, status and field rule come from one REPEATABLE READ reading
+     * after the reading of the execution (TASK-150, F2), so a change that happened before the answer is never missed.
      */
     public Takeover takeover(AccessContext actor, UUID requirementId, UUID runId, String field) {
         read.executeWithoutResult(status -> requirements.editing(actor, requirementId));
@@ -207,17 +209,22 @@ public class RequirementAssist {
         try {
             References references = references(JSON.readTree(referencesJson));
             if (references == null) {
-                return false;
+                // TASK-150, F3: unreadable stored references are a broken record, no statement about the sources.
+                throw new IllegalStateException("the stored references of a suggestion are unreadable");
             }
             Context context = separate.execute(status -> context(actor, objectId, references.revision(), references.language()));
             return context.projectId().equals(projectId) && context.digest().equals(references.digest());
-        } catch (DataAccessException failure) {
-            // A lock or serialization conflict of the moment is no statement about the sources (TASK-149, F2): the route answers 503.
-            if (Retryable.is(failure)) {
-                throw failure;
+        } catch (ApiProblemException refused) {
+            // TASK-150, F3: a 5xx answer of a port (an unavailable store, a busy service) is a technical failure, never a statement
+            // about the sources; only a refusal of the business rules (4xx) makes the suggestion invalid.
+            if (refused.status() >= 500) {
+                throw refused;
             }
             return false;
-        } catch (RuntimeException refused) {
+        } catch (PermissionDenied refused) {
+            // TASK-150, F3: only a refusal of the business rules (a lost right, a lost object) makes the suggestion invalid. A lock
+            // conflict is passed on and answered 503 with a hint to repeat; every other failure, of the database or of the stored
+            // references, takes the technical path and is never told as a changed source.
             return false;
         }
     }

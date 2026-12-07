@@ -15,6 +15,7 @@ import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { LoadingView, ProblemView } from '../states/StateViews.tsx';
 import { HELPDESK_RIGHT, useHelpdeskCode } from './HelpdeskPage.tsx';
+import { strip } from './visibleText.ts';
 
 const known = (key: string): key is MessageKey => Object.hasOwn(de, key);
 
@@ -156,7 +157,7 @@ function MessageView({ id, onDone }: { readonly id: string; readonly onDone: (no
     event.preventDefault();
     setNotice(null);
     setBusy(true);
-    const result = await discardMessage(api, id, etag, reason.trim());
+    const result = await discardMessage(api, id, etag, strip(reason));
     setBusy(false);
     if (result.kind !== 'ok') {
       if (result.problem.code === 'helpdesk.version_conflict') reload();
@@ -245,7 +246,7 @@ function NewContact({ address, name, onCreated }: { readonly address: string; re
     event.preventDefault();
     setNotice(null);
     setBusy(true);
-    const result = await createContact(api, chosen, contactName.trim(), [address]);
+    const result = await createContact(api, chosen, strip(contactName), [address]);
     setBusy(false);
     if (result.kind !== 'ok') {
       return setNotice({ kind: 'info', text: text(result.problem, { 'contact.address_taken': 'helpdesk.error.addressTaken', 'request.invalid': 'inbox.error.contact' }) });

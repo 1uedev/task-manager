@@ -3,6 +3,7 @@ import { searchAll } from '../api/product.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import { navigateAsked, type Route } from './route.ts';
+import { strip } from '../pages/visibleText.ts';
 
 // The quick search at the top of the application (TASK-104, rule 2). "/" outside a field moves the focus here. Enter asks the
 // overview: a key that names exactly one object the person may read (PLAT-12, HELP ANF-17, a project key) opens it directly,
@@ -41,7 +42,7 @@ export function QuickSearch() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const text = q.trim().slice(0, 200);
+    const text = strip(q).slice(0, 200);
     const ticket = ++latest.current;
     setBusy(true);
     const result = text === '' ? null : await searchAll(api, text, language);

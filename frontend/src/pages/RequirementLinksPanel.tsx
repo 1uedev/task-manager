@@ -9,6 +9,7 @@ import { EmptyText, LoadedView, NoticeView, SelectField, TextField, useProblemTe
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
+import { strip } from './visibleText.ts';
 
 // The answer of every change of links.
 type LinkAnswer = ReturnType<typeof readRequirementLinks>;
@@ -74,7 +75,7 @@ export function RequirementLinksPanel({ requirement }: { readonly requirement: R
   function linkTicket(event: FormEvent) {
     event.preventDefault();
     setNumberError(null);
-    const value = Number(number.trim());
+    const value = Number(strip(number));
     if (!Number.isInteger(value) || value < 1) return setNumberError(t('requirements.links.error.number'));
     void change(() => linkRequirementTicket(api, requirement.id, value, language), t('requirements.links.linked'), () => setNumber(''));
   }

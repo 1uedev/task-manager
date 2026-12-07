@@ -94,6 +94,17 @@ verlangen eine bestehende Transaktion (`MANDATORY`). Nicht unterstützte Isolati
 abgewiesen, damit ein älterer Snapshot nach einer Sperrwartezeit keine alten Gruppenregeln
 liest. Keine externen Aufrufe oder `REQUIRES_NEW` zwischen Prüfung und Fachcommit.
 
+**REPEATABLE READ (TASK-150, F2, Abweichung von TASK-043 zur Prüfung).** Zugelassen sind READ COMMITTED und REPEATABLE READ
+(`JdbcPermissions.admitted`); SERIALIZABLE und READ UNCOMMITTED bleiben verweigert. Das Ziel von P5 bleibt: Ein Schnappschuss
+liefert nie einen Stand von vor einem Entzug. Jede Sperre der Prüfung liegt auf einer Zeile, die jeder Entzug ändert
+(Rechteversion in `permissions_revision`, Kontozeile, Sitzungszeile). Unter REPEATABLE READ bricht PostgreSQL das Sperren einer
+Zeile, die nach dem Schnappschuss geändert wurde, mit SQLSTATE 40001 ab, statt die alte Fassung zu liefern; das gilt, wenn der
+Entzug vor der Prüfung bestätigt wurde, und auch, wenn die Prüfung auf die Sperre wartet, während der Entzug bestätigt wird. Die
+KI Unterstützung liest dadurch Rechte, Ticket, Kontakt, Gespräch, Anforderung und Wikifassung aus genau einem Stand
+(`taskmanager.assist.internal.Snapshot`); 40001 antwortet dort wie die übrigen Sperrkonflikte 503 `ai.db_busy` mit `Retry-After`.
+`PermissionsIntegrationTest` belegt beide Reihenfolgen je für Rechteversion, Konto und Sitzung und die Verweigerung der anderen
+Isolationsstufen. Die Sperrfrist von fünf Sekunden bleibt.
+
 1. Die Unternehmenszeile in `permissions_revision` wird zuerst gesperrt: FOR SHARE für
    `require`/Lesen, FOR UPDATE für Rechteverwaltung. Fehlende Zeile verweigert Zugriff.
 2. Die mitgegebene Rechteversion muss passen. Danach prüft `IdentityAccess` die **aktuellen**

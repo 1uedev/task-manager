@@ -509,6 +509,30 @@ function runInputs(group, backend, support, values) {
   return failures.filter(Boolean);
 }
 
+/**
+ * TASK-150 (F6): the raw requests of the catalog through the Playwright adapter of the stand in (backend.exchange): method, path
+ * with its raw query, header lines and the bytes of the body, answered with status, code, Allow and the presence of a body.
+ */
+function runRaw(group, backend, support, values) {
+  backend.state.ai.limits.personDaily = 100000;
+  backend.state.ai.limits.companyDaily = 100000;
+  const failures = [];
+  let ran = 0;
+  for (const expected of inputs.raw.filter((entry) => entry.group === group)) {
+    ran += 1;
+    const bytes = 'bodyBase64' in expected ? Buffer.from(expected.bodyBase64, 'base64') : 'body' in expected ? Buffer.from(expected.body, 'utf8') : null;
+    const answer = backend.exchange(support, expected.method, fill(expected.path, values), expected.headers ?? {}, bytes);
+    const code = answer.status >= 400 && !answer.empty && !answer.raw ? answer.body?.code ?? null : null;
+    const allow = (answer.headers?.Allow ?? '').split(',').filter(Boolean).sort();
+    const empty = answer.empty === true || answer.status === 204;
+    const seen = { status: answer.status, code, allow, empty };
+    const wanted = { status: expected.status, code: expected.code, allow: expected.allow, empty: expected.empty };
+    if (JSON.stringify(seen) !== JSON.stringify(wanted)) failures.push(`${group} raw ${expected.case}: ${JSON.stringify(seen)} instead of ${JSON.stringify(wanted)}`);
+  }
+  assert.ok(ran > 0, `the input catalog has raw cases of the group ${group}`);
+  return failures;
+}
+
 test('the document routes answer every input class of the shared catalog like the server', () => {
   const { backend, item } = requirementSetting();
   // As the setting of the server test: a wiki page whose draft is at revision 2 after one save, a requirement at version 1.
@@ -522,12 +546,15 @@ test('the document routes answer every input class of the shared catalog like th
   assert.equal(revision.status, 202, JSON.stringify(revision.body));
   const values = { requirement: item.id, page: added.id, reviewRun: review.body.runId, revisionRun: revision.body.runId, version: '1', draftRevision: '2' };
   assert.deepEqual(runInputs('documents', backend, backend.anna, values), []);
+  assert.deepEqual(runRaw('documents', backend, backend.anna, values), []);
 });
 
 test('the ticket routes answer every input class of the shared catalog like the server', () => {
   const { backend, ticket, who } = ticketSetting();
   // The number of the ticket differs from the one of the server setting; no case depends on it (the odd ones are 404 for both).
-  assert.deepEqual(runInputs('ticket', backend, who, { project: backend.project.id, ticket: String(ticket.number) }), []);
+  const values = { project: backend.project.id, ticket: String(ticket.number) };
+  assert.deepEqual(runInputs('ticket', backend, who, values), []);
+  assert.deepEqual(runRaw('ticket', backend, who, values), []);
 });
 
 // ------------------------------------------------------------------------------------------------ visible text
@@ -557,14 +584,49 @@ test('the sources of a ticket are stripped like Java for every case of the share
   assert.ok(catalog.ticketSources.ticket.length >= 8, 'every case ran');
 });
 
-// TASK-149 (F6): no place of the AI assistance in the stand in strips with trim(), which strips other characters than Java does
-// (U+00A0 and U+FEFF are no white space of Java, U+001C to U+001F are). The section runs from the AI functions at a ticket to the
-// Git link; a new place must use javaStrip.
-test('the AI assistance of the stand in never uses trim', async () => {
-  const source = await readFile(new URL('./backend.mjs', import.meta.url), 'utf8');
-  const start = source.indexOf('// The AI functions at a ticket as the backend');
-  const end = source.indexOf('// The Git link as the backend');
-  assert.ok(start > 0 && end > start, 'the section of the AI assistance was found');
-  const offenders = source.slice(start, end).split('\n').map((line, index) => [index, line]).filter(([, line]) => /\.(trim|trimStart|trimEnd)\(/.test(line));
-  assert.deepEqual(offenders.map(([index, line]) => `${index + 1}: ${line.trim()}`), []);
+// TASK-150, F5: the shared catalog contracts/cases/ai-admin-inputs.json of the inputs of the AI administration, with the same
+// cases AiApiTest#theInputsOfTheAiAdministrationFollowTheSharedCatalog runs against the server. That the stand in uses no trim at
+// all is checked by stripWhitespace.test.ts over its whole source.
+test('the inputs of the AI administration follow the shared catalog in the stand in', async () => {
+  const inputs = JSON.parse(await readFile(new URL('../../../contracts/cases/ai-admin-inputs.json', import.meta.url), 'utf8'));
+  const backend = createBackend();
+  backend.state.groups.push({ id: '00000000-0000-4000-8000-0000001501f1', name: 'KI', members: [backend.anna.id], actions: [{ action: 'ai.manage', projectId: null }], fields: [] });
+  backend.state.ai.providers.push({ id: OLLAMA, kind: 'ollama', name: 'Lokal', baseUrl: 'http://ollama:11434', apiKey: null, caCertificate: null,
+    dataPath: 'local', enabled: true, version: 1, updatedAt: '2026-12-01T08:00:00Z', updatedBy: backend.anna.id, removed: false });
+  backend.state.ai.models.push({ id: LLAMA, providerId: OLLAMA, name: 'Lokal', modelKey: 'llama3.2', contextTokens: 120000, outputTokens: 2000, enabled: true,
+    version: 1, updatedAt: '2026-12-01T08:00:00Z', removed: false });
+  backend.state.ai.assignments.set('ticket_summary', { useCase: 'ticket_summary', modelId: LLAMA, enabled: true, version: 1, updatedAt: '2026-12-01T08:00:00Z' });
+  const anna = backend.anna;
+  let counter = 0;
+  for (const entry of inputs.cases) {
+    const name = entry.case;
+    const value = 'value' in entry ? entry.value : `${entry.prefix}${entry.fill.repeat(entry.count)}${entry.suffix}`;
+    let answer;
+    switch (entry.field) {
+      case 'sample': answer = backend.call(anna, 'POST', '/api/v1/ai/admin/skills/ticket_summary/de/trial', { sample: value, goal: 'kurz' }); break;
+      case 'accessName': answer = backend.call(anna, 'POST', '/api/v1/ai/admin/providers',
+        { kind: 'ollama', name: value, baseUrl: 'http://ollama:11434', apiKey: null, dataPath: 'local' }); break;
+      case 'apiKey': answer = backend.call(anna, 'POST', '/api/v1/ai/admin/providers',
+        { kind: 'openai', name: `Katalog ${++counter}`, baseUrl: null, apiKey: value, dataPath: null }); break;
+      case 'modelName': case 'modelKey': answer = backend.call(anna, 'POST', '/api/v1/ai/admin/models', { providerId: OLLAMA,
+        name: entry.field === 'modelName' ? value : `Katalog ${++counter}`, modelKey: entry.field === 'modelKey' ? value : 'llama3.2', contextTokens: 32000, outputTokens: 2000 }); break;
+      case 'skillName': case 'skillContent': {
+        const tag = backend.call(anna, 'GET', '/api/v1/ai/admin/skills/ticket_summary/en').body.draftTag;
+        answer = backend.call(anna, 'PUT', '/api/v1/ai/admin/skills/ticket_summary/en/draft',
+          { name: entry.field === 'skillName' ? value : 'Katalog', content: entry.field === 'skillContent' ? value : 'Regel' }, '', { 'if-match': `"${tag}"` });
+        break;
+      }
+      default: assert.fail(`unknown field ${entry.field} in ${name}`);
+    }
+    if (entry.valid) {
+      assert.ok(answer.status >= 200 && answer.status < 300, `${name}: ${answer.status} ${JSON.stringify(answer.body)}`);
+      if ('stored' in entry) {
+        const stored = entry.field === 'skillName' ? answer.body.draft.name : entry.field === 'skillContent' ? answer.body.draft.content : answer.body.name;
+        assert.equal(stored, entry.stored, name);
+      }
+    } else {
+      assert.equal(answer.status, 400, `${name}: ${JSON.stringify(answer.body)}`);
+      assert.ok(answer.body.violations.includes(inputs.violations[entry.field]), `${name}: ${JSON.stringify(answer.body)}`);
+    }
+  }
 });

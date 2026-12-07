@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
-| Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 18 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 19 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-150](#task-150-befunde-f1-bis-f6-und-hinweise-h1-bis-h3-der-codex-prüfung-von-task-149-beheben) | Befunde F1 bis F6 und Hinweise H1 bis H3 der Codex Prüfung von TASK-149 beheben | claude-20261203-aifix-12 | 2026-12-03 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -39,6 +37,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-128](#task-128-ki-prüfsatz-demo-lauf-gegen-echte-anbieter-und-betriebsdokumentation-a16-teil-4) | KI Prüfsatz, Demo, Lauf gegen echte Anbieter und Betriebsdokumentation (A16 Teil 4) | claude-20261117-ai-01 | 2026-11-17 |
 | [TASK-133](#task-133-betriebszustand-und-überwachung-a18-teil-3) | Betriebszustand und Überwachung (A18 Teil 3) | claude-20261123-ops-01 | 2026-11-23 |
 | [TASK-134](#task-134-referenzmessung-und-v1-freigabeprüfung-a18-teil-4) | Referenzmessung und V1 Freigabeprüfung (A18 Teil 4) | claude-20261123-ops-01 | 2026-11-23 |
+| [TASK-151](#task-151-laufzeit-der-suchprojektion-bei-langen-folgen-großer-sigma-begrenzen) | Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen | — | 2026-12-03 |
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
@@ -62,6 +61,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-147](#task-147-befunde-der-codex-prüfung-von-task-127-und-der-nachprüfung-von-task-145-beheben) | Befunde der Codex Prüfung von TASK-127 und der Nachprüfung von TASK-145 beheben | claude-20261201-aifix-09 | 2026-12-01 |
 | [TASK-148](#task-148-befunde-f1-bis-f6-und-hinweise-h1-und-h2-der-codex-prüfung-von-task-147-beheben) | Befunde F1 bis F6 und Hinweise H1 und H2 der Codex Prüfung von TASK-147 beheben | claude-20261201-aifix-10 | 2026-12-01 |
 | [TASK-149](#task-149-befunde-f1-bis-f6-und-hinweise-h1-und-h2-der-codex-prüfung-von-task-148-beheben) | Befunde F1 bis F6 und Hinweise H1 und H2 der Codex Prüfung von TASK-148 beheben | claude-20261202-aifix-11 | 2026-12-02 |
+| [TASK-150](#task-150-befunde-f1-bis-f6-und-hinweise-h1-bis-h3-der-codex-prüfung-von-task-149-beheben) | Befunde F1 bis F6 und Hinweise H1 bis H3 der Codex Prüfung von TASK-149 beheben | claude-20261203-aifix-12 | 2026-12-06 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -378,7 +378,7 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki und requirements mit Vertrag
 **Übergabe (2026-12-02, claude-20261202-aifix-11):** Ergebnis auf dem Branch claude/project-thread-av1na6 im Ergebnis PR #382, ohne Migration. Die eigene Gegenprüfung nach Abnahmekriterium 5 liegt als docs/REVIEW_TASK-149_SELF.md bei; ihre Befunde S1 bis S8 sind behoben, S7 (die Suche ist bei langen Folgen großer Sigma quadratisch) liegt außerhalb des Auftrags und ist als Folgeaufgabe vorgeschlagen. Zwei Abweichungen sind benannt und zur Beurteilung vorgelegt: Regel 2 verlangte `REPEATABLE READ`, das wegen P5 (DEC-072) nicht möglich ist; umgesetzt ist ein stabiler Stand aus zwei übereinstimmenden Durchläufen (`TicketAssist.stable`) mit der Restgrenze für Daten ohne Versionszähler. Alle Gegenproben hat nur der Autor ausgeführt (H2); die ausführbare Liste tools/mutations/manifest.json hat 70 Einträge (42 in Oberfläche und Einheitentests, 28 im Backend), alle gefangen, die Tabelle steht im Bericht. Je Befund die Wege der Klasse (Einzelheiten, Tabellen und Gegenproben im Bericht):
 - F1: Alle Schreibwege der KI Unterstützung in ein Feld, einen Editor oder die Zwischenablage (Antwortentwurf in ein leeres Feld, „Text ersetzen“ für Mail und Portal getrennt, Entwurf bei geändertem Ziel, Übernahme eines Befunds an der Anforderung, Übernahme in den Wiki Editor, Zwischenablage der Zusammenfassung und des Befunds) vergleichen unmittelbar vor dem Schreiben den Stand des Klicks; `writeSites.test.ts` zählt die Schreibstellen und scheitert an jeder unbelegten. Die Entscheidungen stehen als reine Funktionen mit Wahrheitstafeln in `clickState.ts` und `wikiTakeOver.ts` (`clickState.test.ts`, `wikiTakeOver.test.ts`), die Browsertests belegen das Zusammenspiel, auch Mail und Portal getrennt mit einem einzigen verzögerten GET. Gegenproben F1-*.
 - F2: Ticketzusammenfassung, Mail und Portalentwurf lesen Rechte, Ticket mit Version, Priorität und Gespräch als stabilen Stand (zwei übereinstimmende Durchläufe in Version und Prüfsumme, höchstens vier, sonst 503 `assist.busy`), ebenso die Prüfung eines Vorschlags; ein Sperrkonflikt ist nie „Quelle geändert“, sondern 503 `ai.db_busy` (Ticket, Anforderung, Wiki). Anforderung und Wiki lesen Nummer, Stand und Inhalt in einer Abfrage. Tests mit `HeldStatements` nach jedem Lesevorgang, je Bedingung der Einigung einzeln, mit eingespeistem Datenbankfehler; die Tabelle der Lesewege wird aus den Tests erzeugt. Gegenproben F2-*.
-- F3: Übernahmeroute der Anforderung, Ergebnisroute des Wikis und Laufroute antworten für einen abgelaufenen Vorschlag unabhängig von der Bereinigung 409 `ai.suggestion_expired` vor der Einordnung; jeder Katalogfall läuft mit bestehender und mit gelöschter Zeile. Gegenproben F3-*.
+- F3: Übernahmeroute der Anforderung und Ergebnisroute des Wikis antworten für einen abgelaufenen Vorschlag unabhängig von der Bereinigung 409 `ai.suggestion_expired` vor der Einordnung, die Laufroute 200 mit `invalid` `ai.suggestion_expired` (berichtigt mit TASK-150, H3); jeder Katalogfall läuft mit bestehender und mit gelöschter Zeile. Gegenproben F3-*.
 - F4: `javaStrip` und `isBlank` aus derselben Datei überall in der Oberfläche, kein `trim` (Quelltest), Server mit `strip`, gemeinsamer Katalog contracts/cases/strip-whitespace.json gegen JDK und Oberfläche über alle Codepunkte, Ziel des Entwurfs mit Leerraum nach Unicode im Katalog. Gegenproben F4-*.
 - F5: Umwandlungen nach Unicode Regeln erst nach Prüfung von Länge und Zeichenvorrat in `ai`, `assist`, `wiki` und `requirements`; `UnicodeConversionSourceTest` verlangt für jede Stelle eine benannte Grenze; lange Zeilen großer Sigma je Zeilenform in begrenzter Zeit. Gegenproben F5-*.
 - F6: Testersatz wie der Server an jeder Eingabe jeder Route: Katalog contracts/cases/assist-inputs.json (am echten Server gemessen) gegen Server und Testersatz, `springBinding.mjs`, Pflichtparameter je Operation des Vertrags, Größengrenze und Kürzung. Gegenproben F6-*.
@@ -390,7 +390,7 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 
 ## TASK-150 Befunde F1 bis F6 und Hinweise H1 bis H3 der Codex Prüfung von TASK-149 beheben
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261203-aifix-12 · **Aktualisiert:** 2026-12-03
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261203-aifix-12 · **Aktualisiert:** 2026-12-06
 
 **Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-182; docs/REVIEW_TASK-149_PR-382.md; docs/REVIEW_TASK-149_SELF.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Abhängigkeiten:** TASK-149 auf main (PR #382). **Arbeitsstand:** Die Codex Prüfung von TASK-149 (docs/REVIEW_TASK-149_PR-382.md) empfiehlt am 2. Dezember 2026 nachbessern: Befunde F1 bis F6, Hinweise H1 bis H3. F1 ist ein weiterer Schreibweg ohne gebundenen Stand des Klicks (automatisches Einsetzen), F2 zeigt, dass zwei übereinstimmende Durchläufe ohne Änderungszähler aller Bestandteile keinen gemeinsamen Datenbankstand belegen, F3 ordnet allgemeine Datenbankfehler als Quellenänderung ein, F4 lässt die Antwort am Ablauf noch vom Zeitpunkt der Bereinigung abhängen, F5 und F6 betreffen Leerraum und Eingabebindung im Testersatz. Holger wählt die Behebung als TASK-150 (DEC-182). Geplanter Branch claude/project-thread-1shuz2, ohne Migration.
 
@@ -413,7 +413,32 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 3. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Wege dieser Klasse in allen vier Anwendungsfällen mit dem Test, der ihn belegt.
 4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte gegen den fertigen Stand (lesend, alle Reihenfolgen, Pfade und Randfälle); ihre Befunde sind behoben, und der Bericht liegt dem PR bei.
 
-**Nächster Schritt:** Holger mergt diese Reservierung; danach Umsetzung auf dem geplanten Branch, eigene Gegenprüfung, Ergebnis PR und Prüfauftrag für Codex.
+**Übergabe (Ergebnis auf Branch claude/project-thread-1shuz2, ohne Migration):** Eigene Gegenprüfung mit Wegen je Befund, Tabelle der Lesewege und den zusätzlich gefundenen Stellen S1 bis S5 in docs/REVIEW_TASK-150_SELF.md.
+- F1: `draftArrival` in `clickState.ts` mit Wahrheitstafel; automatisches Einsetzen nur bei leerem oder Leerraum Feld beim Klick und zeichengenau unverändertem Feld, sonst bereit mit „Text ersetzen“ und Meldung `assist.draftFieldChanged`. Browsertests Mail und Portal je unverändert, geleert, Leerraum ergänzt.
+- F2: `assist.internal.Snapshot` (REPEATABLE READ) für Start, Prüfung und Übernahme aller vier Anwendungsfälle; `JdbcPermissions.admitted` lässt REPEATABLE READ zu (Abweichung von TASK-043, beschrieben in backend/PERMISSIONS.md, belegt in `PermissionsIntegrationTest` für beide Reihenfolgen je Rechteversion, Konto, Sitzung); `TicketAssist.stable`, `Retryable` und `assist.busy` entfallen; Kontakt mit Adressen in einer Abfrage. Tests mit angehaltener Einzelabfrage und Änderungen von Titel, Priorität, Mail, Beitrag, Kundenzuordnung, Kontakt A und B; Tabelle der Lesewege aus den ausgeführten Abfragen.
+- F3: `stillValid` entwertet nur bei `PermissionDenied` und 4xx; 5xx, Datenbankfehler und unlesbare Bezüge nehmen den technischen Pfad (500). XX000 an Laufroute, Anforderungsübernahme und Wiki Ergebnis belegt.
+- F4: Uhr nach der Vorschlagszeile, Bereinigung erst 60 Sekunden nach Ablauf; beide Reihenfolgen mit angehaltener Route belegt.
+- F5: kein `trim` in Oberfläche und Testersatz (Quelltest über den Syntaxbaum, drei begründete Ausnahmen), `javaTrim` wo der Server `String.trim` benutzt; Katalog contracts/cases/ai-admin-inputs.json (31 Fälle) gegen Server und Testersatz.
+- F6: Abschnitt `raw` in contracts/cases/assist-inputs.json mit 110 am Server gemessenen rohen Anfragen (HEAD, OPTIONS, Allow, andere Methoden, Laufroute, `revision[]`, Hex Minima, kaputtes JSON, ungültiges UTF-8, Medientypen) gegen Server und den Playwright Adapter des Testersatzes; Grenzen in backend/README.md.
+- H1: TASK-151 eingetragen. H2: Läufer verlangt den ersten Fehlschlag, neue Gegenproben T150-*, 85 Einträge. H3: Reihenfolge des Vertrags in Übergabe, Kommentaren und Vertrag.
+- Gelaufen (gezielt, Holgers Vorgabe vom 2. Dezember 2026): die neuen und geänderten Tests in AiApiTest, AssistApiTest, AssistDocumentsApiTest, AssistInputsCoverageTest, AssistContractTest, PermissionsIntegrationTest; `npm run verify` (157 Einheitentests); Browserdateien ai, ai-assist, ai-documents, assist-cases, accounts, ldap, git, helpdesk, portal, tags, configuration, app, requirements; Repository Prüfungen. Nicht gelaufen: Vollsuiten, übrige Browserdateien und die Gegenproben (CI und Codex).
+
+**Nächster Schritt:** Codex Prüfung des Ergebnis PR; danach Holgers Abnahme von TASK-126, TASK-127 und TASK-141 bis TASK-150 zusammen.
+
+## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
+
+**Status:** BLOCKIERT · **Verantwortlich:** unbesetzt · **Aktualisiert:** 2026-12-03
+
+**Bezug:** REQ-SRCH-001, REQ-PERF-001; DEC-069, DEC-132; Hinweis H1 der Codex Prüfung von TASK-149 (docs/REVIEW_TASK-149_PR-382.md); S7 der eigenen Prüfung von TASK-149 (docs/REVIEW_TASK-149_SELF.md). **Abhängigkeiten:** ein Auftrag von Holger. **Arbeitsstand:** Mit TASK-150 (Regel 7) als Folgeaufgabe eingetragen, ohne Besitzer und blockiert bis zu einem Auftrag. Beleg der Laufzeit aus TASK-149: Das Speichern eines Wikientwurfs mit etwa 524.000 großen griechischen Sigma (Σ) hielt die Suchprojektion über elf Minuten an, weil `SearchText.terms` (`Nfkc.of(text).toLowerCase(Locale.ROOT)`) für die kontextabhängige Kleinschreibung des Schluss Sigma quadratische Zeit braucht. Die Tests von TASK-149 und TASK-150 benutzen deshalb „é“ als Füllzeichen.
+
+**Umfang:** Die Wörter der Suchprojektion (`SearchText.terms`, `SearchText.indexTerms`) mit begrenzter Laufzeit für jede Eingabe, die eine Route annimmt (Ticket, Projekt, Tag, Wikiseite, Anforderung), ohne die gefundenen Wörter zu ändern; Laufzeitbeleg und Tests. Nicht Teil: eine neue Suchsprache, eine Migration oder ein Neuaufbau des Index, außer der Beleg verlangt ihn.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Ein Laufzeitbeleg vor und nach der Änderung für lange Folgen von Σ, für gemischte Folgen mit Wortgrenzen und für die größte zulässige Wikifassung, mit gemessener Dauer auf demselben Rechner.
+2. Ein Test des normalen Schreibwegs: das Speichern eines Wikientwurfs und einer Anforderung mit einer langen Folge von Σ endet in begrenzter Zeit, und die Suche findet die Wörter wie zuvor (Schluss Sigma, Großbuchstaben, zusammengesetzte Zeichen).
+3. Die Marken der Fundstellen (TASK-106 bis TASK-109) bleiben unverändert und linear.
+
+**Nächster Schritt:** Holger entscheidet, ob und wann die Aufgabe beauftragt wird.
 
 ## TASK-128 KI Prüfsatz, Demo, Lauf gegen echte Anbieter und Betriebsdokumentation (A16 Teil 4)
 

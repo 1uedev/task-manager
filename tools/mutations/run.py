@@ -4,7 +4,7 @@
 Every entry of manifest.json names one exact replacement in one source file, the test that must catch it and the test that must be
 the first one to fail. The tool applies the replacement, runs the test, restores the file in every case (also on an interrupt)
 and writes a table of what happened. A mutation counts as caught only when the unchanged tree is green for the same test, the
-mutated tree is red and the expected test is among the failing ones. A change that does not compile is an error, never a catch.
+mutated tree is red and the expected test is the first failing one (TASK-150, H2). A change that does not compile is an error, never a catch.
 
     python3 tools/mutations/run.py --check              # the manifest against the tree, no test is run (used by tests/)
     python3 tools/mutations/run.py --list               # the entries
@@ -218,8 +218,10 @@ def judge(entry: dict, baseline: tuple[list[str], int, int], mutated: tuple[list
     if not failed:
         return "survived", ""
     first = failed[0]
-    if not any(entry["expect"] in name for name in failed):
-        return "other failure", first
+    # TASK-150, H2: the expected test must be the FIRST one that fails, not merely one of them; an entry whose expected test is
+    # second names the wrong layer. An entry that selects one test by its pattern makes that test the only one.
+    if entry["expect"] not in first:
+        return "other first failure", first
     # A test the entry names under "keep" proves what the mutation must NOT touch: it stays green, or the entry is not a clean catch.
     if any(kept in name for name in failed for kept in entry.get("keep", [])):
         return "keep violated", first

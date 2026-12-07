@@ -13,6 +13,7 @@ import { de } from '../i18n/de.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { LoadingView, ProblemView } from '../states/StateViews.tsx';
+import { strip } from './visibleText.ts';
 
 // The editor of a project configuration (TASK-044): ticket types, statuses, the workflows with their required fields, and
 // the custom fields. Changes go to a draft that is saved on the server and published as the next version; the server
@@ -233,8 +234,8 @@ function TypesEditor({ config, update }: { readonly config: Whole; readonly upda
       </ul>
       <div className="inline-form">
         <TextField label={t('config.newType')} value={name} onChange={setName} maxLength={80} />
-        <button type="button" disabled={name.trim() === ''} onClick={() => {
-          update((c) => ({ ...c, ticketTypes: [...c.ticketTypes, { key: keyFromName(name, c.ticketTypes.map((x) => x.key)), name: name.trim() }] }));
+        <button type="button" disabled={strip(name) === ''} onClick={() => {
+          update((c) => ({ ...c, ticketTypes: [...c.ticketTypes, { key: keyFromName(name, c.ticketTypes.map((x) => x.key)), name: strip(name) }] }));
           setName('');
         }}>{t('config.add')}</button>
       </div>
@@ -266,8 +267,8 @@ function StatusesEditor({ config, update }: { readonly config: Whole; readonly u
       </ul>
       <div className="inline-form">
         <TextField label={t('config.newStatus')} value={name} onChange={setName} maxLength={80} />
-        <button type="button" disabled={name.trim() === ''} onClick={() => {
-          update((c) => ({ ...c, statuses: [...c.statuses, { key: keyFromName(name, c.statuses.map((x) => x.key)), name: name.trim(), category: 'in_progress' }] }));
+        <button type="button" disabled={strip(name) === ''} onClick={() => {
+          update((c) => ({ ...c, statuses: [...c.statuses, { key: keyFromName(name, c.statuses.map((x) => x.key)), name: strip(name), category: 'in_progress' }] }));
           setName('');
         }}>{t('config.add')}</button>
       </div>
@@ -430,10 +431,10 @@ function CustomFieldsEditor({ config, published, update, list }: {
         <TextField label={t('config.newField')} value={name} onChange={setName} maxLength={80} />
         <SelectField label={t('config.kind')} value={kind} onChange={(value) => setKind(value as FieldKind)}
           options={FIELD_KINDS.map((item) => ({ value: item, label: t(`config.kind.${item}` as MessageKey) }))} />
-        <button type="button" disabled={name.trim() === ''} onClick={() => {
+        <button type="button" disabled={strip(name) === ''} onClick={() => {
           const key = keyFromName(name, fields.map((x) => x.key));
           update((c) => ({ ...c, [list]: [...c[list], {
-            key, name: name.trim(), type: kind, required: false, active: true,
+            key, name: strip(name), type: kind, required: false, active: true,
             options: kind === 'select' ? [{ key: 'option_1', name: t('config.firstOption'), active: true }] : [],
           }] }));
           setName('');
@@ -470,8 +471,8 @@ function OptionsEditor({ field, publishedField, onChange }: {
       </ul>
       <div className="inline-form">
         <TextField label={t('config.newOption')} value={name} onChange={setName} maxLength={80} />
-        <button type="button" disabled={name.trim() === ''} onClick={() => {
-          onChange([...options, { key: keyFromName(name, options.map((x) => x.key)), name: name.trim(), active: true }]);
+        <button type="button" disabled={strip(name) === ''} onClick={() => {
+          onChange([...options, { key: keyFromName(name, options.map((x) => x.key)), name: strip(name), active: true }]);
           setName('');
         }}>{t('config.add')}</button>
       </div>

@@ -19,6 +19,7 @@ import { DiffView } from './WikiDiffView.tsx';
 import { WikiAiRevision, type EditorShown } from './WikiAi.tsx';
 import { WikiContent } from './WikiContent.tsx';
 import { useWikiEditor, WikiEditorContent, WikiToolbar } from './WikiEditor.tsx';
+import { strip } from './visibleText.ts';
 
 // The wiki of a project (TASK-093, DEC-123). The server decides who sees what: readers get the published revision only,
 // people with `wiki.edit` the shared draft and the history, people with `wiki.publish` publication, archive and restore.
@@ -136,7 +137,7 @@ function CreateForm({ projectId, tree, parentId, onCancel }: {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (title.trim() === '') return setError(t('wiki.error.title'));
+    if (strip(title) === '') return setError(t('wiki.error.title'));
     setError(null);
     setBusy(true);
     const result = await createWikiPage(api, projectId, title, parent === '' ? null : parent, wikiLanguage(language));
@@ -175,12 +176,12 @@ function ImageForm({ page, editor, onClose }: { readonly page: Page; readonly ed
   // A form of its own would sit inside the form of the editor, so this is a group with a button.
   async function submit() {
     if (file === null) return setNotice({ kind: 'info', text: t('wiki.image.choose') });
-    if (alt.trim() === '') return setNotice({ kind: 'info', text: t('wiki.image.altRequired') });
+    if (strip(alt) === '') return setNotice({ kind: 'info', text: t('wiki.image.altRequired') });
     setBusy(true);
     const result = await uploadWikiImage(api, page.id, file);
     setBusy(false);
     if (result.kind !== 'ok') return setNotice({ kind: 'info', text: problem(result.problem) });
-    editor.chain().focus().setImage({ src: result.data.value.src, alt: alt.trim() }).run();
+    editor.chain().focus().setImage({ src: result.data.value.src, alt: strip(alt) }).run();
     onClose();
   }
 
@@ -259,7 +260,7 @@ function EditorPanel({ page, links, onSaved, onClose }: {
   async function save(event: FormEvent) {
     event.preventDefault();
     if (editor === null) return;
-    if (title.trim() === '') return setTitleError(t('wiki.error.title'));
+    if (strip(title) === '') return setTitleError(t('wiki.error.title'));
     setTitleError(null);
     setBusy(true);
     setNotice(null);

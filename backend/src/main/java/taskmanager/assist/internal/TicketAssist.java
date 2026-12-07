@@ -14,11 +14,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.dao.CannotAcquireLockException;
-import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import taskmanager.ai.AiRequest;
 import taskmanager.ai.AiRuns;
@@ -27,6 +24,7 @@ import taskmanager.ai.AiUseCase;
 import taskmanager.helpdesk.TicketConversation;
 import taskmanager.identity.AccountNames;
 import taskmanager.permissions.AccessContext;
+import taskmanager.permissions.PermissionDenied;
 import taskmanager.platform.ApiProblemException;
 import taskmanager.projects.ProjectConfiguration;
 import taskmanager.sla.TicketPriorities;
@@ -51,8 +49,6 @@ public class TicketAssist {
     static final String SUMMARY = "summary";
     private static final int SOURCES_MAX = 500;
     private static final int GOAL_MAX = 500;
-    /** The most passes of the assembly until two in a row agree. */
-    static final int PASSES_MAX = 4;
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC);
 
@@ -71,9 +67,9 @@ public class TicketAssist {
         this.conversation = conversation;
         this.runs = runs;
         this.names = names;
-        this.read = new TransactionTemplate(transactions);
-        this.separate = new TransactionTemplate(transactions);
-        this.separate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        // TASK-150, F2: every reading over several statements reads one snapshot of the database, see Snapshot.
+        this.read = Snapshot.of(transactions);
+        this.separate = Snapshot.of(transactions);
     }
 
     /** What a source of a suggestion refers to, for the display of the sources: the ticket itself or one entry. */
@@ -148,7 +144,7 @@ public class TicketAssist {
     /** Starts the summary in the language of the person ({@code de} or {@code en}). */
     public Started summary(AccessContext actor, UUID projectId, long number, String requestedLanguage) {
         String language = language(requestedLanguage);
-        Context context = read.execute(status -> stable(SUMMARY, () -> summaryContext(actor, projectId, number, language)));
+        Context context = read.execute(status -> summaryContext(actor, projectId, number, language));
         return start(actor, projectId, number, AiUseCase.TICKET_SUMMARY, SUMMARY, context, null);
     }
 
@@ -161,7 +157,7 @@ public class TicketAssist {
         if (channel == null || goal != null && goal.length() > GOAL_MAX) {
             throw ApiProblemException.withViolations(400, "request.invalid", List.of(channel == null ? "channel.invalid" : "goal.invalid"));
         }
-        Context context = read.execute(status -> stable(purpose(channel), () -> draftContext(actor, projectId, number, channel)));
+        Context context = read.execute(status -> draftContext(actor, projectId, number, channel));
         return start(actor, projectId, number, AiUseCase.REPLY_DRAFT, purpose(channel), context, goal);
     }
 
@@ -177,56 +173,51 @@ public class TicketAssist {
 
     /**
      * Whether a suggestion of the use case still matches what the person may read now. The sources are assembled again in a
-     * transaction of their own and, like a start, only as a stable state (TASK-149, F2), so a refusal there never touches the
-     * reading of the suggestion; any refusal makes it invalid. A lock conflict or a state that does not settle is no statement
-     * about the sources: it is passed on and answered as 503 with a hint to repeat.
+     * snapshot transaction of their own like a start (TASK-150, F2), so a refusal there never touches the reading of the
+     * suggestion. A refusal of the business rules makes it invalid; a lock conflict is passed on and answered as 503 with a hint
+     * to repeat, and every other failure takes the technical path (TASK-150, F3).
      */
-    boolean stillValid(AiUseCase useCase, AccessContext actor, UUID projectId, UUID objectId, String referencesJson) {
-        try {
-            JsonNode node = JSON.readTree(referencesJson);
-            References references = new References(node.path("purpose").asString(), node.path("number").asLong(-1),
-                node.path("language").asString(), node.path("digest").asString());
-            Context context = separate.execute(status -> switch (references.purpose()) {
-                case SUMMARY -> useCase == AiUseCase.TICKET_SUMMARY
-                    ? stable(SUMMARY, () -> summaryContext(actor, projectId, references.number(), language(references.language()))) : null;
-                case "mail" -> useCase == AiUseCase.REPLY_DRAFT
-                    ? stable("mail", () -> draftContext(actor, projectId, references.number(), TicketConversation.Channel.MAIL)) : null;
-                case "portal" -> useCase == AiUseCase.REPLY_DRAFT
-                    ? stable("portal", () -> draftContext(actor, projectId, references.number(), TicketConversation.Channel.PORTAL)) : null;
-                default -> null;
-            });
-            return context != null && context.ticketId().equals(objectId) && context.digest(references.purpose()).equals(references.digest());
-        } catch (DataAccessException failure) {
-            if (Retryable.is(failure)) {
-                throw failure;
-            }
-            return false;
-        } catch (RuntimeException refused) {
-            return false;
+    /**
+     * The references the start stored, read strictly (TASK-150, F3): a purpose that does not belong to the use case, a missing or
+     * invalid number, language or digest is no statement about the sources but a broken record, and takes the technical path.
+     */
+    private static References storedReferences(AiUseCase useCase, String referencesJson) {
+        JsonNode node = JSON.readTree(referencesJson);
+        String purpose = node.path("purpose").isString() ? node.path("purpose").asString() : "";
+        boolean known = useCase == AiUseCase.TICKET_SUMMARY ? SUMMARY.equals(purpose)
+            : useCase == AiUseCase.REPLY_DRAFT && ("mail".equals(purpose) || "portal".equals(purpose));
+        JsonNode number = node.path("number");
+        JsonNode digest = node.path("digest");
+        JsonNode language = node.path("language");
+        if (!known || !number.isIntegralNumber() || !number.canConvertToLong() || number.asLong() < 1 || !digest.isString()
+                || digest.asString().isEmpty() || (SUMMARY.equals(purpose) && !language.isString())) {
+            throw new IllegalStateException("the stored references of a ticket suggestion are unreadable");
         }
+        return new References(purpose, number.asLong(), language.isString() ? language.asString() : "", digest.asString());
     }
 
-    /**
-     * The sources of a start or a check as one stable state (TASK-149, F2). The rights check, the ticket with its version, the
-     * priority and the conversation are several statements, and the rights core reads every statement of its own state (READ
-     * COMMITTED, P5), so no snapshot can span them: a save between two of them could pair the title of one version with the
-     * priority or the entries of another and name only the first version. The assembly is therefore repeated until two complete
-     * passes in a row agree in the version of the ticket and in the digest of everything they hold (texts, entries, recipient
-     * data, language); the second of them is used with its version. Every change of the ticket row raises its version, so none can
-     * be undone unseen between the passes; entries only join. A state that does not settle in {@value #PASSES_MAX} passes ends the
-     * start with 503 and the hint to repeat, and never with a mixed state.
-     */
-    private static Context stable(String purpose, java.util.function.Supplier<Context> assemble) {
-        Context previous = assemble.get();
-        for (int pass = 2; pass <= PASSES_MAX; pass++) {
-            Context next = assemble.get();
-            if (next.version() == previous.version() && next.truncated() == previous.truncated()
-                    && next.digest(purpose).equals(previous.digest(purpose))) {
-                return next;
+    boolean stillValid(AiUseCase useCase, AccessContext actor, UUID projectId, UUID objectId, String referencesJson) {
+        try {
+            References references = storedReferences(useCase, referencesJson);
+            Context context = separate.execute(status -> switch (references.purpose()) {
+                case SUMMARY -> summaryContext(actor, projectId, references.number(), language(references.language()));
+                case "mail" -> draftContext(actor, projectId, references.number(), TicketConversation.Channel.MAIL);
+                default -> draftContext(actor, projectId, references.number(), TicketConversation.Channel.PORTAL);
+            });
+            return context.ticketId().equals(objectId) && context.digest(references.purpose()).equals(references.digest());
+        } catch (ApiProblemException refused) {
+            // TASK-150, F3: a 5xx answer of a port (an unavailable store, a busy service) is a technical failure, never a statement
+            // about the sources; only a refusal of the business rules (4xx) makes the suggestion invalid.
+            if (refused.status() >= 500) {
+                throw refused;
             }
-            previous = next;
+            return false;
+        } catch (PermissionDenied refused) {
+            // TASK-150, F3: only a refusal of the business rules (a lost right, a lost object) makes the suggestion invalid. A lock
+            // conflict is passed on and answered 503 with a hint to repeat; every other failure, of the database or of the stored
+            // references, takes the technical path and is never told as a changed source.
+            return false;
         }
-        throw new CannotAcquireLockException("the sources of the ticket changed in every pass");
     }
 
     // ------------------------------------------------------------------------------------------------ the sources

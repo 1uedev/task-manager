@@ -89,24 +89,32 @@ class HelpdeskRepository {
     // ------------------------------------------------------------------------------------------------ contacts
 
     List<Contact> contacts(UUID companyId, UUID customerId) {
-        return jdbc.sql("select * from helpdesk_contact where company_id = ? and (cast(? as uuid) is null or customer_id = ?) order by lower(name), id")
+        return jdbc.sql(CONTACT_SELECT + " where c.company_id = ? and (cast(? as uuid) is null or c.customer_id = ?) order by lower(c.name), c.id")
             .params(companyId, customerId, customerId).query((rs, row) -> contact(rs)).list();
     }
 
+    /**
+     * A contact with its addresses from one statement (TASK-150, F2): the row and the address set of the same committed state,
+     * never the name of one saving and the addresses of another.
+     */
+    private static final String CONTACT_SELECT = "select c.*, array(select a.address from helpdesk_contact_address a where a.contact_id = c.id "
+        + "order by a.address) as contact_addresses from helpdesk_contact c";
+
     Optional<Contact> contact(UUID companyId, UUID id) {
-        return jdbc.sql("select * from helpdesk_contact where company_id = ? and id = ?").params(companyId, id)
+        return jdbc.sql(CONTACT_SELECT + " where c.company_id = ? and c.id = ?").params(companyId, id)
             .query((rs, row) -> contact(rs)).optional();
     }
 
     Optional<Contact> lockContact(UUID companyId, UUID id) {
-        return jdbc.sql("select * from helpdesk_contact where company_id = ? and id = ? for update").params(companyId, id)
+        return jdbc.sql(CONTACT_SELECT + " where c.company_id = ? and c.id = ? for update of c").params(companyId, id)
             .query((rs, row) -> contact(rs)).optional();
     }
 
     /** The contact an address belongs to, if any. */
     Optional<Contact> contactByAddress(UUID companyId, String address) {
         return jdbc.sql("""
-                select c.* from helpdesk_contact c join helpdesk_contact_address a on a.contact_id = c.id
+                select c.*, array(select x.address from helpdesk_contact_address x where x.contact_id = c.id order by x.address) as contact_addresses
+                from helpdesk_contact c join helpdesk_contact_address a on a.contact_id = c.id
                 where a.company_id = ? and a.address = ?
                 """).params(companyId, address).query((rs, row) -> contact(rs)).optional();
     }
@@ -161,8 +169,7 @@ class HelpdeskRepository {
 
     private Contact contact(ResultSet rs) throws SQLException {
         UUID id = rs.getObject("id", UUID.class);
-        List<String> addresses = jdbc.sql("select address from helpdesk_contact_address where contact_id = ? order by address")
-            .param(id).query(String.class).list();
+        List<String> addresses = List.of((String[]) rs.getArray("contact_addresses").getArray());
         return new Contact(id, rs.getObject("company_id", UUID.class), rs.getObject("customer_id", UUID.class), rs.getString("name"),
             addresses, rs.getLong("version"), instant(rs, "created_at"), rs.getObject("created_by", UUID.class), instant(rs, "updated_at"),
             rs.getObject("updated_by", UUID.class), rs.getString("language"));

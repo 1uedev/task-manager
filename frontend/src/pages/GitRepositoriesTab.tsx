@@ -9,6 +9,7 @@ import { EmptyText, LoadedView, NoticeView, SelectField, TextField, type Notice 
 import { formatDateTime } from '../i18n/format.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import { useGitProblem, useGitReason } from './GitPage.tsx';
+import { strip } from './visibleText.ts';
 
 // The repositories released for a project (TASK-111, rule 6). Name, path and address come live from the provider with the
 // own connection; without it a release shows only that it is not available to the person, never what it is.
@@ -105,7 +106,7 @@ function ReleaseForm({ projectId, onReleased }: { readonly projectId: string; re
     const ticket = ++latest.current;
     setNotice(null);
     setBusy(true);
-    const result = await listGitCandidates(api, projectId, chosen, query.trim());
+    const result = await listGitCandidates(api, projectId, chosen, strip(query));
     if (ticket !== latest.current) return;
     setBusy(false);
     if (result.kind !== 'ok') {

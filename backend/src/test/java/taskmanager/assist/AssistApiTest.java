@@ -226,6 +226,31 @@ class AssistApiTest {
             }
         }
 
+        /** TASK-150 (F6): a raw request of the input catalog with its header lines and body bytes, with cookie and CSRF header. */
+        AssistCatalog.RawAnswer raw(String method, String path, JsonNode headers, byte[] body) {
+            try {
+                HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
+                request.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(body));
+                if (headers != null) {
+                    headers.properties().forEach(header -> request.header(header.getKey(), header.getValue().asString()));
+                }
+                List<String> pairs = new ArrayList<>();
+                cookies.forEach((name, value) -> pairs.add(name + "=" + value));
+                request.header("Cookie", String.join("; ", pairs));
+                request.header("X-CSRF-Token", cookies.get("__Host-tm-csrf"));
+                HttpResponse<byte[]> response = http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+                String text = new String(response.body(), java.nio.charset.StandardCharsets.UTF_8);
+                AssistCatalog.Answer read = AssistCatalog.answer(response.statusCode(), text);
+                return new AssistCatalog.RawAnswer(response.statusCode(), read.code(), AssistCatalog.allow(response.headers().firstValue("Allow").orElse(null)),
+                    response.body().length == 0, text);
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+
         Response get(String path) {
             return send("GET", path, null, null);
         }
@@ -846,7 +871,7 @@ class AssistApiTest {
     }
 
 
-    // ---------------------------------------------------------------- one stable state (TASK-149, F2)
+    // ---------------------------------------------------------------- one snapshot (TASK-149 and TASK-150, F2)
 
     private static final java.util.function.Predicate<String> TICKET_ROW = sql -> sql.contains("custom::text") && sql.contains("from ticket where");
     private static final java.util.function.Predicate<String> PRIORITY = sql -> sql.contains("from sla_ticket where ticket_id");
@@ -855,31 +880,51 @@ class AssistApiTest {
     private static final java.util.function.Predicate<String> REPLIES = sql -> sql.contains("from helpdesk_reply") && sql.contains("mailbox_id");
     private static final java.util.function.Predicate<String> POSTS = sql -> sql.contains("from helpdesk_portal_post where ticket_id");
     private static final java.util.function.Predicate<String> CUSTOMER = sql -> sql.contains("from helpdesk_ticket_customer");
+    private static final java.util.function.Predicate<String> CONTACT = sql -> sql.contains("as contact_addresses from helpdesk_contact");
+
+    /** The reads of a summary and of a draft, each named for the message of a failed assertion. */
+    private static final Map<String, java.util.function.Predicate<String>> SUMMARY_READS = orderedReads("ticket", TICKET_ROW, "priority",
+        PRIORITY, "mails", MAILS, "replies", REPLIES, "posts", POSTS);
+    private static final Map<String, java.util.function.Predicate<String>> DRAFT_READS = orderedReads("customer link", CUSTOMER, "contact",
+        CONTACT, "mails", MAILS, "replies", REPLIES, "posts", POSTS, "ticket", TICKET_ROW);
+
+    private static Map<String, java.util.function.Predicate<String>> orderedReads(Object... pairs) {
+        Map<String, java.util.function.Predicate<String>> reads = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            @SuppressWarnings("unchecked")
+            java.util.function.Predicate<String> read = (java.util.function.Predicate<String>) pairs[i + 1];
+            reads.put((String) pairs[i], read);
+        }
+        return reads;
+    }
 
     private static final String OLD_TITLE = "Titel Alt";
     private static final String NEW_TITLE = "Titel Neu";
     private static final String NEW_MAIL = "Neue Mail nach dem Lesen";
+    private static final String NEW_POST = "Neue Antwort im Portal nach dem Lesen";
 
     /**
-     * Changes the ticket as someone else would between two statements of a read: a new title (version up), the priority
-     * {@code critical} and a new mail of the customer, in this order.
+     * Changes every source of the ticket as someone else would between two statements of a read, each part committed on its own:
+     * a new title (version up), the priority {@code critical}, a new mail and a new post of the customer, and the customer link
+     * moved to Südtechnik with its German contact.
      */
-    private Runnable change(Setup setup, long number, boolean priority) {
+    private Runnable change(Setup setup, long number) {
         return () -> {
             Response ticket = setup.agent().get(base(setup, number));
             assertEquals(200, ticket.status(), ticket.body());
             Response saved = setup.agent().send("PATCH", base(setup, number), Map.of("title", NEW_TITLE), ticket.etag());
             assertEquals(200, saved.status(), saved.body());
-            if (priority) {
-                Response set = setup.agent().send("PUT", base(setup, number) + "/sla/priority", Map.of("priority", "critical"), null);
-                assertEquals(200, set.status(), set.body());
-            }
+            Response set = setup.agent().send("PUT", base(setup, number) + "/sla/priority", Map.of("priority", "critical"), null);
+            assertEquals(200, set.status(), set.body());
             mail(setup, number, setup.nordwerk(), "Export", NEW_MAIL, 1);
+            customerPost(setup, number, setup.nordwerk(), NEW_POST, 1);
+            Map<String, Object> link = new HashMap<>();
+            link.put("customerId", setup.suedtechnik());
+            link.put("contactId", setup.suedContact());
+            Response moved = setup.agent().send("PUT", base(setup, number) + "/helpdesk/customer", link, null);
+            assertEquals(200, moved.status(), moved.body());
         };
     }
-
-    /** The most passes of the assembly, as in the application; a test of the exhaustion names it here and keeps them equal. */
-    private static final int PASSES = 4;
 
     /** Runs the change once, right after the first query of the read that the predicate matches; answers whether it ran. */
     private static java.util.concurrent.atomic.AtomicBoolean disturbOnce(java.util.function.Predicate<String> where, Runnable change) {
@@ -892,274 +937,285 @@ class AssistApiTest {
         return done;
     }
 
-    /** What the model got and the version the execution names must belong to exactly one state of the ticket. */
-    private void assertOneState(Setup setup, long number, UUID run, String prompt, long oldVersion, long newVersion, boolean priority) {
-        long named = setup.agent().get("/api/v1/ai/runs/" + run).json().get("objectVersion").asLong();
-        boolean oldState = prompt.contains(OLD_TITLE);
-        boolean newState = prompt.contains(NEW_TITLE);
-        assertTrue(oldState ^ newState, "the title of one state only: " + prompt);
-        assertEquals(newState ? newVersion : oldVersion, named, "the version belongs to the state the sources come from");
-        assertEquals(newState, prompt.contains(NEW_MAIL), "the entries belong to that state");
-        if (priority) {
-            assertEquals(newState, prompt.contains("kritisch"), "the priority belongs to that state");
-            assertEquals(!newState, prompt.contains("Priorität: normal"), "the old priority only with the old title");
+    /** A ticket of Nordwerk with its English contact, one mail of the customer and an answered portal post: the old state. */
+    private long oldState(Setup setup) {
+        long number = ticket(setup, OLD_TITLE, "Text", setup.nordwerk(), setup.contact());
+        mail(setup, number, setup.nordwerk(), "Export", "Erste Mail", 20);
+        customerPost(setup, number, setup.nordwerk(), "Erster Beitrag", 18);
+        return number;
+    }
+
+    /** The model got the old state only and the execution names its version; none of the changed sources reached it. */
+    private void assertOldState(Setup setup, UUID run, String prompt, long oldVersion, boolean summary, String name) {
+        assertEquals(oldVersion, setup.agent().get("/api/v1/ai/runs/" + run).json().get("objectVersion").asLong(), "the old version: " + name);
+        assertTrue(prompt.contains(OLD_TITLE), "the old title: " + name + " " + prompt);
+        assertFalse(prompt.contains(NEW_TITLE), "never the new title: " + name);
+        assertFalse(prompt.contains(NEW_MAIL), "never the new mail: " + name);
+        assertFalse(prompt.contains(NEW_POST), "never the new post: " + name);
+        assertTrue(prompt.contains("Erste Mail"), "the mail of the old customer: " + name);
+        if (summary) {
+            assertFalse(prompt.contains("kritisch"), "never the new priority: " + name);
         }
     }
 
-    /**
-     * F2, summary: a save, a new priority and a new mail commit between any two reads of the start (ticket, priority, mails,
-     * replies, posts). The model gets the sources of one state with the version of that state; never the old title with the new
-     * priority or a newer entry under the old version. Before the fix the first pass was used as read.
-     */
-    @Test
-    void aChangeBetweenTheReadingsOfASummaryStartNeverMixesStates() throws Exception {
-        for (var where : List.of(TICKET_ROW, PRIORITY, MAILS, REPLIES, POSTS)) {
-            Setup setup = setup();
-            long number = ticket(setup, OLD_TITLE, "Text", setup.nordwerk(), setup.contact());
-            mail(setup, number, setup.nordwerk(), "Export", "Erste Mail", 20);
-            long oldVersion = setup.agent().get(base(setup, number)).json().get("version").asLong();
-            MODEL.seen.clear();
-            var ran = disturbOnce(where, change(setup, number, true));
-            Response started;
-            try {
-                started = setup.agent().send("POST", base(setup, number) + "/ai/summary", null, null);
-            } finally {
-                HeldStatements.stopDisturbing();
-            }
-            assertTrue(ran.get(), "the change ran after " + where);
-            UUID run = runId(started);
-            assertEquals("succeeded", finished(setup.agent(), run).get("state").asString());
-            long newVersion = setup.agent().get(base(setup, number)).json().get("version").asLong();
-            assertTrue(newVersion > oldVersion);
-            assertOneState(setup, number, run, MODEL.lastPrompt(), oldVersion, newVersion, true);
-            assertTrue(MODEL.lastPrompt().contains(NEW_TITLE), "the pass that settles is the new state");
-            assertTrue(setup.agent().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), "and the suggestion is valid");
-        }
+    private Response start(Setup setup, long number, String route) {
+        return route.equals("summary") ? setup.agent().send("POST", base(setup, number) + "/ai/summary", null, null)
+            : setup.agent().send("POST", base(setup, number) + "/ai/reply-draft", draft(route.substring(route.indexOf(':') + 1), null), null);
     }
 
     /**
-     * F2, drafts: the conversation with the customer is read first, then the ticket (title). A save and a new mail between the
-     * two reads give one state, for both channels.
+     * TASK-150, F2, start: every source of the ticket (title and version, priority, customer link, mails, replies, posts) changes
+     * and commits right after each single read of the start, one read per round. All reads run in one REPEATABLE READ snapshot that
+     * began before the first of them, so the model gets the old state with its version and none of the changes, or the start ends
+     * with 503 {@code assist.busy} when a change touches a row the snapshot locks (the rights tests cover that). None of these
+     * changes does, so the test asks for the old state alone. The suggestion of the old state is then refused as changed.
      */
     @Test
-    void aChangeBetweenTheReadingsOfADraftStartNeverMixesStates() throws Exception {
-        for (String channel : List.of("mail", "portal")) {
-            for (var where : List.of(CUSTOMER, MAILS, REPLIES, POSTS, TICKET_ROW)) {
+    void aChangeAfterAnyReadOfAStartStaysOutsideTheSnapshot() throws Exception {
+        for (String route : List.of("summary", "reply-draft:mail", "reply-draft:portal")) {
+            boolean summary = route.equals("summary");
+            for (var read : (summary ? SUMMARY_READS : DRAFT_READS).entrySet()) {
+                String name = route + " after " + read.getKey();
                 Setup setup = setup();
-                long number = ticket(setup, OLD_TITLE, "Text", setup.nordwerk(), setup.contact());
-                mail(setup, number, setup.nordwerk(), "Export", "Erste Mail", 20);
+                long number = oldState(setup);
                 long oldVersion = setup.agent().get(base(setup, number)).json().get("version").asLong();
                 MODEL.seen.clear();
+                MODEL.answer = summary ? SUMMARY : DRAFT;
+                var ran = disturbOnce(read.getValue(), change(setup, number));
+                Response started;
+                try {
+                    started = start(setup, number, route);
+                } finally {
+                    HeldStatements.stopDisturbing();
+                }
+                assertTrue(ran.get(), "the change ran: " + name);
+                // None of the changes touches a row the snapshot locks (rights, account, session), so the start never needs
+                // the 503 of a serialization failure here; the test asks for the old state and nothing else.
+                UUID run = runId(started);
+                if (!summary) {
+                    assertEquals("en", started.json().get("language").asString(), "the language of the old contact: " + name);
+                }
+                assertEquals("succeeded", finished(setup.agent(), run).get("state").asString(), name);
+                assertOldState(setup, run, MODEL.lastPrompt(), oldVersion, summary, name);
+                assertEquals("ai.source_changed", setup.agent().get("/api/v1/ai/runs/" + run).json().get("invalid").asString(), name);
+            }
+        }
+    }
+
+    /**
+     * TASK-150, F2, start under a change after every read: the disturbance commits a new mail after every single read of the
+     * start, not once. The snapshot never sees one of them, so the start ends with the state of before and never needs to repeat.
+     */
+    @Test
+    void aChangeAfterEveryReadOfAStartStillGivesTheStateOfBefore() throws Exception {
+        for (String route : List.of("summary", "reply-draft:mail", "reply-draft:portal")) {
+            boolean summary = route.equals("summary");
+            Setup setup = setup();
+            long number = oldState(setup);
+            long oldVersion = setup.agent().get(base(setup, number)).json().get("version").asLong();
+            MODEL.seen.clear();
+            MODEL.answer = summary ? SUMMARY : DRAFT;
+            java.util.function.Predicate<String> any = sql -> (summary ? SUMMARY_READS : DRAFT_READS).values().stream().anyMatch(read -> read.test(sql));
+            java.util.concurrent.atomic.AtomicInteger entries = new java.util.concurrent.atomic.AtomicInteger();
+            HeldStatements.disturbEvery(any, () -> mail(setup, number, setup.nordwerk(), "Export", NEW_MAIL + " " + entries.incrementAndGet(), 1));
+            Response started;
+            int disturbed;
+            try {
+                started = start(setup, number, route);
+            } finally {
+                disturbed = HeldStatements.stopDisturbing();
+            }
+            assertTrue(disturbed >= (summary ? SUMMARY_READS : DRAFT_READS).size(), "every read was disturbed: " + route + " " + disturbed);
+            UUID run = runId(started);
+            assertEquals("succeeded", finished(setup.agent(), run).get("state").asString(), route);
+            assertOldState(setup, run, MODEL.lastPrompt(), oldVersion, summary, route);
+        }
+    }
+
+    /**
+     * TASK-150, F2, the counterexample of the report: contact A and B of the same customer differ in name, address and language. B
+     * replaces A right after each single read of a draft start, and A comes back after the start. The start answers in the language
+     * of A, and the suggestion is valid once A is back: its fingerprint holds A alone, never the version of one with the addresses
+     * of the other. The same for the check of a suggestion: B in place right after each read of the check leaves it valid (the
+     * snapshot still sees A), and only the next check sees B.
+     */
+    @Test
+    void theContactOfADraftComesFromOneStateAtTheStartAndTheCheck() throws Exception {
+        for (String channel : List.of("mail", "portal")) {
+            for (var read : DRAFT_READS.entrySet()) {
+                String name = channel + " after " + read.getKey();
+                Setup setup = setup();
+                long number = oldState(setup);
+                String nameA = jdbc.queryForObject("select name from helpdesk_contact where id = ?", String.class, setup.contact());
+                String addressA = jdbc.queryForObject("select address from helpdesk_contact_address where contact_id = ?", String.class, setup.contact());
+                Runnable toB = () -> contactAs(setup.contact(), "Kontakt B", "b-" + addressA, "de", addressA);
+                Runnable toA = () -> contactAs(setup.contact(), nameA, addressA, "en", "b-" + addressA);
+                MODEL.seen.clear();
                 MODEL.answer = DRAFT;
-                var ran = disturbOnce(where, change(setup, number, false));
+                var ran = disturbOnce(read.getValue(), toB);
                 Response started;
                 try {
                     started = setup.agent().send("POST", base(setup, number) + "/ai/reply-draft", draft(channel, null), null);
                 } finally {
                     HeldStatements.stopDisturbing();
                 }
-                assertTrue(ran.get(), "the change ran for " + channel + " " + where);
-                UUID run = runId(started);
-                assertEquals("succeeded", finished(setup.agent(), run).get("state").asString());
-                long newVersion = setup.agent().get(base(setup, number)).json().get("version").asLong();
-                assertOneState(setup, number, run, MODEL.lastPrompt(), oldVersion, newVersion, false);
-                assertTrue(MODEL.lastPrompt().contains(NEW_TITLE), "the pass that settles is the new state " + channel + " " + where);
-                assertTrue(setup.agent().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull());
-            }
-        }
-    }
+                assertTrue(ran.get(), "B came: " + name);
+                toA.run();
+                UUID first = runId(started);
+                assertEquals("en", started.json().get("language").asString(), "the language of A: " + name);
+                assertEquals("succeeded", finished(setup.agent(), first).get("state").asString(), name);
+                assertFalse(MODEL.lastPrompt().contains("Kontakt B"), "nothing of B reached the model: " + name);
+                assertTrue(setup.agent().get("/api/v1/ai/runs/" + first).json().get("invalid").isNull(), "valid with A back: " + name);
 
-    /** F2: a state that changes in every pass ends the start with 503 and no execution; the person repeats. */
-    @Test
-    void aStateThatNeverSettlesEndsTheStartWith503AndNoExecution() throws Exception {
-        for (String route : List.of("/ai/summary", "/ai/reply-draft")) {
-            Setup setup = setup();
-            long number = ticket(setup, OLD_TITLE, "Text", setup.nordwerk(), setup.contact());
-            mail(setup, number, setup.nordwerk(), "Export", "Erste Mail", 20);
-            MODEL.seen.clear();
-            java.util.concurrent.atomic.AtomicInteger entries = new java.util.concurrent.atomic.AtomicInteger();
-            HeldStatements.disturbEvery(route.endsWith("summary") ? PRIORITY : CUSTOMER,
-                () -> mail(setup, number, setup.nordwerk(), "Export", "Noch eine Mail " + entries.incrementAndGet(), 1));
-            Response started;
-            try {
-                started = setup.agent().send("POST", base(setup, number) + route, route.endsWith("summary") ? null : draft("mail", null), null);
-            } finally {
-                assertTrue(HeldStatements.stopDisturbing() >= PASSES, "every pass was disturbed");
-            }
-            assertEquals(503, started.status(), started.body());
-            assertEquals("assist.busy", started.code());
-            assertTrue(MODEL.seen.isEmpty(), "the model saw nothing");
-            assertEquals(0, jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class, ticketId(setup, number)));
-        }
-    }
-
-    private static final String NEW_POST = "Neue Antwort im Portal nach dem Lesen";
-
-    /**
-     * F2, the agreement by the digest: entries join without raising the version of the ticket (a mail, a post of the customer).
-     * A change right after the sent replies of the second pass leaves that pass with the mails of before and the posts of after;
-     * its version equals the one of the first pass, so only the digest tells the two passes apart. The start must then use a pass
-     * no change touched: the model gets both new entries, never one of them. Without the comparison of the digest the second pass
-     * is used and carries the post without the mail.
-     */
-    @Test
-    void anEntryThatJoinsInTheMiddleOfAPassOfAStartIsNeverReadHalf() throws Exception {
-        for (String route : List.of("summary", "reply-draft:mail", "reply-draft:portal")) {
-            Setup setup = setup();
-            long number = ticket(setup, OLD_TITLE, "Text", setup.nordwerk(), setup.contact());
-            mail(setup, number, setup.nordwerk(), "Export", "Erste Mail", 20);
-            long version = setup.agent().get(base(setup, number)).json().get("version").asLong();
-            MODEL.seen.clear();
-            MODEL.answer = route.equals("summary") ? SUMMARY : DRAFT;
-            java.util.concurrent.atomic.AtomicInteger passes = new java.util.concurrent.atomic.AtomicInteger();
-            HeldStatements.disturbEvery(REPLIES, () -> {
-                if (passes.incrementAndGet() == 2) {
-                    mail(setup, number, setup.nordwerk(), "Export", NEW_MAIL, 1);
-                    customerPost(setup, number, setup.nordwerk(), NEW_POST, 1);
+                UUID run = runId(setup.agent().send("POST", base(setup, number) + "/ai/reply-draft", draft(channel, null), null));
+                assertEquals("succeeded", finished(setup.agent(), run).get("state").asString(), name);
+                var checked = disturbOnce(read.getValue(), toB);
+                Response check;
+                try {
+                    check = setup.agent().get("/api/v1/ai/runs/" + run);
+                } finally {
+                    HeldStatements.stopDisturbing();
                 }
-            });
-            Response started;
-            try {
-                started = setup.agent().send("POST", base(setup, number) + "/ai/" + route.substring(0, route.indexOf(':') < 0 ? route.length() : route.indexOf(':')),
-                    route.equals("summary") ? null : draft(route.substring(route.indexOf(':') + 1), null), null);
-            } finally {
-                HeldStatements.stopDisturbing();
+                assertTrue(checked.get(), "B came during the check: " + name);
+                assertEquals(200, check.status(), check.body());
+                assertTrue(check.json().get("invalid").isNull(), "the snapshot of the check still sees A: " + name);
+                assertEquals("ai.source_changed", setup.agent().get("/api/v1/ai/runs/" + run).json().get("invalid").asString(), "B seen: " + name);
+                toA.run();
             }
-            UUID run = runId(started);
-            assertEquals("succeeded", finished(setup.agent(), run).get("state").asString());
-            String prompt = MODEL.lastPrompt();
-            assertEquals(version, setup.agent().get(base(setup, number)).json().get("version").asLong(), "entries leave the version alone: " + route);
-            assertTrue(prompt.contains(NEW_MAIL), "the mail that joined is in the state that was used: " + route + " " + prompt);
-            assertTrue(prompt.contains(NEW_POST), "and so is the post: " + route);
-            assertTrue(setup.agent().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), "and the suggestion is valid: " + route);
         }
     }
 
-    /**
-     * F2, the agreement by the version: a change of the ticket row that touches none of the sources (here only its version)
-     * between two passes changes no digest, yet the passes did not read one state. The agreement asks for the same version as
-     * well, so a third pass confirms the new one; the answer names the new version. Counted at the ticket row: three passes, not
-     * two. Without the comparison of the version the two passes would agree and the run would end after the second.
-     */
-    @Test
-    void aChangeOfTheVersionAloneBetweenTwoPassesCostsAnotherPass() throws Exception {
-        for (String route : List.of("summary", "reply-draft:mail")) {
-            Setup setup = setup();
-            long number = ticket(setup, OLD_TITLE, "Text", setup.nordwerk(), setup.contact());
-            mail(setup, number, setup.nordwerk(), "Export", "Erste Mail", 20);
-            long oldVersion = setup.agent().get(base(setup, number)).json().get("version").asLong();
-            MODEL.seen.clear();
-            MODEL.answer = route.equals("summary") ? SUMMARY : DRAFT;
-            // The summary reads the ticket row first, so the version rises right after the priority of the first pass; the draft reads
-            // it last (the ticket row twice per pass: the lookup of the customer and the ticket itself), so the version rises with the
-            // first lookup of the second pass, before the second pass reads the ticket itself.
-            boolean summary = route.equals("summary");
-            int nth = summary ? 1 : 3;
-            java.util.concurrent.atomic.AtomicInteger seen = new java.util.concurrent.atomic.AtomicInteger();
-            java.util.concurrent.atomic.AtomicBoolean ran = new java.util.concurrent.atomic.AtomicBoolean();
-            HeldStatements.disturbEvery(summary ? PRIORITY : TICKET_ROW, () -> {
-                if (seen.incrementAndGet() == nth) {
-                    jdbc.update("update ticket set version = version + 1 where project_id = ? and number = ?", setup.project(), number);
-                    ran.set(true);
-                }
-            });
-            HeldStatements.record();
-            Response started;
-            List<String> recorded;
-            try {
-                started = setup.agent().send("POST", base(setup, number) + "/ai/" + route.substring(0, route.indexOf(':') < 0 ? route.length() : route.indexOf(':')),
-                    route.equals("summary") ? null : draft(route.substring(route.indexOf(':') + 1), null), null);
-            } finally {
-                recorded = HeldStatements.recorded();
-                HeldStatements.stopDisturbing();
-            }
-            assertTrue(ran.get(), "the version was raised: " + route);
-            UUID run = runId(started);
-            assertEquals("succeeded", finished(setup.agent(), run).get("state").asString());
-            assertEquals(oldVersion + 1, setup.agent().get("/api/v1/ai/runs/" + run).json().get("objectVersion").asLong(),
-                "the run names the version of the state it used: " + route);
-            int perPass = PER_PASS.get(route.startsWith("summary") ? "summary" : "reply-draft").get("ticket");
-            assertEquals(3 * perPass, ReadsReport.reading(recorded, "ticket").size(), "three passes at the ticket row: " + route);
-        }
-    }
-
-    /**
-     * F2, check: the reading of a suggestion assembles the sources like a start. A change that does not touch the sources (the
-     * version only) leaves it valid; a state that never settles answers 503 and never "changed"; a real change is still
-     * ai.source_changed.
-     */
-    @Test
-    void theCheckOfASuggestionSettlesLikeAStart() throws Exception {
-        Setup setup = setup();
-        long number = ticket(setup, OLD_TITLE, "Text", setup.nordwerk(), setup.contact());
-        mail(setup, number, setup.nordwerk(), "Export", "Erste Mail", 20);
-        UUID run = runId(setup.agent().send("POST", base(setup, number) + "/ai/summary", null, null));
-        assertEquals("succeeded", finished(setup.agent(), run).get("state").asString());
-
-        // A change of the assignee raises the version and is no source of the summary.
-        var ran = disturbOnce(PRIORITY, () -> {
-            Response ticket = setup.agent().get(base(setup, number));
-            Response saved = setup.agent().send("PATCH", base(setup, number), Map.of("assignee", setup.agent().id), ticket.etag());
-            assertEquals(200, saved.status(), saved.body());
+    /** Rewrites the contact with name, language and its one address, as a save of the administration would, in one commit. */
+    private void contactAs(UUID contact, String name, String address, String language, String replaced) {
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            jdbc.update("update helpdesk_contact set name = ?, language = ?, version = version + 1 where id = ?", name, language, contact);
+            jdbc.update("update helpdesk_contact_address set address = ? where contact_id = ? and address = ?", address, contact, replaced);
         });
-        Response untouched = setup.agent().get("/api/v1/ai/runs/" + run);
-        HeldStatements.stopDisturbing();
-        assertTrue(ran.get());
-        assertEquals(200, untouched.status(), untouched.body());
-        assertTrue(untouched.json().get("invalid").isNull(), "a change of the version alone leaves the sources as they were");
-
-        java.util.concurrent.atomic.AtomicInteger entries = new java.util.concurrent.atomic.AtomicInteger();
-        HeldStatements.disturbEvery(PRIORITY, () -> mail(setup, number, setup.nordwerk(), "Export", "Noch eine " + entries.incrementAndGet(), 1));
-        Response busy = setup.agent().get("/api/v1/ai/runs/" + run);
-        assertTrue(HeldStatements.stopDisturbing() >= PASSES);
-        assertEquals(503, busy.status(), busy.body());
-        assertEquals("ai.db_busy", busy.code());
-
-        JsonNode changed = setup.agent().get("/api/v1/ai/runs/" + run).json();
-        assertEquals("ai.source_changed", changed.get("invalid").asString(), changed.toString());
     }
 
     /**
-     * F2, class: a lock wait, a deadlock or a serialization failure of the moment while the sources are read is no statement about
-     * them. At the start of the summary and of both drafts it answers 503 {@code assist.busy} without an execution; at the reading
-     * of a suggestion it answers 503 {@code ai.db_busy} and the suggestion stays valid for the next reading. Only a failure of
-     * another kind (here an internal error of the database) makes the check refuse the suggestion. Before the fix the check read
-     * every failure as a changed source.
+     * TASK-150, F2, check: the reading of a suggestion runs its reads in one snapshot as well. Every source changes right after
+     * each single read of the check: the check answers from the state of before (valid), never a mix and
+     * never "changed" because of a change it could not see; the next check sees the change. A change of the version alone (the
+     * assignee, no source of the summary) leaves the suggestion valid.
      */
     @Test
-    void aLockConflictWhileTheSourcesAreReadAnswers503AtTheStartAndTheCheckAndNeverReadsItAsAChangedSource() throws Exception {
-        record Path(String route, Object body, java.util.function.Predicate<String> read, String name) {
+    void aChangeAfterAnyReadOfTheCheckStaysOutsideTheSnapshot() throws Exception {
+        for (String route : List.of("summary", "reply-draft:mail", "reply-draft:portal")) {
+            boolean summary = route.equals("summary");
+            for (var read : (summary ? SUMMARY_READS : DRAFT_READS).entrySet()) {
+                String name = route + " check after " + read.getKey();
+                Setup setup = setup();
+                long number = oldState(setup);
+                MODEL.answer = summary ? SUMMARY : DRAFT;
+                UUID run = runId(start(setup, number, route));
+                assertEquals("succeeded", finished(setup.agent(), run).get("state").asString(), name);
+                if (summary) {
+                    var assigned = disturbOnce(read.getValue(), () -> {
+                        Response ticket = setup.agent().get(base(setup, number));
+                        Response saved = setup.agent().send("PATCH", base(setup, number), Map.of("assignee", setup.agent().id), ticket.etag());
+                        assertEquals(200, saved.status(), saved.body());
+                    });
+                    Response untouched;
+                    try {
+                        untouched = setup.agent().get("/api/v1/ai/runs/" + run);
+                    } finally {
+                        HeldStatements.stopDisturbing();
+                    }
+                    assertTrue(assigned.get(), name);
+                    assertTrue(setup.agent().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), "the version alone: " + name);
+                    assertEquals(200, untouched.status(), untouched.body());
+                    assertTrue(untouched.json().get("invalid").isNull(), name + " " + untouched.body());
+                }
+                var ran = disturbOnce(read.getValue(), change(setup, number));
+                Response check;
+                try {
+                    check = setup.agent().get("/api/v1/ai/runs/" + run);
+                } finally {
+                    HeldStatements.stopDisturbing();
+                }
+                assertTrue(ran.get(), "the change ran: " + name);
+                assertEquals(200, check.status(), check.body());
+                assertTrue(check.json().get("invalid").isNull(), "the check saw the state of before: " + name);
+                assertEquals("ai.source_changed", setup.agent().get("/api/v1/ai/runs/" + run).json().get("invalid").asString(), name);
+            }
         }
-        List<Path> paths = List.of(new Path("/ai/summary", null, TICKET_ROW, "summary"), new Path("/ai/reply-draft", draft("mail", null), CUSTOMER, "mail"),
-            new Path("/ai/reply-draft", draft("portal", null), CUSTOMER, "portal"));
-        for (Path path : paths) {
+    }
+
+    /**
+     * F2 and TASK-150, F3, class: a lock wait, a deadlock or a serialization failure while the sources are read is no statement
+     * about them. At the start of the summary and of both drafts it answers 503 {@code assist.busy} without an execution; at the
+     * reading of a suggestion it answers 503 {@code ai.db_busy} and the suggestion stays valid. A technical failure of another kind
+     * (here an internal error of the database) is a technical error, 500 at the start and at the check, and never refuses the
+     * suggestion as changed: the next reading finds it valid. Tried at every single read of each route.
+     */
+    @Test
+    void aDatabaseFailureWhileTheSourcesAreReadIsNeverReadAsAChangedSource() throws Exception {
+        for (String route : List.of("summary", "reply-draft:mail", "reply-draft:portal")) {
+            boolean summary = route.equals("summary");
             Setup setup = setup();
-            long number = ticket(setup, OLD_TITLE, "Text", setup.nordwerk(), setup.contact());
-            mail(setup, number, setup.nordwerk(), "Export", "Erste Mail", 20);
-            MODEL.answer = path.route().endsWith("summary") ? SUMMARY : DRAFT;
-            for (String state : List.of("55P03", "40P01", "40001")) {
-                MODEL.seen.clear();
-                HeldStatements.failNext(path.read(), state);
-                Response refused = setup.agent().send("POST", base(setup, number) + path.route(), path.body(), null);
-                assertTrue(HeldStatements.failed(), path.name() + " " + state + ": the failure was injected");
-                assertEquals(503, refused.status(), path.name() + " " + state + " " + refused.body());
-                assertEquals("assist.busy", refused.code());
-                assertTrue(MODEL.seen.isEmpty(), "the model saw nothing");
-            }
-            UUID run = runId(setup.agent().send("POST", base(setup, number) + path.route(), path.body(), null));
+            long number = oldState(setup);
+            MODEL.answer = summary ? SUMMARY : DRAFT;
+            UUID run = runId(start(setup, number, route));
             assertEquals("succeeded", finished(setup.agent(), run).get("state").asString());
-            for (String state : List.of("55P03", "40P01", "40001")) {
-                HeldStatements.failNext(path.read(), state);
-                Response busy = setup.agent().get("/api/v1/ai/runs/" + run);
-                assertTrue(HeldStatements.failed(), path.name() + " " + state + ": the failure was injected into the check");
-                assertEquals(503, busy.status(), path.name() + " " + state + " " + busy.body());
-                assertEquals("ai.db_busy", busy.code());
-                assertTrue(setup.agent().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), path.name() + " " + state + ": still valid");
+            for (var read : (summary ? SUMMARY_READS : DRAFT_READS).entrySet()) {
+                for (String state : List.of("55P03", "40P01", "40001", "XX000")) {
+                    String name = route + " " + read.getKey() + " " + state;
+                    boolean retryable = !state.equals("XX000");
+                    MODEL.seen.clear();
+                    int runs = jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class, ticketId(setup, number));
+                    HeldStatements.failNext(read.getValue(), state);
+                    Response refused = start(setup, number, route);
+                    assertTrue(HeldStatements.failed(), "injected at the start: " + name);
+                    assertEquals(retryable ? 503 : 500, refused.status(), name + " " + refused.body());
+                    if (retryable) {
+                        assertEquals("assist.busy", refused.code(), name);
+                    }
+                    assertTrue(MODEL.seen.isEmpty(), "the model saw nothing: " + name);
+                    assertEquals(runs, jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class, ticketId(setup, number)),
+                        "no execution: " + name);
+
+                    HeldStatements.failNext(read.getValue(), state);
+                    Response check = setup.agent().get("/api/v1/ai/runs/" + run);
+                    assertTrue(HeldStatements.failed(), "injected at the check: " + name);
+                    assertEquals(retryable ? 503 : 500, check.status(), name + " " + check.body());
+                    if (retryable) {
+                        assertEquals("ai.db_busy", check.code(), name);
+                    }
+                    assertTrue(setup.agent().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), "still valid: " + name);
+                }
             }
-            HeldStatements.failNext(path.read(), "XX000");
-            JsonNode other = setup.agent().get("/api/v1/ai/runs/" + run).json();
-            assertTrue(HeldStatements.failed());
-            assertEquals("ai.source_changed", other.get("invalid").asString(), "another failure refuses the suggestion: " + path.name());
+        }
+    }
+
+    /**
+     * TASK-150, F3, the stored references: a record the start wrote that cannot be read (a purpose of another use case, a missing
+     * or invalid number, no digest, no language of a summary) is a broken record, never a changed source. The run route answers it
+     * as a technical error (500), and the suggestion is valid again once the record is whole.
+     */
+    @Test
+    void storedReferencesThatCannotBeReadAreATechnicalErrorAndNeverAChangedSource() throws Exception {
+        for (String route : List.of("summary", "reply-draft:mail", "reply-draft:portal")) {
+            boolean summary = route.equals("summary");
+            Setup setup = setup();
+            long number = oldState(setup);
+            MODEL.answer = summary ? SUMMARY : DRAFT;
+            UUID run = runId(start(setup, number, route));
+            assertEquals("succeeded", finished(setup.agent(), run).get("state").asString());
+            String whole = jdbc.queryForObject("select sources::text from ai_suggestion where run_id = ?", String.class, run);
+            List<String> broken = new ArrayList<>(List.of("'{references,purpose}', '\"%s\"'".formatted(summary ? "mail" : "summary"),
+                "'{references,purpose}', '\"other\"'", "'{references,number}', '0'", "'{references,number}', '\"7\"'", "'{references,number}', '1.5'",
+                "'{references,digest}', 'null'", "'{references,digest}', '\"\"'"));
+            if (summary) {
+                broken.add("'{references,language}', 'null'");
+            }
+            for (String change : broken) {
+                jdbc.update("update ai_suggestion set sources = jsonb_set(sources, " + change + ") where run_id = ?", run);
+                Response read = setup.agent().get("/api/v1/ai/runs/" + run);
+                assertEquals(500, read.status(), route + " " + change + " " + read.body());
+                jdbc.update("update ai_suggestion set sources = ?::jsonb where run_id = ?", whole, run);
+                assertTrue(setup.agent().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), route + " " + change + ": whole again");
+            }
         }
     }
 
@@ -1227,6 +1283,15 @@ class AssistApiTest {
             }
             return AssistCatalog.answer(answer.status(), answer.body());
         });
+        // TASK-150 (F6): the raw requests of the catalog (HEAD, OPTIONS, other methods, broken JSON, media types, revision[], hex minima).
+        failures.addAll(AssistCatalog.rawFailures("ticket", expected -> {
+            AssistCatalog.RawAnswer answer = setup.agent().raw(expected.get("method").asString(), AssistCatalog.fill(expected.get("path").asString(), values),
+                expected.get("headers"), AssistCatalog.rawBody(expected));
+            if (answer.status() == 202) {
+                finished(setup.agent(), UUID.fromString(JSON.readTree(answer.body()).get("runId").asString()));
+            }
+            return answer;
+        }));
         assertEquals(List.of(), failures);
     }
 
@@ -1326,63 +1391,88 @@ class AssistApiTest {
     }
 
     /**
-     * TASK-149, F2 (report): the reads of the sources of every ticket start and of the check of its suggestion, counted from the SQL
-     * that ran. With nothing changing, the stable assembly reads each table of the sources exactly twice (two complete passes) and
-     * never more; with a change between the passes the number grows, up to the {@value #PASSES} passes of the application.
-     * Isolation: every statement runs in READ COMMITTED (P5 of the rights core), the agreement of two passes in version and digest
-     * takes the place of a snapshot.
+     * TASK-149 and TASK-150, F2 (report): the reads of every ticket start and of the check of its suggestion, taken from the
+     * statements that ran with the isolation and the transaction the connection reported for each. The rights check (permissions
+     * and the locking identity checks) and every source (ticket, priority, customer link, contact with its addresses, mails, replies,
+     * posts) are read in exactly one transaction that the connection reports as {@code repeatable read}, each table of the sources
+     * exactly as often as one assembly needs (no second pass). The table in target/ is written from what ran, not from a text.
      */
     @Test
-    void everyReadOfTheSourcesOfATicketRunsInTwoPassesWhenNothingChanges() throws Exception {
+    void everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction() throws Exception {
         Setup setup = setup();
         long number = ticket(setup, "Export bricht ab", "Beim Export kommt Fehler 500.", setup.nordwerk(), setup.contact());
         mail(setup, number, setup.nordwerk(), "Export", "Der Export bricht ab.", 50);
         reply(setup, number, setup.contact(), "Re: Export", "Welche Version nutzen Sie?", "sent", 40);
         customerPost(setup, number, setup.nordwerk(), "Version 4.2.", 30);
-        java.util.Set<String> tables = java.util.Set.of("ticket", "sla_ticket", "helpdesk_message", "helpdesk_reply", "helpdesk_portal_post");
         List<String> rows = new ArrayList<>();
         List<String> failures = new ArrayList<>();
         for (String route : List.of("summary", "reply-draft:mail", "reply-draft:portal")) {
-            MODEL.answer = route.equals("summary") ? SUMMARY : DRAFT;
-            Map<String, Object> body = route.equals("summary") ? Map.of("language", "de") : draft(route.substring(route.indexOf(':') + 1), null);
-            String path = base(setup, number) + "/ai/" + route.substring(0, route.indexOf(':') < 0 ? route.length() : route.indexOf(':'));
+            boolean summary = route.equals("summary");
+            MODEL.answer = summary ? SUMMARY : DRAFT;
             HeldStatements.record();
-            Response started = setup.agent().send("POST", path, body, null);
-            List<String> start = HeldStatements.recorded();
+            Response started = start(setup, number, route);
+            List<HeldStatements.Read> start = HeldStatements.recordedReads();
             UUID run = runId(started);
             finished(setup.agent(), run);
-            rows.add(ReadsReport.row("Ticket, Start " + route, start, tables, "READ COMMITTED, zwei Durchläufe, Einigung nach Version und Prüfsumme"));
+            rows.add(ReadsReport.row("Ticket, Start " + route, start, REPORTED));
             HeldStatements.record();
             Response read = setup.agent().get("/api/v1/ai/runs/" + run);
-            List<String> check = HeldStatements.recorded();
+            List<HeldStatements.Read> check = HeldStatements.recordedReads();
             assertEquals(200, read.status(), read.body());
-            rows.add(ReadsReport.row("Ticket, Prüfung des Vorschlags nach " + route, check, tables, "READ COMMITTED, zwei Durchläufe, Einigung nach Version und Prüfsumme"));
-            failures.addAll(twice(route + " start", start, route.equals("summary")));
-            failures.addAll(twice(route + " check", check, route.equals("summary")));
+            assertTrue(read.json().get("invalid").isNull(), route);
+            rows.add(ReadsReport.row("Ticket, Prüfung des Vorschlags nach " + route, check, REPORTED));
+            failures.addAll(once(route + " start", start, summary));
+            failures.addAll(once(route + " check", check, summary));
         }
         ReadsReport.write("assist-reads-tickets.md", rows);
         assertEquals(List.of(), failures);
     }
 
+    /** The tables of the report: the sources of a ticket, its rights and the suggestion. */
+    private static final java.util.Set<String> REPORTED = java.util.Set.of("ticket", "sla_ticket", "helpdesk_ticket_customer", "helpdesk_contact",
+        "helpdesk_contact_address", "helpdesk_message", "helpdesk_reply", "helpdesk_portal_post", "permissions_revision", "permissions_membership",
+        "permissions_action", "permissions_field", "identity_account", "ai_run", "ai_suggestion");
+
+    /** The tables whose rows are sources of the ticket assistance; all of them must come from one transaction. */
+    private static final java.util.Set<String> SOURCES = java.util.Set.of("ticket", "sla_ticket", "helpdesk_ticket_customer", "helpdesk_contact",
+        "helpdesk_contact_address", "helpdesk_message", "helpdesk_reply", "helpdesk_portal_post");
+
     /**
-     * The statements that read each table of the sources in one assembly pass: the summary reads the ticket row in four statements
-     * (rights, row with version, custom fields, project configuration), the draft in two; mails, sent replies and portal posts
-     * once each, the mails of the summary also for the field rule; the priority only for the summary. The count of the whole read
-     * is exactly twice that, because the stable assembly runs two passes when nothing changes: a path that reads one table more
-     * or less must be listed here, with the reason, before it passes.
+     * The statements that read each table of the sources in one assembly: the summary reads the ticket row in four statements
+     * (rights, row with version, custom fields, project configuration), the draft in two; mails, sent replies and portal posts once
+     * each, the mails of the summary also for the field rule; the priority only for the summary. Since TASK-150 one assembly in one
+     * snapshot is the whole read: a path that reads one table more or less must be listed here, with the reason, before it passes.
      */
-    private static final Map<String, Map<String, Integer>> PER_PASS = Map.of(
+    private static final Map<String, Map<String, Integer>> PER_READ = Map.of(
         "summary", Map.of("ticket", 4, "sla_ticket", 1, "helpdesk_message", 2, "helpdesk_reply", 1, "helpdesk_portal_post", 1),
         "reply-draft", Map.of("ticket", 2, "sla_ticket", 0, "helpdesk_message", 1, "helpdesk_reply", 1, "helpdesk_portal_post", 1));
 
-    /** Every table of the sources of the route is read exactly twice the statements of one pass, none more often. */
-    private static List<String> twice(String name, List<String> sql, boolean summary) {
+    /**
+     * One transaction reads every source and the rights it was checked with, its connection reports {@code repeatable read}, and
+     * each table of the sources is read exactly as often as one assembly needs.
+     */
+    private static List<String> once(String name, List<HeldStatements.Read> reads, boolean summary) {
         List<String> failures = new ArrayList<>();
-        Map<String, Integer> expected = PER_PASS.get(summary ? "summary" : "reply-draft");
-        expected.forEach((table, perPass) -> {
+        var reading = ReadsReport.readingTransactions(reads, SOURCES);
+        if (reading.size() != 1) {
+            failures.add(name + ": the sources are read in " + reading.size() + " transactions, not one");
+            return failures;
+        }
+        var transaction = reading.getFirst();
+        List<String> sql = transaction.stream().map(HeldStatements.Read::sql).toList();
+        transaction.stream().filter(read -> !read.isolation().equals("repeatable read"))
+            .forEach(read -> failures.add(name + ": " + read.isolation() + " for " + read.sql()));
+        if (ReadsReport.reading(sql, "permissions_revision").isEmpty()) {
+            failures.add(name + ": the rights are not checked in the transaction of the sources");
+        }
+        PER_READ.get(summary ? "summary" : "reply-draft").forEach((table, expected) -> {
             int count = ReadsReport.reading(sql, table).size();
-            if (count != 2 * perPass) {
-                failures.add(name + ": " + table + " is read " + count + " times, not twice " + perPass);
+            if (count != expected) {
+                failures.add(name + ": " + table + " is read " + count + " times, not " + expected);
+            }
+            int all = ReadsReport.reading(reads.stream().map(HeldStatements.Read::sql).toList(), table).size();
+            if (all != count) {
+                failures.add(name + ": " + table + " is also read outside the snapshot");
             }
         });
         return failures;

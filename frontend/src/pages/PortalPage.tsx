@@ -12,6 +12,7 @@ import type { MessageKey } from '../i18n/index.ts';
 import { formatBytes, formatDateTime } from '../i18n/format.ts';
 import { TagLabel } from './TagParts.tsx';
 import { useI18n } from '../i18n/I18nProvider.tsx';
+import { strip } from './visibleText.ts';
 
 // The customer portal (TASK-075, TASK-076, DEC-105, DEC-106): the requests of the organization of a portal account with filters
 // and the marker of new answers of the support, creating a request with one of the offered types, and per request the
@@ -90,7 +91,7 @@ function PortalOverview({ projects, onOpen }: {
 
   function search(event: FormEvent) {
     event.preventDefault();
-    setQuery(text.trim());
+    setQuery(strip(text));
   }
 
   return (
@@ -122,7 +123,7 @@ function TagFilter({ project, value, onChange }: { readonly project: PortalProje
   const { api } = useBrand();
   const [search, setSearch] = useState('');
   const [chosen, setChosen] = useState<{ readonly id: string; readonly name: string } | null>(null);
-  const [tags] = useLoad(() => portalTagSuggestions(api, project.id, search.trim()), [api, project.id, search]);
+  const [tags] = useLoad(() => portalTagSuggestions(api, project.id, strip(search)), [api, project.id, search]);
   const items: readonly { readonly id: string; readonly name: string }[] = tags.state === 'ok' ? tags.value.items : [];
   const kept = chosen !== null && chosen.id === value && !items.some((item) => item.id === value) ? [chosen] : [];
   const options = [...kept, ...items];
@@ -268,9 +269,9 @@ function PortalCreate({ projects, onCancel, onCreated }: {
     event.preventDefault();
     setError(null);
     if (project === undefined) return;
-    if (title.trim() === '') return setError(t('portal.error.title'));
+    if (strip(title) === '') return setError(t('portal.error.title'));
     setBusy(true);
-    const created = await createPortalRequest(api, project.id, { type, title: title.trim(), description: description.trim() === '' ? null : description });
+    const created = await createPortalRequest(api, project.id, { type, title: strip(title), description: strip(description) === '' ? null : description });
     if (created.kind !== 'ok') {
       setBusy(false);
       return setError(text(created.problem, PROBLEMS));
@@ -477,7 +478,7 @@ function PortalTags({ project, number }: { readonly project: PortalProject; read
   if (items.length === 0 && !writable) return null;
   const assigned = new Set(items.map((item) => item.id));
   const offered = suggestions.filter((item) => !assigned.has(item.id) && !item.archived);
-  const exact = name.trim() !== '' && suggestions.some((item) => item.name.toLocaleLowerCase() === name.trim().toLocaleLowerCase());
+  const exact = strip(name) !== '' && suggestions.some((item) => item.name.toLocaleLowerCase() === strip(name).toLocaleLowerCase());
 
   async function change(pending: Promise<Result<unknown>>, done: string) {
     setBusy(true);
@@ -492,7 +493,7 @@ function PortalTags({ project, number }: { readonly project: PortalProject; read
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const typed = name.trim();
+    const typed = strip(name);
     if (typed === '') return;
     const known = suggestions.find((item) => item.name.toLocaleLowerCase() === typed.toLocaleLowerCase());
     void change(assignPortalTag(api, project.id, number, known === undefined ? { name: typed } : { tagId: known.id }),
@@ -535,8 +536,8 @@ function PortalTags({ project, number }: { readonly project: PortalProject; read
             </ul>
           )}
           <p className="actions">
-            <button type="submit" disabled={busy || name.trim() === '' || (!exact && !create)}>
-              {exact || !create ? t('portal.tags.assign') : t('portal.tags.create', { name: name.trim() })}
+            <button type="submit" disabled={busy || strip(name) === '' || (!exact && !create)}>
+              {exact || !create ? t('portal.tags.assign') : t('portal.tags.create', { name: strip(name) })}
             </button>
           </p>
           {!create && <p className="hint">{t('portal.tags.noCreate')}</p>}
@@ -589,12 +590,12 @@ function PortalPostForm({ project, number, onPosted }: { readonly project: Porta
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
-  useUnsavedGuard(body.trim() !== '' || files.length > 0);
+  useUnsavedGuard(strip(body) !== '' || files.length > 0);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setNotice(null);
-    if (body.trim() === '') return setNotice({ kind: 'info', text: t('portal.error.body') });
+    if (strip(body) === '') return setNotice({ kind: 'info', text: t('portal.error.body') });
     setBusy(true);
     const ids: string[] = [];
     const failed = await uploadAll(files, {
