@@ -49,11 +49,45 @@ restic_quiet() {
 
 sql() { psql -X -A -t -q -v ON_ERROR_STOP=1 -c "$1"; }
 
-# The values of one key with a full restic identifier in the JSON restic prints, one per line, in order (TASK-146,
-# F7): restic writes no blanks, but blanks around the colon read the same. The key is matched whole ("id" never matches
-# "short_id" or "snapshot_id").
-json_ids() {
-  { grep -oE "\"$1\"[[:space:]]*:[[:space:]]*\"[0-9a-f]{64}\"" || true; } | { grep -oE '[0-9a-f]{64}"$' || true; } | tr -d '"'
+# The JSON answers of restic, read as JSON (TASK-156, F7 of the follow up review of TASK-146). Text patterns never decide
+# which snapshots exist or what they are called: an answer counts only as one complete JSON value with no key twice in
+# any object, and every snapshot in it must be an object with a top level "id" of 64 hex digits and, if it has tags, a
+# list of tags that are plain text without blanks. Anything else ends with status 1 and prints nothing.
+#
+# snapshot_records reads the answer of "restic snapshots --json" and prints one line per snapshot: its id, then its
+# tags, separated by single blanks. backup_snapshot_id reads the answer of "restic backup --json" (one JSON object per
+# line) and prints the snapshot_id of its one summary.
+unique_keys() {
+  # Every leaf of the stream of jq names its whole path; a key given twice in one object gives the same path twice.
+  jq -n --stream -e '[inputs | select(length == 2) | .[0]] | length == (unique | length)' > /dev/null 2>&1
+}
+
+snapshot_records() {
+  local answer
+  answer=$(cat) || return 1
+  unique_keys <<< "$answer" || return 1
+  jq -n -r '
+    [inputs] as $values
+    | if ($values | length) != 1 then error("not one JSON value") else $values[0] end
+    | if type != "array" then error("no list of snapshots") else .[] end
+    | if type != "object" then error("a snapshot is no object") else . end
+    | if (.id | type) != "string" or (.id | test("^[0-9a-f]{64}$") | not) then error("a snapshot without id") else . end
+    | (.tags // []) as $tags
+    | if ($tags | type) != "array" then error("tags that are no list") else . end
+    | if any($tags[]; type != "string" or (test("^[!-~]+$") | not)) then error("a tag that is no plain text") else . end
+    | ([.id] + $tags) | join(" ")' <<< "$answer" 2> /dev/null
+}
+
+backup_snapshot_id() {
+  local answer
+  answer=$(cat) || return 1
+  unique_keys <<< "$answer" || return 1
+  jq -n -r '
+    [inputs]
+    | if any(.[]; type != "object") then error("a line that is no object") else . end
+    | map(select(.message_type == "summary"))
+    | if length != 1 then error("not exactly one summary") else .[0].snapshot_id end
+    | if type != "string" or (test("^[0-9a-f]{64}$") | not) then error("no snapshot id") else . end' <<< "$answer" 2> /dev/null
 }
 
 # The repository exists after the first start; a second init would fail, so it is only initialized when missing.

@@ -36,8 +36,9 @@ def run(count, files=None, clock=None, unreadable=(), snapshots="[]", listed=Non
         functions = "".join(subprocess.run(["sed", "-n", f"/^{name}() {{/,/^}}/p", str(SCRIPT)], check=True,
                                            capture_output=True, text=True).stdout
                             for name in ("name_epoch", "take_over_names", "unique_name"))
-        functions += subprocess.run(["sed", "-n", "/^json_ids() {/,/^}/p", str(LIBRARY)], check=True, capture_output=True,
-                                    text=True).stdout
+        functions += "".join(subprocess.run(["sed", "-n", f"/^{name}() {{/,/^}}/p", str(LIBRARY)], check=True,
+                                            capture_output=True, text=True).stdout
+                             for name in ("unique_keys", "snapshot_records"))
         frozen = "" if clock is None else (
             f'date() {{ if [ "$*" = "-u +%s" ]; then echo {clock}; else command date "$@"; fi; }}\n')
         restic = ('restic() { return 1; }\n' if snapshots is None else
@@ -147,7 +148,8 @@ class UniqueNameTest(unittest.TestCase):
                 ('[{"id":"%s","tags":["point=kaputt"]}]' % ("a" * 64), {}, "no valid second"),
                 # Empty, with a blank or a glob character: each value is read as one line, never split or expanded.
                 ('[{"id":"%s","tags":["point="]}]' % ("a" * 64), {}, "no valid second \\(\\)"),
-                ('[{"id":"%s","tags":["point=20261124T100000Z 20261124T100001Z"]}]' % ("a" * 64), {}, "no valid second"),
+                # A tag with a blank is no plain text: refused while the list is read (TASK-156).
+                ('[{"id":"%s","tags":["point=20261124T100000Z 20261124T100001Z"]}]' % ("a" * 64), {}, "no complete list"),
                 ('[{"id":"%s","tags":["point=*"]}]' % ("a" * 64), {}, "no valid second \\(\\*\\)")):
             with self.subTest(reason=reason):
                 status, result, error = run(1, clock=1795514399, snapshots=snapshots, **kwargs)

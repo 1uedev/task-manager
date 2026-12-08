@@ -14,6 +14,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SERVICE = ROOT / "deploy" / "backup" / "backup.sh"
+RESTORE = ROOT / "deploy" / "backup" / "restore.sh"
 SEGMENT = "000000010000000000000003"
 SEGMENT_SIZE = 1048576
 
@@ -27,10 +28,12 @@ case "$args" in
     [ ! -e "$FAKE/list.fails" ] || exit 1
     cat "$FAKE/list"; exit 0 ;;
   *" snapshots --tag candidate --json "*) cat "$FAKE/candidates.json"; exit 0 ;;
+  *" snapshots --tag point --json "*) cat "$FAKE/snapshots.json"; exit 0 ;;
   *" snapshots --json "*)
     [ ! -e "$FAKE/warning" ] || cat "$FAKE/warning" >&2
     cat "$FAKE/snapshots.json"; exit 0 ;;
   *" backup "*)
+    if [ -e "$FAKE/backup.out" ]; then cat "$FAKE/backup.out"; exit 0; fi
     printf '{"message_type":"summary","snapshot_id":"%s"}\n' "$(printf 'e%.0s' $(seq 64))"; exit 0 ;;
   *" dump "*) cat "${@: -1}"; exit 0 ;;
   *" tag "*|*" forget "*) exit 0 ;;
@@ -123,7 +126,7 @@ class BackupServiceTest(unittest.TestCase):
             candidates = [item for item in snapshots if "candidate" in item["tags"]]
         (self.fake / "candidates.json").write_text(json.dumps(candidates))
 
-    def service(self, clock=CLOCK_0959):
+    def service(self, clock=CLOCK_0959, arguments=None):
         (self.state / "base-time").write_text(str(clock))
         if (self.fake / "calls").exists():
             (self.fake / "calls").unlink()
@@ -134,7 +137,8 @@ class BackupServiceTest(unittest.TestCase):
             "TASK_MANAGER_BACKUP_ARCHIVE": str(self.archive), "TASK_MANAGER_BACKUP_FILES": str(self.files),
             "TASK_MANAGER_BACKUP_STATE": str(self.state), "PGHOST": "db", "PGUSER": "taskmanager_backup",
             "PGPASSWORD": "synthetic", "PGDATABASE": "taskmanager"}
-        result = subprocess.run(["bash", str(SERVICE), "once"], env=environment, capture_output=True, text=True, timeout=60)
+        result = subprocess.run(["bash", str(SERVICE), *(arguments or ["once"])], env=environment, capture_output=True,
+                                text=True, timeout=60, cwd=SERVICE.parent)
         calls = (self.fake / "calls").read_text().splitlines() if (self.fake / "calls").exists() else []
         return result, calls
 
@@ -194,6 +198,124 @@ class BackupServiceTest(unittest.TestCase):
                 self.assertIn("no name is given", result.stderr)
                 self.assertFalse([call for call in calls if " forget " in call or " backup " in call], calls)
                 self.assertFalse((self.state / "last-name-epoch").exists())
+
+    # TASK-156, F7 of the follow up review of TASK-146: every answer of restic in JSON is read as one complete JSON value
+    # and validated per snapshot (an object, a top level id of 64 hex digits, a list of plain text tags, no key twice);
+    # the identifiers and names come only from the validated objects. Text that still holds every id is no proof.
+    def damaged_listings(self):
+        whole = json.dumps(TARGET)
+        last = json.dumps(TARGET[3])
+        return {
+            # The counter check of the review: the last object is cut off, the array is closed again, all ids are there.
+            "last object cut off": json.dumps(TARGET[:3])[:-1] + ', {"id": "%s", "short_id": "dddd", "tags": ["cand' % (
+                CANDIDATE_1100) + "]",
+            "two arrays": json.dumps(TARGET[:2]) + json.dumps(TARGET[2:]),
+            "id only nested": json.dumps(TARGET[:3] + [{"parent": {"id": CANDIDATE_1100}, "tags": ["candidate"]}]),
+            "tags twice": whole[:-2] + ', "tags": ["candidate"]}]',
+            "id twice": whole[:-2] + ', "id": "%s"}]' % ("9" * 64),
+            "tags no list": json.dumps(TARGET[:3] + [dict(TARGET[3], tags="candidate point=20261124T110000Z")]),
+            "tag no text": json.dumps(TARGET[:3] + [dict(TARGET[3], tags=["candidate", {"point": "20261124T110000Z"}])]),
+            "tag with a blank": json.dumps(TARGET[:3] + [dict(TARGET[3], tags=["candidate", "point=20261124T110000Z x"])]),
+            "entry no object": json.dumps(TARGET[:3] + [[last]]),
+            "id no hex": json.dumps(TARGET[:3] + [dict(TARGET[3], id=CANDIDATE_1100.upper())]),
+            "no list": json.dumps({"snapshots": TARGET}),
+            "garbage after": whole + " x",
+            "empty": "",
+        }
+
+    def test_an_escaped_name_is_read_as_the_name_it_encodes(self):
+        # Valid JSON that spells the highest name with an escape: decoded, it is the candidate of 11:00:00, and the point
+        # follows it (a text pattern would have missed it and given 10:00:01).
+        self.target(TARGET)
+        (self.fake / "snapshots.json").write_text(
+            json.dumps(TARGET).replace('"point=20261124T110000Z"', '"point\\u003d20261124T110000Z"'))
+        result, calls = self.service()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("20261124T110001Z", self.point_name(calls))
+
+    def test_a_damaged_listing_ends_the_run_before_anything_is_named_or_forgotten(self):
+        for case, text in self.damaged_listings().items():
+            with self.subTest(case=case):
+                self.target(TARGET)
+                (self.fake / "snapshots.json").write_text(text)
+                for name in ("last-name-epoch", "names-taken-over"):
+                    if (self.state / name).exists():
+                        (self.state / name).unlink()
+                result, calls = self.service()
+                self.assertEqual(1, result.returncode, result.stdout)
+                self.assertIn("no name is given", result.stderr)
+                self.assertFalse([call for call in calls if " forget " in call or " backup " in call], calls)
+                self.assertFalse((self.state / "last-name-epoch").exists())
+                self.assertFalse((self.state / "names-taken-over").exists())
+
+    def test_a_damaged_list_of_candidates_forgets_nothing(self):
+        # Names already taken over: the run goes on to the candidates. A damaged answer, or one that names a snapshot
+        # without the tag "candidate", forgets nothing and ends the run before the backup.
+        point = snapshot(POINT_1000, "point", "point=20261124T100000Z")
+        candidate = snapshot(CANDIDATE_1100, "candidate", "point=20261124T110000Z")
+        for case, text in {"cut off": json.dumps([candidate])[:-5],
+                           "closed again": json.dumps([candidate])[:-3] + "]",
+                           "a point among them": json.dumps([candidate, point]),
+                           "id only nested": json.dumps([{"parent": {"id": CANDIDATE_1100}, "tags": ["candidate"]}]),
+                           "two arrays": json.dumps([candidate]) + json.dumps([candidate])}.items():
+            with self.subTest(case=case):
+                (self.state / "last-name-epoch").write_text(str(1795518000))
+                (self.state / "names-taken-over").write_text("x\n")
+                (self.fake / "candidates.json").write_text(text)
+                result, calls = self.service()
+                self.assertEqual(1, result.returncode, result.stdout)
+                self.assertFalse([call for call in calls if " forget " in call or " backup " in call], calls)
+        (self.fake / "candidates.json").write_text(json.dumps([candidate]))
+        result, calls = self.service()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn(f"restic --quiet forget {CANDIDATE_1100}", calls)
+
+    def test_a_damaged_answer_of_the_backup_never_completes_the_point(self):
+        summary = '{"message_type":"summary","snapshot_id":"%s"}' % ("e" * 64)
+        for case, text in {"cut off": summary[:-1] + "\n",
+                           "two summaries": summary + "\n" + summary.replace("e" * 64, "f" * 64) + "\n",
+                           "id no hex": summary.replace("e" * 64, "E" * 64) + "\n",
+                           "id twice": summary[:-1] + ',"snapshot_id":"%s"}\n' % ("f" * 64),
+                           "garbage line": '{"message_type":"status"}\nkaputt\n' + summary + "\n",
+                           "no summary": '{"message_type":"status","snapshot_id":"%s"}\n' % ("e" * 64)}.items():
+            with self.subTest(case=case):
+                (self.state / "last-name-epoch").write_text(str(1795518000))
+                (self.state / "names-taken-over").write_text("x\n")
+                (self.fake / "candidates.json").write_text("[]")
+                (self.fake / "backup.out").write_text(text)
+                result, calls = self.service()
+                self.assertEqual(1, result.returncode, result.stdout)
+                self.assertFalse([call for call in calls if " tag --add " in call], calls)
+
+    def test_the_points_of_a_restore_come_only_from_a_valid_listing(self):
+        environment_result = self.restore_points(json.dumps(TARGET[:2]))
+        self.assertEqual(0, environment_result.returncode, environment_result.stderr)
+        self.assertEqual([f"20261124T100000Z {POINT_1000}", f"20261124T095959Z {POINT_0959}"],
+                         environment_result.stdout.splitlines())
+        for case, text in self.damaged_listings().items():
+            with self.subTest(case=case):
+                result = self.restore_points(text)
+                self.assertNotEqual(0, result.returncode, result.stdout)
+                self.assertEqual("", result.stdout)
+        # A point with two names, without a name, with a broken name, or a snapshot without the tag "point" in the answer
+        # to "--tag point" lists nothing.
+        for tags in (("point", "point=20261124T100000Z", "point=20261124T120000Z"), ("point",),
+                     ("point", "point=20261124T1000Z"), ("candidate", "point=20261124T100000Z")):
+            with self.subTest(tags=tags):
+                result = self.restore_points(json.dumps(TARGET[:2] + [snapshot("e" * 64, *tags)]))
+                self.assertNotEqual(0, result.returncode, result.stdout)
+                self.assertEqual("", result.stdout)
+
+    def restore_points(self, text):
+        (self.fake / "snapshots.json").write_text(text)
+        environment = {
+            **os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "FAKE": str(self.fake),
+            "TASK_MANAGER_BACKUP_REPOSITORY": "sftp:backup@target:/points", "RESTIC_PASSWORD": "synthetic",
+            "TASK_MANAGER_BACKUP_ARCHIVE": str(self.archive), "TASK_MANAGER_BACKUP_FILES": str(self.files),
+            "TASK_MANAGER_BACKUP_STATE": str(self.state), "PGHOST": "db", "PGUSER": "taskmanager_backup",
+            "PGPASSWORD": "synthetic", "PGDATABASE": "taskmanager"}
+        return subprocess.run(["bash", str(RESTORE), "points"], env=environment, capture_output=True, text=True,
+                              timeout=60, cwd=RESTORE.parent)
 
     def test_a_counter_of_task_139_without_marker_still_reads_the_target_once(self):
         (self.state / "last-name-epoch").write_text(str(CLOCK_0959))
