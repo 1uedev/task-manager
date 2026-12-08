@@ -741,7 +741,7 @@ public class RunService implements AiRuns {
      */
     @EventListener
     void deactivated(AccountDeactivated event) {
-        List<UUID> open = store.failOpenOf(event.accountId(), "ai.account_deactivated", clock.instant());
+        List<UUID> open = store.failOpenOf(event.accountId(), "ai.account_deactivated", clock.instant(), longest());
         store.deleteSuggestionsOf(event.accountId());
         if (open.isEmpty()) {
             return;

@@ -199,6 +199,16 @@ final class ReadsReport {
                 transaction.stream().filter(one -> !one.isolation().equals("repeatable read"))
                     .forEach(one -> failures.add(name + ": " + one.isolation() + " inside the snapshot for " + one.sql()));
             }
+            if (transaction.getFirst().isolation().equals("repeatable read")) {
+                // TASK-155, H1: a snapshot only reads (Snapshots.execute ends it in a rollback when marked). A statement of any other
+                // kind in it, an insert, update, delete or call, would be rolled back or committed by accident; only `set local` is allowed.
+                for (HeldStatements.Read one : transaction) {
+                    String text = one.sql().stripLeading().toLowerCase(java.util.Locale.ROOT);
+                    if (!text.startsWith("select") && !text.startsWith("with") && !text.startsWith("set local")) {
+                        failures.add(name + ": a snapshot writes: " + one.sql());
+                    }
+                }
+            }
             if (transaction.getFirst().isolation().equals("repeatable read") && !allRead(sqlOf(transaction)).isEmpty()) {
                 snapshots++;
                 if (snapshotIndex < 0) {

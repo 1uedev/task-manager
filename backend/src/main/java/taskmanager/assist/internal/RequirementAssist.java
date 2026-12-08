@@ -213,7 +213,7 @@ public class RequirementAssist {
         return new Takeover(references.revision(), editing.version(), field, suggestion.content());
     }
 
-    /** Whether a review still matches what the person may read of the revision now, checked in a transaction of its own. */
+    /** Whether a review still matches what the person may read of the revision now, checked in the snapshot of the caller or a fresh one. */
     boolean stillValid(AccessContext actor, UUID projectId, UUID objectId, String referencesJson) {
         try {
             References references = references(JSON.readTree(referencesJson));

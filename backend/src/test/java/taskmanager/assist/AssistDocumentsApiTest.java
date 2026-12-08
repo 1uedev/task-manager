@@ -2102,9 +2102,11 @@ class AssistDocumentsApiTest {
         int cases = 0;
         for (String path : List.of("review start", "review check", "review takeover", "wiki start", "wiki check", "wiki result")) {
             for (String kind : List.of("session", "account", "group")) {
-                for (boolean early : List.of(true, false)) {
+                for (String phase : List.of("early", "middle", "late")) {
+                    boolean early = phase.equals("early");
+                    boolean middle = phase.equals("middle");
                     cases++;
-                    String name = path + " " + kind + " " + (early ? "early" : "late");
+                    String name = path + " " + kind + " " + phase;
                     Setup setup = setup();
                     Browser who = person();
                     Response project = setup.admin().get("/api/v1/projects/" + setup.project());
@@ -2168,6 +2170,9 @@ class AssistDocumentsApiTest {
                         };
                         if (early) {
                             HeldStatements.disturbEveryIn("read committed", sql -> sql.contains("from permissions_revision"), change);
+                        } else if (middle) {
+                            // The snapshot exists, the withdrawal commits, only then the lock is taken (TASK-155, P2).
+                            HeldStatements.disturbEveryIn("repeatable read", sql -> true, change);
                         } else {
                             HeldStatements.disturbEveryIn("repeatable read", lock, change);
                         }
@@ -2184,13 +2189,20 @@ class AssistDocumentsApiTest {
                         if (!done.get()) {
                             failures.add(name + ": the withdrawal did not start");
                         }
-                        if (early == blocked.get()) {
-                            failures.add(name + ": " + (early ? "an early withdrawal waited" : "a withdrawal behind the lock did not wait") + " " + seen);
+                        if (blocked.get() != phase.equals("late")) {
+                            failures.add(name + ": " + (early || middle ? "a withdrawal before the lock waited" : "a withdrawal behind the lock did not wait") + " " + seen);
                         }
                         boolean check = path.endsWith("check");
-                        int expected = early ? (check ? 200 : 404) : (path.endsWith("start") ? 202 : 200);
+                        int expected = middle ? 503 : early ? (check ? 200 : 404) : (path.endsWith("start") ? 202 : 200);
                         if (answer.status() != expected) {
                             failures.add(name + ": expected " + expected + " but " + seen);
+                        }
+                        if (middle) {
+                            // The status route of a run answers ai.db_busy, every other route of the assistance assist.busy.
+                            String code = path.endsWith("check") ? "ai.db_busy" : "assist.busy";
+                            if (!code.equals(answer.code())) {
+                                failures.add(name + ": the retryable refusal names " + answer.code() + " instead of " + code);
+                            }
                         }
                         if (early && !check) {
                             String code = path.startsWith("wiki") ? "wiki.page_not_found" : "requirement.not_found";
@@ -2198,7 +2210,7 @@ class AssistDocumentsApiTest {
                                 failures.add(name + ": the refusal names " + answer.code() + " instead of " + code);
                             }
                         }
-                        if (check && answer.status() == 200) {
+                        if (check && !middle && answer.status() == 200) {
                             boolean shown = answer.json().get("invalid").isNull() && !answer.json().get("content").isNull();
                             boolean reason = !answer.json().get("invalid").isNull() && answer.json().get("content").isNull()
                                 && "ai.rights_changed".equals(answer.json().get("invalid").asString());
@@ -2218,7 +2230,7 @@ class AssistDocumentsApiTest {
                 }
             }
         }
-        assertEquals(36, cases);
+        assertEquals(54, cases);
         assertEquals(List.of(), failures);
     }
 

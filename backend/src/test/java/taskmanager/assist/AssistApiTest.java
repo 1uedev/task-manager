@@ -1314,7 +1314,7 @@ class AssistApiTest {
      * the request, which reads the rights revision in a transaction of its own) or {@code late} right after the lock the
      * withdrawal needs is taken inside the snapshot of the decision. The withdrawal gets 700 ms to finish before the call goes on.
      */
-    private Withdrawn withdrawn(String kind, boolean early, boolean check, String route) throws Exception {
+    private Withdrawn withdrawn(String kind, String phase, boolean check, String route) throws Exception {
         Setup setup = setup();
         long number = oldState(setup);
         boolean summary = route.equals("summary");
@@ -1338,7 +1338,10 @@ class AssistApiTest {
                     throw new IllegalStateException(failed);
                 }
             };
-            var ran = early ? disturbOnceIn("read committed", sql -> sql.contains("from permissions_revision"), change)
+            // early: before the snapshot exists; middle: right after the first statement of the snapshot, before the lock the
+            // withdrawal needs is taken; late: right after that lock (TASK-155, P2).
+            var ran = phase.equals("early") ? disturbOnceIn("read committed", sql -> sql.contains("from permissions_revision"), change)
+                : phase.equals("middle") ? disturbOnceIn("repeatable read", sql -> true, change)
                 : disturbOnceIn("repeatable read", lockOf(kind), change);
             Response answer;
             try {
@@ -1379,12 +1382,23 @@ class AssistApiTest {
         for (String route : List.of("summary", "reply-draft:mail", "reply-draft:portal")) {
             for (String kind : WITHDRAWALS) {
                 for (boolean check : List.of(false, true)) {
-                    for (boolean early : List.of(true, false)) {
-                        Withdrawn result = withdrawn(kind, early, check, route);
-                        String name = "%s %s %s %s: %s".formatted(route, kind, check ? "check" : "start", early ? "early" : "late", result);
+                    for (String phase : List.of("early", "middle", "late")) {
+                        boolean early = phase.equals("early");
+                        Withdrawn result = withdrawn(kind, phase, check, route);
+                        String name = "%s %s %s %s: %s".formatted(route, kind, check ? "check" : "start", phase, result);
                         assertTrue(result.ran(), "the withdrawal started: " + name);
-                        assertEquals(early, !result.blocked(), (early ? "an early withdrawal does not wait" : "a withdrawal behind the lock waits") + ": " + name);
-                        if (check) {
+                        assertEquals(!phase.equals("late"), !result.blocked(), (phase.equals("late") ? "a withdrawal behind the lock waits" : "an early or middle withdrawal does not wait") + ": " + name);
+                        if (phase.equals("middle")) {
+                            // The snapshot exists, the withdrawal is committed, and only then the lock is taken on a row that changed after the
+                            // snapshot: PostgreSQL refuses with 40001, which every route answers as a retryable 503 and nothing else. No
+                            // content, no execution; the person is out afterwards (TASK-155, P2).
+                            assertEquals(503, result.status(), name);
+                            assertEquals(check ? "ai.db_busy" : "assist.busy", result.code(), name);
+                            assertEquals("", result.shown(), name);
+                            if (!check) {
+                                assertEquals(0, result.executions(), "a refused start leaves no execution: " + name);
+                            }
+                        } else if (check) {
                             // The check never invents a state: after the lock it shows the content of its one state, before it only the reason.
                             assertEquals(200, result.status(), name);
                             assertEquals(early ? "refused:ai.rights_changed" : "content", result.shown(), name);
@@ -1407,7 +1421,7 @@ class AssistApiTest {
                 }
             }
         }
-        assertEquals(3 * 3 * 2 * 2, observed.size());
+        assertEquals(3 * 3 * 2 * 3, observed.size());
     }
 
     /**

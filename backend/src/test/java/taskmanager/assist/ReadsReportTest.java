@@ -77,4 +77,20 @@ class ReadsReportTest {
         reads.remove(2);
         assertTrue(ReadsReport.decided("norights", reads, SOURCES, true).toString().contains("rights are not read"));
     }
+
+    @Test
+    void aWriteInsideTheSnapshotFailsButASetLocalAndALockingReadDoNot() {
+        List<HeldStatements.Read> reads = whole();
+        reads.add(3, new HeldStatements.Read("set local lock_timeout = 1000", "repeatable read", "3/1"));
+        reads.add(3, new HeldStatements.Read("select * from permissions_revision for share", "repeatable read", "3/1"));
+        assertEquals(List.of(), ReadsReport.decided("allowed", reads, SOURCES, true));
+        for (String statement : List.of("insert into ai_run (id) values (?)", "update ai_run set state = ?", "delete from ai_run",
+                "  UPDATE ai_run set x = 1", "call something()")) {
+            List<HeldStatements.Read> written = whole();
+            written.add(3, new HeldStatements.Read(statement, "repeatable read", "3/1"));
+            List<String> failures = ReadsReport.decided("write", written, SOURCES, true);
+            assertEquals(1, failures.size(), statement + " " + failures);
+            assertTrue(failures.getFirst().contains("a snapshot writes"), failures.getFirst());
+        }
+    }
 }

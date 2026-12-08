@@ -183,7 +183,7 @@ public class WikiAssist {
             revised.document(), List.copyOf(notes));
     }
 
-    /** Whether the section is still the same for the person, checked in a transaction of its own. */
+    /** Whether the section is still the same for the person, checked in the snapshot of the caller or a fresh one. */
     boolean stillValid(AccessContext actor, UUID projectId, UUID objectId, String referencesJson) {
         try {
             References references = references(JSON.readTree(referencesJson));

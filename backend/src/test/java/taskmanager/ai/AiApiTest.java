@@ -1273,6 +1273,42 @@ class AiApiTest {
         assertEquals(0, jdbc.queryForObject("select count(*) from ai_suggestion where account_id = ?", Integer.class, colleague.id));
     }
 
+    /**
+     * TASK-155, P1 (the fifth way that writes a closed run): the deactivation of an account ends its open executions; one that
+     * reads as interrupted by its age ends as interrupted, with its end at start plus the longest duration, exactly as the clean up
+     * would have ended it, and only a recent one ends as {@code ai.account_deactivated}. Whether the clean up ran before is no
+     * difference.
+     */
+    @Test
+    void aDeactivationEndsAnOldOpenExecutionAsInterruptedAndARecentOneAsDeactivated() throws InterruptedException {
+        Setup setup = setup("ollama");
+        Browser colleague = person();
+        UUID project = project(setup.admin(), colleague);
+        grant(colleague.id, project, "ai.use");
+        STUB.reset();
+        STUB.hold();
+        Map<String, Object> body = Map.of("language", "de", "goal", "x", "texts", List.of("Fehler DEMO-42"));
+        UUID old = runId(colleague.send("POST", "/api/v1/test-ai/" + project + "/ticket_summary", body, null));
+        STUB.awaitHeld();
+        jdbc.update("update ai_run set started_at = now() - interval '3 days' where id = ?", old);
+        UUID recent = runId(colleague.send("POST", "/api/v1/test-ai/" + project + "/ticket_summary", body, null));
+        accounts.deactivate("test", colleague.id);
+        assertEquals("failed:ai.account_deactivated", runState(recent));
+        assertEquals("failed:ai.interrupted", runState(old));
+        long gap = jdbc.queryForObject("select extract(epoch from (finished_at - started_at))::bigint from ai_run where id = ?", Long.class, old);
+        assertTrue(gap > 0 && gap < 3 * 24 * 3600, "the end is start plus the longest duration, not now: " + gap);
+        STUB.gate.countDown();
+        accounts.reactivate("test", colleague.id);
+        Thread.sleep(300);
+        assertEquals("failed:ai.interrupted", runState(old));
+        assertEquals("failed:ai.account_deactivated", runState(recent));
+        // The clean up changes nothing for either of them.
+        runService.cleanUp();
+        assertEquals("failed:ai.interrupted", runState(old));
+        jdbc.update("delete from ai_run where id in (?, ?)", old, recent);
+        STUB.reset();
+    }
+
     @Test
     void oneDeadlineCoversTheWholeBody() throws InterruptedException {
         Setup setup = setup("openai");

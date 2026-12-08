@@ -1970,6 +1970,186 @@
     }
    ],
    "expect": "aRequirementThePersonCanNoLongerSeeMakesItsReviewInvalidAndNeverATechnicalError"
+  },
+  {
+   "id": "T155-P2-assist-40001",
+   "finding": "P2 (TASK-155)",
+   "layer": "Start der Unterstützung: ein beim Sperren abgebrochener Schnappschuss (40001) antwortet wiederholbar mit 503",
+   "file": "backend/src/main/java/taskmanager/assist/web/AssistRequests.java",
+   "replace": "Set.of(\"55P03\", \"40P01\", \"40001\")",
+   "with": "Set.of(\"55P03\", \"40P01\")",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+    }
+   ],
+   "expect": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+  },
+  {
+   "id": "T155-P2-ai-40001",
+   "finding": "P2 (TASK-155)",
+   "layer": "Prüfung, Übernahme und Ergebnis: ein beim Sperren abgebrochener Schnappschuss (40001) antwortet wiederholbar mit 503",
+   "file": "backend/src/main/java/taskmanager/ai/web/AiRequests.java",
+   "replace": "Set.of(\"55P03\", \"40P01\", \"40001\")",
+   "with": "Set.of(\"55P03\", \"40P01\")",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+    },
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+    }
+   ],
+   "expect": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+  },
+  {
+   "id": "T155-H3-shape-ticket",
+   "finding": "H3 (TASK-155)",
+   "layer": "Ticketprüfer liest die gespeicherten Verweise streng nach Schlüsseln",
+   "file": "backend/src/main/java/taskmanager/assist/internal/TicketAssist.java",
+   "replace": "        StoredReferences.shape(node, \"purpose\", \"number\", \"language\", \"digest\");\n",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "storedReferencesThatCannotBeReadAreATechnicalErrorAndNeverAChangedSource"
+    }
+   ],
+   "expect": "storedReferencesThatCannotBeReadAreATechnicalErrorAndNeverAChangedSource"
+  },
+  {
+   "id": "T155-H3-shape-requirement",
+   "finding": "H3 (TASK-155)",
+   "layer": "Anforderungsprüfer liest die gespeicherten Verweise streng nach Schlüsseln",
+   "file": "backend/src/main/java/taskmanager/assist/internal/RequirementAssist.java",
+   "replace": "        StoredReferences.shape(node, \"purpose\", \"revision\", \"version\", \"language\", \"digest\");\n",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+    }
+   ],
+   "expect": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+  },
+  {
+   "id": "T155-H3-shape-wiki",
+   "finding": "H3 (TASK-155)",
+   "layer": "Wikiprüfer liest die gespeicherten Verweise streng nach Schlüsseln",
+   "file": "backend/src/main/java/taskmanager/assist/internal/WikiAssist.java",
+   "replace": "        StoredReferences.shape(node, \"purpose\", \"language\", \"section\", \"heading\", \"fingerprint\", \"placeholders\");\n",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+    }
+   ],
+   "expect": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+  },
+  {
+   "id": "T155-H3-wiki-pair",
+   "finding": "H3 (TASK-155)",
+   "layer": "Wikiprüfer: Abschnitt und Überschrift sind beide null oder beide gesetzt",
+   "file": "backend/src/main/java/taskmanager/assist/internal/WikiAssist.java",
+   "replace": "StoredReferences.explicitNull(section) != StoredReferences.explicitNull(heading) || ",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+    }
+   ],
+   "expect": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+  },
+  {
+   "id": "T155-H3-lock-live-execute",
+   "finding": "H3 (TASK-155)",
+   "layer": "Beginn einer Ausführung: nur eine lebende Zeile wird gestartet",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "lockLive(plan.runId()) != null && store.markRunning(plan.runId())",
+   "with": "store.lockRun(plan.runId()).filter(Run::open).isPresent() && store.markRunning(plan.runId())",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "anOldExecutionWithARunningRequestEndsInterruptedWhateverItsProcessReports"
+    }
+   ],
+   "expect": "anOldExecutionWithARunningRequestEndsInterruptedWhateverItsProcessReports"
+  },
+  {
+   "id": "T155-H3-lock-live-deliver",
+   "finding": "H3 (TASK-155)",
+   "layer": "Ergebnis einer Ausführung: nur eine lebende Zeile nimmt es an",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "Run run = lockLive(plan.runId());",
+   "with": "Run run = store.lockRun(plan.runId()).filter(Run::open).orElse(null);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "anOldExecutionWithARunningRequestEndsInterruptedWhateverItsProcessReports"
+    }
+   ],
+   "expect": "anOldExecutionWithARunningRequestEndsInterruptedWhateverItsProcessReports"
+  },
+  {
+   "id": "T155-H3-lock-live-finish",
+   "finding": "H3 (TASK-155)",
+   "layer": "Ende einer Ausführung: nur eine lebende Zeile wird beendet",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "Run run = lockLive(runId);",
+   "with": "Run run = store.lockRun(runId).filter(Run::open).orElse(null);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "anOldExecutionWithARunningRequestEndsInterruptedWhateverItsProcessReports"
+    }
+   ],
+   "expect": "anOldExecutionWithARunningRequestEndsInterruptedWhateverItsProcessReports"
+  },
+  {
+   "id": "T155-P1-deactivation-age",
+   "finding": "P1 (TASK-155)",
+   "layer": "Deaktivierung: alte offene Läufe enden als unterbrochen, junge als deaktiviert",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiStore.java",
+   "replace": "code = case when started_at < :cutoff then 'ai.interrupted' else :code end,",
+   "with": "code = :code,",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "aDeactivationEndsAnOldOpenExecutionAsInterruptedAndARecentOneAsDeactivated"
+    }
+   ],
+   "expect": "aDeactivationEndsAnOldOpenExecutionAsInterruptedAndARecentOneAsDeactivated"
+  },
+  {
+   "id": "T155-H1-snapshot-write",
+   "finding": "H1 (TASK-155)",
+   "layer": "Lesebericht: ein Schreibzugriff im Schnappschuss fällt auf",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "failures.add(name + \": a snapshot writes: \" + one.sql());",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportTest",
+     "name": "aWriteInsideTheSnapshotFailsButASetLocalAndALockingReadDoNot"
+    }
+   ],
+   "expect": "aWriteInsideTheSnapshotFailsButASetLocalAndALockingReadDoNot"
   }
  ],
  "retired": [
