@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 20 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-153](#task-153-befunde-f1-bis-f6-und-hinweise-h2-und-h3-der-codex-prüfung-von-task-150-beheben) | Befunde F1 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-150 beheben | claude-20261208-aifix-13 | 2026-12-08 |
 
 ### Blockiert – BLOCKIERT
 
@@ -446,6 +448,33 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 - Kriterium 3: Aufnahme und Gegenprobe wie oben, `demo verify` prüft das Logo vor der Anmeldung weiter (seit TASK-152, unverändert), Repository Prüfungen, `node --check`. Keine Volltests, kein Produktcode geändert.
 
 **Nächster Schritt:** Prüfung und Abnahme durch Holger.
+
+## TASK-153 Befunde F1 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-150 beheben
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261208-aifix-13 · **Aktualisiert:** 2026-12-08
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-184; docs/REVIEW_TASK-150_PR-385.md; docs/REVIEW_TASK-150_SELF.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Abhängigkeiten:** TASK-150 auf main (PR #385). **Arbeitsstand:** Die Codex Prüfung von TASK-150 (docs/REVIEW_TASK-150_PR-385.md) empfiehlt am 8. Dezember 2026 nachbessern: Befunde F1 bis F6, Hinweise H1 bis H3. F1 betrifft die Übergabe der Anforderungsübernahme an den Editor ohne gebundenen Rohstand, F2 die Laufentscheidung über mehrere Transaktionen und den fehlenden Nachweis der Sitzungszeile an den echten Adaptern, F3 gespeicherte Bezüge, die nur teilweise geprüft werden, F4 die Zeitabhängigkeit offener Läufe bei Bereinigung und Abbruch, F5 die CA Eingabe der KI Verwaltung im Testersatz, F6 die Transportfälle der KI Verwaltung und des Status sowie die nicht endlichen Zahlen im Binder. H1 ist mit TASK-151 bereits erfasst, H2 betrifft neun Gegenproben ohne den erwarteten Nachweis und die Tiefe der Schreibstellenprüfung, H3 einen veralteten Kommentar. Holger wählt die Behebung am 8. Dezember 2026 mit „Alles beheben“; die Nummer TASK-153 und DEC-184 ergibt sich, weil TASK-152 und DEC-183 schon vergeben sind (DEC-184). Geplanter Branch claude/project-thread-1shuz2, ohne Migration.
+
+**Umfang:** Behebung der Befunde F1 bis F6 und der Hinweise H2 und H3 aus docs/REVIEW_TASK-150_PR-385.md an den vier Anwendungsfällen der KI Unterstützung: Oberfläche (Anforderungseditor und Übergabe, Schreibstelleninventar), Modul `assist`, Modul `ai` (Planung des Laufs, Vorschlagsprüfung, Bereinigung, Abbruch), die Quellports von `requirements` und Wiki, die Rechteprüfung mit ihren Tests, Vertrag contracts/assist.openapi.yaml, die Kataloge unter contracts/cases/, der Testersatz (KI Verwaltung, Status, Binder), Backend, Einheiten und Browsertests, backend/README.md, backend/PERMISSIONS.md, tools/mutations/, die eigene Gegenprüfung. Nicht Teil: neue Anwendungsfälle, Freigabe, Statuswechsel oder Veröffentlichung durch KI, eine Migration, eine serverseitige Idempotenz der Bestätigung (benannte Grenze von A11), das erneute Abfragen beim Kopieren eines Befunds an der Anforderung (benannte Grenze von TASK-147), die Behebung der Laufzeit der Suche (TASK-151), der reihenfolgeabhängige Tagtest „Beschreibung und Farbe“ (bereits am Basisstand vorhanden).
+
+**Fachliche Regeln** (Vorschlag mit dem Auftrag bestätigt):
+1. F1: Die Übernahme eines Vorschlags in den Anforderungseditor führt Rohwerte (Titel, Beschreibung, Kriterien) und die gebundene Version bis zum Schreibort mit; Titel, Kriterien und Beschreibung werden nur geschrieben, wenn der Editor beim Anwenden noch genau diesen Stand zeigt. Die Initialisierung von Titel und Kriterien gehört ins Schreibstelleninventar von `writeSites.test.ts`, und die Prüfung der Übergaben bindet beide Seiten der Übergabe.
+2. F2: Start (Zuordnung, Modell, Zugang, Skill, `ai.use`), Vorschlagsprüfung, Anforderungsübernahme und Wiki Ergebnis entscheiden jeweils aus einem Datenbankstand (eine Transaktion mit Schnappschuss) oder die Grenze wird mit Holger ausdrücklich festgelegt und in Vertrag, Übergabe und backend/README.md benannt. Der Entzug der Sitzungszeile und des Kontos wird an den produktiven Adaptern in beiden Reihenfolgen unter `REPEATABLE READ` belegt. Die Tabellenlisten von `ReadsReport` enthalten alle für die Entscheidung gelesenen Tabellen (project, project_member, identity_session, identity_setting, project_configuration, KI Konfiguration, Rechtetabellen). Die Serialisierung der Tagesgrenzen bleibt erhalten.
+3. F3: Gespeicherte Bezüge werden strukturell geprüft, bevor sie an einen Port gehen (Revisionsbereich, Form und Nichtleere des Fingerabdrucks, erlaubte Sprache, Form der Prüfsumme); ein fehlender oder beschädigter Bezug nimmt den technischen Pfad (500), nur die tatsächlich erwarteten fachlichen Ablehnungen sind 4xx und Entwertung.
+4. F4: Die Aufstellung der zeitabhängigen Antworten enthält `failStale` (offene Alt Läufe) und den Abbruch; die zugesagte Unabhängigkeit von der Bereinigung wird ausdrücklich auf den Vorschlagsablauf begrenzt oder für offene Läufe hergestellt, und die Wahl steht in Vertrag, Übergabe und Test.
+5. F5: Der Testersatz normalisiert die CA Eingabe wie `ConfigService` (Java Leerraum wie keine CA, Kürzen und Längenprüfung vor der Zielbindung, Schlüssel bleibt bei unveränderter kanonischer CA erhalten); `ai-admin-inputs.json` enthält die CA Fälle samt Update mit `keySet`.
+6. F6: Der Rohkatalog enthält Transportfälle für `/api/v1/ai/admin/...` und `/api/v1/ai/status`; `jacksonWhole` und der Binder antworten bei nicht endlichen Zahlen (`Infinity`) mit einer regulären Fehlerantwort statt `RangeError`; Medientyp, Zeichensatz und Zahlbindung werden je Route in backend/README.md als Grenze benannt.
+7. H2: Die neun Gegenproben ohne den erwarteten Nachweis werden wirksam gemacht (`T150-F6-strict-utf8` mit gültigem Körper, `T150-F6-csrf-safe` mit `OPTIONS` ohne Token, `T150-F4-clock-order` als Ersatz der späten Prüfung, die drei Catch Mutationen kompilierbar, `F4-requirement-proposal-trim` mit dem erwarteten ersten Fehlschlag, `H2-wiki-newest-draft` und `H2-requirement-split-pairing` mit wirksamer Variante); die Schreibstellenprüfung prüft die Werte der Übergabe.
+8. H3: Der Kommentar `assist.busy` in AssistApiTest nennt `ai.db_busy`.
+9. H1 ist mit TASK-151 erfasst und bleibt dort.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Jeder Befund ist nach seiner Regel behoben und durch einen Test belegt, auch die im Bericht beschriebenen Szenarien (Titel und Kriterien nach Wechsel des Editors, Entzug der Sitzungszeile in beiden Reihenfolgen, beschädigter Bezug je Anwendungsfall, offener Alt Lauf, CA Leerraum, Transportfälle der Verwaltung, `Infinity`).
+2. Gezielt gelaufen sind die Tests der geänderten Klassen und Browserdateien und die Repository Prüfungen; die Vollsuiten, die Browsertests aller Dateien und die Gegenproben laufen in der CI und in der Codex Prüfung (Holgers Vorgabe vom 2. Dezember 2026).
+3. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Wege dieser Klasse in allen vier Anwendungsfällen mit dem Test, der ihn belegt.
+4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte gegen den fertigen Stand (docs/REVIEW_TASK-153_SELF.md); ihre Befunde sind behoben, und der Bericht liegt dem PR bei.
+
+**Nächster Schritt:** Reservierung durch Holgers Merge dieses Claim PR; danach die Behebung in der Reihenfolge F2, F3, F4, F1, F5, F6, H2, H3, eigene Gegenprüfung, Ergebnis PR und Prüfauftrag für Codex.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 
