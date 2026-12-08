@@ -1937,15 +1937,15 @@
    "runner": "backend",
    "tests": [
     {
-     "class": "PortAnswersAtTheCheckTest",
-     "name": "theStatesOfTheCustomerContextMakeADraftInvalidAndAreNoExpectedAnswerOfASummary"
-    },
-    {
      "class": "AssistApiTest",
      "name": "aRemovedContactOrCustomerMakesADraftInvalidAndNeverATechnicalError"
+    },
+    {
+     "class": "PortAnswersAtTheCheckTest",
+     "name": "theStatesOfTheCustomerContextMakeADraftInvalidAndAreNoExpectedAnswerOfASummary"
     }
    ],
-   "expect": "theStatesOfTheCustomerContextMakeADraftInvalidAndAreNoExpectedAnswerOfASummary"
+   "expect": "aRemovedContactOrCustomerMakesADraftInvalidAndNeverATechnicalError"
   },
   {
    "id": "T155-H2-isolated-ticket",
