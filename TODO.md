@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 2 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 21 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -31,6 +31,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
 | [TASK-156](#task-156-befunde-f1-f3-f4-und-f7-der-codex-nachprüfung-von-task-146-beheben) | Befunde F1, F3, F4 und F7 der Codex Nachprüfung von TASK-146 beheben | claude-20261208-opsfix-07 | 2026-12-08 |
+| [TASK-157](#task-157-befunde-der-codex-prüfung-von-task-155-beheben) | Befunde der Codex Prüfung von TASK-155 beheben | claude-20261208-aifix-15 | 2026-12-08 |
 
 ### Blockiert – BLOCKIERT
 
@@ -455,6 +456,33 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte gegen den fertigen Stand (docs/REVIEW_TASK-153_SELF.md); ihre Befunde sind behoben, und der Bericht liegt dem PR bei.
 
 **Nächster Schritt:** Prüfung durch Codex nach dem Prüfauftrag (/mnt/project-files/a16/codex-pruefauftrag-task-153.md) und Abnahme durch Holger. Übergabe: Alle Befunde und Hinweise sind nach den Regeln 1 bis 8 behoben, die eigene Gegenprüfung steht in docs/REVIEW_TASK-153_SELF.md mit den Varianten je Befund, den benannten Grenzen und dem Stand gelaufen und nicht gelaufen; die Vollsuiten, alle Browserdateien und die Gegenproben laufen in der CI und in der Codex Prüfung.
+
+## TASK-157 Befunde der Codex Prüfung von TASK-155 beheben
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261208-aifix-15 · **Aktualisiert:** 2026-12-08
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-188; docs/REVIEW_TASK-155_PR-393.md; docs/REVIEW_TASK-155_SELF.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Abhängigkeiten:** TASK-155 auf main (PR #393). **Arbeitsstand:** Die Codex Prüfung von TASK-155 (docs/REVIEW_TASK-155_PR-393.md) empfiehlt am 8. Dezember 2026 nachbessern. F1 und F5 sind erledigt. F2 betrifft die Konfigurationsgrenze des Starts (der Vergleich liest Zuordnung, Modell, Zugang und Skill in mehreren Anweisungen, eine Änderung dazwischen kann 202 statt 409 ergeben, anders als Vertrag und README sagen), Lücken der Entzugsmatrix (Zeilenzählung verweigerter Dokumentstarts, Inhaltsprüfung später Übernahme und Ergebnis, Wartenachweis nur über 700 ms) und den Lesebericht (schreibende CTE und Tabellenlisten hinter einem Komma in `FROM` bleiben unerkannt). F3 betrifft ein explizites `null` bei `version` einer aktuellen Anforderungsprüfung, das den Laufabruf bestehen lässt und die Übernahme als historisch ablehnt, und die unvollständige Nullmatrix. F4 betrifft die Abhängigkeit der Altersregel von der Uhr des Bereinigungsprozesses, die Zeit von `failOpenOf` vor der Sperre, das nicht geschriebene Ende beim Abbruch eines alten wartenden Laufs und die Aussage zur Statistik. F6 betrifft einen `before` Cursor mit Jahr null, die Untergrenze und Obergrenze von `limit` und den Wert von `next`, die Endpunkte im README, die zu weit gefasste Aussage zu 412 bei Zeichensätzen und zwei Bindergrenzen bei Zahlen. H2 betrifft eine zu weite Schichtbezeichnung einer Gegenprobe und den roten Lauf auf main für Fälle, die dort grün waren (Kriterium 1). H3 betrifft die Zuordnung von `ai.db_busy` zu Übernahme und Wiki Ergebnis im README. Der lokale Windows Fehler von `FileSystemStorageTest` (POSIX Dateirechte) ist kein Befund dieser Aufgabe. Holger wählt die Behebung am 8. Dezember 2026 mit „Alles beheben als TASK-157“ (DEC-188); die Nummern TASK-156 und DEC-187 waren durch die Behebung der Nachprüfung von TASK-146 vergeben. Geplanter Branch claude/project-thread-1shuz2, ohne Migration.
+
+**Umfang:** Behebung aller Befunde und Hinweise aus docs/REVIEW_TASK-155_PR-393.md an den Anwendungsfällen der KI Unterstützung: Modul `ai` (Eintrag und Vergleich der Konfiguration beim Start, Altersregel, Abbruch, Deaktivierung, Statistik), Modul `assist` (gespeicherte Bezüge, Anforderungsprüfung), Testwerkzeuge (Lesebericht, Entzugsmatrix, Testersatz und Binder, Rohfälle), Vertrag, README und Gegenproben. Keine neuen Anwendungsfälle, keine Freigabe oder Veröffentlichung durch KI, keine Migration; H1 der Prüfung von TASK-153 bleibt bei TASK-151.
+
+**Fachliche Regeln** (Vorschlag mit dem Auftrag bestätigt):
+1. Arbeitsweise dieser Aufgabe (Holgers Vorgabe vom 8. Dezember 2026): Jeder Befund und jede im Bericht beschriebene Gegenprobe wird zuerst als automatisierter Test umgesetzt, der auf dem Stand von main nachweislich rot ist; wo main nur deshalb grün ist, weil der Test fehlte oder zu schwach war, belegt eine ausgeführte Gegenprobe den Unterschied (der rote Lauf steht in der Übergabe). Je Befund wird die ganze Klasse aufgezählt und je Variante belegt. Lokal laufen nur gezielte Tests und die Gegenproben der berührten Bereiche; Vollsuiten laufen in CI und in der Codex Prüfung. Vor dem Ergebnis PR stehen eine eigene Gegenprüfung (docs/REVIEW_TASK-157_SELF.md) und eine getrennte Claude Prüfung gegen den Codex Bericht.
+2. F2, Konfiguration: Der Vergleich beim Eintrag liest Zuordnung, Modell, Zugang, Skill und Auswahlzähler aus einem Datenstand (eine Anweisung oder ein Schnappschuss), sodass jede bis zu seiner Lesung bestätigte Änderung 409 `ai.configuration_changed` ergibt und nur eine danach bestätigte den Start durchlässt; gelingt das nicht sauber, beschreiben Vertrag, README und Übergabe die Grenze je Lesung genau. Der Konfigurationstest hält an jeder Lesestelle des Vergleichs und deckt Zusammenfassung, Mail, Portalentwurf und die Dokumentstarts ab.
+3. F2, Entzug: Der Test zählt bei verweigerten Dokumentstarts die Ausführungen und prüft bei der späten Übernahme und dem späten Ergebnis den Inhalt; der Nachweis des Wartens liest den Sperrzustand aus PostgreSQL statt nur ein Zeitfenster von 700 ms; die frühe Phase ist im Wortlaut als Halt in der Anmeldung benannt.
+4. F2, Lesebericht: `ReadsReport` erkennt Schreibzugriffe in jeder SQL Form (auch `WITH` mit `INSERT`, `UPDATE` oder `DELETE`, Funktionsaufrufe mit Nebenwirkung) und Tabellen in Kommalisten, Unterabfragen und `JOIN` Ketten; die Zuordnung der Authentifizierungstransaktionen zum Aufrufer ist belegt oder als Grenze benannt, ebenso die verbleibende Reichweite der Prüfung.
+5. F3: Ein explizites `null` bei `version` gilt nur für eine Prüfung einer älteren als der aktuellen Revision; bei einer aktuellen Revision ist es ein technischer Fehler an Laufabruf und Übernahme gleichermaßen. Die Nullmatrix ist vollständig: je gespeichertem Schlüssel aller drei Anwendungsfälle eine Variante mit `null`, belegt an den Routen.
+6. F4: Die Antwort für einen bereits alten Lauf hängt nicht von der Uhr des Bereinigungsprozesses ab (gemeinsame Zeitgrundlage aus der Datenbank), oder die Grenze steht genau in Vertrag, README und Übergabe; `failOpenOf` liest die Zeit nach dem Sperren der Zeilen; der Abbruch eines alten wartenden Laufs schreibt das Ende `ai.interrupted` und lässt die Zeile nicht als `queued` stehen; die Aussage zur Statistik im README stimmt mit dem Verhalten überein.
+7. F6: Der Testersatz bildet `Instant.parse` für negative Jahre null und die Grenzen des Bereichs wie der Server ab; die Fälle für negative `limit`, die Obergrenze 200 und den Wert von `next` stehen im Katalog; das README nennt die Endpunkte des Bereichs genau, schreibt 412 nur den Zeichensatzfällen mit gültigen Bytes zu (400 und 415 sonst) und beschreibt die Zahlentoken (310 Neunen, `2147483647.9`) so, wie Server und Testersatz sie lesen, oder der Testersatz folgt dem Server.
+8. H2: Die Schichtbezeichnung von `T155-P2-ai-40001` nennt die tatsächlich geprüften Routen; die neuen Gegenproben laufen wirklich, und Fälle, die auf main grün waren, haben eine ausgeführte Gegenprobe als Nachweis.
+9. H3: Das README ordnet Übernahme und Wiki Ergebnis `assist.busy` zu und nur dem Laufabruf `ai.db_busy`; beide betroffenen Absätze und die Beschreibung der Gegenprobe stimmen damit überein.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Jeder Befund ist nach seiner Regel behoben; zu jedem steht in der Übergabe der Lauf, der vorher rot war (oder die ausgeführte Gegenprobe, wo main grün war), und der Lauf, der jetzt grün ist.
+2. Die Tests der geänderten Klassen und Browserdateien und die Repository Prüfungen laufen, dazu die ausgeführten Gegenproben der betroffenen Bereiche; die Vollsuiten laufen in der CI und in der Codex Prüfung.
+3. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Wege dieser Klasse mit dem Beleg je Variante.
+4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung (docs/REVIEW_TASK-157_SELF.md) und die Prüfung durch eine getrennte Claude Prüfung gegen den Codex Bericht; deren Befunde sind behoben.
+
+**Nächster Schritt:** Reservierung durch Holgers Merge dieses Claim PR; danach rote Tests und Gegenproben zuerst, die Behebung in der Reihenfolge F2 (Konfiguration), F3, F4, F2 (Lesebericht, Entzug), F6, H3, H2, die Claude Prüfung, Ergebnis PR und Prüfauftrag für Codex.
 
 ## TASK-156 Befunde F1, F3, F4 und F7 der Codex Nachprüfung von TASK-146 beheben
 
