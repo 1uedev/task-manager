@@ -1974,10 +1974,10 @@
   {
    "id": "T155-P2-assist-40001",
    "finding": "P2 (TASK-155)",
-   "layer": "Start der Unterstützung: ein beim Sperren abgebrochener Schnappschuss (40001) antwortet wiederholbar mit 503",
+   "layer": "Start der Unterstützung: ein beim Sperren abgebrochener Schnappschuss (40001) antwortet wiederholbar mit 503, nicht mit 500",
    "file": "backend/src/main/java/taskmanager/assist/web/AssistRequests.java",
-   "replace": "Set.of(\"55P03\", \"40P01\", \"40001\")",
-   "with": "Set.of(\"55P03\", \"40P01\")",
+   "replace": "if (retryable(failure)) {",
+   "with": "if (false) {",
    "runner": "backend",
    "tests": [
     {
@@ -1990,10 +1990,10 @@
   {
    "id": "T155-P2-ai-40001",
    "finding": "P2 (TASK-155)",
-   "layer": "Prüfung, Übernahme und Ergebnis: ein beim Sperren abgebrochener Schnappschuss (40001) antwortet wiederholbar mit 503",
+   "layer": "Prüfung, Übernahme und Ergebnis: ein beim Sperren abgebrochener Schnappschuss (40001) antwortet wiederholbar mit 503, nicht mit 500",
    "file": "backend/src/main/java/taskmanager/ai/web/AiRequests.java",
-   "replace": "Set.of(\"55P03\", \"40P01\", \"40001\")",
-   "with": "Set.of(\"55P03\", \"40P01\")",
+   "replace": "if (retryable(failure)) {",
+   "with": "if (false) {",
    "runner": "backend",
    "tests": [
     {
