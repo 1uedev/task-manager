@@ -1051,6 +1051,8 @@ class AiApiTest {
             runService.cleanUp();
             JsonNode cleaned = setup.admin().get("/api/v1/ai/runs/" + run).json();
             assertEquals(after, cleaned, order + ": the clean up changes no answer");
+            // The record is the test's own: a run of three days ago would stay in the count of other tests that count every run.
+            jdbc.update("delete from ai_run where id = ?", run);
         }
         STUB.reset();
     }
