@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 2 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 20 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 19 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -31,6 +31,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
 | [TASK-153](#task-153-befunde-f1-bis-f6-und-hinweise-h2-und-h3-der-codex-prüfung-von-task-150-beheben) | Befunde F1 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-150 beheben | claude-20261208-aifix-13 | 2026-12-08 |
+| [TASK-154](#task-154-anmeldeseite-mit-dem-beispiellogo-neu-aufnehmen) | Anmeldeseite mit dem Beispiellogo neu aufnehmen | claude-20261208-loginlogo-01 | 2026-12-08 |
 
 ### Blockiert – BLOCKIERT
 
@@ -64,7 +65,6 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-148](#task-148-befunde-f1-bis-f6-und-hinweise-h1-und-h2-der-codex-prüfung-von-task-147-beheben) | Befunde F1 bis F6 und Hinweise H1 und H2 der Codex Prüfung von TASK-147 beheben | claude-20261201-aifix-10 | 2026-12-01 |
 | [TASK-149](#task-149-befunde-f1-bis-f6-und-hinweise-h1-und-h2-der-codex-prüfung-von-task-148-beheben) | Befunde F1 bis F6 und Hinweise H1 und H2 der Codex Prüfung von TASK-148 beheben | claude-20261202-aifix-11 | 2026-12-02 |
 | [TASK-150](#task-150-befunde-f1-bis-f6-und-hinweise-h1-bis-h3-der-codex-prüfung-von-task-149-beheben) | Befunde F1 bis F6 und Hinweise H1 bis H3 der Codex Prüfung von TASK-149 beheben | claude-20261203-aifix-12 | 2026-12-06 |
-| [TASK-152](#task-152-beispiellogo-in-den-demodaten-aktuelle-screenshots-und-doku-nachziehen) | Beispiellogo in den Demodaten, aktuelle Screenshots und Doku nachziehen | claude-20261207-screenshots-01 | 2026-12-07 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -428,28 +428,20 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 
 **Nächster Schritt:** Codex Prüfung des Ergebnis PR; danach Holgers Abnahme von TASK-126, TASK-127 und TASK-141 bis TASK-150 zusammen.
 
-## TASK-152 Beispiellogo in den Demodaten, aktuelle Screenshots und Doku nachziehen
+## TASK-154 Anmeldeseite mit dem Beispiellogo neu aufnehmen
 
-**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261207-screenshots-01 · **Aktualisiert:** 2026-12-07
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261208-loginlogo-01 · **Aktualisiert:** 2026-12-08
 
-**Bezug:** REQ-BRAND-001, REQ-UX-001, REQ-OPS-001, REQ-I18N-001; DEC-060, DEC-071, DEC-111, DEC-183; docs/DEMO.md, docs/screenshots/task-030, docs/screenshots/task-036. **Abhängigkeiten:** TASK-031 (Vorführimage), TASK-036 und TASK-081 (Erscheinungsbild), geliefert. **Arbeitsstand:** Holger hat am 7. Dezember 2026 im Projektgespräch ein Logo hochgeladen und geschrieben „verwende das Logo als Beispiellogo im Projekt. Ziehe screenshots und doku nach wo sie aufgehört hat“ (DEC-183). Die Screenshots im Repository wurden zuletzt mit TASK-030 und TASK-036 im Oktober 2026 gepflegt; seitdem kamen Projektkonfiguration, Kontenverwaltung, LDAP, Anhänge, Hintergrundaufträge, Helpdesk, Servicefristen, Tags, Portal, Auftritt und Mailvorlage, Zeiterfassung, Wiki, Anforderungen, Suche, Git, KI und Betrieb hinzu. Geplanter Branch claude/project-thread-th7b3e, ohne Migration.
+**Bezug:** REQ-BRAND-001, REQ-UX-001; DEC-111, DEC-183, DEC-185; docs/screenshots/task-152, tools/screenshots/take.cjs. **Abhängigkeiten:** TASK-152 (abgenommen), TASK-081 (Auftritt auf der Anmeldeseite, abgenommen). **Arbeitsstand:** Holger schrieb am 8. Dezember 2026 „das logo soll auch schon beim anmeldescreen erscheinen“ (DEC-185). Die Anmeldeseite zeigt das Logo bereits, sobald `GET /appearance/public` geladen ist (lokal geprüft); `take.cjs` nahm 01-anmeldung aber direkt nach dem Öffnen auf, bevor das Logo geladen war. Geplanter Branch claude/project-thread-th7b3e, ohne Migration.
 
-**Umfang:** Das hochgeladene Logo als Beispiellogo unter tools/demo/, gesetzt vom Demowerkzeug (`seed --profile demo`) über die bestehenden Endpunkte des Erscheinungsbilds und geprüft von `verify`; neue Screenshots der aktuellen Oberfläche aus einem Lauf mit den Demodaten unter docs/screenshots/ mit einer beschreibenden Übersicht, für alle Bereiche in Deutsch und ausgewählt in Englisch, dunkel und bei schmaler Breite; README.md, docs/DEMO.md, frontend/README.md und weitere Nutzer und Projektdoku dort nachgezogen, wo sie hinter dem Code zurückliegt. Nicht Teil: Änderungen am Produktverhalten, eine Migration, neue Funktionen, Demodaten für Zeiterfassung oder KI über das Logo hinaus.
+**Umfang:** `take.cjs` wartet vor jeder Aufnahme ohne Anmeldung auf das geladene Logo und das Ende der Anfragen; 01-anmeldung neu aufgenommen, dazu eine englische Aufnahme der Anmeldeseite; README der Screenshots und Kopie unter den Projektdateien nachgeführt. Nicht Teil: Änderungen an Oberfläche oder Backend, Migration, neue Funktionen.
 
 **Abnahmekriterien:** Vorschlag, zur Prüfung:
-1. Nach `seed --profile demo` zeigt die Vorführumgebung das Beispiellogo in Anwendung, Anmeldeseite und Portal; `verify` meldet einen Fehler, wenn das Logo fehlt.
-2. Screenshots aller Bereiche liegen mit Übersicht im Repository, aufgenommen gegen Backend und PostgreSQL mit den Demodaten, ohne Kennwörter oder echte Daten.
-3. Die Doku beschreibt den aktuellen Stand; die Abweichungen, die nachgezogen wurden, sind im Ergebnis PR aufgezählt.
-4. Gezielte Prüfungen grün (Demowerkzeug, Repository Prüfungen); keine Volltests.
+1. Die Aufnahme der Anmeldeseite unter docs/screenshots/task-152 zeigt das Beispiellogo.
+2. Das Aufnahmewerkzeug nimmt keine Seite ohne Anmeldung mehr auf, bevor das Logo geladen ist, und bricht mit Fehler ab, wenn kein Logo erscheint.
+3. Gezielte Prüfungen grün (Aufnahme, `verify`, Repository Prüfungen); keine Volltests.
 
-**Ergebnis und Übergabe (7. Dezember 2026):**
-- Kriterium 1: Das Logo liegt als tools/demo/demo-logo.png vor. `seed --profile demo` setzt es über `PUT /appearance/logo` mit If-Match (`seed_logo`). `verify` prüft vor der Anmeldung, dass `GET /appearance/public` ein Logo nennt und `GET /appearance/public/logo` genau diese Bytes als image/png liefert. Gegenprobe: ohne Logo und mit einem anderen PNG meldet `verify` FAILED.
-- Kriterium 2: 35 Aufnahmen unter docs/screenshots/task-152 mit README (Bildtabelle, Vorgehen, Grenzen), aufgenommen gegen Backend (Java 21) und PostgreSQL 16 mit frischen Demodaten. Das Aufnahmewerkzeug liegt unter tools/screenshots: `prepare.py` ergänzt nur für die Aufnahme Rechte für Zeiten und KI, sechs Buchungen und einen lokalen KI Zugang; `ai_standin.py` ist ein fester lokaler Ersatz für Ollama nur für Bilder; `take.cjs` nimmt mit Playwright auf; `reduce.py` verkleinert die PNG. Kennwörter nur aus der Umgebung, keine echten Daten.
-- Kriterium 3: README.md, docs/DEMO.md (Rundgang Schritte 11 bis 16 für Helpdesk und SLA, Portal, Wiki und Anforderungen, Zeiterfassung, KI, Erscheinungsbild), frontend/README.md (Fachseiten seit TASK-030, Rechte, Browserprüfungen), backend/README.md (Modultabelle mit sla, time, wiki, requirements, git, ai, assist, operations) und Hinweise auf den neuen Stand in den Screenshot Übersichten von TASK-030 und TASK-036. Die Liste steht im Ergebnis PR.
-- Kriterium 4: `seed` und `verify` gegen frische Datenbank (alle Prüfungen bestanden), Repository Prüfungen, Unittests der Skripte, `py_compile` und `node --check` der Werkzeuge. Nicht gelaufen: Backend und Browser Suiten (kein Produktcode geändert).
-- Beobachtung ohne Änderung: Die Startkarte „Suche“ nennt nur Tickets und Projekte, obwohl die Suche auch Wiki und Anforderungen findet.
-
-**Nächster Schritt:** Prüfung und Abnahme durch Holger.
+**Nächster Schritt:** Nach dem Merge des Claim PR umsetzen.
 
 ## TASK-153 Befunde F1 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-150 beheben
 
