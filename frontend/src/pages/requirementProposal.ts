@@ -18,6 +18,80 @@ export interface ReviewedContent {
   readonly description: unknown;
 }
 
+/**
+ * What a proposal was computed against (TASK-153, F1): the revision and the version of the requirement the server confirmed for the
+ * take over and the raw values of the three fields the editor starts from, as stable text. The editor writes the proposal only
+ * where the requirement it opens with still is exactly this, so the guard stands at the write itself and not only in the page that
+ * hands the proposal on.
+ */
+export interface ProposalBase {
+  readonly revision: number;
+  readonly version: number;
+  readonly title: string | null;
+  readonly criteria: string | null;
+  readonly description: string | null;
+}
+
+/** A proposal with the state it was computed against; this is what goes from the review to the editor. */
+export interface BoundProposal {
+  readonly proposal: Proposal;
+  readonly base: ProposalBase;
+}
+
+/** The requirement as the editor opens with it: revision, version and the content of the three fields. */
+export interface EditorSource {
+  readonly revision: number;
+  readonly version: number;
+  readonly content: ReviewedContent;
+}
+
+const rawOf = (value: unknown): string | null => (value === null || value === undefined ? null : JSON.stringify(value));
+
+export function baseOf(source: EditorSource): ProposalBase {
+  return {
+    revision: source.revision,
+    version: source.version,
+    title: source.content.title,
+    criteria: rawOf(source.content.criteria?.map((criterion) => [criterion.id, criterion.text])),
+    description: rawOf(source.content.description),
+  };
+}
+
+/** The proposal bound to the requirement the server confirmed it for. */
+export function bind(proposal: Proposal, source: EditorSource): BoundProposal {
+  return { proposal, base: baseOf(source) };
+}
+
+/**
+ * The proposal the editor may write: only when the requirement it opens with is exactly the state the proposal was computed
+ * against, in revision, version, title, criteria and description. Anything else is no proposal, so a reload that slipped in
+ * between the check and the opening of the editor never mixes a proposal into other text (TASK-153, F1).
+ */
+export function adoptable(bound: BoundProposal | null, source: EditorSource): Proposal | null {
+  if (bound === null) return null;
+  const now = baseOf(source);
+  const base = bound.base;
+  if (base.revision !== now.revision || base.version !== now.version || base.title !== now.title || base.criteria !== now.criteria
+    || base.description !== now.description) return null;
+  return bound.proposal;
+}
+
+/** The title the editor starts with: the proposed one when the adopted proposal is a title (TASK-153, F1; a write of the proposal). */
+export function titleWith(adopted: Proposal | null, title: string): string {
+  return adopted?.kind === 'title' ? adopted.text : title;
+}
+
+/**
+ * The criteria the editor starts with: a new criterion at the end, or the text of one criterion replaced, when the adopted proposal
+ * is one (TASK-153, F1; a write of the proposal).
+ */
+export function criteriaWith<T extends { readonly id: number | null; readonly text: string }>(adopted: Proposal | null, drafts: T[],
+  make: (text: string) => T): T[] {
+  if (adopted?.kind === 'newCriterion') return [...drafts, make(adopted.text)];
+  if (adopted?.kind === 'criterion') return drafts.map((item) => (item.id === adopted.id ? { ...item, text: adopted.text } : item));
+  return drafts;
+}
+
 export type Proposal =
   | { readonly kind: 'newCriterion'; readonly text: string }
   | { readonly kind: 'title'; readonly text: string }

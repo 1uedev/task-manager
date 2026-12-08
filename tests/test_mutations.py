@@ -22,6 +22,8 @@ SPEC.loader.exec_module(runner)
 FINDINGS = {"F1", "F3", "F4", "F5", "F6", "H1", "H2"}
 # TASK-150: its findings carry the task in the name and "T150-" in the id.
 FINDINGS_150 = {f"{name} (TASK-150)" for name in ("F1", "F2", "F3", "F4", "F5", "F6", "H2")}
+# TASK-153: the same, with "T153-" in the id (H2 is repaired in the existing entries, so it has none of its own).
+FINDINGS_153 = {f"{name} (TASK-153)" for name in ("F1", "F2", "F3", "F4", "F5", "F6")}
 
 
 class MutationListTest(unittest.TestCase):
@@ -35,10 +37,13 @@ class MutationListTest(unittest.TestCase):
     def test_ids_are_unique_and_every_finding_has_entries(self) -> None:
         counts = Counter(entry["id"] for entry in self.entries)
         self.assertEqual([], [name for name, number in counts.items() if number > 1])
-        self.assertEqual(FINDINGS | FINDINGS_150, {entry["finding"] for entry in self.entries})
+        self.assertEqual(FINDINGS | FINDINGS_150 | FINDINGS_153, {entry["finding"] for entry in self.entries})
         for entry in self.entries:
             finding = entry["finding"]
-            prefix = "T150-" + finding.split(" ")[0] + "-" if finding in FINDINGS_150 else finding + "-"
+            if finding in FINDINGS_153:
+                prefix = "T153-" + finding.split(" ")[0] + "-"
+            else:
+                prefix = "T150-" + finding.split(" ")[0] + "-" if finding in FINDINGS_150 else finding + "-"
             self.assertTrue(entry["id"].startswith(prefix), entry["id"])
 
     def test_every_entry_names_a_known_runner_and_its_tests(self) -> None:

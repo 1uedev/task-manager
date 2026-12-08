@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 2 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 19 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 20 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -30,7 +30,6 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
-| [TASK-153](#task-153-befunde-f1-bis-f6-und-hinweise-h2-und-h3-der-codex-prüfung-von-task-150-beheben) | Befunde F1 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-150 beheben | claude-20261208-aifix-13 | 2026-12-08 |
 | [TASK-154](#task-154-anmeldeseite-mit-dem-beispiellogo-neu-aufnehmen) | Anmeldeseite mit dem Beispiellogo neu aufnehmen | claude-20261208-loginlogo-01 | 2026-12-08 |
 
 ### Blockiert – BLOCKIERT
@@ -65,6 +64,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-148](#task-148-befunde-f1-bis-f6-und-hinweise-h1-und-h2-der-codex-prüfung-von-task-147-beheben) | Befunde F1 bis F6 und Hinweise H1 und H2 der Codex Prüfung von TASK-147 beheben | claude-20261201-aifix-10 | 2026-12-01 |
 | [TASK-149](#task-149-befunde-f1-bis-f6-und-hinweise-h1-und-h2-der-codex-prüfung-von-task-148-beheben) | Befunde F1 bis F6 und Hinweise H1 und H2 der Codex Prüfung von TASK-148 beheben | claude-20261202-aifix-11 | 2026-12-02 |
 | [TASK-150](#task-150-befunde-f1-bis-f6-und-hinweise-h1-bis-h3-der-codex-prüfung-von-task-149-beheben) | Befunde F1 bis F6 und Hinweise H1 bis H3 der Codex Prüfung von TASK-149 beheben | claude-20261203-aifix-12 | 2026-12-06 |
+| [TASK-153](#task-153-befunde-f1-bis-f6-und-hinweise-h2-und-h3-der-codex-prüfung-von-task-150-beheben) | Befunde F1 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-150 beheben | claude-20261208-aifix-13 | 2026-12-08 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -445,7 +445,7 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 
 ## TASK-153 Befunde F1 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-150 beheben
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261208-aifix-13 · **Aktualisiert:** 2026-12-08
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261208-aifix-13 · **Aktualisiert:** 2026-12-08
 
 **Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-184; docs/REVIEW_TASK-150_PR-385.md; docs/REVIEW_TASK-150_SELF.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Abhängigkeiten:** TASK-150 auf main (PR #385). **Arbeitsstand:** Die Codex Prüfung von TASK-150 (docs/REVIEW_TASK-150_PR-385.md) empfiehlt am 8. Dezember 2026 nachbessern: Befunde F1 bis F6, Hinweise H1 bis H3. F1 betrifft die Übergabe der Anforderungsübernahme an den Editor ohne gebundenen Rohstand, F2 die Laufentscheidung über mehrere Transaktionen und den fehlenden Nachweis der Sitzungszeile an den echten Adaptern, F3 gespeicherte Bezüge, die nur teilweise geprüft werden, F4 die Zeitabhängigkeit offener Läufe bei Bereinigung und Abbruch, F5 die CA Eingabe der KI Verwaltung im Testersatz, F6 die Transportfälle der KI Verwaltung und des Status sowie die nicht endlichen Zahlen im Binder. H1 ist mit TASK-151 bereits erfasst, H2 betrifft neun Gegenproben ohne den erwarteten Nachweis und die Tiefe der Schreibstellenprüfung, H3 einen veralteten Kommentar. Holger wählt die Behebung am 8. Dezember 2026 mit „Alles beheben“; die Nummer TASK-153 und DEC-184 ergibt sich, weil TASK-152 und DEC-183 schon vergeben sind (DEC-184). Geplanter Branch claude/project-thread-1shuz2, ohne Migration.
 
@@ -468,7 +468,7 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 3. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Wege dieser Klasse in allen vier Anwendungsfällen mit dem Test, der ihn belegt.
 4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte gegen den fertigen Stand (docs/REVIEW_TASK-153_SELF.md); ihre Befunde sind behoben, und der Bericht liegt dem PR bei.
 
-**Nächster Schritt:** Reservierung durch Holgers Merge dieses Claim PR; danach die Behebung in der Reihenfolge F2, F3, F4, F1, F5, F6, H2, H3, eigene Gegenprüfung, Ergebnis PR und Prüfauftrag für Codex.
+**Nächster Schritt:** Prüfung durch Codex nach dem Prüfauftrag (/mnt/project-files/a16/codex-pruefauftrag-task-153.md) und Abnahme durch Holger. Übergabe: Alle Befunde und Hinweise sind nach den Regeln 1 bis 8 behoben, die eigene Gegenprüfung steht in docs/REVIEW_TASK-153_SELF.md mit den Varianten je Befund, den benannten Grenzen und dem Stand gelaufen und nicht gelaufen; die Vollsuiten, alle Browserdateien und die Gegenproben laufen in der CI und in der Codex Prüfung.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 

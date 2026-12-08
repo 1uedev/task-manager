@@ -411,7 +411,8 @@
    "runner": "node",
    "tests": [
     {
-     "file": "requirementProposal.test.ts"
+     "file": "requirementProposal.test.ts",
+     "pattern": "white space of Java at the ends of passage and suggestion is stripped"
     }
    ],
    "expect": "white space of Java at the ends of passage and suggestion is stripped"
@@ -696,22 +697,6 @@
    ]
   },
   {
-   "id": "H2-wiki-newest-draft",
-   "finding": "H2",
-   "layer": "Wiki: der Inhalt kommt vom inzwischen neuesten Entwurf statt von der genannten Revision: die Revisionsbindung scheitert",
-   "file": "backend/src/main/java/taskmanager/wiki/internal/WikiRepository.java",
-   "replace": "return jdbc.sql(\"select \" + VARIANT + \", r.revision, r.title, r.content, r.schema_version, r.saved_at, r.saved_by, r.based_on, \"\n                + \"r.restored_from, r.source_revision from wiki_variant v join wiki_revision r \"\n                + \"on r.page_id = v.page_id and r.language = v.language and r.revision = v.draft_revision where v.page_id = ? and v.language = ?\")\n            .params(pageId, language).query((rs, n) -> new Drafted(variant(rs), revision(rs, true))).optional();",
-   "with": "return variant(pageId, language).flatMap(found -> variant(pageId, language).flatMap(again -> revision(pageId, language, again.draftRevision()).map(draft -> new Drafted(found, draft))));",
-   "runner": "backend",
-   "tests": [
-    {
-     "class": "AssistDocumentsApiTest",
-     "name": "aSaveOfTheDraftBetweenTheReadingsOfAStartNeverPairsTheBaseRevisionWithNewerContent"
-    }
-   ],
-   "expect": "aSaveOfTheDraftBetweenTheReadingsOfAStartNeverPairsTheBaseRevisionWithNewerContent"
-  },
-  {
    "id": "H2-requirement-split-select",
    "finding": "H2",
    "layer": "Anforderung: Stand und Revision in zwei Abfragen: die Vorgabe einer einzigen Abfrage scheitert",
@@ -726,22 +711,6 @@
     }
    ],
    "expect": "everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement"
-  },
-  {
-   "id": "H2-requirement-split-pairing",
-   "finding": "H2",
-   "layer": "Anforderung: Stand und Revision in zwei Abfragen: ein Speichern dazwischen paart die Version mit neuerem Inhalt",
-   "file": "backend/src/main/java/taskmanager/requirements/internal/RequirementRepository.java",
-   "replace": "return jdbc.sql(\"select \" + REQUIREMENT + \", \" + REVISION + \" from requirement r \"\n                + \"left join requirement_revision v on v.requirement_id = r.id and v.revision = ? where r.company_id = ? and r.id = ?\")\n            .params(revision, companyId, id)\n            .query((rs, n) -> new Revisioned(requirement(rs),\n                rs.getObject(\"requirement_id\", UUID.class) == null ? Optional.empty() : Optional.of(revision(rs))))\n            .optional();",
-   "with": "return find(companyId, id).map(found -> new Revisioned(found, revision(id, revision)));",
-   "runner": "backend",
-   "tests": [
-    {
-     "class": "AssistDocumentsApiTest",
-     "name": "aSaveBetweenTheReadingsOfAStartNeverPairsTheNamedVersionWithNewerContent"
-    }
-   ],
-   "expect": "aSaveBetweenTheReadingsOfAStartNeverPairsTheNamedVersionWithNewerContent"
   },
   {
    "id": "F6-binding-trim",
@@ -844,8 +813,8 @@
    "finding": "F6",
    "layer": "Testersatz: die Zeichenfolge null im Körper ist kein Wert, wie bei Jackson",
    "file": "frontend/tests/browser/springBinding.mjs",
-   "replace": "if (text === '' || text === 'null') return",
-   "with": "if (text === '') return",
+   "replace": "if (text === '' || text === 'null') return { ok: true, value: null };\n    const parsed",
+   "with": "if (text === '') return { ok: true, value: null };\n    const parsed",
    "runner": "browser",
    "tests": [
     {
@@ -1067,9 +1036,9 @@
    "id": "T150-F2-snapshot",
    "finding": "F2 (TASK-150)",
    "layer": "Ein Schnappschuss mit wiederholbarem Lesen für alle Lesewege der KI Unterstützung",
-   "file": "backend/src/main/java/taskmanager/assist/internal/Snapshot.java",
-   "replace": "TransactionDefinition.ISOLATION_REPEATABLE_READ",
-   "with": "TransactionDefinition.ISOLATION_READ_COMMITTED",
+   "file": "backend/src/main/java/taskmanager/platform/Snapshots.java",
+   "replace": "fresh.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);",
+   "with": "fresh.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);",
    "runner": "backend",
    "tests": [
     {
@@ -1096,28 +1065,12 @@
    "expect": "requiresAnOuterTransactionAndRollsBackTheEntireForbiddenChange"
   },
   {
-   "id": "T150-F3-ticket-catch",
-   "finding": "F3 (TASK-150)",
-   "layer": "Ticketprüfer: ein technischer Fehler ist keine Entwertung",
-   "file": "backend/src/main/java/taskmanager/assist/internal/TicketAssist.java",
-   "replace": "        } catch (ApiProblemException refused) {\n            // TASK-150, F3: a 5xx",
-   "with": "        } catch (RuntimeException refused) {\n            // TASK-150, F3: a 5xx",
-   "runner": "backend",
-   "tests": [
-    {
-     "class": "AssistApiTest",
-     "name": "aDatabaseFailureWhileTheSourcesAreReadIsNeverReadAsAChangedSource"
-    }
-   ],
-   "expect": "aDatabaseFailureWhileTheSourcesAreReadIsNeverReadAsAChangedSource"
-  },
-  {
    "id": "T150-F3-ticket-references",
    "finding": "F3 (TASK-150)",
    "layer": "Ticketprüfer: unlesbare gespeicherte Bezüge sind ein technischer Fehler",
    "file": "backend/src/main/java/taskmanager/assist/internal/TicketAssist.java",
-   "replace": "            throw new IllegalStateException(\"the stored references of a ticket suggestion are unreadable\");",
-   "with": "            throw ApiProblemException.of(409, \"ai.source_changed\");",
+   "replace": "StoredReferences.checksum(node.path(\"digest\"), \"digest\"));",
+   "with": "node.path(\"digest\").asString());",
    "runner": "backend",
    "tests": [
     {
@@ -1128,44 +1081,28 @@
    "expect": "storedReferencesThatCannotBeReadAreATechnicalErrorAndNeverAChangedSource"
   },
   {
-   "id": "T150-F3-requirement-catch",
-   "finding": "F3 (TASK-150)",
-   "layer": "Anforderungsprüfer: ein technischer Fehler ist keine Entwertung",
+   "id": "T153-F3-requirement-catch",
+   "finding": "F3 (TASK-153)",
+   "layer": "Anforderungsprüfer: jede Antwort eines Anschlusses entwertet den Vorschlag, auch eine unerwartete",
    "file": "backend/src/main/java/taskmanager/assist/internal/RequirementAssist.java",
-   "replace": "        } catch (ApiProblemException refused) {\n            // TASK-150, F3: a 5xx",
-   "with": "        } catch (RuntimeException refused) {\n            // TASK-150, F3: a 5xx",
+   "replace": "return StoredReferences.invalidOrTechnical(refused, StoredReferences.REQUIREMENT_REFUSALS);",
+   "with": "return false;",
    "runner": "backend",
    "tests": [
     {
      "class": "AssistDocumentsApiTest",
-     "name": "aLockConflictWhileASuggestionOfADocumentIsCheckedAnswers503AndNeverReadsItAsAChangedSource"
+     "name": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
     }
    ],
-   "expect": "aLockConflictWhileASuggestionOfADocumentIsCheckedAnswers503AndNeverReadsItAsAChangedSource"
-  },
-  {
-   "id": "T150-F3-wiki-catch",
-   "finding": "F3 (TASK-150)",
-   "layer": "Wikiprüfer: ein technischer Fehler ist keine Entwertung",
-   "file": "backend/src/main/java/taskmanager/assist/internal/WikiAssist.java",
-   "replace": "        } catch (ApiProblemException refused) {\n            // TASK-150, F3: a 5xx",
-   "with": "        } catch (RuntimeException refused) {\n            // TASK-150, F3: a 5xx",
-   "runner": "backend",
-   "tests": [
-    {
-     "class": "AssistDocumentsApiTest",
-     "name": "aLockConflictWhileASuggestionOfADocumentIsCheckedAnswers503AndNeverReadsItAsAChangedSource"
-    }
-   ],
-   "expect": "aLockConflictWhileASuggestionOfADocumentIsCheckedAnswers503AndNeverReadsItAsAChangedSource"
+   "expect": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
   },
   {
    "id": "T150-F4-clock-order",
    "finding": "F4 (TASK-150)",
-   "layer": "Uhr nach der Zeile des Vorschlags",
+   "layer": "Uhr vor der Zeile des Vorschlags statt danach (die späte Prüfung wird durch die frühe ersetzt)",
    "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
-   "replace": "        Optional<AiStore.Suggestion> row = store.suggestion(runId);\n",
-   "with": "        Instant before = clock.instant();\n        Optional<AiStore.Suggestion> row = store.suggestion(runId).filter(s -> s.expiresAt().isAfter(before));\n",
+   "replace": "        Optional<AiStore.Suggestion> row = store.suggestion(runId);\n        // TASK-150, F4: the clock is read after the row. The clean up deletes only suggestions expired for CLEAN_UP_GRACE already,\n        // so a row read here that is expired by this clock answers expired, and a row the clean up deleted was expired by this\n        // clock too; both orders of reading and cleaning give the same answer, also with clocks of the processes apart by less\n        // than the grace.\n        Instant now = clock.instant();\n        Optional<AiStore.Suggestion> suggestion = row.filter(s -> s.expiresAt().isAfter(now));",
+   "with": "        Instant now = clock.instant();\n        Optional<AiStore.Suggestion> row = store.suggestion(runId);\n        Optional<AiStore.Suggestion> suggestion = row.filter(s -> s.expiresAt().isAfter(now));",
    "runner": "backend",
    "tests": [
     {
@@ -1290,7 +1227,7 @@
   {
    "id": "T150-F6-strict-utf8",
    "finding": "F6 (TASK-150)",
-   "layer": "Testersatz: Körper muss gültiges UTF-8 sein",
+   "layer": "Testersatz: Körper muss gültiges UTF-8 sein (ein Fall, der sonst gültig wäre: Zugang mit unbekannter Nummer)",
    "file": "frontend/tests/browser/springBinding.mjs",
    "replace": "new TextDecoder('utf-8', { fatal: true })",
    "with": "new TextDecoder('utf-8')",
@@ -1298,10 +1235,10 @@
    "tests": [
     {
      "file": "assist-cases.test.mjs",
-     "pattern": "the document routes answer every input class"
+     "pattern": "the status and administration routes of the AI"
     }
    ],
-   "expect": "the document routes answer every input class"
+   "expect": "the status and administration routes of the AI"
   },
   {
    "id": "T150-F6-run-route",
@@ -1322,7 +1259,7 @@
   {
    "id": "T150-F6-csrf-safe",
    "finding": "F6 (TASK-150)",
-   "layer": "Testersatz: OPTIONS ist sicher wie in AuthenticationFilter",
+   "layer": "Testersatz: OPTIONS und HEAD ohne Token sind sicher wie in AuthenticationFilter",
    "file": "frontend/tests/browser/backend.mjs",
    "replace": "    const unsafe = !['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method);",
    "with": "    const unsafe = !['GET', 'HEAD'].includes(method);",
@@ -1330,10 +1267,10 @@
    "tests": [
     {
      "file": "assist-cases.test.mjs",
-     "pattern": "the document routes answer every input class"
+     "pattern": "the status and administration routes of the AI"
     }
    ],
-   "expect": "the document routes answer every input class"
+   "expect": "the status and administration routes of the AI"
   },
   {
    "id": "T150-F5-admin-strip",
@@ -1350,6 +1287,294 @@
     }
    ],
    "expect": "the inputs of the AI administration follow the shared catalog"
+  },
+  {
+   "id": "T153-F1-adopt-version",
+   "finding": "F1 (TASK-153)",
+   "layer": "Editor: ein Vorschlag wird auch bei anderer Version geschrieben",
+   "file": "frontend/src/pages/requirementProposal.ts",
+   "replace": "if (base.revision !== now.revision || base.version !== now.version || base.title !== now.title",
+   "with": "if (base.revision !== now.revision || base.title !== now.title",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "requirementProposal.test.ts",
+     "pattern": "every part of the state alone"
+    }
+   ],
+   "expect": "every part of the state alone"
+  },
+  {
+   "id": "T153-F1-adopt-raw",
+   "finding": "F1 (TASK-153)",
+   "layer": "Editor: der Vergleich ignoriert die Beschreibung",
+   "file": "frontend/src/pages/requirementProposal.ts",
+   "replace": " || base.criteria !== now.criteria\n    || base.description !== now.description) return null;",
+   "with": ") return null;",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "requirementProposal.test.ts",
+     "pattern": "every part of the state alone"
+    }
+   ],
+   "expect": "every part of the state alone"
+  },
+  {
+   "id": "T153-F1-title-with",
+   "finding": "F1 (TASK-153)",
+   "layer": "Editor: der Titel wird immer vom Vorschlag genommen",
+   "file": "frontend/src/pages/requirementProposal.ts",
+   "replace": "return adopted?.kind === 'title' ? adopted.text : title;",
+   "with": "return adopted ? adopted.text : title;",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "requirementProposal.test.ts",
+     "pattern": "the editor starts with the proposed title"
+    }
+   ],
+   "expect": "the editor starts with the proposed title"
+  },
+  {
+   "id": "T153-F2-join",
+   "finding": "F2 (TASK-153)",
+   "layer": "Schnappschuss: Hilfsfunktion tritt nie einem Schnappschuss bei",
+   "file": "backend/src/main/java/taskmanager/platform/Snapshots.java",
+   "replace": "return active() ? body.doInTransaction(new SimpleTransactionStatus(false)) : fresh.execute(body);",
+   "with": "return fresh.execute(body);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "theSnapshotHelperJoinsASnapshotAndNeverAWeakerTransaction"
+    }
+   ],
+   "expect": "theSnapshotHelperJoinsASnapshotAndNeverAWeakerTransaction"
+  },
+  {
+   "id": "T153-F2-weaker",
+   "finding": "F2 (TASK-153)",
+   "layer": "Schnappschuss: jede Transaktion gilt als Schnappschuss, auch eine schwächere",
+   "file": "backend/src/main/java/taskmanager/platform/Snapshots.java",
+   "replace": "&& Integer.valueOf(TransactionDefinition.ISOLATION_REPEATABLE_READ).equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel());",
+   "with": ";",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "theSnapshotHelperJoinsASnapshotAndNeverAWeakerTransaction"
+    }
+   ],
+   "expect": "theSnapshotHelperJoinsASnapshotAndNeverAWeakerTransaction"
+  },
+  {
+   "id": "T153-F2-admit-compare",
+   "finding": "F2 (TASK-153)",
+   "layer": "Start: die Konfiguration wird beim Eintragen nicht mehr verglichen",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "if (compare && configurationChanged(companyId, draft.kind(), request.useCase(), request.language(), draft.stamp()) != null) {",
+   "with": "if (false && configurationChanged(companyId, draft.kind(), request.useCase(), request.language(), draft.stamp()) != null) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStart"
+    }
+   ],
+   "expect": "aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStart"
+  },
+  {
+   "id": "T153-F3-helper-5xx",
+   "finding": "F3 (TASK-153)",
+   "layer": "Hilfsfunktion: eine 5xx Antwort eines Anschlusses entwertet den Vorschlag",
+   "file": "backend/src/main/java/taskmanager/assist/internal/StoredReferences.java",
+   "replace": "        if (refused.status() >= 500) {\n            throw refused;\n        }",
+   "with": "        if (refused.status() >= 500) {\n            return false;\n        }",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "StoredReferencesTest",
+     "name": "everyOtherAnswerOfAPortIsATechnicalFailure"
+    }
+   ],
+   "expect": "everyOtherAnswerOfAPortIsATechnicalFailure"
+  },
+  {
+   "id": "T153-F3-helper-4xx",
+   "finding": "F3 (TASK-153)",
+   "layer": "Hilfsfunktion: eine unerwartete 4xx Antwort entwertet den Vorschlag",
+   "file": "backend/src/main/java/taskmanager/assist/internal/StoredReferences.java",
+   "replace": "        throw new IllegalStateException(\"a port refused the sources of a suggestion with an unexpected answer: \" + refused.status() + \" \" + refused.code(), refused);",
+   "with": "        return false;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "StoredReferencesTest",
+     "name": "everyOtherAnswerOfAPortIsATechnicalFailure"
+    }
+   ],
+   "expect": "everyOtherAnswerOfAPortIsATechnicalFailure"
+  },
+  {
+   "id": "T153-F3-checksum-form",
+   "finding": "F3 (TASK-153)",
+   "layer": "Hilfsfunktion: eine Prüfsumme beliebiger Länge ist lesbar",
+   "file": "backend/src/main/java/taskmanager/assist/internal/StoredReferences.java",
+   "replace": "Pattern.compile(\"[0-9a-f]{64}\")",
+   "with": "Pattern.compile(\"[0-9a-f]{1,64}\")",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "StoredReferencesTest",
+     "name": "aChecksumIsExactlyAnSha256InLowerCaseHex"
+    }
+   ],
+   "expect": "aChecksumIsExactlyAnSha256InLowerCaseHex"
+  },
+  {
+   "id": "T153-F4-effective-load",
+   "finding": "F4 (TASK-153)",
+   "layer": "Lauf: ein alter offener Lauf liest sich erst nach dem Aufräumen als unterbrochen",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "Run run = effective(recorded, clock.instant());",
+   "with": "Run run = recorded;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp"
+    }
+   ],
+   "expect": "anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp"
+  },
+  {
+   "id": "T153-F4-cancel",
+   "finding": "F4 (TASK-153)",
+   "layer": "Abbruch: ein unterbrochen gelesener Lauf wird noch zum Abbruch vorgemerkt",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "            if (run.open()) {\n                store.requestCancel(runId);",
+   "with": "            if (true) {\n                store.requestCancel(runId);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp"
+    }
+   ],
+   "expect": "anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp"
+  },
+  {
+   "id": "T153-F4-end",
+   "finding": "F4 (TASK-153)",
+   "layer": "Aufräumen: das Ende eines unterbrochenen Laufs ist die Uhrzeit des Aufräumens",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiStore.java",
+   "replace": "finished_at = started_at + ? * interval '1 microsecond'",
+   "with": "finished_at = now() + ? * interval '0 microsecond'",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp"
+    }
+   ],
+   "expect": "anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp"
+  },
+  {
+   "id": "T153-F5-ca-strip",
+   "finding": "F5 (TASK-153)",
+   "layer": "Testersatz: die CA wird nicht wie in Java gekürzt",
+   "file": "frontend/tests/browser/backend.mjs",
+   "replace": "const givenCa = typeof input.caCertificate === 'string' ? strip(input.caCertificate) : null;",
+   "with": "const givenCa = typeof input.caCertificate === 'string' ? input.caCertificate : null;",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the inputs of the AI administration follow"
+    }
+   ],
+   "expect": "the inputs of the AI administration follow"
+  },
+  {
+   "id": "T153-F5-ca-form",
+   "finding": "F5 (TASK-153)",
+   "layer": "Testersatz: jede CA gilt als Zertifikat",
+   "file": "frontend/tests/browser/backend.mjs",
+   "replace": "|| !aiPemCertificates(caCertificate))) violations.push",
+   "with": "|| false)) violations.push",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the inputs of the AI administration follow"
+    }
+   ],
+   "expect": "the inputs of the AI administration follow"
+  },
+  {
+   "id": "T153-F6-infinite",
+   "finding": "F6 (TASK-153)",
+   "layer": "Binder: eine nichtendliche Zahl wird nicht als Fehler beantwortet",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "    if (!Number.isFinite(value)) return { ok: false };\n",
+   "with": "",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T153-F6-bool-fraction",
+   "finding": "F6 (TASK-153)",
+   "layer": "Binder: ein Wahrheitswert aus einer Zahl mit Nachkommastellen",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "Number.isInteger(value) ? { ok: true, value: value !== 0 } : { ok: false }",
+   "with": "{ ok: true, value: value !== 0 }",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T153-F6-required-body",
+   "finding": "F6 (TASK-153)",
+   "layer": "Binder: ein fehlender Körper einer Verwaltungsroute ist kein Fehler",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "    if (spec.required && (body === null || body === undefined)) return invalid();\n",
+   "with": "",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T153-F6-unmapped",
+   "finding": "F6 (TASK-153)",
+   "layer": "Binder: ein Pfad unter der KI Verwaltung ohne Zuordnung ist keine 404",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "  /^\\/ai\\/status(\\/.*)?$/, /^\\/ai\\/admin(\\/.*)?$/];",
+   "with": "  /^\\/ai\\/status(\\/.*)?$/];",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
   }
  ],
  "retired": [
@@ -1359,7 +1584,11 @@
   "F2-requirement-retryable",
   "F2-stable-digest",
   "F2-stable-version",
-  "F2-wiki-retryable"
+  "F2-wiki-retryable",
+  "T150-F3-ticket-catch",
+  "T150-F3-wiki-catch",
+  "H2-wiki-newest-draft",
+  "H2-requirement-split-pairing"
  ],
- "retired_note": "TASK-150: the two passes of TASK-149 (TicketAssist.stable, Retryable) are gone with the snapshot; their entries are replaced by the T150-F2 and T150-F3 entries, the auto insertion by T150-F1."
+ "retired_note": "TASK-150: the two passes of TASK-149 (TicketAssist.stable, Retryable) are gone with the snapshot; their entries are replaced by the T150-F2 and T150-F3 entries, the auto insertion by T150-F1. TASK-153: the three compile failing catch entries of TASK-150 are replaced (the requirement one by T153-F3-requirement-catch, the others stand in the helper entries T153-F3-helper-*, because no route lets a port answer an unexpected 4xx at ticket and wiki), and the two isolation pairs H2-wiki-newest-draft and H2-requirement-split-pairing are retired: under one snapshot the separate reads see the same state by design, the protection is the snapshot itself (T150-F2-snapshot, T153-F2-join, T153-F2-weaker) and the count tests (H2-wiki-split-select, H2-requirement-split-select)."
 }

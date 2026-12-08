@@ -108,4 +108,74 @@ final class ReadsReport {
             throw new IllegalStateException(e);
         }
     }
+
+    /** The rows every right of the person is decided from, so a revocation of any of them is seen or refused (TASK-153, F2). */
+    static final Set<String> RIGHTS = Set.of("permissions_revision", "permissions_group", "permissions_membership", "permissions_action",
+        "permissions_field", "identity_account", "identity_session", "identity_setting", "project", "project_member", "project_configuration");
+
+    /** The configuration a start plans from: assignment, access, model and skill. */
+    static final Set<String> CONFIGURATION = Set.of("ai_assignment", "ai_provider", "ai_model", "ai_skill_selection", "ai_skill_version");
+
+    /** The record of the execution and its suggestion. */
+    static final Set<String> RECORD = Set.of("ai_run", "ai_suggestion");
+
+    /** Every table a path decides from, with the sources of the use case. */
+    static Set<String> decision(Set<String> sources) {
+        Set<String> all = new java.util.TreeSet<>(sources);
+        all.addAll(RIGHTS);
+        all.addAll(CONFIGURATION);
+        all.addAll(RECORD);
+        return all;
+    }
+
+    /**
+     * TASK-153, F2: what one path decides from comes from one snapshot. Every transaction that reads a table of the decision
+     * (sources, rights, configuration, record of the execution and its suggestion) is the one transaction the connection reports as
+     * {@code repeatable read}, with these exceptions that are named here and nowhere else: the authentication of the request before
+     * the route reads only the rights revision and the identity in a transaction of its own; and a start writes its record after
+     * the snapshot in a transaction of its own that reads the daily limits (the record of the executions) and compares the
+     * configuration once more, and nothing of the sources or the rights. The snapshot must have read the rights revision, and for a
+     * start the assignment of the use case, so the exceptions are never the only reading.
+     */
+    static List<String> decided(String name, List<HeldStatements.Read> reads, Set<String> sources, boolean start) {
+        List<String> failures = new ArrayList<>();
+        Set<String> authentication = Set.of("permissions_revision", "identity_account", "identity_session", "identity_setting");
+        Set<String> decision = decision(sources);
+        List<List<HeldStatements.Read>> snapshots = new ArrayList<>();
+        for (List<HeldStatements.Read> transaction : readingTransactions(reads, decision)) {
+            List<String> sql = transaction.stream().map(HeldStatements.Read::sql).toList();
+            Set<String> read = new java.util.TreeSet<>();
+            decision.forEach(table -> {
+                if (!reading(sql, table).isEmpty()) {
+                    read.add(table);
+                }
+            });
+            String isolation = transaction.getFirst().isolation();
+            boolean snapshot = isolation.equals("repeatable read");
+            if (snapshot) {
+                snapshots.add(transaction);
+                transaction.stream().filter(one -> !one.isolation().equals("repeatable read"))
+                    .forEach(one -> failures.add(name + ": " + one.isolation() + " inside the snapshot for " + one.sql()));
+            } else if (authentication.containsAll(read)) {
+                continue;
+            } else if (start && Set.of("ai_run", "ai_assignment", "ai_provider", "ai_model", "ai_skill_selection", "ai_skill_version").containsAll(read)
+                    && !snapshots.isEmpty()) {
+                continue;
+            } else {
+                failures.add(name + ": " + read + " are read in a transaction of " + isolation + ", outside the snapshot");
+            }
+        }
+        if (snapshots.size() != 1) {
+            failures.add(name + ": the decision is read in " + snapshots.size() + " snapshots, not one");
+            return failures;
+        }
+        List<String> sql = snapshots.getFirst().stream().map(HeldStatements.Read::sql).toList();
+        if (reading(sql, "permissions_revision").isEmpty()) {
+            failures.add(name + ": the rights are not read in the snapshot");
+        }
+        if (start && reading(sql, "ai_assignment").isEmpty()) {
+            failures.add(name + ": the assignment is not read in the snapshot");
+        }
+        return failures;
+    }
 }

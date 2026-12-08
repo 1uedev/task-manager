@@ -101,9 +101,9 @@ liefert nie einen Stand von vor einem Entzug. Jede Sperre der Prüfung liegt auf
 Zeile, die nach dem Schnappschuss geändert wurde, mit SQLSTATE 40001 ab, statt die alte Fassung zu liefern; das gilt, wenn der
 Entzug vor der Prüfung bestätigt wurde, und auch, wenn die Prüfung auf die Sperre wartet, während der Entzug bestätigt wird. Die
 KI Unterstützung liest dadurch Rechte, Ticket, Kontakt, Gespräch, Anforderung und Wikifassung aus genau einem Stand
-(`taskmanager.assist.internal.Snapshot`); 40001 antwortet dort wie die übrigen Sperrkonflikte 503 `ai.db_busy` mit `Retry-After`.
-`PermissionsIntegrationTest` belegt beide Reihenfolgen je für Rechteversion, Konto und Sitzung und die Verweigerung der anderen
-Isolationsstufen. Die Sperrfrist von fünf Sekunden bleibt.
+(`taskmanager.platform.Snapshots`, seit TASK-153 auch für das Abrufen eines Laufs, die Übernahme und das Wiki Ergebnis); 40001 antwortet dort wie die übrigen Sperrkonflikte 503 `ai.db_busy` mit `Retry-After`.
+`PermissionsIntegrationTest` belegt beide Reihenfolgen je für Rechteversion, Konto und Sitzung am Anschluss mit einem künstlichen Identitätsanbieter und die Verweigerung der anderen
+Isolationsstufen; an den echten Anschlüssen (`JdbcIdentityVerification`, `JdbcPermissions`) belegt `AssistApiTest.aWithdrawalAtAnyPointOfAStartOrACheckIsRefusedOrSeenAsOneState` (TASK-153, F2) den Entzug von Sitzung, Konto und Gruppe an jedem Punkt eines Starts und einer Prüfung: Der Entzug wartet auf die Sperre des Aufrufs und der Aufruf antwortet aus einem Stand (200) oder mit 503, oder der Entzug ist älter und der Aufruf wird verweigert; danach ist die Person draußen. Die Sperrfrist von fünf Sekunden bleibt.
 
 1. Die Unternehmenszeile in `permissions_revision` wird zuerst gesperrt: FOR SHARE für
    `require`/Lesen, FOR UPDATE für Rechteverwaltung. Fehlende Zeile verweigert Zugriff.

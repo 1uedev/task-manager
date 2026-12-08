@@ -109,6 +109,9 @@ export function springNumber(raw, bits) {
 function jacksonWhole(value, bits) {
   if (value === null || value === undefined) return { ok: true, value: null };
   if (typeof value === 'number') {
+    // A JSON number of an exponent beyond a double is Infinity in JavaScript; Jackson reads the digits as they are and refuses a
+    // value no int or long holds, so it is no value here either, never an error of the stand in (TASK-153, F6).
+    if (!Number.isFinite(value)) return { ok: false };
     const cut = BigInt(Math.trunc(value));
     const limit = 1n << BigInt(bits - 1);
     return cut >= -limit && cut < limit ? { ok: true, value: cut } : { ok: false };
@@ -130,9 +133,54 @@ function jacksonText(value) {
   return { ok: false };
 }
 
+/**
+ * A Boolean as Jackson binds it (TASK-153, F6): a truth value; a whole number (not zero is true); a string after Java trim that is
+ * true, True or TRUE, false, False or FALSE, empty or "null" (no value); nothing else, and no number with a fraction.
+ */
+function jacksonBool(value) {
+  if (value === null || value === undefined) return { ok: true, value: null };
+  if (typeof value === 'boolean') return { ok: true, value };
+  if (typeof value === 'number') return Number.isInteger(value) ? { ok: true, value: value !== 0 } : { ok: false };
+  if (typeof value === 'string') {
+    const text = javaTrim(value);
+    if (text === '' || text === 'null') return { ok: true, value: null };
+    if (/^(true|True|TRUE)$/.test(text)) return { ok: true, value: true };
+    if (/^(false|False|FALSE)$/.test(text)) return { ok: true, value: false };
+  }
+  return { ok: false };
+}
+
+/**
+ * A UUID as Jackson binds it (TASK-153, F6): a string after Java trim in the form of 36 characters with the dashes in place and
+ * hexadecimal digits (upper or lower case), or the 22 characters of base64 without padding; empty is no value; any other value
+ * is refused. The result is the canonical lower case form. The limit: other base64 forms (with padding) are not modeled.
+ */
+function jacksonUuid(value) {
+  if (value === null || value === undefined) return { ok: true, value: null };
+  if (typeof value !== 'string') return { ok: false };
+  const text = javaTrim(value);
+  if (text === '') return { ok: true, value: null };
+  if (/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(text)) return { ok: true, value: text.toLowerCase() };
+  if (/^[A-Za-z0-9+/]{22}$/.test(text)) {
+    const hex = Buffer.from(`${text}==`, 'base64').toString('hex');
+    if (hex.length === 32) return { ok: true, value: `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}` };
+  }
+  return { ok: false };
+}
+
 const INT = 'int';
 const LONG = 'long';
 const TEXT = 'text';
+const BOOL = 'bool';
+const UUIDV = 'uuidv';
+
+// The records of the AI administration as the controllers bind them (TASK-153, F6).
+const PROVIDER = { kind: TEXT, name: TEXT, baseUrl: TEXT, apiKey: TEXT, caCertificate: TEXT, dataPath: TEXT, enabled: BOOL };
+const MODEL = { providerId: UUIDV, name: TEXT, modelKey: TEXT, contextTokens: INT, outputTokens: INT, enabled: BOOL };
+const ASSIGNMENT = { modelId: UUIDV, enabled: BOOL };
+const LIMITS = { personDaily: INT, companyDaily: INT };
+const DRAFT = { name: TEXT, content: TEXT };
+const TRIAL = { sample: TEXT, goal: TEXT };
 
 /**
  * The routes of the AI assistance as the controllers map them: the path with its variables, the method, the parameters read from
@@ -158,9 +206,37 @@ const ROUTES = [
     path: ([id, number]) => `/projects/${id}/tickets/${number}/ai/reply-draft` },
   // The run and suggestion route of the AI module (AiController, TASK-150, F6): read and cancel.
   { pattern: /^\/ai\/runs\/([^/]+)$/, methods: ['GET', 'DELETE'], variables: ['uuid'], path: ([id]) => `/ai/runs/${id}` },
+  // The status and the administration of the AI module (TASK-153, F6). The bodies of these routes are required (`required`: no body
+  // and the JSON value null are 400), they are bound per method; parameters with a default take an empty value as none.
+  { pattern: /^\/ai\/status$/, methods: ['GET'], variables: [], path: () => '/ai/status' },
+  { pattern: /^\/ai\/admin\/providers$/, methods: ['GET', 'POST'], variables: [], bodies: { POST: { required: true, fields: PROVIDER } },
+    path: () => '/ai/admin/providers' },
+  { pattern: /^\/ai\/admin\/providers\/([^/]+)$/, methods: ['PUT', 'DELETE'], variables: ['uuid'], bodies: { PUT: { required: true, fields: PROVIDER } },
+    path: ([id]) => `/ai/admin/providers/${id}` },
+  { pattern: /^\/ai\/admin\/providers\/([^/]+)\/check$/, methods: ['POST'], variables: ['uuid'], path: ([id]) => `/ai/admin/providers/${id}/check` },
+  { pattern: /^\/ai\/admin\/models$/, methods: ['GET', 'POST'], variables: [], bodies: { POST: { required: true, fields: MODEL } }, path: () => '/ai/admin/models' },
+  { pattern: /^\/ai\/admin\/models\/([^/]+)$/, methods: ['PUT', 'DELETE'], variables: ['uuid'], bodies: { PUT: { required: true, fields: MODEL } },
+    path: ([id]) => `/ai/admin/models/${id}` },
+  { pattern: /^\/ai\/admin\/models\/([^/]+)\/check$/, methods: ['POST'], variables: ['uuid'], path: ([id]) => `/ai/admin/models/${id}/check` },
+  { pattern: /^\/ai\/admin\/assignments$/, methods: ['GET'], variables: [], path: () => '/ai/admin/assignments' },
+  { pattern: /^\/ai\/admin\/assignments\/([^/]+)$/, methods: ['PUT'], variables: [TEXT], bodies: { PUT: { required: true, fields: ASSIGNMENT } },
+    path: ([useCase]) => `/ai/admin/assignments/${useCase}` },
+  { pattern: /^\/ai\/admin\/limits$/, methods: ['GET', 'PUT'], variables: [], bodies: { PUT: { required: true, fields: LIMITS } }, path: () => '/ai/admin/limits' },
+  { pattern: /^\/ai\/admin\/skills$/, methods: ['GET'], variables: [], path: () => '/ai/admin/skills' },
+  { pattern: /^\/ai\/admin\/skills\/([^/]+)\/([^/]+)$/, methods: ['GET'], variables: [TEXT, TEXT], path: ([useCase, language]) => `/ai/admin/skills/${useCase}/${language}` },
+  { pattern: /^\/ai\/admin\/skills\/([^/]+)\/([^/]+)\/draft$/, methods: ['PUT', 'DELETE'], variables: [TEXT, TEXT], bodies: { PUT: { required: true, fields: DRAFT } },
+    path: ([useCase, language]) => `/ai/admin/skills/${useCase}/${language}/draft` },
+  { pattern: /^\/ai\/admin\/skills\/([^/]+)\/([^/]+)\/(activate|restore)$/, methods: ['POST'], variables: [TEXT, TEXT],
+    path: ([useCase, language], action) => `/ai/admin/skills/${useCase}/${language}/${action}` },
+  { pattern: /^\/ai\/admin\/skills\/([^/]+)\/([^/]+)\/trial$/, methods: ['POST'], variables: [TEXT, TEXT], bodies: { POST: { required: true, fields: TRIAL } },
+    path: ([useCase, language]) => `/ai/admin/skills/${useCase}/${language}/trial` },
+  { pattern: /^\/ai\/admin\/usage$/, methods: ['GET'], variables: [], parameters: { days: { kind: INT, optional: true } }, path: () => '/ai/admin/usage' },
+  { pattern: /^\/ai\/admin\/runs$/, methods: ['GET'], variables: [], parameters: { limit: { kind: INT, optional: true }, before: { kind: TEXT } },
+    path: () => '/ai/admin/runs' },
 ];
 // A path under /ai that no mapping names, with or without a trailing slash, is 404 resource.not_found; so is /ai/runs without an id.
-const UNMAPPED = [/^\/requirements\/[^/]+\/ai(\/.*)?$/, /^\/wiki\/pages\/[^/]+\/ai(\/.*)?$/, /^\/projects\/[^/]+\/tickets\/[^/]+\/ai(\/.*)?$/, /^\/ai\/runs(\/.*)?$/];
+const UNMAPPED = [/^\/requirements\/[^/]+\/ai(\/.*)?$/, /^\/wiki\/pages\/[^/]+\/ai(\/.*)?$/, /^\/projects\/[^/]+\/tickets\/[^/]+\/ai(\/.*)?$/, /^\/ai\/runs(\/.*)?$/,
+  /^\/ai\/status(\/.*)?$/, /^\/ai\/admin(\/.*)?$/];
 
 /** Whether a path (without /api/v1) belongs to a route whose transport the stand in models: the mapped and the unmapped AI paths. */
 export const bindsTransport = (path) => ROUTES.some((route) => route.pattern.test(path)) || UNMAPPED.some((pattern) => pattern.test(path));
@@ -200,6 +276,9 @@ export function bindAssistRequest(method, path, query, body, transport = null) {
       const id = springUuid(decoded);
       if (id === null) return invalid();
       converted.push(id);
+    } else if (kind === TEXT) {
+      // A path variable of the type String is passed as it is; what it names is decided by the route (TASK-153, F6).
+      converted.push(decoded);
     } else {
       const number = springNumber(decoded, 64);
       if (number === null) return invalid();
@@ -212,6 +291,8 @@ export function bindAssistRequest(method, path, query, body, transport = null) {
     // RequestParamMethodArgumentResolver: without the name, the name with "[]" (TASK-150, F6).
     const values = query.has(name) ? query.getAll(name) : query.getAll(`${name}[]`);
     if (parameter.kind === INT) {
+      // A parameter with a default takes an empty value as none (TASK-153, F6).
+      if (parameter.optional && (values.length === 0 || values[0] === '')) continue;
       const number = springNumber(values[0] ?? null, 32);
       if (number === null) return invalid();
       bound.set(name, String(number));
@@ -220,10 +301,13 @@ export function bindAssistRequest(method, path, query, body, transport = null) {
     }
   }
   let record = body;
-  if (found.body && transport) {
-    // The bytes as the message converter of Jackson reads them: no bytes are no body (each route takes an optional body), bytes
-    // without a media type or of a media type other than application/json or application/*+json are 415, bytes that are no
-    // UTF-8 or no single JSON value are 400 (TASK-150, F6).
+  // The body of the route for this method: an optional one (the assistance routes) or a required one (the administration).
+  const spec = found.bodies ? found.bodies[mapped] ?? null : found.body ? { required: false, fields: found.body } : null;
+  if (spec && transport) {
+    // The bytes as the message converter of Jackson reads them: no bytes are no body (a required body then is 400, an optional
+    // one is empty), bytes without a media type or of a media type other than application/json or application/*+json are 415,
+    // bytes that are no UTF-8 or no single JSON value are 400 (TASK-150 and TASK-153, F6). Only the media type before the
+    // semicolon counts and the bytes are always read as UTF-8: a charset parameter is not modeled.
     const bytes = transport.raw;
     if (!bytes || bytes.length === 0) {
       body = null;
@@ -237,15 +321,17 @@ export function bindAssistRequest(method, path, query, body, transport = null) {
       }
     }
   }
-  if (found.body) {
+  if (spec) {
+    if (spec.required && (body === null || body === undefined)) return invalid();
     if (body !== null && body !== undefined && (typeof body !== 'object' || Array.isArray(body))) return invalid();
     record = {};
-    for (const [name, kind] of Object.entries(found.body)) {
+    for (const [name, kind] of Object.entries(spec.fields)) {
       const value = body?.[name];
-      const read = kind === TEXT ? jacksonText(value) : jacksonWhole(value, kind === LONG ? 64 : 32);
+      const read = kind === TEXT ? jacksonText(value) : kind === BOOL ? jacksonBool(value) : kind === UUIDV ? jacksonUuid(value)
+        : jacksonWhole(value, kind === LONG ? 64 : 32);
       if (!read.ok) return invalid();
       record[name] = typeof read.value === 'bigint' ? Number(read.value) : read.value;
     }
   }
-  return { path: found.path(converted), method: mapped, query: bound, body: record };
+  return { path: found.path(converted, ...segments.slice(found.variables.length)), method: mapped, query: bound, body: record };
 }

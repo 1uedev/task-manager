@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findingsOf, proposalFor as place, starts, type Finding, type ReviewedContent, type ReviewSource } from '../src/pages/requirementProposal.ts';
+import { adoptable, baseOf, bind, criteriaWith, findingsOf, proposalFor as place, starts, titleWith, type EditorSource, type Finding, type Proposal, type ReviewedContent,
+  type ReviewSource } from '../src/pages/requirementProposal.ts';
 import { javaStrip, visibleText } from '../src/pages/visibleText.ts';
 
 // TASK-127, rule 1: a proposal of the review goes into the editor only where it belongs without doubt.
@@ -228,4 +229,65 @@ test('the same strip decides on the passage in a criterion, a description and a 
   assert.deepEqual(proposalFor(finding('unclear', ' bald', 'gleich'), shown, all), { kind: 'criterion', id: 1, text: 'Kommt gleich.' });
   assert.deepEqual(proposalFor(finding('missing_criterion', 'x', ' Neu '), shown, all), { kind: 'newCriterion', text: 'Neu' });
   assert.deepEqual(proposalFor(finding('missing_criterion', 'x', ' Neu'), shown, all), { kind: 'newCriterion', text: ' Neu' });
+});
+
+// ------------------------------------------------------------------------------------------------ TASK-153, F1: the handover
+// The editor writes a proposal only where it opens with exactly the state the proposal was computed against; every condition of that
+// state is tried alone, so none of them can be dropped without a test failing.
+const opened = (change: { revision?: number; version?: number; content?: Partial<ReviewedContent> } = {}): EditorSource => ({
+  revision: change.revision ?? 3,
+  version: change.version ?? 7,
+  content: { ...content, ...(change.content ?? {}) },
+});
+const title: Proposal = { kind: 'title', text: 'Ein neuer Titel' };
+
+test('a proposal bound to a state is adopted by exactly that state', () => {
+  const bound = bind(title, opened());
+  assert.deepEqual(adoptable(bound, opened()), title);
+  assert.equal(adoptable(null, opened()), null);
+});
+
+test('every part of the state alone makes the bound proposal unusable', () => {
+  const bound = bind(title, opened());
+  const changed: Record<string, EditorSource> = {
+    revision: opened({ revision: 4 }),
+    version: opened({ version: 8 }),
+    title: opened({ content: { title: 'Kunden erhalten zeitnah eine Antwort.' } }),
+    criteria: opened({ content: { criteria: [{ id: 1, text: 'Die erste Antwort kommt bald.' }] } }),
+    description: opened({ content: { description: { type: 'doc', content: [paragraph('Der Support antwortet.')] } } }),
+  };
+  for (const [name, source] of Object.entries(changed)) assert.equal(adoptable(bound, source), null, name);
+});
+
+test('raw values count: white space and a no break space at the ends are another state, an unchanged one is the same', () => {
+  const bound = bind(title, opened());
+  assert.equal(adoptable(bound, opened({ content: { title: `${content.title} ` } })), null);
+  assert.equal(adoptable(bound, opened({ content: { title: `\u00a0${content.title}` } })), null);
+  assert.deepEqual(adoptable(bound, opened({ content: { title: String(content.title) } })), title);
+  // A text of the criteria that differs only in the order of the criteria is another state as well.
+  const reversed = opened({ content: { criteria: [...(content.criteria ?? [])].reverse() } });
+  assert.equal(adoptable(bound, reversed), null);
+});
+
+test('an absent field and an empty one are different states', () => {
+  const none = opened({ content: { description: null, criteria: null, title: null } });
+  const bound = bind(title, none);
+  assert.deepEqual(baseOf(none), { revision: 3, version: 7, title: null, criteria: null, description: null });
+  assert.deepEqual(adoptable(bound, none), title);
+  assert.equal(adoptable(bound, opened({ content: { description: null, criteria: [], title: null } })), null);
+  assert.equal(adoptable(bound, opened({ content: { description: null, criteria: null, title: '' } })), null);
+});
+
+test('the editor starts with the proposed title or criterion only for the kind of the adopted proposal', () => {
+  assert.equal(titleWith(title, 'Alt'), 'Ein neuer Titel');
+  assert.equal(titleWith(null, 'Alt'), 'Alt');
+  assert.equal(titleWith({ kind: 'newCriterion', text: 'X' }, 'Alt'), 'Alt');
+  const drafts = [{ id: 1 as number | null, text: 'eins' }, { id: 2 as number | null, text: 'zwei' }];
+  const make = (text: string) => ({ id: null as number | null, text });
+  assert.deepEqual(criteriaWith(null, drafts, make), drafts);
+  assert.deepEqual(criteriaWith(title, drafts, make), drafts);
+  assert.deepEqual(criteriaWith({ kind: 'newCriterion', text: 'drei' }, drafts, make), [...drafts, { id: null, text: 'drei' }]);
+  assert.deepEqual(criteriaWith({ kind: 'criterion', id: 2, text: 'ZWEI' }, drafts, make), [{ id: 1, text: 'eins' }, { id: 2, text: 'ZWEI' }]);
+  assert.deepEqual(criteriaWith({ kind: 'criterion', id: 9, text: 'x' }, drafts, make), drafts, 'an unknown criterion changes nothing');
+  assert.deepEqual(criteriaWith({ kind: 'description', document: {} }, drafts, make), drafts);
 });

@@ -1,5 +1,5 @@
 {
-  "description": "TASK-150, F5: inputs of the AI administration, run against the server (AiAdminInputsCatalogTest) and the stand in of the browser tests (assist-cases.test.mjs). A value is either `value` or `prefix` + `fill` repeated `count` times + `suffix`. `valid` says whether the route takes it; `stored` is the name or content the answer then holds.",
+  "description": "TASK-150, F5: inputs of the AI administration, run against the server (AiAdminInputsCatalogTest) and the stand in of the browser tests (assist-cases.test.mjs). A value is either `value` or `prefix` + `fill` repeated `count` times + `suffix`. `valid` says whether the route takes it; `stored` is the name or content the answer then holds. TASK-153, F5: `certificates` holds two real certificates, written {a} and {b} in a value; the field caCertificate creates an access with that CA (`storedCa` is the CA the answer then shows, null for none) and caUpdate creates an access with the key and the CA {a} and then changes only the CA to `value` (`keySet` says whether the stored key survives, `storedCa` the CA shown). The CA is stripped like Java, white space only means none, at most 20000 characters after the strip, and the stand in checks the structure of the PEM blocks (one to five, each with a base64 body), the server the certificates themselves; the cases use only real certificates and plain garbage, where both agree.",
   "violations": {
     "sample": "sample.invalid",
     "accessName": "name.invalid",
@@ -7,7 +7,9 @@
     "modelName": "name.invalid",
     "modelKey": "modelKey.invalid",
     "skillName": "name.invalid",
-    "skillContent": "content.invalid"
+    "skillContent": "content.invalid",
+    "caCertificate": "caCertificate.invalid",
+    "caUpdate": "caCertificate.invalid"
   },
   "cases": [
     {
@@ -234,6 +236,97 @@
       "value": "\u0007Regel\r\n\tB",
       "valid": true,
       "stored": "Regel\n\tB"
+    },
+    {
+      "case": "ca_valid",
+      "field": "caCertificate",
+      "value": "{a}",
+      "valid": true,
+      "storedCa": "{a}"
+    },
+    {
+      "case": "ca_valid_with_java_white_space",
+      "field": "caCertificate",
+      "value": " \u2003\n{a}\u001c\n",
+      "valid": true,
+      "storedCa": "{a}"
+    },
+    {
+      "case": "ca_two_certificates",
+      "field": "caCertificate",
+      "value": "{a}\n{b}",
+      "valid": true,
+      "storedCa": "{a}\n{b}"
+    },
+    {
+      "case": "ca_java_white_space_only_is_none",
+      "field": "caCertificate",
+      "value": "\u2003\u001c\n ",
+      "valid": true,
+      "storedCa": null
+    },
+    {
+      "case": "ca_nbsp_only_is_no_certificate",
+      "field": "caCertificate",
+      "value": "\u00a0",
+      "valid": false
+    },
+    {
+      "case": "ca_text_is_no_certificate",
+      "field": "caCertificate",
+      "value": "kein Zertifikat",
+      "valid": false
+    },
+    {
+      "case": "ca_block_without_end",
+      "field": "caCertificate",
+      "value": "-----BEGIN CERTIFICATE-----\nMIIB",
+      "valid": false
+    },
+    {
+      "case": "ca_longer_than_20000",
+      "field": "caCertificate",
+      "prefix": "{a}\n",
+      "fill": "#",
+      "count": 20000,
+      "suffix": "",
+      "valid": false
+    },
+    {
+      "case": "ca_update_same_with_white_space",
+      "field": "caUpdate",
+      "value": " \u2003{a}\u001c\n",
+      "valid": true,
+      "keySet": true,
+      "storedCa": "{a}"
+    },
+    {
+      "case": "ca_update_removed",
+      "field": "caUpdate",
+      "value": "\u2003\u001c\n",
+      "valid": true,
+      "keySet": false,
+      "storedCa": null
+    },
+    {
+      "case": "ca_update_other_certificate",
+      "field": "caUpdate",
+      "value": "{b}",
+      "valid": true,
+      "keySet": false,
+      "storedCa": "{b}"
+    },
+    {
+      "case": "ca_update_invalid_changes_nothing",
+      "field": "caUpdate",
+      "value": "kein Zertifikat",
+      "valid": false,
+      "keySet": true,
+      "storedCa": "{a}"
     }
-  ]
+  ],
+  "certificates": {
+    "a": "-----BEGIN CERTIFICATE-----\nMIIBkDCCATWgAwIBAgIUBNViA6rxwFH+5BWkSGLlGhyKLUYwCgYIKoZIzj0EAwIw\nHDEaMBgGA1UEAwwRY2F0YWxvZy1hLmludmFsaWQwIBcNMjYxMjA4MTEwMjE5WhgP\nMjEyNjExMTQxMTAyMTlaMBwxGjAYBgNVBAMMEWNhdGFsb2ctYS5pbnZhbGlkMFkw\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/iCtyrnjG6H3C+tRX6Gdnm/sE6ASD37F\njvhom+bxELC6y8WwyCPJj0Hic2BKhdaSiu2K7qQ53j5DJPZPaYamYKNTMFEwHQYD\nVR0OBBYEFJwX8vMqy3gFkPjjkcFzxMrMxeV0MB8GA1UdIwQYMBaAFJwX8vMqy3gF\nkPjjkcFzxMrMxeV0MA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSQAwRgIh\nAI256ABDMSMlj48TR31vjzEjHnFfhrfOCht7tWGApoqgAiEAgGF9KS0K2ejEkGqT\n422f4NFdlwJIOscLgdAST+lEyFI=\n-----END CERTIFICATE-----",
+    "b": "-----BEGIN CERTIFICATE-----\nMIIBjzCCATWgAwIBAgIULrxSjBmb3Q8zXbWVKxfIg63/vw4wCgYIKoZIzj0EAwIw\nHDEaMBgGA1UEAwwRY2F0YWxvZy1iLmludmFsaWQwIBcNMjYxMjA4MTEwMjE5WhgP\nMjEyNjExMTQxMTAyMTlaMBwxGjAYBgNVBAMMEWNhdGFsb2ctYi5pbnZhbGlkMFkw\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFq1MWc5qwIozHV+oSIn3SlZwneuErZaG\nc5Hcg2YQkVhSXM22pKCiWf3RdqYJS215bWRw+Wkjv0f7eC2ZdZ9thqNTMFEwHQYD\nVR0OBBYEFL4hIPbWTd+eYsNCLAoUp4+BeRB1MB8GA1UdIwQYMBaAFL4hIPbWTd+e\nYsNCLAoUp4+BeRB1MA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSAAwRQIh\nAI1aI/hJYZCYv7DD+Pe5osWwyxv6GtIg8gIq3vcrtF7yAiAq3dyMgpC2vbuqphbT\nepIJXo9yZU63bZaNef7dK7LSZA==\n-----END CERTIFICATE-----"
+  }
 }

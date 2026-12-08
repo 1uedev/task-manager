@@ -346,11 +346,12 @@ class AiStore {
     }
 
     /** Ends runs that are open longer than a process may run them, as after a stop of the process; returns how many. */
-    int failStale(Instant startedBefore, Instant now) {
+    /** Ends the open executions started before the instant; their end is the start plus {@code longest}, as {@code RunService} reads them. */
+    int failStale(Instant startedBefore, java.time.Duration longest) {
         return jdbc.sql("""
-                update ai_run set state = 'failed', code = 'ai.interrupted', finished_at = ?
+                update ai_run set state = 'failed', code = 'ai.interrupted', finished_at = started_at + ? * interval '1 microsecond'
                 where state in ('queued', 'running') and started_at < ?
-                """).params(ts(now), ts(startedBefore)).update();
+                """).params(longest.toNanos() / 1000, ts(startedBefore)).update();
     }
 
     // ------------------------------------------------------------------------------------------------ suggestions
