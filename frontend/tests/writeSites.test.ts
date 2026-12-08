@@ -45,6 +45,12 @@ type Site = {
   readonly guards: readonly string[];
   /** The arguments of the write call as written (TASK-153, F1): what the write receives is part of the recorded interface. */
   readonly argument?: string;
+  /**
+   * TASK-155, H2: where a held name comes from (data dependence, not only the presence of a guard call): the declaration of `name`
+   * before the write has an initializer that contains `from`, written as syntax. A write that receives a name that is not
+   * derived from the comparison fails here even when the comparison stands somewhere in the same function.
+   */
+  readonly derived?: readonly { readonly name: string; readonly from: string }[];
   readonly tests: readonly { readonly file: string; readonly title: string }[];
 } | {
   /** A component that receives an AI write already guarded at its source and hands it into its field or editor. */
@@ -103,15 +109,15 @@ const SITES: readonly Site[] = [
     what: 'the editor receives the bound proposal and checks it itself against what it opens with', from: 'RequirementAiReview/takeOver' },
   { file: 'pages/RequirementsPage.tsx', owner: 'EditorPanel', write: 'titleWith', kind: 'ai',
     what: 'the editor starts with the proposed title only where it opens with exactly the state the proposal was computed against',
-    held: ['adopted'], guards: ['adoptable('], argument: 'adopted,requirement.content.title??\'\'',
+    held: ['adopted'], derived: [{ name: 'adopted', from: 'useState(()=>adoptable(proposal,requirement))' }], guards: ['adoptable('], argument: 'adopted,requirement.content.title??\'\'',
     tests: [{ file: 'ai-documents.test.mjs', title: 'rule 1: the findings of the shown revision go into the editor' }] },
   { file: 'pages/RequirementsPage.tsx', owner: 'EditorPanel', write: 'criteriaWith', kind: 'ai',
     what: 'the editor starts with the proposed criterion only where it opens with exactly the state the proposal was computed against',
-    held: ['adopted'], guards: ['adoptable('], argument: 'adopted,draftsOf(requirement.content.criteria,next),(text)=>({key:next(),id:null,text})',
+    held: ['adopted'], derived: [{ name: 'adopted', from: 'useState(()=>adoptable(proposal,requirement))' }], guards: ['adoptable('], argument: 'adopted,draftsOf(requirement.content.criteria,next),(text)=>({key:next(),id:null,text})',
     tests: [{ file: 'ai-documents.test.mjs', title: 'rule 1: the findings of the shown revision go into the editor' }] },
   { file: 'pages/RequirementsPage.tsx', owner: 'EditorPanel', write: 'editor.commands.setContent', kind: 'ai',
     what: 'the editor sets the proposed description once, after its baseline, only where it opened with exactly the state the proposal was computed against',
-    held: ['adopted'], guards: ['adoptable('], argument: 'adopted.documentasWikiDocument',
+    held: ['adopted'], derived: [{ name: 'adopted', from: 'useState(()=>adoptable(proposal,requirement))' }], guards: ['adoptable('], argument: 'adopted.documentasWikiDocument',
     tests: [{ file: 'ai-documents.test.mjs', title: 'rule 1: the findings of the shown revision go into the editor' }] },
   { file: 'pages/WikiPage.tsx', owner: 'EditorPanel', write: '<onTakeOver=', kind: 'handover',
     what: 'the prop that hands the checked document to the wiki editor', from: 'WikiAiRevision/takeOver' },
@@ -201,6 +207,37 @@ function guarded(scope: ts.Node, before: number, guard: string): boolean {
   return seen;
 }
 
+/**
+ * The initializer, without white space, of the declaration of `name` in the scope before the write (a variable or a name of a
+ * destructuring such as `const [adopted] = useState(...)`), or null when no declaration with an initializer is found (TASK-155, H2).
+ */
+/**
+ * TASK-155, H3: the held name is initialized exactly as declared. A fallback appended to the comparison
+ * (`useState(() => adoptable(...))[0] ?? proposal.proposal`) would write the raw proposal and must not pass.
+ */
+export function derivesExactly(given: string | null, from: string): boolean {
+  return given !== null && given === from.replace(/\s+/g, '');
+}
+
+export function initializerOf(scope: ts.Node, before: number, name: string): string | null {
+  let initializer: string | null = null;
+  const visit = (node: ts.Node): void => {
+    if (initializer !== null || node.getStart() >= before) return;
+    if (ts.isVariableDeclaration(node) && node.initializer !== undefined) {
+      const names: string[] = [];
+      const collect = (binding: ts.BindingName): void => {
+        if (ts.isIdentifier(binding)) names.push(binding.text);
+        else binding.elements.forEach((element) => { if (ts.isBindingElement(element)) collect(element.name); });
+      };
+      collect(node.name);
+      if (names.includes(name)) initializer = node.initializer.getText().replace(/\s+/g, '');
+    }
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(scope, visit);
+  return initializer;
+}
+
 /** Whether a variable or parameter of that name is declared by the scope before the write: the state the click holds. */
 function holds(scope: ts.Node, before: number, name: string): boolean {
   let seen = ts.isFunctionLike(scope) && scope.parameters.some((parameter) => ts.isIdentifier(parameter.name) && parameter.name.text === name);
@@ -242,6 +279,10 @@ test('each AI write compares the held state of the click right before it, in its
         if (given !== site.argument.replace(/\s+/g, '')) missing.push(`${key(site)}: arguments ${given} instead of ${site.argument}`);
       }
       for (const name of site.held) if (!holds(place.scope, at, name)) missing.push(`${key(site)}: the held state ${name}`);
+      for (const { name, from } of site.derived ?? []) {
+        const given = initializerOf(place.scope, at, name);
+        if (!derivesExactly(given, from)) missing.push(`${key(site)}: ${name} is initialized from ${given} instead of ${from}`);
+      }
       for (const proof of site.tests) {
         const tests = await readFile(new URL(`./browser/${proof.file}`, import.meta.url), 'utf8');
         if (!tests.includes(proof.title)) missing.push(`${key(site)}: test "${proof.title}" in ${proof.file}`);
@@ -258,6 +299,28 @@ test('each AI write compares the held state of the click right before it, in its
     }
   }
   assert.deepEqual(missing, []);
+});
+
+test('the derivation check follows the data: a held name that does not come from the comparison is refused (TASK-155, H2)', () => {
+  const read = (code: string, name: string): string | null => {
+    const file = ts.createSourceFile('sample.tsx', code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const scope = file.statements[0]!;
+    return initializerOf(scope, code.length, name);
+  };
+  const good = 'function EditorPanel({ proposal, requirement }) {\n  const [adopted] = useState(() => adoptable(proposal, requirement));\n}';
+  assert.equal(read(good, 'adopted'), 'useState(()=>adoptable(proposal,requirement))');
+  // The comparison stands in the function, but the name the write receives does not come from it.
+  const bypass = 'function EditorPanel({ proposal, requirement }) {\n  const checked = adoptable(proposal, requirement);\n  const [adopted] = useState(() => proposal.proposal);\n}';
+  assert.equal(read(bypass, 'adopted'), 'useState(()=>proposal.proposal)');
+  assert.ok(!'useState(()=>proposal.proposal)'.includes('useState(()=>adoptable(proposal,requirement))'));
+  // No declaration, no derivation.
+  assert.equal(read('function EditorPanel() { adopted = 1; }', 'adopted'), null);
+  // Exactly the declared initializer: a fallback appended to the comparison is refused, spacing is not (TASK-155, H3).
+  const from = 'useState(() => adoptable(proposal, requirement))';
+  assert.ok(derivesExactly(read(good, 'adopted'), from));
+  const fallback = 'function EditorPanel({ proposal, requirement }) {\n  const adopted = useState(() => adoptable(proposal, requirement))[0] ?? proposal.proposal;\n}';
+  assert.ok(!derivesExactly(read(fallback, 'adopted'), from));
+  assert.ok(!derivesExactly(null, from));
 });
 
 test('the syntax finds a write however it is spaced or reached', () => {

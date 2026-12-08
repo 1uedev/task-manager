@@ -998,6 +998,93 @@ class AiApiTest {
         assertEquals("running", Seen.of(setup.admin().get("/api/v1/ai/runs/" + young).json()).state(), "a younger one reads as open");
     }
 
+    /**
+     * TASK-155, F4: an execution that reads as interrupted by its age ends as interrupted whatever its own process reports later.
+     * The process of this installation still holds the request: the provider is held, the execution is made old, and then the
+     * person cancels it, the provider answers, or the provider fails. In every order the answer stays failed with
+     * {@code ai.interrupted} and the end the clean up stores, the stored row is closed with exactly that, and no suggestion remains;
+     * it is never told as cancelled, as failed with another code or as succeeded.
+     */
+    @Test
+    void anOldExecutionWithARunningRequestEndsInterruptedWhateverItsProcessReports() throws InterruptedException {
+        Setup setup = setup("ollama");
+        for (String order : List.of("cancelled by the person", "the provider answers", "the provider fails", "cancelled and then answered")) {
+            STUB.reset();
+            STUB.hold();
+            UUID run = runId(trial(setup.admin(), "alt " + order));
+            STUB.awaitHeld();
+            assertEquals("running", jdbc.queryForObject("select state from ai_run where id = ?", String.class, run), order);
+            jdbc.update("update ai_run set started_at = now() - interval '3 days' where id = ?", run);
+            JsonNode seen = setup.admin().get("/api/v1/ai/runs/" + run).json();
+            assertEquals("ai.interrupted", seen.get("code").asString(), order + " " + seen);
+            if (order.startsWith("cancelled")) {
+                Response cancelled = setup.admin().send("DELETE", "/api/v1/ai/runs/" + run, null, null);
+                assertEquals(200, cancelled.status(), cancelled.body());
+                assertEquals("ai.interrupted", cancelled.json().get("code").asString(), order + " " + cancelled.body());
+            }
+            if (order.equals("the provider fails")) {
+                STUB.status = 500;
+            }
+            if (!order.equals("cancelled by the person")) {
+                STUB.gate.countDown();
+            }
+            // The process ends its request: the row is closed by the first writer, whichever it is.
+            for (int i = 0; i < 100 && "running".equals(jdbc.queryForObject("select state from ai_run where id = ?", String.class, run)); i++) {
+                Thread.sleep(50);
+            }
+            if (order.equals("cancelled by the person")) {
+                STUB.gate.countDown();
+                Thread.sleep(300);
+            }
+            Map<String, Object> row = jdbc.queryForMap("select state, code, cancel_requested, "
+                + "extract(epoch from (finished_at - started_at))::bigint as gap from ai_run where id = ?", run);
+            if (!"running".equals(row.get("state"))) {
+                assertEquals("failed", row.get("state"), order + " " + row);
+                assertEquals("ai.interrupted", row.get("code"), order + " " + row);
+                assertTrue(((Number) row.get("gap")).longValue() > 0 && ((Number) row.get("gap")).longValue() < 3 * 24 * 3600, order + " " + row);
+            }
+            assertEquals(0, jdbc.queryForObject("select count(*) from ai_suggestion where run_id = ?", Integer.class, run), order + ": no suggestion");
+            JsonNode after = setup.admin().get("/api/v1/ai/runs/" + run).json();
+            assertEquals("failed", after.get("state").asString(), order + " " + after);
+            assertEquals("ai.interrupted", after.get("code").asString(), order + " " + after);
+            assertEquals(seen.get("finishedAt").asString(), after.get("finishedAt").asString(), order + ": the end never moves");
+            runService.cleanUp();
+            JsonNode cleaned = setup.admin().get("/api/v1/ai/runs/" + run).json();
+            assertEquals(after, cleaned, order + ": the clean up changes no answer");
+            // The record is the test's own: a run of three days ago would stay in the count of other tests that count every run.
+            jdbc.update("delete from ai_run where id = ?", run);
+        }
+        STUB.reset();
+    }
+
+    /**
+     * TASK-155, H3: the start of a waiting execution is a writer of its own. A queued execution that reads as interrupted by its age
+     * when its turn comes ends as interrupted and the provider is never called for it: the row is read through the common lock, not
+     * as stored. The place is held by a first execution, the waiting one is made old, and only then the first one is released.
+     */
+    @Test
+    void aWaitingExecutionThatBecameOldIsNeverStartedAndEndsInterrupted() throws InterruptedException {
+        Setup setup = setup("ollama");
+        STUB.reset();
+        STUB.hold();
+        UUID running = runId(trial(setup.admin(), "alt belegt"));
+        STUB.awaitHeld();
+        UUID waiting = runId(trial(setup.admin(), "alt wartet"));
+        assertEquals("queued", jdbc.queryForObject("select state from ai_run where id = ?", String.class, waiting));
+        jdbc.update("update ai_run set started_at = now() - interval '3 days' where id = ?", waiting);
+        int calls = STUB.seen.size();
+        STUB.gate.countDown();
+        assertEquals("succeeded", finished(setup.admin(), running).get("state").asString());
+        Thread.sleep(500);
+        assertEquals(calls, STUB.seen.size(), "the provider was never called for the old waiting execution");
+        Map<String, Object> row = jdbc.queryForMap("select state, code from ai_run where id = ?", waiting);
+        assertEquals("failed", row.get("state"), row.toString());
+        assertEquals("ai.interrupted", row.get("code"), row.toString());
+        assertEquals(0, jdbc.queryForObject("select count(*) from ai_suggestion where run_id = ?", Integer.class, waiting));
+        jdbc.update("delete from ai_run where id = ?", waiting);
+        STUB.reset();
+    }
+
     // ---------------------------------------------------------------- TASK-129
 
     private JsonNode providerEntry(Browser admin, UUID id) {
@@ -1212,6 +1299,42 @@ class AiApiTest {
         Thread.sleep(300);
         assertEquals("failed:ai.account_deactivated", runState(run));
         assertEquals(0, jdbc.queryForObject("select count(*) from ai_suggestion where account_id = ?", Integer.class, colleague.id));
+    }
+
+    /**
+     * TASK-155, P1 (the fifth way that writes a closed run): the deactivation of an account ends its open executions; one that
+     * reads as interrupted by its age ends as interrupted, with its end at start plus the longest duration, exactly as the clean up
+     * would have ended it, and only a recent one ends as {@code ai.account_deactivated}. Whether the clean up ran before is no
+     * difference.
+     */
+    @Test
+    void aDeactivationEndsAnOldOpenExecutionAsInterruptedAndARecentOneAsDeactivated() throws InterruptedException {
+        Setup setup = setup("ollama");
+        Browser colleague = person();
+        UUID project = project(setup.admin(), colleague);
+        grant(colleague.id, project, "ai.use");
+        STUB.reset();
+        STUB.hold();
+        Map<String, Object> body = Map.of("language", "de", "goal", "x", "texts", List.of("Fehler DEMO-42"));
+        UUID old = runId(colleague.send("POST", "/api/v1/test-ai/" + project + "/ticket_summary", body, null));
+        STUB.awaitHeld();
+        jdbc.update("update ai_run set started_at = now() - interval '3 days' where id = ?", old);
+        UUID recent = runId(colleague.send("POST", "/api/v1/test-ai/" + project + "/ticket_summary", body, null));
+        accounts.deactivate("test", colleague.id);
+        assertEquals("failed:ai.account_deactivated", runState(recent));
+        assertEquals("failed:ai.interrupted", runState(old));
+        long gap = jdbc.queryForObject("select extract(epoch from (finished_at - started_at))::bigint from ai_run where id = ?", Long.class, old);
+        assertTrue(gap > 0 && gap < 3 * 24 * 3600, "the end is start plus the longest duration, not now: " + gap);
+        STUB.gate.countDown();
+        accounts.reactivate("test", colleague.id);
+        Thread.sleep(300);
+        assertEquals("failed:ai.interrupted", runState(old));
+        assertEquals("failed:ai.account_deactivated", runState(recent));
+        // The clean up changes nothing for either of them.
+        runService.cleanUp();
+        assertEquals("failed:ai.interrupted", runState(old));
+        jdbc.update("delete from ai_run where id in (?, ?)", old, recent);
+        STUB.reset();
     }
 
     @Test
@@ -1746,6 +1869,23 @@ class AiApiTest {
     /** A value of the catalog with {a} and {b} replaced by the two certificates of the catalog. */
     private static String certificates(JsonNode catalog, String value) {
         return value.replace("{a}", catalog.get("certificates").get("a").asString()).replace("{b}", catalog.get("certificates").get("b").asString());
+    }
+
+    /**
+     * TASK-155, F5: the one named difference of the stand in of the browser tests. The server reads a block between the PEM markers
+     * with the X.509 certificate factory, so a block of valid Base64 that is no certificate is refused with 400 and the violation
+     * {@code caCertificate.invalid}; the stand in checks the frame and the form of the Base64 only and takes it. The shared catalog
+     * cannot hold this case (both sides would have to agree), so it stands here and in backend/README.md.
+     */
+    @Test
+    void aBlockOfValidBase64ThatIsNoCertificateIsRefusedByTheServer() {
+        Setup setup = setup("ollama");
+        Map<String, Object> body = access("ollama", "Kein Zertifikat " + COUNTER.incrementAndGet(), STUB.url(), null, "local");
+        body.put("caCertificate", "-----BEGIN CERTIFICATE-----\nQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=\n-----END CERTIFICATE-----");
+        Response answer = setup.admin().send("POST", "/api/v1/ai/admin/providers", body, null);
+        assertEquals(400, answer.status(), answer.body());
+        assertEquals("request.invalid", answer.json().get("code").asString());
+        assertTrue(answer.json().get("violations").toString().contains("caCertificate.invalid"), answer.body());
     }
 
     /**

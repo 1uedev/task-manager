@@ -119,57 +119,138 @@ final class ReadsReport {
     /** The record of the execution and its suggestion. */
     static final Set<String> RECORD = Set.of("ai_run", "ai_suggestion");
 
+    /** The daily limits a start counts against (TASK-155, F2: read for the record, so part of what a start decides from). */
+    static final Set<String> LIMITS = Set.of("ai_limit");
+
+    /** What a start reads in its own transaction after the snapshot: the limits, the daily counts and the comparison of the configuration. */
+    static final Set<String> RECORD_STEP = Set.of("ai_run", "ai_limit", "ai_assignment", "ai_provider", "ai_model", "ai_skill_selection",
+        "ai_skill_version");
+
+    /**
+     * The one row that names the company of the installation. It is created at the setup and never changes while the application
+     * runs, so it is declared but not counted as a read of the decision (TASK-155, F2).
+     */
+    static final Set<String> INSTALLATION = Set.of("platform_company");
+
+    /** The rows the authentication of the request reads before the route, in transactions of their own and before the snapshot. */
+    static final Set<String> AUTHENTICATION = Set.of("permissions_revision", "identity_account", "identity_session", "identity_setting");
+
     /** Every table a path decides from, with the sources of the use case. */
     static Set<String> decision(Set<String> sources) {
         Set<String> all = new java.util.TreeSet<>(sources);
         all.addAll(RIGHTS);
         all.addAll(CONFIGURATION);
         all.addAll(RECORD);
+        all.addAll(LIMITS);
+        all.addAll(INSTALLATION);
         return all;
     }
 
+    private static final Pattern READ_TABLE = Pattern.compile("(?i)\\b(?:from|join)\\s+([a-z_][a-z0-9_]*)\\b(?!\\s*\\()");
+
+    /** Every table a SELECT of the statements reads, whatever it is, system tables left out. */
+    static Set<String> allRead(List<String> sql) {
+        Set<String> tables = new java.util.TreeSet<>();
+        for (String statement : sql) {
+            String text = statement.stripLeading().toLowerCase(java.util.Locale.ROOT);
+            if (!text.startsWith("select") && !text.startsWith("with")) {
+                continue;
+            }
+            Matcher found = READ_TABLE.matcher(statement);
+            while (found.find()) {
+                String table = found.group(1).toLowerCase(java.util.Locale.ROOT);
+                if (!table.startsWith("pg_") && !table.equals("information_schema") && !table.equals("lateral") && !table.equals("only")) {
+                    tables.add(table);
+                }
+            }
+        }
+        return tables;
+    }
+
     /**
-     * TASK-153, F2: what one path decides from comes from one snapshot. Every transaction that reads a table of the decision
-     * (sources, rights, configuration, record of the execution and its suggestion) is the one transaction the connection reports as
-     * {@code repeatable read}, with these exceptions that are named here and nowhere else: the authentication of the request before
-     * the route reads only the rights revision and the identity in a transaction of its own; and a start writes its record after
-     * the snapshot in a transaction of its own that reads the daily limits (the record of the executions) and compares the
-     * configuration once more, and nothing of the sources or the rights. The snapshot must have read the rights revision, and for a
-     * start the assignment of the use case, so the exceptions are never the only reading.
+     * TASK-153, F2; TASK-155, F2: what one path decides from comes from one snapshot, and the report is complete. Every table that
+     * any SELECT of the path reads, in any transaction, is either a table of the decision declared by the caller (sources, rights,
+     * configuration, record, limits) or fails as undeclared, so a new reading path cannot hide behind a filter. Every transaction
+     * that reads a table of the decision is one of these and nothing else:
+     * <ul>
+     * <li>exactly one transaction the connection reports as {@code repeatable read}, which reads the rights revision (and for a
+     * start the assignment) and holds only statements of that isolation;</li>
+     * <li>before it, at most two read committed transactions of the authentication of the request that read nothing but the four
+     * authentication tables; none of them after the snapshot began, so a later transaction that reads only those tables fails;</li>
+     * <li>only for a start, after the snapshot, the transactions of the record that read nothing but the daily limits and the
+     * configuration for the comparison, at most three (the record with the limits, the row of the execution, and the worker that checks the configuration before it begins).</li>
+     * </ul>
      */
     static List<String> decided(String name, List<HeldStatements.Read> reads, Set<String> sources, boolean start) {
         List<String> failures = new ArrayList<>();
-        Set<String> authentication = Set.of("permissions_revision", "identity_account", "identity_session", "identity_setting");
         Set<String> decision = decision(sources);
-        List<List<HeldStatements.Read>> snapshots = new ArrayList<>();
-        for (List<HeldStatements.Read> transaction : readingTransactions(reads, decision)) {
-            List<String> sql = transaction.stream().map(HeldStatements.Read::sql).toList();
-            Set<String> read = new java.util.TreeSet<>();
-            decision.forEach(table -> {
-                if (!reading(sql, table).isEmpty()) {
-                    read.add(table);
-                }
-            });
-            String isolation = transaction.getFirst().isolation();
-            boolean snapshot = isolation.equals("repeatable read");
-            if (snapshot) {
-                snapshots.add(transaction);
+        Set<String> undeclared = new java.util.TreeSet<>(allRead(reads.stream().map(HeldStatements.Read::sql).toList()));
+        undeclared.removeAll(decision);
+        if (!undeclared.isEmpty()) {
+            failures.add(name + ": tables read that the report does not declare: " + undeclared);
+        }
+        List<List<HeldStatements.Read>> all = transactions(reads);
+        int snapshotIndex = -1;
+        int snapshots = 0;
+        for (int i = 0; i < all.size(); i++) {
+            List<HeldStatements.Read> transaction = all.get(i);
+            if (transaction.stream().map(HeldStatements.Read::isolation).distinct().count() > 1
+                    && transaction.getFirst().isolation().equals("repeatable read")) {
                 transaction.stream().filter(one -> !one.isolation().equals("repeatable read"))
                     .forEach(one -> failures.add(name + ": " + one.isolation() + " inside the snapshot for " + one.sql()));
-            } else if (authentication.containsAll(read)) {
-                continue;
-            } else if (start && Set.of("ai_run", "ai_assignment", "ai_provider", "ai_model", "ai_skill_selection", "ai_skill_version").containsAll(read)
-                    && !snapshots.isEmpty()) {
-                continue;
-            } else {
-                failures.add(name + ": " + read + " are read in a transaction of " + isolation + ", outside the snapshot");
+            }
+            if (transaction.getFirst().isolation().equals("repeatable read")) {
+                // TASK-155, H1: a snapshot only reads (Snapshots.execute ends it in a rollback when marked). A statement of any other
+                // kind in it, an insert, update, delete or call, would be rolled back or committed by accident; only `set local` is allowed.
+                for (HeldStatements.Read one : transaction) {
+                    String text = one.sql().stripLeading().toLowerCase(java.util.Locale.ROOT);
+                    if (!text.startsWith("select") && !text.startsWith("with") && !text.startsWith("set local")) {
+                        failures.add(name + ": a snapshot writes: " + one.sql());
+                    }
+                }
+            }
+            if (transaction.getFirst().isolation().equals("repeatable read") && !allRead(sqlOf(transaction)).isEmpty()) {
+                snapshots++;
+                if (snapshotIndex < 0) {
+                    snapshotIndex = i;
+                }
             }
         }
-        if (snapshots.size() != 1) {
-            failures.add(name + ": the decision is read in " + snapshots.size() + " snapshots, not one");
+        if (snapshots != 1) {
+            failures.add(name + ": the decision is read in " + snapshots + " snapshots, not one");
             return failures;
         }
-        List<String> sql = snapshots.getFirst().stream().map(HeldStatements.Read::sql).toList();
+        int authentications = 0;
+        int records = 0;
+        List<Set<String>> after = new ArrayList<>();
+        for (int i = 0; i < all.size(); i++) {
+            List<HeldStatements.Read> transaction = all.get(i);
+            Set<String> read = new java.util.TreeSet<>(allRead(sqlOf(transaction)));
+            read.retainAll(decision);
+            read.removeAll(INSTALLATION);
+            if (read.isEmpty() || i == snapshotIndex) {
+                continue;
+            }
+            String isolation = transaction.getFirst().isolation();
+            if (isolation.equals("repeatable read")) {
+                failures.add(name + ": a second snapshot reads " + read);
+            } else if (i < snapshotIndex && AUTHENTICATION.containsAll(read)) {
+                authentications++;
+            } else if (start && i > snapshotIndex && RECORD_STEP.containsAll(read)) {
+                records++;
+                after.add(read);
+            } else {
+                failures.add(name + ": " + read + " are read in a transaction of " + isolation + (i < snapshotIndex ? " before" : " after")
+                    + " the snapshot, outside what the path may read there");
+            }
+        }
+        if (authentications > 2) {
+            failures.add(name + ": " + authentications + " transactions of the authentication, at most two");
+        }
+        if (records > 3) {
+            failures.add(name + ": " + records + " transactions after the snapshot, at most three (the record with the limits, the execution row, the check of the configuration of the worker): " + after);
+        }
+        List<String> sql = sqlOf(all.get(snapshotIndex));
         if (reading(sql, "permissions_revision").isEmpty()) {
             failures.add(name + ": the rights are not read in the snapshot");
         }
@@ -177,5 +258,9 @@ final class ReadsReport {
             failures.add(name + ": the assignment is not read in the snapshot");
         }
         return failures;
+    }
+
+    private static List<String> sqlOf(List<HeldStatements.Read> transaction) {
+        return transaction.stream().map(HeldStatements.Read::sql).toList();
     }
 }

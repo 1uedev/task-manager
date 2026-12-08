@@ -213,7 +213,7 @@ public class RequirementAssist {
         return new Takeover(references.revision(), editing.version(), field, suggestion.content());
     }
 
-    /** Whether a review still matches what the person may read of the revision now, checked in a transaction of its own. */
+    /** Whether a review still matches what the person may read of the revision now, checked in the snapshot of the caller or a fresh one. */
     boolean stillValid(AccessContext actor, UUID projectId, UUID objectId, String referencesJson) {
         try {
             References references = references(JSON.readTree(referencesJson));
@@ -244,10 +244,13 @@ public class RequirementAssist {
         if (StoredReferences.absent(node)) {
             return null;
         }
+        // TASK-155, F3: every key is written by the start; `version` is an explicit null for an older revision, a missing key
+        // is a broken record and never an older revision.
+        StoredReferences.shape(node, "purpose", "revision", "version", "language", "digest");
         StoredReferences.purpose(node.path("purpose"), PURPOSE);
         JsonNode version = node.path("version");
         return new References(PURPOSE, StoredReferences.integer(node.path("revision"), "revision", 1),
-            StoredReferences.absent(version) ? null : (Long) StoredReferences.number(version, "version", 0),
+            StoredReferences.explicitNull(version) ? null : (Long) StoredReferences.number(version, "version", 0),
             StoredReferences.language(node.path("language")), StoredReferences.checksum(node.path("digest"), "digest"));
     }
 

@@ -183,7 +183,7 @@ public class WikiAssist {
             revised.document(), List.copyOf(notes));
     }
 
-    /** Whether the section is still the same for the person, checked in a transaction of its own. */
+    /** Whether the section is still the same for the person, checked in the snapshot of the caller or a fresh one. */
     boolean stillValid(AccessContext actor, UUID projectId, UUID objectId, String referencesJson) {
         try {
             References references = references(JSON.readTree(referencesJson));
@@ -225,6 +225,9 @@ public class WikiAssist {
         if (StoredReferences.absent(node)) {
             return null;
         }
+        // TASK-155, F3: every key is written by the start; `section` and `heading` are explicit nulls together for the whole version
+        // and a number with a text for a section, so a missing key is never read as the whole version.
+        StoredReferences.shape(node, "purpose", "language", "section", "heading", "fingerprint", "placeholders");
         StoredReferences.purpose(node.path("purpose"), PURPOSE);
         JsonNode placeholdersNode = node.path("placeholders");
         if (!placeholdersNode.isArray()) {
@@ -239,12 +242,12 @@ public class WikiAssist {
         }
         JsonNode section = node.path("section");
         JsonNode heading = node.path("heading");
-        if (!StoredReferences.absent(heading) && !heading.isString()) {
+        if (StoredReferences.explicitNull(section) != StoredReferences.explicitNull(heading) || !heading.isNull() && !heading.isString()) {
             throw StoredReferences.unreadable("heading");
         }
         return new References(PURPOSE, StoredReferences.language(node.path("language")),
-            StoredReferences.absent(section) ? null : (Integer) StoredReferences.integer(section, "section", 1),
-            StoredReferences.absent(heading) ? null : heading.asString(),
+            StoredReferences.explicitNull(section) ? null : (Integer) StoredReferences.integer(section, "section", 1),
+            StoredReferences.explicitNull(heading) ? null : heading.asString(),
             StoredReferences.checksum(node.path("fingerprint"), "fingerprint"), List.copyOf(placeholders));
     }
 

@@ -33,6 +33,19 @@ class StoredReferencesTest {
         }
     }
 
+    /** TASK-155, F3: a record has exactly the keys the start wrote; a missing key is no explicit null and no extra key is allowed. */
+    @Test
+    void aRecordHasExactlyTheKeysTheStartWrote() {
+        StoredReferences.shape(node("{\"a\":1,\"b\":null}"), "a", "b");
+        for (String broken : List.of("{\"a\":1}", "{\"b\":null}", "{}", "{\"a\":1,\"b\":null,\"c\":2}", "{\"a\":1,\"c\":null}", "null", "[]", "\"a\"", "7")) {
+            assertThrows(IllegalStateException.class, () -> StoredReferences.shape(node(broken), "a", "b"), broken);
+        }
+        assertTrue(StoredReferences.explicitNull(node("{\"b\":null}").path("b")));
+        assertFalse(StoredReferences.explicitNull(node("{}").path("b")), "a missing key is no explicit null");
+        assertFalse(StoredReferences.explicitNull(node("{\"b\":0}").path("b")));
+        assertFalse(StoredReferences.explicitNull(node("{\"b\":\"\"}").path("b")));
+    }
+
     @Test
     void aLanguageIsExactlyGermanOrEnglish() {
         assertEquals("de", StoredReferences.language(node("\"de\"")));

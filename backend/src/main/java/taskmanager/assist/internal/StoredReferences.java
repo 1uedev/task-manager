@@ -24,6 +24,27 @@ final class StoredReferences {
         return node == null || node.isMissingNode() || node.isNull();
     }
 
+    /**
+     * The record has exactly the keys the start wrote, each of them present (TASK-155, F3). A missing key is broken like a key of
+     * the wrong type; only the keys a reader names as nullable may carry an explicit {@code null}, and that null is a statement of
+     * the start (an older revision, a whole version), which a missing key is not. A key the start never wrote is broken too.
+     */
+    static void shape(JsonNode node, String... keys) {
+        if (!node.isObject() || node.size() != keys.length) {
+            throw unreadable("keys");
+        }
+        for (String key : keys) {
+            if (!node.has(key)) {
+                throw unreadable(key);
+            }
+        }
+    }
+
+    /** {@code true} for an explicit {@code null} of a key that is present; call after {@link #shape}. */
+    static boolean explicitNull(JsonNode node) {
+        return node != null && node.isNull();
+    }
+
     static IllegalStateException unreadable(String what) {
         return new IllegalStateException("the stored references of a suggestion are unreadable: " + what);
     }
@@ -90,6 +111,13 @@ final class StoredReferences {
 
     /** The refusals a guard of the ticket suggestions expects. */
     static final Set<String> TICKET_REFUSALS = Set.of("auth.forbidden", "project.not_found", "ticket.not_found");
+    /**
+     * The refusals a guard of the reply drafts expects (TASK-155, H2): besides the common ones the two states the support can reach
+     * after the draft was written, a contact without address for a mail and no customer for the portal. Both say that the
+     * customer context of the draft is gone and make the suggestion invalid; they are no technical error.
+     */
+    static final Set<String> DRAFT_REFUSALS = Set.of("auth.forbidden", "project.not_found", "ticket.not_found", "helpdesk.reply_no_contact",
+        "helpdesk.portal_no_customer");
     /** The refusals a guard of the requirement review expects; a missing revision is no expected refusal, revisions are never deleted. */
     static final Set<String> REQUIREMENT_REFUSALS = Set.of("auth.forbidden", "project.not_found", "requirement.not_found");
     /** The refusals a guard of the wiki revision expects, with a section that no longer exists. */

@@ -513,7 +513,7 @@ function runInputs(group, backend, support, values) {
  * TASK-150 (F6): the raw requests of the catalog through the Playwright adapter of the stand in (backend.exchange): method, path
  * with its raw query, header lines and the bytes of the body, answered with status, code, Allow and the presence of a body.
  */
-function runRaw(group, backend, support, values) {
+function runRaw(group, backend, support, values, member = null) {
   backend.state.ai.limits.personDaily = 100000;
   backend.state.ai.limits.companyDaily = 100000;
   const failures = [];
@@ -521,12 +521,16 @@ function runRaw(group, backend, support, values) {
   for (const expected of inputs.raw.filter((entry) => entry.group === group)) {
     ran += 1;
     const bytes = 'bodyBase64' in expected ? Buffer.from(expected.bodyBase64, 'base64') : 'body' in expected ? Buffer.from(fill(expected.body, values), 'utf8') : null;
-    const answer = backend.exchange(support, expected.method, fill(expected.path, values), expected.headers ?? {}, bytes);
+    const answer = backend.exchange(expected.who === 'member' ? member : support, expected.method, fill(expected.path, values), expected.headers ?? {}, bytes);
     const code = answer.status >= 400 && !answer.empty && !answer.raw ? answer.body?.code ?? null : null;
     const allow = (answer.headers?.Allow ?? '').split(',').filter(Boolean).sort();
     const empty = answer.empty === true || answer.status === 204;
     const seen = { status: answer.status, code, allow, empty };
     const wanted = { status: expected.status, code: expected.code, allow: expected.allow, empty: expected.empty };
+    // TASK-155, F6: a case may also name the media type of the answer, the size of the page of runs and whether another page follows.
+    if ('media' in expected) { seen.media = answer.media ?? null; wanted.media = expected.media; }
+    if ('runs' in expected) { seen.runs = Array.isArray(answer.body?.runs) ? answer.body.runs.length : -1; wanted.runs = expected.runs; }
+    if ('more' in expected) { seen.more = answer.body?.next != null; wanted.more = expected.more; }
     if (JSON.stringify(seen) !== JSON.stringify(wanted)) failures.push(`${group} raw ${expected.case}: ${JSON.stringify(seen)} instead of ${JSON.stringify(wanted)}`);
   }
   assert.ok(ran > 0, `the input catalog has raw cases of the group ${group}`);
@@ -565,7 +569,13 @@ test('the status and administration routes of the AI answer every raw case of th
     dataPath: 'local', enabled: true, version: 1, updatedAt: '2026-12-01T08:00:00Z', updatedBy: backend.anna.id, removed: false });
   backend.state.ai.models.push({ id: LLAMA, providerId: OLLAMA, name: 'Lokal', modelKey: 'llama3.2', contextTokens: 120000, outputTokens: 2000, enabled: true,
     version: 1, updatedAt: '2026-12-01T08:00:00Z', removed: false });
-  assert.deepEqual(runRaw('ai', backend, backend.anna, { provider: OLLAMA, model: LLAMA }), []);
+  // As the server test: at least three executions exist, because the cases of the run list name the size of the page.
+  for (let index = 0; index < 3; index += 1) {
+    backend.state.ai.runs.unshift({ id: `00000000-0000-4000-8000-0000000015a${index}`, kind: 'test', useCase: 'ticket_summary', language: 'de', state: 'succeeded', code: null,
+      truncated: false, projectId: null, objectKind: null, objectId: null, objectVersion: null, startedAt: `2026-12-0${index + 1}T08:00:00Z`, finishedAt: `2026-12-0${index + 1}T08:00:02Z`,
+      inputTokens: 1, outputTokens: 1, accountId: backend.anna.id });
+  }
+  assert.deepEqual(runRaw('ai', backend, backend.anna, { provider: OLLAMA, model: LLAMA }, backend.ben), []);
 });
 
 // ------------------------------------------------------------------------------------------------ visible text

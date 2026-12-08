@@ -245,7 +245,7 @@ class AssistApiTest {
                 String text = new String(response.body(), java.nio.charset.StandardCharsets.UTF_8);
                 AssistCatalog.Answer read = AssistCatalog.answer(response.statusCode(), text);
                 return new AssistCatalog.RawAnswer(response.statusCode(), read.code(), AssistCatalog.allow(response.headers().firstValue("Allow").orElse(null)),
-                    response.body().length == 0, text);
+                    response.body().length == 0, text, AssistCatalog.RawAnswer.mediaOf(response.headers().firstValue("Content-Type").orElse(null)));
             } catch (IOException e) {
                 throw new IllegalStateException(e);
             } catch (InterruptedException e) {
@@ -816,6 +816,49 @@ class AssistApiTest {
     }
 
     /**
+     * TASK-155, H2: a link the support removes after a draft was written makes the draft invalid, as a changed customer does. The
+     * ports refuse the new state with 409 (no contact for a mail, no customer for the portal); that is a statement about the
+     * sources, never a technical error.
+     */
+    @Test
+    void aRemovedContactOrCustomerMakesADraftInvalidAndNeverATechnicalError() throws InterruptedException {
+        for (String channel : List.of("mail", "portal")) {
+            Setup setup = setup();
+            long number = ticket(setup, "Export bricht ab", "Text", setup.nordwerk(), setup.contact());
+            mail(setup, number, setup.nordwerk(), "Export", "Der Export bricht ab.", 10);
+            MODEL.answer = DRAFT;
+            UUID run = runId(setup.agent().send("POST", base(setup, number) + "/ai/reply-draft", draft(channel, null), null));
+            assertEquals("succeeded", finished(setup.agent(), run).get("state").asString());
+            assertTrue(setup.agent().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), channel);
+            Map<String, Object> link = new HashMap<>();
+            link.put("customerId", channel.equals("mail") ? setup.nordwerk() : null);
+            link.put("contactId", null);
+            assertEquals(200, setup.agent().send("PUT", base(setup, number) + "/helpdesk/customer", link, null).status());
+            Response read = setup.agent().get("/api/v1/ai/runs/" + run);
+            assertEquals(200, read.status(), channel + " " + read.body());
+            assertEquals("ai.source_changed", read.json().get("invalid").asString(), channel);
+        }
+        // The same for the rights the draft needs: a person who loses the right of an answer no longer reads the draft.
+        for (String channel : List.of("mail", "portal")) {
+            Setup setup = setup();
+            long number = ticket(setup, "Export bricht ab", "Text", setup.nordwerk(), setup.contact());
+            mail(setup, number, setup.nordwerk(), "Export", "Der Export bricht ab.", 10);
+            Browser other = person();
+            member(setup, other);
+            UUID whole = grant(other.id, setup.project(), "ticket.read", "ai.use", "helpdesk.reply", "portal.answer", "READ:*");
+            MODEL.answer = DRAFT;
+            UUID run = runId(other.send("POST", base(setup, number) + "/ai/reply-draft", draft(channel, null), null));
+            assertEquals("succeeded", finished(other, run).get("state").asString());
+            assertTrue(other.get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), channel);
+            grant(other.id, setup.project(), "ticket.read", "ai.use", "READ:*");
+            leave(other.id, whole);
+            Response read = other.get("/api/v1/ai/runs/" + run);
+            assertEquals(200, read.status(), "rights " + channel + " " + read.body());
+            assertTrue(read.json().get("content").isNull(), read.body());
+        }
+    }
+
+    /**
      * F1: the digest holds the real identifiers of the entries. Another mail with exactly the same sender, subject, text and time
      * in place of the one given is another source.
      */
@@ -933,6 +976,17 @@ class AssistApiTest {
     private static java.util.concurrent.atomic.AtomicBoolean disturbOnce(java.util.function.Predicate<String> where, Runnable change) {
         java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
         HeldStatements.disturbEvery(where, () -> {
+            if (done.compareAndSet(false, true)) {
+                change.run();
+            }
+        });
+        return done;
+    }
+
+    /** Like {@link #disturbOnce}, but only at a query of the transaction the connection reports with that isolation. */
+    private static java.util.concurrent.atomic.AtomicBoolean disturbOnceIn(String isolation, java.util.function.Predicate<String> where, Runnable change) {
+        java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
+        HeldStatements.disturbEveryIn(isolation, where, () -> {
             if (done.compareAndSet(false, true)) {
                 change.run();
             }
@@ -1209,11 +1263,15 @@ class AssistApiTest {
             List<String> broken = new ArrayList<>(List.of("'{references,purpose}', '\"%s\"'".formatted(summary ? "mail" : "summary"),
                 "'{references,purpose}', '\"other\"'", "'{references,number}', '0'", "'{references,number}', '\"7\"'", "'{references,number}', '1.5'",
                 "'{references,digest}', 'null'", "'{references,digest}', '\"\"'"));
-            if (summary) {
-                broken.add("'{references,language}', 'null'");
+            broken.add("'{references,language}', 'null'");
+            // TASK-155, F3: a key that is missing is broken like a key of the wrong type: the start writes every key of the record,
+            // none is optional, and no other key belongs to it.
+            for (String key : List.of("purpose", "number", "language", "digest")) {
+                broken.add("remove:" + key);
             }
+            broken.add("'{references,extra}', 'true'");
             for (String change : broken) {
-                jdbc.update("update ai_suggestion set sources = jsonb_set(sources, " + change + ") where run_id = ?", run);
+                jdbc.update("update ai_suggestion set sources = " + StoredReferencesSql.change(change) + " where run_id = ?", run);
                 Response read = setup.agent().get("/api/v1/ai/runs/" + run);
                 assertEquals(500, read.status(), route + " " + change + " " + read.body());
                 jdbc.update("update ai_suggestion set sources = ?::jsonb where run_id = ?", whole, run);
@@ -1222,135 +1280,213 @@ class AssistApiTest {
         }
     }
 
+    /** The three ways the person loses access: their session ends, their account is deactivated, their group is left. */
+    private static final List<String> WITHDRAWALS = List.of("session", "account", "group");
+
+    private Runnable withdrawal(String kind, Setup setup) {
+        return switch (kind) {
+            case "session" -> () -> jdbc.update("update identity_session set revoked_at = now(), revoke_reason = 'test' where account_id = ? and revoked_at is null",
+                setup.agent().id);
+            case "account" -> () -> jdbc.update("update identity_account set active = false where id = ?", setup.agent().id);
+            default -> () -> leave(setup.agent().id, setup.agentGroup());
+        };
+    }
+
+    /** The first read inside the snapshot of the decision that takes the lock the withdrawal of that kind has to wait for. */
+    private static java.util.function.Predicate<String> lockOf(String kind) {
+        return switch (kind) {
+            case "session" -> sql -> sql.contains("from identity_session");
+            case "account" -> sql -> sql.contains("from identity_account");
+            default -> sql -> sql.contains("from permissions_revision");
+        };
+    }
+
     /**
-     * TASK-153, F2, the withdrawal at the real adapters: the session of the person ends, the account is deactivated or the group
-     * with the rights is left, started by another transaction at every point of a start and of a check: right after the read of
-     * the rights and right after each read of the sources. {@code JdbcIdentityVerification} and {@code JdbcPermissions} run inside
-     * the one REPEATABLE READ snapshot, and their locks ({@code FOR SHARE} on account and session, the revision row of the rights)
-     * lie on rows every withdrawal changes. So every point ends in one of two orders and never in a mix: the withdrawal is
-     * older than the lock, the call is refused (401, 403 or 404), or the lock is older, the withdrawal waits for the end of the
-     * call, and the call answers from the one state it began with (200) or ends with the retryable 503 when a lock meets a row
-     * changed after the snapshot. After the call the person is out in every case: the next call is refused and a refused start
-     * left no execution behind. The withdrawal is run as the administration would, in its own transaction, and may wait for the
-     * lock of the call; it is waited for after the answer.
+     * What one withdrawal at one point of one path did: the status of the call that ran, whether the withdrawal had to wait for a
+     * lock of that call, and the status of the call right after it.
      */
-    @Test
-    void aWithdrawalAtAnyPointOfAStartOrACheckIsRefusedOrSeenAsOneState() throws Exception {
-        java.util.function.Predicate<String> rights = sql -> sql.contains("from permissions_revision");
-        Map<String, java.util.function.Predicate<String>> points = new java.util.LinkedHashMap<>();
-        points.put("rights", rights);
-        points.putAll(SUMMARY_READS);
-        java.util.concurrent.ExecutorService other = java.util.concurrent.Executors.newCachedThreadPool();
+    private record Withdrawn(int status, String code, String shown, boolean blocked, boolean ran, int next, boolean nextRefusedRecord, int executions) {
+    }
+
+    /**
+     * Runs one call (a start or the check of an earlier execution) and commits the withdrawal of the given kind in another
+     * transaction at the given point, {@code early} before the decision takes its first lock (right after the authentication of
+     * the request, which reads the rights revision in a transaction of its own) or {@code late} right after the lock the
+     * withdrawal needs is taken inside the snapshot of the decision. The withdrawal gets 700 ms to finish before the call goes on.
+     */
+    private Withdrawn withdrawn(String kind, String phase, boolean check, String route) throws Exception {
+        Setup setup = setup();
+        long number = oldState(setup);
+        boolean summary = route.equals("summary");
+        MODEL.answer = summary ? SUMMARY : DRAFT;
+        UUID earlier = check ? runId(start(setup, number, route)) : null;
+        if (check) {
+            finished(setup.agent(), earlier);
+        }
+        java.util.concurrent.ExecutorService other = java.util.concurrent.Executors.newSingleThreadExecutor();
         try {
-            int waited = 0;
-            for (String kind : List.of("session", "account", "group")) {
-                for (var point : points.entrySet()) {
-                    for (boolean check : List.of(false, true)) {
-                        Setup setup = setup();
-                        long number = oldState(setup);
-                        MODEL.answer = SUMMARY;
-                        UUID earlier = check ? runId(start(setup, number, "summary")) : null;
-                        if (check) {
-                            finished(setup.agent(), earlier);
-                        }
-                        String name = kind + " after " + point.getKey() + (check ? " at the check" : " at the start");
-                        Runnable withdraw = switch (kind) {
-                            case "session" -> () -> jdbc.update("update identity_session set revoked_at = now(), revoke_reason = 'test' where account_id = ? and revoked_at is null",
-                                setup.agent().id);
-                            case "account" -> () -> jdbc.update("update identity_account set active = false where id = ?", setup.agent().id);
-                            default -> () -> leave(setup.agent().id, setup.agentGroup());
-                        };
-                        MODEL.seen.clear();
-                        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.Future<?>> started = new java.util.concurrent.atomic.AtomicReference<>();
-                        java.util.concurrent.atomic.AtomicBoolean blocked = new java.util.concurrent.atomic.AtomicBoolean();
-                        var ran = disturbOnce(point.getValue(), () -> {
-                            var future = other.submit(withdraw);
-                            started.set(future);
-                            try {
-                                future.get(700, java.util.concurrent.TimeUnit.MILLISECONDS);
-                            } catch (java.util.concurrent.TimeoutException waiting) {
-                                blocked.set(true);
-                            } catch (Exception failed) {
-                                throw new IllegalStateException(failed);
-                            }
-                        });
-                        Response answer;
-                        try {
-                            answer = check ? setup.agent().get("/api/v1/ai/runs/" + earlier) : start(setup, number, "summary");
-                        } finally {
-                            HeldStatements.stopDisturbing();
-                        }
-                        assertTrue(ran.get(), "the withdrawal started: " + name);
-                        started.get().get(30, java.util.concurrent.TimeUnit.SECONDS);
-                        int status = answer.status();
-                        assertTrue(List.of(200, 202, 401, 403, 404, 503).contains(status), name + ": " + status + " " + answer.body());
-                        if (status == 503) {
-                            assertEquals(check ? "ai.db_busy" : "assist.busy", answer.code(), name);
-                        }
-                        if (blocked.get()) {
-                            waited++;
-                            // The lock of the call was older: the withdrawal came after it, so the call itself is not refused for it.
-                            assertTrue(List.of(200, 202, 503).contains(status), name + ": a withdrawal behind the lock, and a refusal " + status);
-                        }
-                        Response next = setup.agent().get(check ? "/api/v1/ai/runs/" + earlier : base(setup, number));
-                        // A check of an earlier execution answers 200 with the reason and without content once only the rights are gone.
-                        boolean refusedRecord = check && next.status() == 200 && !next.json().get("invalid").isNull() && next.json().get("content").isNull();
-                        assertTrue(List.of(401, 403, 404).contains(next.status()) || refusedRecord, name + ": next call " + next.status() + " " + next.body());
-                        if (!check && !List.of(200, 202).contains(status)) {
-                            assertEquals(0, jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class, ticketId(setup, number)),
-                                "no execution of a refused start: " + name);
-                        }
-                    }
+            java.util.concurrent.atomic.AtomicReference<java.util.concurrent.Future<?>> started = new java.util.concurrent.atomic.AtomicReference<>();
+            java.util.concurrent.atomic.AtomicBoolean blocked = new java.util.concurrent.atomic.AtomicBoolean();
+            Runnable change = () -> {
+                var future = other.submit(withdrawal(kind, setup));
+                started.set(future);
+                try {
+                    future.get(700, java.util.concurrent.TimeUnit.MILLISECONDS);
+                } catch (java.util.concurrent.TimeoutException waiting) {
+                    blocked.set(true);
+                } catch (Exception failed) {
+                    throw new IllegalStateException(failed);
                 }
+            };
+            // early: before the snapshot exists; middle: right after the first statement of the snapshot, before the lock the
+            // withdrawal needs is taken; late: right after that lock (TASK-155, P2).
+            var ran = phase.equals("early") ? disturbOnceIn("read committed", sql -> sql.contains("from permissions_revision"), change)
+                : phase.equals("middle") ? disturbOnceIn("repeatable read", sql -> true, change)
+                : disturbOnceIn("repeatable read", lockOf(kind), change);
+            Response answer;
+            try {
+                answer = check ? setup.agent().get("/api/v1/ai/runs/" + earlier) : start(setup, number, route);
+            } finally {
+                HeldStatements.stopDisturbing();
             }
-            assertTrue(waited > 0, "at least one withdrawal met the lock of a call and waited for it");
+            if (started.get() != null) {
+                started.get().get(30, java.util.concurrent.TimeUnit.SECONDS);
+            }
+            Response next = setup.agent().get(check ? "/api/v1/ai/runs/" + earlier : base(setup, number));
+            boolean refusedRecord = check && next.status() == 200 && !next.json().get("invalid").isNull() && next.json().get("content").isNull();
+            int executions = jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class, ticketId(setup, number));
+            String shown = !check || answer.status() != 200 ? "" : answer.json().get("invalid").isNull() ? "content"
+                : answer.json().get("content").isNull() ? "refused:" + answer.json().get("invalid").asString() : "BOTH";
+            return new Withdrawn(answer.status(), answer.status() >= 400 ? answer.code() : "", shown, blocked.get(), ran.get(), next.status(), refusedRecord, executions);
         } finally {
             other.shutdownNow();
         }
     }
 
     /**
-     * TASK-153, F2, the named limit of a start: the plan (rights, assignment, access, model, skill) comes from the snapshot of the
-     * sources, only the daily limits and the record are written in a transaction of their own. A change of the configuration in
-     * between, committed right after the first read of the assignment, ends the start with 409 {@code ai.configuration_changed}:
-     * the model sees nothing and no execution is left, only the record of the refusal. A change after the record is the case of
-     * the fetch, which compares the stamp again. Tried for every kind of change the stamp holds.
+     * TASK-153, F2; TASK-155, F2, the withdrawal at the real adapters, in both orders for every kind, route and phase. The session
+     * of the person ends, the account is deactivated or the group with the rights is left, committed by another transaction
+     * (the SQL of the administration, with the increase of the rights revision for the group):
+     * <ul>
+     * <li>{@code early}: the withdrawal is committed after the authentication of the request and before the decision takes its
+     * lock. It must not wait for the call, and the call is refused with the one status of that kind;</li>
+     * <li>{@code late}: the withdrawal is started right after the decision took the lock it needs inside its REPEATABLE READ
+     * snapshot. It must wait for the end of the call (that is the proof that the lock is held), the call answers from the one
+     * state it began with, and the next call is refused.</li>
+     * </ul>
+     * The expected answers are pinned per case; a refused start leaves no execution behind.
      */
     @Test
-    void aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStart() throws Exception {
+    void aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt() throws Exception {
+        List<String> observed = new ArrayList<>();
+        for (String route : List.of("summary", "reply-draft:mail", "reply-draft:portal")) {
+            for (String kind : WITHDRAWALS) {
+                for (boolean check : List.of(false, true)) {
+                    for (String phase : List.of("early", "middle", "late")) {
+                        boolean early = phase.equals("early");
+                        Withdrawn result = withdrawn(kind, phase, check, route);
+                        String name = "%s %s %s %s: %s".formatted(route, kind, check ? "check" : "start", phase, result);
+                        assertTrue(result.ran(), "the withdrawal started: " + name);
+                        assertEquals(!phase.equals("late"), !result.blocked(), (phase.equals("late") ? "a withdrawal behind the lock waits" : "an early or middle withdrawal does not wait") + ": " + name);
+                        if (phase.equals("middle")) {
+                            // The snapshot exists, the withdrawal is committed, and only then the lock is taken on a row that changed after the
+                            // snapshot: PostgreSQL refuses with 40001, which every route answers as a retryable 503 and nothing else. No
+                            // content, no execution; the person is out afterwards (TASK-155, P2).
+                            assertEquals(503, result.status(), name);
+                            assertEquals(check ? "ai.db_busy" : "assist.busy", result.code(), name);
+                            assertEquals("", result.shown(), name);
+                            if (!check) {
+                                assertEquals(0, result.executions(), "a refused start leaves no execution: " + name);
+                            }
+                        } else if (check) {
+                            // The check never invents a state: after the lock it shows the content of its one state, before it only the reason.
+                            assertEquals(200, result.status(), name);
+                            assertEquals(early ? "refused:ai.rights_changed" : "content", result.shown(), name);
+                        } else if (early) {
+                            assertEquals(404, result.status(), name);
+                            assertEquals("project.not_found", result.code(), name);
+                            assertEquals(0, result.executions(), "a refused start leaves no execution: " + name);
+                        } else {
+                            assertEquals(202, result.status(), name);
+                            assertEquals(1, result.executions(), name);
+                        }
+                        // After the call the person is out in every case: the session and the account at the door, the rights in the record.
+                        if (kind.equals("group") && check) {
+                            assertTrue(result.nextRefusedRecord(), name);
+                        } else {
+                            assertEquals(kind.equals("group") ? 404 : 401, result.next(), name);
+                        }
+                        observed.add(name);
+                    }
+                }
+            }
+        }
+        assertEquals(3 * 3 * 2 * 3, observed.size());
+    }
+
+    /**
+     * TASK-153, F2; TASK-155, F2: the exact boundary of a start. The plan (rights, assignment, access, model, skill) comes from the
+     * snapshot of the sources; only the daily limits and the record are written in a transaction of their own, which compares the
+     * configuration once more, in committed state, right before it inserts the record. For every kind of change the stamp holds
+     * (assignment turned off and on, switched off, a new version of the model, of the access, another skill selection) and at both
+     * ends of that span the answer is exactly one:
+     * <ul>
+     * <li>committed right after the first read of the assignment, before the comparison: 409 {@code ai.configuration_changed},
+     * the model sees nothing and no execution is left, only the record of the refusal;</li>
+     * <li>committed right after the last read of the comparison, before the record is inserted: the start answers 202, and the execution
+     * ends as failed with {@code ai.configuration_changed} before anything is sent, as for every change after the start, with no
+     * suggestion. That is the one named limit of the start; the contract and backend/README.md name it exactly.</li>
+     * </ul>
+     */
+    @Test
+    void aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary() throws Exception {
         Map<String, String> changes = new java.util.LinkedHashMap<>();
         changes.put("assignment turned off and on", "update ai_assignment set version = version + 1 where use_case = '%s'");
         changes.put("assignment switched off", "update ai_assignment set enabled = false, version = version + 1 where use_case = '%s'");
         changes.put("model version", "update ai_model set version = version + 1 where id = (select model_id from ai_assignment where use_case = '%s')");
         changes.put("access version", "update ai_provider set version = version + 1 where id = (select provider_id from ai_model where id = (select model_id from ai_assignment where use_case = '%s'))");
+        changes.put("skill selection", "insert into ai_skill_selection (company_id, use_case, language, selection) "
+            + "select company_id, use_case, l.language, 5 from ai_assignment a cross join (values ('de'), ('en')) as l(language) where a.use_case = '%s' "
+            + "on conflict (company_id, use_case, language) do update set selection = ai_skill_selection.selection + 1");
         for (String route : List.of("summary", "reply-draft:mail")) {
             String useCase = route.equals("summary") ? "ticket_summary" : "reply_draft";
-            for (var change : changes.entrySet()) {
-                Setup setup = setup();
-                long number = oldState(setup);
-                MODEL.answer = route.equals("summary") ? SUMMARY : DRAFT;
-                MODEL.seen.clear();
-                String name = route + " " + change.getKey();
-                var ran = disturbOnce(sql -> sql.contains("from ai_assignment"), () -> assertTrue(jdbc.update(change.getValue().formatted(useCase)) > 0, name));
-                Response refused;
-                try {
-                    refused = start(setup, number, route);
-                } finally {
-                    HeldStatements.stopDisturbing();
-                    // The model is set up once per installation: what this case switched off must not leak into the other tests.
-                    jdbc.update("update ai_assignment set enabled = true where use_case = ?", useCase);
+            for (boolean afterTheComparison : List.of(false, true)) {
+                for (var change : changes.entrySet()) {
+                    Setup setup = setup();
+                    long number = oldState(setup);
+                    MODEL.answer = route.equals("summary") ? SUMMARY : DRAFT;
+                    MODEL.seen.clear();
+                    String name = route + (afterTheComparison ? " after the comparison " : " before the comparison ") + change.getKey();
+                    // The plan reads the skill selection once and the comparison reads it again as the last of its reads, right before
+                    // the record is inserted: the second read of the selection is "after the comparison".
+                    java.util.concurrent.atomic.AtomicInteger selections = new java.util.concurrent.atomic.AtomicInteger();
+                    var ran = disturbOnce(sql -> afterTheComparison ? sql.contains("from ai_skill_selection") && selections.incrementAndGet() == 2
+                        : sql.contains("from ai_assignment"), () -> assertTrue(jdbc.update(change.getValue().formatted(useCase)) > 0, name));
+                    Response answer;
+                    try {
+                        answer = start(setup, number, route);
+                    } finally {
+                        HeldStatements.stopDisturbing();
+                        // The model is set up once per installation: what this case switched off must not leak into the other tests.
+                        jdbc.update("update ai_assignment set enabled = true where use_case = ?", useCase);
+                    }
+                    assertTrue(ran.get(), "the change ran: " + name);
+                    if (!afterTheComparison) {
+                        assertEquals(409, answer.status(), name + " " + answer.body());
+                        assertEquals("ai.configuration_changed", answer.code(), name + " " + answer.body());
+                        assertTrue(MODEL.seen.isEmpty(), "the model saw nothing: " + name);
+                        assertEquals(0, jdbc.queryForObject("select count(*) from ai_run where object_id = ? and state <> 'refused'", Integer.class,
+                            ticketId(setup, number)), "no execution: " + name);
+                    } else {
+                        assertEquals(202, answer.status(), name + " " + answer.body());
+                        JsonNode result = finished(setup.agent(), runId(answer));
+                        assertEquals("failed", result.get("state").asString(), name + " " + result);
+                        assertEquals("ai.configuration_changed", result.get("code").asString(), name + " " + result);
+                        assertTrue(MODEL.seen.isEmpty(), "the model saw nothing: " + name);
+                    }
+                    assertEquals(0, jdbc.queryForObject("select count(*) from ai_suggestion s join ai_run r on r.id = s.run_id where r.object_id = ?",
+                        Integer.class, ticketId(setup, number)), "no suggestion: " + name);
                 }
-                assertTrue(ran.get(), "the change ran: " + name);
-                // A changed model or access is also no longer a tested, usable one; either way the start is refused as unusable.
-                boolean assignment = change.getKey().startsWith("assignment");
-                assertEquals(409, refused.status(), name + " " + refused.body());
-                assertTrue(assignment ? refused.code().equals("ai.configuration_changed")
-                    : List.of("ai.configuration_changed", "ai.unavailable").contains(refused.code()), name + " " + refused.code());
-                assertTrue(MODEL.seen.isEmpty(), "the model saw nothing: " + name);
-                assertEquals(0, jdbc.queryForObject("select count(*) from ai_run where object_id = ? and state <> 'refused'", Integer.class,
-                    ticketId(setup, number)), "no execution: " + name);
-                assertEquals(0, jdbc.queryForObject("select count(*) from ai_suggestion s join ai_run r on r.id = s.run_id where r.object_id = ?",
-                    Integer.class, ticketId(setup, number)), "no suggestion: " + name);
             }
         }
     }
@@ -1406,12 +1542,21 @@ class AssistApiTest {
         Map<String, String> values = new HashMap<>();
         values.put("provider", setup.admin().get("/api/v1/ai/admin/providers").json().get(0).get("id").asString());
         values.put("model", setup.admin().get("/api/v1/ai/admin/models").json().get(0).get("id").asString());
+        // TASK-155, F6: the cases of the run list name the size of the page, so at least three executions exist (the stand in has the same).
+        long number = oldState(setup);
+        MODEL.answer = SUMMARY;
+        for (int i = 0; i < 3; i++) {
+            finished(setup.agent(), runId(start(setup, number, "summary")));
+        }
+        assertTrue(setup.admin().get("/api/v1/ai/admin/runs?limit=200").json().get("runs").size() >= 3);
         List<String> failures = AssistCatalog.rawFailures("ai", expected -> {
             byte[] bytes = AssistCatalog.rawBody(expected);
             if (bytes != null && expected.has("body")) {
                 bytes = AssistCatalog.fill(expected.get("body").asString(), values).getBytes(java.nio.charset.StandardCharsets.UTF_8);
             }
-            return setup.admin().raw(expected.get("method").asString(), AssistCatalog.fill(expected.get("path").asString(), values), expected.get("headers"), bytes);
+            // TASK-155, H2: a case that names `who: member` is sent as a person without the right to administer the AI.
+            Browser who = expected.has("who") && expected.get("who").asString().equals("member") ? setup.agent() : setup.admin();
+            return who.raw(expected.get("method").asString(), AssistCatalog.fill(expected.get("path").asString(), values), expected.get("headers"), bytes);
         });
         assertEquals(List.of(), failures);
     }
@@ -1629,7 +1774,8 @@ class AssistApiTest {
 
     /** The tables whose rows are sources of the ticket assistance; all of them must come from one transaction. */
     private static final java.util.Set<String> SOURCES = java.util.Set.of("ticket", "sla_ticket", "helpdesk_ticket_customer", "helpdesk_contact",
-        "helpdesk_contact_address", "helpdesk_message", "helpdesk_reply", "helpdesk_portal_post");
+        "helpdesk_contact_address", "helpdesk_message", "helpdesk_reply", "helpdesk_portal_post", "helpdesk_customer", "helpdesk_customer_project",
+        "helpdesk_portal_post_attachment");
 
     /** The tables of the report: the sources of a ticket, the rights, the configuration and the record (TASK-153, F2). */
     private static final java.util.Set<String> REPORTED = ReadsReport.decision(SOURCES);

@@ -297,13 +297,22 @@ class AiStore {
                 """).params(state, code, truncated, inputTokens, outputTokens, ts(now), id).update() == 1;
     }
 
-    /** Locks the open runs of an account and ends them with a code; returns their identifiers (TASK-129, F5). */
-    List<UUID> failOpenOf(UUID accountId, String code, Instant now) {
+    /**
+     * Locks the open runs of an account and ends them; returns their identifiers (TASK-129, F5). A run that is older than the
+     * longest it can stay open already reads as interrupted everywhere, so it ends as {@code ai.interrupted} with its end at start
+     * plus {@code longest}, exactly as the clean up ends it; only a younger one ends with {@code code} now (TASK-155, P1).
+     */
+    List<UUID> failOpenOf(UUID accountId, String code, Instant now, java.time.Duration longest) {
         List<UUID> open = jdbc.sql("select id from ai_run where account_id = ? and state in ('queued', 'running') order by id for update")
             .param(accountId).query(UUID.class).list();
         if (!open.isEmpty()) {
-            jdbc.sql("update ai_run set state = 'failed', code = :code, finished_at = :now where id in (:ids)").param("code", code)
-                .param("now", ts(now)).param("ids", open).update();
+            jdbc.sql("""
+                    update ai_run set state = 'failed',
+                        code = case when started_at < :cutoff then 'ai.interrupted' else :code end,
+                        finished_at = case when started_at < :cutoff then started_at + :longest * interval '1 microsecond' else :now end
+                    where id in (:ids)
+                    """).param("code", code).param("now", ts(now)).param("cutoff", ts(now.minus(longest))).param("longest", longest.toNanos() / 1000)
+                .param("ids", open).update();
         }
         return open;
     }

@@ -177,12 +177,6 @@ public class TicketAssist {
     }
 
     /**
-     * Whether a suggestion of the use case still matches what the person may read now. The sources are assembled again in a
-     * snapshot transaction of their own like a start (TASK-150, F2), so a refusal there never touches the reading of the
-     * suggestion. A refusal of the business rules makes it invalid; a lock conflict is passed on and answered as 503 with a hint
-     * to repeat, and every other failure takes the technical path (TASK-150, F3).
-     */
-    /**
      * The references the start stored, read strictly (TASK-150, F3): a purpose that does not belong to the use case, a missing or
      * invalid number, language or digest is no statement about the sources but a broken record, and takes the technical path.
      */
@@ -191,6 +185,8 @@ public class TicketAssist {
         if (StoredReferences.absent(node)) {
             throw StoredReferences.unreadable("none");
         }
+        // TASK-155, F3: every key of the record is written by the start, none is optional.
+        StoredReferences.shape(node, "purpose", "number", "language", "digest");
         JsonNode purposeNode = node.path("purpose");
         String purpose = purposeNode.isString() ? purposeNode.asString() : "";
         boolean known = useCase == AiUseCase.TICKET_SUMMARY ? SUMMARY.equals(purpose)
@@ -202,6 +198,12 @@ public class TicketAssist {
             StoredReferences.checksum(node.path("digest"), "digest"));
     }
 
+    /**
+     * Whether a suggestion of the use case still matches what the person may read now. The sources are assembled again like a
+     * start, in the snapshot the check already runs in or, without one, in a fresh one (TASK-150, F2; TASK-155, S1). A refusal of
+     * the business rules makes it invalid (the list depends on the use case), a lock conflict is passed on and answered as 503 with
+     * a hint to repeat, and every other failure takes the technical path (TASK-150, F3).
+     */
     boolean stillValid(AiUseCase useCase, AccessContext actor, UUID projectId, UUID objectId, String referencesJson) {
         try {
             References references = storedReferences(useCase, referencesJson);
@@ -214,7 +216,8 @@ public class TicketAssist {
         } catch (ApiProblemException refused) {
             // TASK-153, F3: only the refusals the rules expect make the suggestion invalid; a 5xx answer and any other answer of a
             // port are technical failures, never a statement about the sources.
-            return StoredReferences.invalidOrTechnical(refused, StoredReferences.TICKET_REFUSALS);
+            return StoredReferences.invalidOrTechnical(refused, useCase == AiUseCase.REPLY_DRAFT ? StoredReferences.DRAFT_REFUSALS
+                : StoredReferences.TICKET_REFUSALS);
         } catch (PermissionDenied refused) {
             // TASK-150, F3: only a refusal of the business rules (a lost right, a lost object) makes the suggestion invalid. A lock
             // conflict is passed on and answered 503 with a hint to repeat; every other failure, of the database or of the stored

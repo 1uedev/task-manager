@@ -419,7 +419,7 @@ public class RunService implements AiRuns {
 
     private void execute(Task task) {
         Plan plan = task.plan;
-        if (!transaction.execute(status -> store.markRunning(plan.runId()))) {
+        if (!transaction.execute(status -> lockLive(plan.runId()) != null && store.markRunning(plan.runId()))) {
             finish(plan.runId(), "cancelled", null, null);
             return;
         }
@@ -527,9 +527,9 @@ public class RunService implements AiRuns {
      * TASK-129, F4). The run row is locked first, which orders this against the deactivation of the account (F5).
      */
     private void deliver(Plan plan, AiAdapters.Completion completion, ObjectNode content) {
-        Run run = store.lockRun(plan.runId()).orElseThrow();
         Instant now = clock.instant();
-        if (!run.open()) {
+        Run run = lockLive(plan.runId());
+        if (run == null) {
             return;
         }
         if (run.cancelRequested()) {
@@ -549,11 +549,31 @@ public class RunService implements AiRuns {
         store.finish(run.id(), "succeeded", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), now);
     }
 
+    /**
+     * Locks an execution and returns it when it is still open and no older than the longest it can stay open; otherwise {@code null}
+     * (TASK-155, F4). One that is open but reads as interrupted by its age (see {@link #effective}) is closed here with exactly the
+     * end the clean up stores, the start plus that time, whatever its process was about to report: every writer of an outcome, the
+     * start of a queued one, a result and a failure, uses this, so the answer of an old execution is the same before the clean up,
+     * after it and after a late result of a process that still runs it.
+     */
+    private Run lockLive(UUID runId) {
+        Run run = store.lockRun(runId).orElse(null);
+        if (run == null || !run.open()) {
+            return null;
+        }
+        Run read = effective(run, clock.instant());
+        if (read.open()) {
+            return run;
+        }
+        store.finish(runId, read.state(), read.code(), run.truncated(), null, null, read.finishedAt());
+        return null;
+    }
+
     /** Ends an open execution in a transaction of its own, also when called after the commit of another one. */
     private void finish(UUID runId, String state, String code, AiAdapters.Completion completion) {
         separate.executeWithoutResult(status -> {
-            Run run = store.lockRun(runId).orElse(null);
-            if (run == null || !run.open()) {
+            Run run = lockLive(runId);
+            if (run == null) {
                 return;
             }
             String finalState = run.cancelRequested() && !"succeeded".equals(state) ? "cancelled" : state;
@@ -721,7 +741,7 @@ public class RunService implements AiRuns {
      */
     @EventListener
     void deactivated(AccountDeactivated event) {
-        List<UUID> open = store.failOpenOf(event.accountId(), "ai.account_deactivated", clock.instant());
+        List<UUID> open = store.failOpenOf(event.accountId(), "ai.account_deactivated", clock.instant(), longest());
         store.deleteSuggestionsOf(event.accountId());
         if (open.isEmpty()) {
             return;

@@ -43,13 +43,18 @@ export interface paths {
          *     in einem Schnappschuss mit wiederholbarem Lesen (TASK-150, F2). Ein Sperrkonflikt dabei (55P03, 40P01, 40001) ist 503
          *     `ai.db_busy` mit `Retry-After`, jeder andere Fehler ein technischer Fehler (500); beides ist nie eine Entwertung, der
          *     Vorschlag bleibt für das nächste Lesen gültig (TASK-150, F3).
+         *     Eine offene Ausführung, die älter ist als die längste mögliche Dauer, liest sich hier, beim Abbrechen und in der Liste der
+         *     Verwaltung als `failed` mit `ai.interrupted` und dem Ende Start plus diese Dauer, unabhängig davon, ob das wiederkehrende
+         *     Aufräumen schon lief; Ergebnis, Fehler des Anbieters oder Abbruch eines Prozesses, der noch eine Anfrage hält, ändern das
+         *     nicht (TASK-155, F4). Die Dauer folgt aus der Uhr und der Konfiguration des antwortenden Prozesses; bei abweichenden Uhren
+         *     kann ein Prozess die Ausführung noch offen lesen, die ein anderer schon als beendet liest, genau in der Spanne der Abweichung.
          */
         get: operations["getAiRun"];
         put?: never;
         post?: never;
         /**
          * Eigene wartende oder laufende Ausführung abbrechen
-         * @description Eine beendete Ausführung bleibt, wie sie ist. Ein Abbruch liefert keinen Inhalt.
+         * @description Eine beendete Ausführung bleibt, wie sie ist, ebenso eine offene, die als unterbrochen gelesen wird (`ai.interrupted`, siehe Abruf; TASK-155). Ein Abbruch liefert keinen Inhalt.
          */
         delete: operations["cancelAiRun"];
         options?: never;

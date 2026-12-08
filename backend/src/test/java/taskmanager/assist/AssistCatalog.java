@@ -210,7 +210,34 @@ final class AssistCatalog {
     }
 
     /** What a route answered to a raw request: status, code, the sorted methods of the Allow header and whether a body came. */
-    record RawAnswer(int status, String code, List<String> allow, boolean empty, String body) {
+    record RawAnswer(int status, String code, List<String> allow, boolean empty, String body, String media) {
+        /** The media type of the answer without parameters, lower case, or null when the answer has none (TASK-155, F6). */
+        static String mediaOf(String contentType) {
+            if (contentType == null || contentType.isBlank()) {
+                return null;
+            }
+            return contentType.split(";")[0].strip().toLowerCase(java.util.Locale.ROOT);
+        }
+
+        /** The number of entries of {@code runs} in a JSON answer, or -1 when the answer has no such list. */
+        int runs() {
+            try {
+                JsonNode json = JSON.readTree(body);
+                return json.has("runs") && json.get("runs").isArray() ? json.get("runs").size() : -1;
+            } catch (RuntimeException e) {
+                return -1;
+            }
+        }
+
+        /** Whether a JSON answer with {@code runs} names a next page. */
+        boolean more() {
+            try {
+                JsonNode json = JSON.readTree(body);
+                return json.has("next") && !json.get("next").isNull();
+            } catch (RuntimeException e) {
+                return false;
+            }
+        }
     }
 
     /** Sends one raw case of the input catalog (method, header lines, body bytes) and returns the answer. */
@@ -258,17 +285,26 @@ final class AssistCatalog {
                 seen.put("code", code);
                 seen.put("allow", answer.allow());
                 seen.put("empty", answer.empty());
+                seen.put("media", answer.media());
+                seen.put("runs", answer.runs());
+                seen.put("more", answer.more());
                 observed.put(expected.get("case").asString(), seen);
                 continue;
             }
             List<String> wantedAllow = new ArrayList<>();
             expected.get("allow").forEach(v -> wantedAllow.add(v.asString()));
             String wantedCode = expected.get("code").isNull() ? null : expected.get("code").asString();
-            if (answer.status() != expected.get("status").asInt() || !Objects.equals(code, wantedCode) || !wantedAllow.equals(answer.allow())
+            // TASK-155, F6: a case may also name the media type of the answer, the number of runs of a page and whether a next page follows.
+            boolean differs = expected.has("media") && !Objects.equals(answer.media(), expected.get("media").isNull() ? null : expected.get("media").asString())
+                || expected.has("runs") && answer.runs() != expected.get("runs").asInt()
+                || expected.has("more") && answer.more() != expected.get("more").asBoolean();
+            if (differs || answer.status() != expected.get("status").asInt() || !Objects.equals(code, wantedCode) || !wantedAllow.equals(answer.allow())
                 || answer.empty() != expected.get("empty").asBoolean()) {
                 failures.add(name + ": " + answer.status() + " " + code + " allow " + answer.allow() + " empty " + answer.empty() + " instead of "
                     + expected.get("status").asInt() + " " + wantedCode + " allow " + wantedAllow + " empty " + expected.get("empty").asBoolean()
-                    + " (" + answer.body() + ")");
+                    + " media " + answer.media() + " (wanted " + (expected.has("media") ? expected.get("media") : "any") + ") runs " + answer.runs() + " (wanted "
+                    + (expected.has("runs") ? expected.get("runs") : "any") + ") more " + answer.more() + " (wanted " + (expected.has("more") ? expected.get("more") : "any")
+                    + ") (" + answer.body() + ")");
             }
         }
         if (!observed.isEmpty()) {
