@@ -200,14 +200,14 @@ class CheckTagTest(unittest.TestCase):
                 self.assertEqual(0, result.returncode, result.stderr)
 
     def test_another_workflow_that_may_publish_or_a_read_error_refuses_the_tag(self):
-        base = "name: x\non: push\njobs: {}\n"
+        base = "name: x\non: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n"
         for case, files, gitlinks, reason in (
                 ("packages write", {"other.yml": base + "permissions:\n  packages: write\n"}, (), "may write packages"),
                 ("contents write flow", {"other.yml": base + "permissions: {contents: write}\n"}, (), "may write packages"),
                 ("quoted write", {"other.yml": base + "permissions:\n  'packages': 'write'\n"}, (), "may write"),
                 ("write all", {"other.yml": base + "permissions: write-all\n"}, (), "may write"),
-                ("job level write", {"other.yml": base + "permissions: {}\njobs:\n  a:\n    permissions:\n"
-                                     "      contents: write\n"}, (), "may write"),
+                ("job level write", {"other.yml": base + "    permissions:\n      contents: write\npermissions: {}\n"},
+                 (), "may write"),
                 ("default permissions", {"other.yml": base}, (), "leaves its permissions"),
                 ("no release workflow", {"release.yml": None}, (), "has no release workflow"),
                 ("unreadable release workflow", {"release.yml": None}, ("release.yml",), "has no release workflow"),
@@ -220,6 +220,62 @@ class CheckTagTest(unittest.TestCase):
                 self.assertEqual("", result.stdout)
         commit = self.state({"other.yml": base + "permissions:\n  contents: read\n  packages: read\n"})
         self.assertEqual(0, self.check("v1.3.1", commit, reference=commit).returncode)
+
+    def test_permissions_are_read_from_the_decoded_yaml_tree(self):
+        # TASK-156, F3 of the follow up review of TASK-146: the rights of the other workflows are read as YAML, with keys
+        # and values decoded, at workflow and job level. Every spelling that GitHub decodes to a write right on packages
+        # or contents, and every doubt (escapes the check cannot decode, anchors, tags, duplicate keys, unknown scopes or
+        # values, a read error), refuses the tag.
+        head = "name: x\non: push\n"
+        job = "jobs:\n  a:\n    runs-on: ubuntu-24.04\n"
+        refused = {
+            "escaped key": head + 'permissions:\n  "cont\\x65nts": write\n' + job,
+            "escaped value": head + 'permissions:\n  contents: "wr\\x69te"\n' + job,
+            "unicode escaped key": head + 'permissions:\n  "\\u0070ackages": write\n' + job,
+            "long unicode escape": head + 'permissions:\n  packages: "\\U00000077rite"\n' + job,
+            "escaped write all": head + 'permissions: "write\\x2dall"\n' + job,
+            "escaped key of the workflow": head + '"perm\\x69ssions": "write-all"\n' + job,
+            "escaped job level": head + "permissions: {}\njobs:\n  a:\n    permissions:\n      'contents': \"\\x77rite\"\n",
+            "folded quoted value": head + 'permissions:\n  contents: "wr\\\n    ite"\n' + job,
+            "block scalar value": head + "permissions:\n  contents: |-\n    write\n" + job,
+            "anchor and alias": head + "x: &w write\npermissions:\n  contents: *w\n" + job,
+            "explicit tag": head + "permissions:\n  contents: !!str write\n" + job,
+            "duplicate permissions": head + "permissions: {}\npermissions: 'write-all'\n" + job,
+            "duplicate scope": head + "permissions:\n  contents: read\n  contents: write\n" + job,
+            "duplicate job": head + "permissions: {}\njobs:\n  a:\n    runs-on: x\n  a:\n    permissions: write-all\n",
+            "job without rights beside the workflow default": head + "jobs:\n  a:\n    permissions: {}\n  b:\n"
+                                                                     "    runs-on: x\n",
+            "unknown scope": head + "permissions:\n  Contents: write\n" + job,
+            "unknown value": head + "permissions:\n  contents: writ\n" + job,
+            "empty permissions": head + "permissions:\n" + job,
+            "merge key": head + "base: &b {contents: write}\npermissions:\n  <<: *b\n" + job,
+            "complex key": head + "permissions:\n  ? contents\n  : write\n" + job,
+            "second document": head + "permissions: {}\n" + job + "---\npermissions: write-all\n",
+            "value on the next line": head + "permissions:\n  contents:\n    write\n" + job,
+            "flow over lines": head + "permissions: {contents:\n  write}\n" + job,
+            "no jobs": head + "permissions: {}\n",
+        }
+        for case, content in refused.items():
+            with self.subTest(case=case):
+                commit = self.state({"other.yml": content})
+                result = self.check("v1.4.0", commit, reference=commit)
+                self.assertEqual(1, result.returncode, case)
+                self.assertIn("do not pass the check", result.stderr)
+                self.assertEqual("", result.stdout)
+        accepted = {
+            "rights per job": head + "jobs:\n  a:\n    permissions:\n      contents: read\n  b:\n"
+                                     "    permissions: read-all\n",
+            "write elsewhere": head + "permissions:\n  contents: read\nenv:\n  contents: write\n" + job
+                              + "    steps:\n      - run: \"echo 'packages: write'\"\n        with:\n          contents: write\n",
+            "other scopes write": head + "permissions:\n  issues: write\n  pull-requests: write\n  contents: none\n" + job,
+            "quoted and escaped read": head + 'permissions:\n  "con\\x74ents": "r\\u0065ad"\n' + job,
+            "job narrows the workflow": head + "permissions: read-all\njobs:\n  a:\n    permissions: {}\n",
+        }
+        for case, content in accepted.items():
+            with self.subTest(case=case):
+                commit = self.state({"other.yml": content})
+                result = self.check("v1.4.1", commit, reference=commit)
+                self.assertEqual(0, result.returncode, result.stderr)
 
     def test_this_repository_passes_its_own_check(self):
         # The workflows of the current state and of the earliest releasable state pass the structural check of
@@ -446,6 +502,27 @@ class PrePushBlockTest(unittest.TestCase):
                 self.assertIn(f"abgebrochen: {tag} wird nicht gepusht", result.stderr)
                 self.assertEqual("", self.remote_tags())
                 self.assertEqual("", git(self.clone, "tag", "--list", tag))
+
+
+    def test_a_checker_that_cannot_be_read_or_did_not_check_never_pushes(self):
+        # TASK-156, F3 of the follow up review of TASK-146: the push follows only a checker read successfully from main
+        # that confirmed exactly this version and commit; a read error, an empty or a silent checker refuses the tag.
+        checker = self.clone / "tools" / "release" / "check-tag.sh"
+        for case, change in (("missing on main", lambda: checker.unlink()),
+                             ("empty on main", lambda: checker.write_text("", encoding="utf-8")),
+                             ("silent on main", lambda: checker.write_text("exit 0\n", encoding="utf-8")),
+                             ("another answer", lambda: checker.write_text("echo 9.9.9 x\n", encoding="utf-8"))):
+            with self.subTest(case=case):
+                git(self.clone, "checkout", "-q", "-f", "main")
+                git(self.clone, "reset", "-q", "--hard", self.push_trigger)
+                change()
+                git(self.clone, "add", "-A")
+                git(self.clone, "commit", "-q", "-m", case)
+                git(self.clone, "push", "-q", "-f", "origin", "main")
+                result = self.run_block("v1.3.0", self.on_main)
+                self.assertNotEqual(0, result.returncode, result.stdout)
+                self.assertEqual("", self.remote_tags())
+                self.assertEqual("", git(self.clone, "tag", "--list", "v1.3.0"))
 
 
 class ReleaseFlowTest(unittest.TestCase):
