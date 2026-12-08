@@ -929,6 +929,75 @@ class AiApiTest {
         assertEquals(0, jdbc.queryForObject("select count(*) from ai_suggestion where run_id = ?", Integer.class, kept));
         assertEquals(1, jdbc.queryForObject("select count(*) from ai_run where id = ?", Integer.class, kept));
     }
+    /**
+     * TASK-153, F4: what a person sees of an execution that no process finishes any more does not depend on whether the recurring
+     * clean up ran. An open one older than the longest it can stay open reads as interrupted at the run route, at the cancel route
+     * and in the record, with the end the clean up stores (the start plus that time); cancelling it changes nothing; and after the
+     * clean up every one of these answers is the same. One a little younger stays open at every route.
+     */
+    @Test
+    void anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp() throws InterruptedException {
+        Setup setup = setup("ollama");
+        UUID old = runId(trial(setup.admin(), "alt"));
+        assertEquals("succeeded", finished(setup.admin(), old).get("state").asString());
+        UUID young = runId(trial(setup.admin(), "jung"));
+        assertEquals("succeeded", finished(setup.admin(), young).get("state").asString());
+        for (UUID run : List.of(old, young)) {
+            jdbc.update("update ai_run set state = 'running', code = null, finished_at = null, input_tokens = null, output_tokens = null where id = ?", run);
+            jdbc.update("update ai_suggestion set expires_at = now() + interval '1 day' where run_id = ?", run);
+        }
+        jdbc.update("update ai_run set started_at = now() - interval '3 days' where id = ?", old);
+        jdbc.update("update ai_run set started_at = now() - interval '1 minute' where id = ?", young);
+
+        record Seen(String state, String code, String finishedAt) {
+            static Seen of(JsonNode node) {
+                return new Seen(node.get("state").asString(), node.get("code").isNull() ? null : node.get("code").asString(),
+                    node.get("finishedAt").isNull() ? null : node.get("finishedAt").asString());
+            }
+        }
+        java.util.function.Function<UUID, List<Seen>> answers = run -> {
+            List<Seen> seen = new ArrayList<>();
+            seen.add(Seen.of(setup.admin().get("/api/v1/ai/runs/" + run).json()));
+            Response cancelled = setup.admin().send("DELETE", "/api/v1/ai/runs/" + run, null, null);
+            assertEquals(200, cancelled.status(), cancelled.body());
+            seen.add(Seen.of(cancelled.json()));
+            // The record is newest first and the installation holds the runs of the other tests: page on until the run is found.
+            JsonNode listed = null;
+            String cursor = null;
+            do {
+                JsonNode page = setup.admin().get("/api/v1/ai/admin/runs?limit=200" + (cursor == null ? "" : "&before=" + cursor)).json();
+                for (JsonNode entry : page.get("runs")) {
+                    if (entry.get("id").asString().equals(run.toString())) {
+                        listed = entry;
+                    }
+                }
+                cursor = listed != null || page.get("next") == null || page.get("next").isNull() ? null : page.get("next").asString();
+            } while (cursor != null);
+            assertNotNull(listed, "the record lists the execution " + run);
+            seen.add(Seen.of(listed));
+            return seen;
+        };
+        List<Seen> before = answers.apply(old);
+        for (Seen one : before) {
+            assertEquals("failed", one.state());
+            assertEquals("ai.interrupted", one.code());
+            assertNotNull(one.finishedAt());
+        }
+        assertEquals(1, new java.util.HashSet<>(before).size(), "every route reads the same end: " + before);
+        assertEquals("running", jdbc.queryForObject("select state from ai_run where id = ?", String.class, old), "still stored as open");
+        assertEquals(false, jdbc.queryForObject("select cancel_requested from ai_run where id = ?", Boolean.class, old), "cancelling an interrupted one changes nothing");
+
+        runService.cleanUp();
+        assertEquals("failed", jdbc.queryForObject("select state from ai_run where id = ?", String.class, old));
+        assertEquals("running", jdbc.queryForObject("select state from ai_run where id = ?", String.class, young), "a younger one stays open");
+        List<Seen> after = answers.apply(old);
+        assertEquals(before, after, "the clean up changes no answer");
+        Long gap = jdbc.queryForObject("select extract(epoch from (finished_at - started_at))::bigint from ai_run where id = ?", Long.class, old);
+        assertNotNull(gap);
+        assertTrue(gap > 0 && gap < 3 * 24 * 3600, "the stored end is the start plus the longest time: " + gap);
+        assertEquals("running", Seen.of(setup.admin().get("/api/v1/ai/runs/" + young).json()).state(), "a younger one reads as open");
+    }
+
     // ---------------------------------------------------------------- TASK-129
 
     private JsonNode providerEntry(Browser admin, UUID id) {
@@ -1674,6 +1743,11 @@ class AiApiTest {
             access("ollama", "Sechs " + COUNTER.incrementAndGet(), "https://[1:2:3]:8443", null, "local"), null).status());
     }
 
+    /** A value of the catalog with {a} and {b} replaced by the two certificates of the catalog. */
+    private static String certificates(JsonNode catalog, String value) {
+        return value.replace("{a}", catalog.get("certificates").get("a").asString()).replace("{b}", catalog.get("certificates").get("b").asString());
+    }
+
     /**
      * TASK-150, F5: the shared catalog contracts/cases/ai-admin-inputs.json of the inputs of the AI administration, which the stand
      * in of the browser tests (assist-cases.test.mjs) runs too. Whitespace counts as Java counts it (strip, U+001C yes, U+00A0 no),
@@ -1688,9 +1762,29 @@ class AiApiTest {
         for (JsonNode entry : catalog.get("cases")) {
             String name = entry.get("case").asString();
             String field = entry.get("field").asString();
-            String value = entry.has("value") ? entry.get("value").asString()
-                : entry.get("prefix").asString() + entry.get("fill").asString().repeat(entry.get("count").asInt()) + entry.get("suffix").asString();
+            String value = certificates(catalog, entry.has("value") ? entry.get("value").asString()
+                : entry.get("prefix").asString() + entry.get("fill").asString().repeat(entry.get("count").asInt()) + entry.get("suffix").asString());
+            UUID updated = null;
             Response answer = switch (field) {
+                case "caCertificate" -> {
+                    Map<String, Object> body = access("ollama", "Katalog " + COUNTER.incrementAndGet(), STUB.url(), null, "local");
+                    body.put("caCertificate", value);
+                    yield admin.send("POST", "/api/v1/ai/admin/providers", body, null);
+                }
+                case "caUpdate" -> {
+                    // TASK-153, F5: an access with its key and the CA {a}; only the CA changes. The key survives exactly when the
+                    // canonical CA is the same, whatever white space the input carries.
+                    Map<String, Object> first = access("openai", "Katalog " + COUNTER.incrementAndGet(), null, "sk-catalog-key", null);
+                    first.put("caCertificate", certificates(catalog, "{a}"));
+                    Response made = admin.send("POST", "/api/v1/ai/admin/providers", first, null);
+                    assertEquals(201, made.status(), name + ": " + made.body());
+                    updated = UUID.fromString(made.json().get("id").asString());
+                    assertTrue(made.json().get("keySet").asBoolean(), name);
+                    Map<String, Object> change = access("openai", made.json().get("name").asString(), null, null, null);
+                    change.remove("apiKey");
+                    change.put("caCertificate", value);
+                    yield changeProvider(admin, updated, change);
+                }
                 case "sample" -> trial(admin, value);
                 case "accessName" -> admin.send("POST", "/api/v1/ai/admin/providers", access("ollama", value, STUB.url(), null, "local"), null);
                 case "apiKey" -> admin.send("POST", "/api/v1/ai/admin/providers", access("openai", "Katalog " + COUNTER.incrementAndGet(), null, value, null), null);
@@ -1712,6 +1806,14 @@ class AiApiTest {
             };
             if (entry.get("valid").asBoolean()) {
                 assertTrue(answer.status() >= 200 && answer.status() < 300, name + ": " + answer.status() + " " + answer.body());
+                if (entry.has("storedCa")) {
+                    JsonNode shown = answer.json().get("caCertificate");
+                    String expected = entry.get("storedCa").isNull() ? null : certificates(catalog, entry.get("storedCa").asString());
+                    assertEquals(expected, shown.isNull() ? null : shown.asString(), name);
+                }
+                if (entry.has("keySet")) {
+                    assertEquals(entry.get("keySet").asBoolean(), answer.json().get("keySet").asBoolean(), name);
+                }
                 if (entry.has("stored")) {
                     JsonNode body = answer.json();
                     String stored = switch (field) {
@@ -1725,6 +1827,12 @@ class AiApiTest {
                 assertEquals(400, answer.status(), name + ": " + answer.body());
                 String violation = catalog.get("violations").get(field).asString();
                 assertTrue(answer.json().get("violations").toString().contains("\"" + violation + "\""), name + ": " + answer.body());
+                if (updated != null) {
+                    // A refused change leaves the access as it was: the key and the CA it had.
+                    JsonNode kept = providerEntry(admin, updated);
+                    assertEquals(entry.get("keySet").asBoolean(), kept.get("keySet").asBoolean(), name);
+                    assertEquals(certificates(catalog, entry.get("storedCa").asString()), kept.get("caCertificate").asString(), name);
+                }
             }
             checked++;
         }

@@ -116,7 +116,9 @@ paths:
         (`REPEATABLE READ`); `objectVersion` der Ausführung gehört zu diesem Stand. Trifft das Lesen auf eine Sperre, die nicht
         rechtzeitig frei wird, oder auf eine nach dem Schnappschuss geänderte Zeile der Rechte- oder Identitätsprüfung
         (SQLSTATE 40001), antwortet der Server 503 `assist.busy` mit `Retry-After`, und die Person beginnt neu; einen Stand von
-        vor einem Entzug verwendet er nie. Titel, Beschreibung, Felder, Namen, Betreffe und Texte werden mit dem
+        vor einem Entzug verwendet er nie. Der Plan der Ausführung (Rechte, Zuordnung, Zugang, Modell, Skill) stammt aus demselben
+        Stand; ändert sich die Konfiguration, bevor die Ausführung eingetragen wird, antwortet der Server 409
+        `ai.configuration_changed` (TASK-153, F2). Titel, Beschreibung, Felder, Namen, Betreffe und Texte werden mit dem
         Leerraum von Java gekürzt (`String.strip`): U+00A0, U+2007, U+202F und U+FEFF bleiben, U+001C bis U+001F entfallen; ein
         in diesem Sinn leerer Wert lässt seine Zeile aus. Fallkatalog contracts/cases/assist-routes.json (`ticketSources`).
       requestBody:

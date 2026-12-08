@@ -42,6 +42,7 @@ import taskmanager.ai.AiUseCase;
 import taskmanager.identity.AccountDeactivated;
 import taskmanager.permissions.AccessContext;
 import taskmanager.platform.ApiProblemException;
+import taskmanager.platform.Snapshots;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -75,6 +76,7 @@ public class RunService implements AiRuns {
     private final ThreadPoolExecutor executor;
     private final Map<UUID, Task> pending = new ConcurrentHashMap<>();
     private final TransactionTemplate separate;
+    private final Snapshots snapshots;
 
     RunService(AiStore store, AiAccess access, ConfigService config, SkillService skills, AiAdapters adapters, AiProperties properties, Clock clock,
             PlatformTransactionManager transactions, ObjectProvider<AiSuggestionGuard> guards) {
@@ -88,6 +90,7 @@ public class RunService implements AiRuns {
         this.transaction = new TransactionTemplate(transactions);
         this.separate = new TransactionTemplate(transactions);
         this.separate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.snapshots = Snapshots.of(transactions);
         this.guards = guards;
         this.places = new Semaphore(properties.running() + properties.waiting());
         AtomicInteger number = new AtomicInteger();
@@ -192,7 +195,7 @@ public class RunService implements AiRuns {
         return begin(actor.userId(), "use", request, () -> {
             access.requireUse(actor, request.projectId());
             return actor.companyId();
-        }, companyId -> prepare(companyId, actor.userId(), "use", request, true, null));
+        }, companyId -> design(companyId, actor.userId(), "use", request, true, null));
     }
 
     @Override
@@ -214,16 +217,25 @@ public class RunService implements AiRuns {
             List.of(new AiSource("S1", "de".equals(language) ? "Beispiel" : "Sample", text, true)), null, false);
         validate(request);
         return begin(accountId, "test", request, access::requireManage,
-            companyId -> prepare(companyId, accountId, "test", request, false, skills.forTrial(companyId, useCase, request.language())));
+            companyId -> design(companyId, accountId, "test", request, false, skills.forTrial(companyId, useCase, request.language())));
     }
 
     /**
      * Takes a place, checks the rights and prepares the execution. A start of an authorized person that the rules refuse (no
      * usable assignment, a daily limit, all places taken, too large a context) is recorded without content as {@code refused}
      * in a transaction of its own, so it stays after the rollback, and never counts against a daily limit (TASK-129, F12).
+     *
+     * <p>Three ways, by the transaction the caller is in (TASK-153, F2). Without one, or inside one without a snapshot, the plan is
+     * made and written together in one transaction, as the rules always read it. Inside a transaction with a snapshot (the AI
+     * assistance builds the sources in one) the plan is made from that same snapshot, so rights, assignment, access, model and skill
+     * come from the state the sources were read in; only the daily limits, which need the newest state under the lock of the
+     * limits, and the record are written in a transaction of their own, which compares the configuration once more and refuses with
+     * {@code ai.configuration_changed} when it changed in between. The execution is handed over right then, because the record is
+     * committed and the snapshot has nothing more to decide.
      */
-    private UUID begin(UUID accountId, String kind, AiRequest request, Supplier<UUID> authorize, Function<UUID, Plan> prepare) {
+    private UUID begin(UUID accountId, String kind, AiRequest request, Supplier<UUID> authorize, Function<UUID, Draft> design) {
         boolean outer = TransactionSynchronizationManager.isActualTransactionActive();
+        boolean snapshot = Snapshots.active();
         if (!places.tryAcquire()) {
             UUID companyId = outer ? authorize.get() : transaction.execute(status -> authorize.get());
             recordRefused(companyId, accountId, kind, request, "ai.busy");
@@ -233,8 +245,12 @@ public class RunService implements AiRuns {
         try {
             Plan plan;
             try {
-                if (outer) {
-                    plan = prepare.apply(authorize.get());
+                if (snapshot) {
+                    Draft draft = design.apply(authorize.get());
+                    plan = separate.execute(status -> admit(draft, true));
+                    submit(plan);
+                } else if (outer) {
+                    plan = admit(design.apply(authorize.get()), false);
                     TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                         @Override
                         public void afterCompletion(int status) {
@@ -246,7 +262,7 @@ public class RunService implements AiRuns {
                         }
                     });
                 } else {
-                    plan = transaction.execute(status -> prepare.apply(authorize.get()));
+                    plan = transaction.execute(status -> admit(design.apply(authorize.get()), false));
                     submit(plan);
                 }
             } catch (Refused refused) {
@@ -269,41 +285,66 @@ public class RunService implements AiRuns {
             null, "refused", reason, false, null, null, now, now, false)));
     }
 
-    private Plan prepare(UUID companyId, UUID accountId, String kind, AiRequest request, boolean requireEnabled, SkillService.Applied skill) {
+    /**
+     * What a start decides from one state of the database, without writing: the assignment with its access and model, the skill
+     * that applies, the prompt in the fixed frame and the stamp of the versions it depends on. A context too large for the model
+     * is kept as a refusal and raised only after the daily limits, as the rules always ordered them.
+     */
+    private record Draft(UUID companyId, UUID accountId, String kind, AiRequest request, AiProvider provider, AiModel model, String applied,
+            String stamp, AiFrame.Built built, Refused tooLarge) {
+    }
+
+    private Draft design(UUID companyId, UUID accountId, String kind, AiRequest request, boolean requireEnabled, SkillService.Applied skill) {
         Assignment assignment = store.assignments(companyId).get(request.useCase());
         ConfigService.Availability availability = config.availability(companyId, assignment, requireEnabled);
         if (!availability.available()) {
             throw new Refused(companyId, ApiProblemException.withViolations(409, "ai.unavailable", List.of(availability.reason())),
                 availability.reason());
         }
+        SkillService.Applied applied = skill != null ? skill : skills.applied(companyId, request.useCase(), request.language());
+        AiFrame.Built built = null;
+        Refused tooLarge = null;
+        try {
+            built = AiFrame.build(request.useCase(), request.language(), applied.content(), request.goal(), request.sources(),
+                request.truncated(), properties.contextCharacters(), availability.model());
+        } catch (AiFrame.TooLarge large) {
+            tooLarge = new Refused(companyId, ApiProblemException.of(400, "ai.context_too_large"), "ai.context_too_large");
+        }
+        return new Draft(companyId, accountId, kind, request, availability.provider(), availability.model(), applied.label(),
+            stamp(assignment, availability.provider(), availability.model(), applied.stampLabel()), built, tooLarge);
+    }
+
+    /**
+     * Writes the record of the start: the daily limits under the lock of the limits, then, for a plan made in another transaction,
+     * the comparison of the configuration, then a context too large, then the record itself.
+     */
+    private Plan admit(Draft draft, boolean compare) {
+        UUID companyId = draft.companyId();
+        AiRequest request = draft.request();
         store.lockLimits(companyId);
         Limits limits = store.limits(companyId);
         Instant now = clock.instant();
         Instant day = LocalDate.ofInstant(now, ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();
-        if (store.countSince(companyId, accountId, day) >= limits.personDaily()) {
+        if (store.countSince(companyId, draft.accountId(), day) >= limits.personDaily()) {
             throw new Refused(companyId, ApiProblemException.of(429, "ai.daily_limit_person"), "ai.daily_limit_person");
         }
         if (store.countSince(companyId, null, day) >= limits.companyDaily()) {
             throw new Refused(companyId, ApiProblemException.of(429, "ai.daily_limit_company"), "ai.daily_limit_company");
         }
-        SkillService.Applied applied = skill != null ? skill : skills.applied(companyId, request.useCase(), request.language());
-        AiFrame.Built built;
-        try {
-            built = AiFrame.build(request.useCase(), request.language(), applied.content(), request.goal(), request.sources(),
-                request.truncated(), properties.contextCharacters(), availability.model());
-        } catch (AiFrame.TooLarge tooLarge) {
-            throw new Refused(companyId, ApiProblemException.of(400, "ai.context_too_large"), "ai.context_too_large");
+        if (compare && configurationChanged(companyId, draft.kind(), request.useCase(), request.language(), draft.stamp()) != null) {
+            throw new Refused(companyId, ApiProblemException.of(409, "ai.configuration_changed"), "ai.configuration_changed");
+        }
+        if (draft.tooLarge() != null) {
+            throw draft.tooLarge();
         }
         UUID runId = UUID.randomUUID();
-        AiProvider provider = availability.provider();
-        AiModel model = availability.model();
-        String stamp = stamp(assignment, provider, model, applied.stampLabel());
-        store.insertRun(new Run(runId, companyId, accountId, kind, request.useCase(), request.language(), request.projectId(), request.objectKind(),
-            request.objectId(), request.objectVersion(), applied.label(), provider.id(), model.id(), model.modelKey(), provider.dataPath().key(),
-            stamp, "queued", null, built.truncated(), null, null, now, null, false));
+        store.insertRun(new Run(runId, companyId, draft.accountId(), draft.kind(), request.useCase(), request.language(), request.projectId(),
+            request.objectKind(), request.objectId(), request.objectVersion(), draft.applied(), draft.provider().id(), draft.model().id(),
+            draft.model().modelKey(), draft.provider().dataPath().key(), draft.stamp(), "queued", null, draft.built().truncated(), null, null, now,
+            null, false));
         String references = request.references() == null ? "null" : JSON.writeValueAsString(request.references());
-        return new Plan(runId, companyId, kind, request.useCase(), request.language(), provider, model, built.prompt(), built.sourceIds(),
-            references, stamp, "use".equals(kind) ? request.objectKind() : null);
+        return new Plan(runId, companyId, draft.kind(), request.useCase(), request.language(), draft.provider(), draft.model(),
+            draft.built().prompt(), draft.built().sourceIds(), references, draft.stamp(), "use".equals(draft.kind()) ? request.objectKind() : null);
     }
 
     /** The versions an execution depends on: assignment, access, model and the applied skill (TASK-129, F4). */
@@ -542,10 +583,13 @@ public class RunService implements AiRuns {
 
     // ------------------------------------------------------------------------------------------------ reading and cancelling
 
-    /** An execution of the person; another one answers 404 like an unknown one. */
-    @Transactional
+    /**
+     * An execution of the person; another one answers 404 like an unknown one. The record, the suggestion, the configuration, the
+     * rights and the check of the sources are read in one snapshot of the database (TASK-153, F2); inside a snapshot of the caller
+     * the reading joins it, so a route that decides on more than the suggestion decides on the same state.
+     */
     public View read(AccessContext actor, UUID runId) {
-        return load(actor, runId).view();
+        return snapshots.execute(status -> load(actor, runId).view());
     }
 
     /**
@@ -556,8 +600,10 @@ public class RunService implements AiRuns {
      */
     private Loaded load(AccessContext actor, UUID runId) {
         AiAccess.internal(actor);
-        Run run = store.run(runId).filter(r -> r.accountId().equals(actor.userId()) && r.companyId().equals(actor.companyId()))
+        Run recorded = store.run(runId).filter(r -> r.accountId().equals(actor.userId()) && r.companyId().equals(actor.companyId()))
             .orElseThrow(() -> ApiProblemException.of(404, "ai.run_not_found"));
+        // TASK-153, F4: an open execution no process finishes any more reads as interrupted by its age alone, as the clean up ends it.
+        Run run = effective(recorded, clock.instant());
         if (!"succeeded".equals(run.state())) {
             return new Loaded(new View(run, null, null), null);
         }
@@ -609,21 +655,23 @@ public class RunService implements AiRuns {
     }
 
     @Override
-    @Transactional
     public Suggestion suggestion(AccessContext actor, UUID runId) {
-        Loaded loaded = load(actor, runId);
-        View view = loaded.view();
-        Run run = view.run();
-        return new Suggestion(run.useCase(), run.objectKind(), run.objectId(), run.language(), run.state(), run.code(), view.content(),
-            loaded.references(), view.invalid());
+        return snapshots.execute(status -> {
+            Loaded loaded = load(actor, runId);
+            View view = loaded.view();
+            Run run = view.run();
+            return new Suggestion(run.useCase(), run.objectKind(), run.objectId(), run.language(), run.state(), run.code(), view.content(),
+                loaded.references(), view.invalid());
+        });
     }
 
     /** Cancels an execution of the person that is still waiting or running; a finished one stays as it is. */
     public View cancel(AccessContext actor, UUID runId) {
         AiAccess.internal(actor);
         transaction.executeWithoutResult(status -> {
-            Run run = store.lockRun(runId).filter(r -> r.accountId().equals(actor.userId()) && r.companyId().equals(actor.companyId()))
-                .orElseThrow(() -> ApiProblemException.of(404, "ai.run_not_found"));
+            Run run = effective(store.lockRun(runId).filter(r -> r.accountId().equals(actor.userId()) && r.companyId().equals(actor.companyId()))
+                .orElseThrow(() -> ApiProblemException.of(404, "ai.run_not_found")), clock.instant());
+            // TASK-153, F4: an execution that reads as interrupted is no longer open, so cancelling it changes nothing, as after the clean up.
             if (run.open()) {
                 store.requestCancel(runId);
                 if ("queued".equals(run.state())) {
@@ -635,7 +683,7 @@ public class RunService implements AiRuns {
         if (task != null && !task.drop() && task.future != null) {
             task.future.cancel(true);
         }
-        return transaction.execute(status -> new View(store.run(runId).orElseThrow(), null, null));
+        return transaction.execute(status -> new View(effective(store.run(runId).orElseThrow(), clock.instant()), null, null));
     }
 
     // ------------------------------------------------------------------------------------------------ administration
@@ -644,7 +692,9 @@ public class RunService implements AiRuns {
     @Transactional
     public List<Run> records(Instant beforeAt, UUID beforeId, int limit) {
         UUID companyId = access.requireManage();
-        return store.runs(companyId, beforeAt, beforeId, Math.max(1, Math.min(limit, 201)));
+        List<Run> runs = store.runs(companyId, beforeAt, beforeId, Math.max(1, Math.min(limit, 201)));
+        Instant now = clock.instant();
+        return runs.stream().map(run -> effective(run, now)).toList();
     }
 
     /** Executions and reported tokens per day and use case of the last days, with {@code ai.manage}. */
@@ -700,13 +750,35 @@ public class RunService implements AiRuns {
      */
     static final Duration CLEAN_UP_GRACE = Duration.ofSeconds(60);
 
+    /** The longest an execution can stay open: every place of the line and the running ones at the longest time limit, and some reserve. */
+    private Duration longest() {
+        return properties.timeout().multipliedBy(properties.waiting() + 2L).plusMinutes(5);
+    }
+
+    /**
+     * An execution as it reads now (TASK-153, F4): an open one older than the longest it can stay open is interrupted, with the
+     * end the clean up gives it, the start plus that time. The answer so never depends on whether the recurring clean up ran
+     * already; it changes only with time, as the clean up would. The statistics of the administration count what is stored and
+     * change when the clean up runs.
+     */
+    private Run effective(Run run, Instant now) {
+        Duration longest = longest();
+        if (!run.open() || !run.startedAt().isBefore(now.minus(longest))) {
+            return run;
+        }
+        return new Run(run.id(), run.companyId(), run.accountId(), run.kind(), run.useCase(), run.language(), run.projectId(), run.objectKind(),
+            run.objectId(), run.objectVersion(), run.skillVersion(), run.providerId(), run.modelId(), run.modelKey(), run.dataPath(), run.configStamp(),
+            "failed", "ai.interrupted", run.truncated(), run.inputTokens(), run.outputTokens(), run.startedAt(), run.startedAt().plus(longest),
+            run.cancelRequested());
+    }
+
     /** The clean up of the recurring task: expired suggestions and executions no process finishes any more. */
     public void cleanUp() {
         Instant now = clock.instant();
-        Duration longest = properties.timeout().multipliedBy(properties.waiting() + 2L).plusMinutes(5);
+        Duration longest = longest();
         transaction.executeWithoutResult(status -> {
             int deleted = store.deleteExpired(now.minus(CLEAN_UP_GRACE));
-            int stale = store.failStale(now.minus(longest), now);
+            int stale = store.failStale(now.minus(longest), longest);
             if (deleted > 0 || stale > 0) {
                 LOG.info("AI clean up removed {} suggestions and ended {} interrupted runs", deleted, stale);
             }

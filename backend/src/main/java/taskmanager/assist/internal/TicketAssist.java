@@ -16,7 +16,7 @@ import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
+import taskmanager.platform.Snapshots;
 import taskmanager.ai.AiRequest;
 import taskmanager.ai.AiRuns;
 import taskmanager.ai.AiSource;
@@ -57,8 +57,7 @@ public class TicketAssist {
     private final TicketConversation conversation;
     private final AiRuns runs;
     private final ObjectProvider<AccountNames> names;
-    private final TransactionTemplate read;
-    private final TransactionTemplate separate;
+    private final Snapshots read;
 
     TicketAssist(TicketReader tickets, TicketPriorities priorities, TicketConversation conversation, AiRuns runs,
             ObjectProvider<AccountNames> names, PlatformTransactionManager transactions) {
@@ -67,9 +66,8 @@ public class TicketAssist {
         this.conversation = conversation;
         this.runs = runs;
         this.names = names;
-        // TASK-150, F2: every reading over several statements reads one snapshot of the database, see Snapshot.
-        this.read = Snapshot.of(transactions);
-        this.separate = Snapshot.of(transactions);
+        // TASK-150, F2: every reading over several statements reads one snapshot of the database, see Snapshots.
+        this.read = Snapshots.of(transactions);
     }
 
     /** What a source of a suggestion refers to, for the display of the sources: the ticket itself or one entry. */
@@ -144,8 +142,9 @@ public class TicketAssist {
     /** Starts the summary in the language of the person ({@code de} or {@code en}). */
     public Started summary(AccessContext actor, UUID projectId, long number, String requestedLanguage) {
         String language = language(requestedLanguage);
-        Context context = read.execute(status -> summaryContext(actor, projectId, number, language));
-        return start(actor, projectId, number, AiUseCase.TICKET_SUMMARY, SUMMARY, context, null);
+        // TASK-153, F2: the sources and the start of the execution are one decision, see start().
+        return read.execute(status -> start(actor, projectId, number, AiUseCase.TICKET_SUMMARY, SUMMARY,
+            summaryContext(actor, projectId, number, language), null));
     }
 
     /** Starts the draft of an answer by mail or in the portal with an optional short goal of the person. */
@@ -157,10 +156,16 @@ public class TicketAssist {
         if (channel == null || goal != null && goal.length() > GOAL_MAX) {
             throw ApiProblemException.withViolations(400, "request.invalid", List.of(channel == null ? "channel.invalid" : "goal.invalid"));
         }
-        Context context = read.execute(status -> draftContext(actor, projectId, number, channel));
-        return start(actor, projectId, number, AiUseCase.REPLY_DRAFT, purpose(channel), context, goal);
+        String finalGoal = goal;
+        return read.execute(status -> start(actor, projectId, number, AiUseCase.REPLY_DRAFT, purpose(channel),
+            draftContext(actor, projectId, number, channel), finalGoal));
     }
 
+    /**
+     * Starts the execution inside the snapshot the sources were read in (TASK-153, F2): the start plans its execution (rights,
+     * assignment, model, access, skill) from that same state; only the daily limits and the record are written in a transaction of
+     * their own, which compares the configuration once more.
+     */
     private Started start(AccessContext actor, UUID projectId, long number, AiUseCase useCase, String purpose, Context context, String goal) {
         if (context.sources().isEmpty()) {
             throw ApiProblemException.of(409, "assist.no_sources");
@@ -183,35 +188,33 @@ public class TicketAssist {
      */
     private static References storedReferences(AiUseCase useCase, String referencesJson) {
         JsonNode node = JSON.readTree(referencesJson);
-        String purpose = node.path("purpose").isString() ? node.path("purpose").asString() : "";
+        if (StoredReferences.absent(node)) {
+            throw StoredReferences.unreadable("none");
+        }
+        JsonNode purposeNode = node.path("purpose");
+        String purpose = purposeNode.isString() ? purposeNode.asString() : "";
         boolean known = useCase == AiUseCase.TICKET_SUMMARY ? SUMMARY.equals(purpose)
             : useCase == AiUseCase.REPLY_DRAFT && ("mail".equals(purpose) || "portal".equals(purpose));
-        JsonNode number = node.path("number");
-        JsonNode digest = node.path("digest");
-        JsonNode language = node.path("language");
-        if (!known || !number.isIntegralNumber() || !number.canConvertToLong() || number.asLong() < 1 || !digest.isString()
-                || digest.asString().isEmpty() || (SUMMARY.equals(purpose) && !language.isString())) {
-            throw new IllegalStateException("the stored references of a ticket suggestion are unreadable");
+        if (!known) {
+            throw StoredReferences.unreadable("purpose");
         }
-        return new References(purpose, number.asLong(), language.isString() ? language.asString() : "", digest.asString());
+        return new References(purpose, StoredReferences.number(node.path("number"), "number", 1), StoredReferences.language(node.path("language")),
+            StoredReferences.checksum(node.path("digest"), "digest"));
     }
 
     boolean stillValid(AiUseCase useCase, AccessContext actor, UUID projectId, UUID objectId, String referencesJson) {
         try {
             References references = storedReferences(useCase, referencesJson);
-            Context context = separate.execute(status -> switch (references.purpose()) {
+            Context context = read.execute(status -> switch (references.purpose()) {
                 case SUMMARY -> summaryContext(actor, projectId, references.number(), language(references.language()));
                 case "mail" -> draftContext(actor, projectId, references.number(), TicketConversation.Channel.MAIL);
                 default -> draftContext(actor, projectId, references.number(), TicketConversation.Channel.PORTAL);
             });
             return context.ticketId().equals(objectId) && context.digest(references.purpose()).equals(references.digest());
         } catch (ApiProblemException refused) {
-            // TASK-150, F3: a 5xx answer of a port (an unavailable store, a busy service) is a technical failure, never a statement
-            // about the sources; only a refusal of the business rules (4xx) makes the suggestion invalid.
-            if (refused.status() >= 500) {
-                throw refused;
-            }
-            return false;
+            // TASK-153, F3: only the refusals the rules expect make the suggestion invalid; a 5xx answer and any other answer of a
+            // port are technical failures, never a statement about the sources.
+            return StoredReferences.invalidOrTechnical(refused, StoredReferences.TICKET_REFUSALS);
         } catch (PermissionDenied refused) {
             // TASK-150, F3: only a refusal of the business rules (a lost right, a lost object) makes the suggestion invalid. A lock
             // conflict is passed on and answered 503 with a hint to repeat; every other failure, of the database or of the stored

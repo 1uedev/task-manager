@@ -16,7 +16,7 @@ import { useReorder } from '../app/useReorder.ts';
 import { formatDateTime } from '../i18n/format.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import { RequirementAiReview } from './RequirementAi.tsx';
-import type { Proposal } from './requirementProposal.ts';
+import { adoptable, criteriaWith, titleWith, type BoundProposal } from './requirementProposal.ts';
 import { RequirementLinksPanel } from './RequirementLinksPanel.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { blocksOf, diffBlocks, type DiffEntry } from './wikiDiff.ts';
@@ -383,8 +383,11 @@ function CriteriaEditor({ items, setItems, disabled }: {
 
 function EditorPanel({ requirement, proposal = null, onSaved, onClose }: {
   readonly requirement: Requirement;
-  /** A proposal of the AI review taken over into the editor; it is unsaved until the person saves (TASK-127). */
-  readonly proposal?: Proposal | null;
+  /**
+   * A proposal of the AI review taken over into the editor with the state it was computed against; it is unsaved until the person
+   * saves (TASK-127). The editor writes it only where the requirement it opens with is exactly that state (TASK-153, F1).
+   */
+  readonly proposal?: BoundProposal | null;
   readonly onSaved: (next: Requirement) => void;
   readonly onClose: () => void;
 }) {
@@ -397,19 +400,20 @@ function EditorPanel({ requirement, proposal = null, onSaved, onClose }: {
   const next = () => ++keys.current;
   // The version the next save builds on; after a conflict the person takes over the newer one explicitly.
   const [base, setBase] = useState(requirement);
-  const [title, setTitle] = useState(proposal?.kind === 'title' ? proposal.text : requirement.content.title ?? '');
+  // The proposal is adopted once, with the requirement the editor opens with; without exactly the state it was computed against,
+  // nothing of it is written (TASK-153, F1).
+  const [adopted] = useState(() => adoptable(proposal, requirement));
+  const [title, setTitle] = useState(titleWith(adopted, requirement.content.title ?? ''));
   const [priority, setPriority] = useState<string>(requirement.content.priority ?? 'normal');
   const [owner, setOwner] = useState(requirement.ownerId ?? '');
   const [criteria, setCriteria] = useState<Draft[]>(() => {
-    const drafts = draftsOf(requirement.content.criteria, next);
-    if (proposal?.kind === 'newCriterion') return [...drafts, { key: next(), id: null, text: proposal.text }];
-    if (proposal?.kind === 'criterion') return drafts.map((item) => (item.id === proposal.id ? { ...item, text: proposal.text } : item));
-    return drafts;
+    return criteriaWith(adopted, draftsOf(requirement.content.criteria, next), (text) => ({ key: next(), id: null, text }));
   });
   const editableFields = requirement.customFields.filter((field) => writable(access, `${CUSTOM_PREFIX}${field.key}`));
   const [custom, setCustom] = useState<Record<string, string>>(() => textsOf(requirement.content));
   const [titleError, setTitleError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(proposal === null ? null : { kind: 'info', text: t('assist.review.inEditor') });
+  const [notice, setNotice] = useState<Notice | null>(proposal === null ? null
+    : { kind: 'info', text: t(adopted === null ? 'assist.review.gone' : 'assist.review.inEditor') });
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState<Requirement | null>(null);
   const [editorVersion, setEditorVersion] = useState(0);
@@ -424,8 +428,8 @@ function EditorPanel({ requirement, proposal = null, onSaved, onClose }: {
     if (editor === null) return;
     setBaseline(JSON.stringify(editor.getJSON()));
     // A proposal for the description changes the editor after the baseline, so it counts as an unsaved change.
-    if (proposal?.kind === 'description') {
-      editor.commands.setContent(proposal.document as WikiDocument);
+    if (adopted?.kind === 'description') {
+      editor.commands.setContent(adopted.document as WikiDocument);
       setEditorVersion((value) => value + 1);
     }
   }, [editor]);
@@ -1013,7 +1017,7 @@ function DetailView({ projectId, requirementId }: { readonly projectId: string; 
   const [mode, setMode] = useState<Mode>('read');
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
-  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [proposal, setProposal] = useState<BoundProposal | null>(null);
 
   function changed(next: Requirement, text: string | null, nextMode: Mode = 'read') {
     replace({ value: next, etag: `"${next.version}"` });

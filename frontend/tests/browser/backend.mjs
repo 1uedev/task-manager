@@ -3722,13 +3722,27 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     // As ConfigService: an empty key stays empty; any other is stripped like Java, and one that strips to nothing is invalid.
     const key = input.apiKey === undefined || input.apiKey === null ? null : input.apiKey === '' ? '' : strip(input.apiKey);
     if (key !== null && input.apiKey !== '' && !/^[\x21-\x7e]{1,500}$/.test(key)) violations.push('apiKey.invalid');
-    const caCertificate = input.caCertificate ?? null;
-    // TASK-129, F1: a stored key stays only with its address and CA.
+    // TASK-153, F5, as ConfigService: a CA that is only white space (as Java counts it) is none; any other is stripped like Java, at most
+    // 20000 characters after that, and made of one to five PEM certificates. The stand in checks the structure of the blocks, the
+    // server the certificates themselves; the shared catalog uses only real certificates and plain garbage, where both agree.
+    const givenCa = typeof input.caCertificate === 'string' ? strip(input.caCertificate) : null;
+    const caCertificate = givenCa === null || givenCa === '' ? null : givenCa;
+    if (caCertificate !== null && (caCertificate.length > 20000 || !aiPemCertificates(caCertificate))) violations.push('caCertificate.invalid');
+    // TASK-129, F1: a stored key stays only with its address and CA, TASK-153, F5: compared as the canonical CA.
     const moved = current !== null && (current.baseUrl !== baseUrl || (current.caCertificate ?? null) !== caCertificate);
     const apiKey = key === null ? (moved ? null : current?.apiKey ?? null) : key === '' ? null : key;
     if (kind !== 'ollama' && !apiKey && current === null) violations.push('apiKey.invalid');
     if (violations.length > 0) return { refused: problem(400, 'request.invalid', { violations }) };
     return { kind, name, baseUrl, apiKey, caCertificate, dataPath, enabled: input.enabled ?? true };
+  }
+  // The structure of a PEM text: one to five certificate blocks with a base64 body (the server parses them as X.509).
+  function aiPemCertificates(text) {
+    const blocks = [...text.matchAll(/-----BEGIN CERTIFICATE-----([^-]*)-----END CERTIFICATE-----/g)];
+    if (blocks.length < 1 || blocks.length > 5) return false;
+    return blocks.every(([, body]) => {
+      const compact = body.replace(/\s+/g, '');
+      return compact.length > 0 && compact.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(compact);
+    });
   }
   function aiModelSettings(input, current) {
     const violations = [];
@@ -3811,7 +3825,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     }
     if (p === '/ai/admin/models' && method === 'GET') return ok(liveModels.map(aiModelView));
     if (p === '/ai/admin/models' && method === 'POST') {
-      if (!liveProviders.some((entry) => entry.id === body.providerId)) return problem(400, 'request.invalid', { violations: ['providerId.invalid'] });
+      // As ConfigService.createModel: no access named is 400, an unknown or removed one 404 (TASK-153, F6).
+      if ((body.providerId ?? null) === null) return problem(400, 'request.invalid', { violations: ['providerId.invalid'] });
+      if (!liveProviders.some((entry) => entry.id === body.providerId)) return problem(404, 'ai.provider_not_found');
       const checked = aiModelSettings(body, null);
       if (checked.refused) return checked.refused;
       if (liveModels.some((entry) => entry.name.toLowerCase() === checked.name.toLowerCase())) return problem(409, 'ai.model_name_taken');
@@ -3951,6 +3967,10 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (p === '/ai/admin/runs' && method === 'GET') {
       const limit = Math.min(Math.max(Number.parseInt(query.get('limit') ?? '50', 10) || 50, 1), 200);
       const before = query.get('before');
+      // As AiController.records: a position that is no instant, an underscore and a UUID is 400 (TASK-153, F6).
+      if (before !== null && strip(before) !== '' && !/^\d{4}-\d{2}-\d{2}T[\d:.]+Z_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(before)) {
+        return problem(400, 'request.invalid', { violations: ['before.invalid'] });
+      }
       const from = before === null ? 0 : ai.runs.findIndex((run) => `${run.startedAt}_${run.id}` === before) + 1;
       const page = ai.runs.slice(from, from + limit);
       const next = ai.runs.length > from + limit ? `${page[page.length - 1].startedAt}_${page[page.length - 1].id}` : null;

@@ -287,7 +287,10 @@ class AssistDocumentsApiTest {
                 List<String> pairs = new ArrayList<>();
                 cookies.forEach((name, value) -> pairs.add(name + "=" + value));
                 request.header("Cookie", String.join("; ", pairs));
-                request.header("X-CSRF-Token", cookies.get("__Host-tm-csrf"));
+                // TASK-153, H2: a case that names the header itself (also empty) is sent without the token of the session.
+                if (headers == null || !headers.has("X-CSRF-Token")) {
+                    request.header("X-CSRF-Token", cookies.get("__Host-tm-csrf"));
+                }
                 HttpResponse<byte[]> response = http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
                 String text = new String(response.body(), java.nio.charset.StandardCharsets.UTF_8);
                 AssistCatalog.Answer read = AssistCatalog.answer(response.statusCode(), text);
@@ -893,8 +896,7 @@ class AssistDocumentsApiTest {
         Setup setup = setup();
         Response requirement = requirement(setup.editor(), setup);
         Page page = page(setup);
-        java.util.Set<String> tables = java.util.Set.of("requirement", "requirement_revision", "wiki_variant", "wiki_revision", "permissions_revision",
-            "ai_run", "ai_suggestion");
+        java.util.Set<String> tables = ReadsReport.decision(java.util.Set.of("requirement", "requirement_revision", "wiki_variant", "wiki_revision"));
         List<String> rows = new ArrayList<>();
         List<String> failures = new ArrayList<>();
 
@@ -906,7 +908,7 @@ class AssistDocumentsApiTest {
         UUID reviewRun = runId(review);
         assertEquals("succeeded", finished(setup.editor(), reviewRun).get("state").asString());
         rows.add(ReadsReport.row("Anforderungsprüfung, Start", reviewStartReads, tables));
-        snapshot("Anforderungsprüfung, Start", reviewStartReads, 1, failures);
+        snapshot("Anforderungsprüfung, Start", reviewStartReads, true, failures);
         assertEquals(1, ReadsReport.reading(reviewStart, "requirement").size(), "the requirement is read once by the start of the review");
         assertEquals(ReadsReport.reading(reviewStart, "requirement"), ReadsReport.reading(reviewStart, "requirement_revision"),
             "and its revision in the same statement: state and content of one reading");
@@ -915,14 +917,14 @@ class AssistDocumentsApiTest {
         List<HeldStatements.Read> reviewCheckedReads = HeldStatements.recordedReads();
         List<String> reviewChecked = reviewCheckedReads.stream().map(HeldStatements.Read::sql).toList();
         rows.add(ReadsReport.row("Anforderungsprüfung, Prüfung des Vorschlags", reviewCheckedReads, tables));
-        snapshot("Anforderungsprüfung, Prüfung des Vorschlags", reviewCheckedReads, 1, failures);
+        snapshot("Anforderungsprüfung, Prüfung des Vorschlags", reviewCheckedReads, false, failures);
         assertEquals(1, ReadsReport.reading(reviewChecked, "requirement_revision").size(), "the check reads the revision once");
         assertEquals(200, reviewCheck.status(), reviewCheck.body());
         HeldStatements.record();
         Response takeover = takeover(setup.editor(), requirement, reviewRun, "title");
         List<HeldStatements.Read> later = HeldStatements.recordedReads();
         rows.add(ReadsReport.row("Anforderungsprüfung, Übernahme", later, tables));
-        snapshot("Anforderungsprüfung, Übernahme", later, 3, failures);
+        snapshot("Anforderungsprüfung, Übernahme", later, false, failures);
         assertTrue(takeover.status() == 200 || takeover.status() == 409, takeover.body());
 
         MODEL.answer = answer("## Ablauf\n\nAnfrage öffnen und prüfen, siehe [[LINK-1]].\n\n[[IMAGE-1]]\n");
@@ -933,7 +935,7 @@ class AssistDocumentsApiTest {
         UUID revisionRun = runId(revision);
         assertEquals("succeeded", finished(setup.editor(), revisionRun).get("state").asString());
         rows.add(ReadsReport.row("Wiki Überarbeitung, Start", revisionStartReads, tables));
-        snapshot("Wiki Überarbeitung, Start", revisionStartReads, 1, failures);
+        snapshot("Wiki Überarbeitung, Start", revisionStartReads, true, failures);
         assertEquals(1, ReadsReport.reading(revisionStart, "wiki_variant").size(), "the language version is read once by the start of the revision");
         assertEquals(ReadsReport.reading(revisionStart, "wiki_variant"), ReadsReport.reading(revisionStart, "wiki_revision"),
             "and its draft revision in the same statement: this is the demand of one query; the binding to the named revision is proved apart, "
@@ -943,14 +945,14 @@ class AssistDocumentsApiTest {
         List<HeldStatements.Read> revisionCheckedReads = HeldStatements.recordedReads();
         List<String> revisionChecked = revisionCheckedReads.stream().map(HeldStatements.Read::sql).toList();
         rows.add(ReadsReport.row("Wiki Überarbeitung, Prüfung des Vorschlags", revisionCheckedReads, tables));
-        snapshot("Wiki Überarbeitung, Prüfung des Vorschlags", revisionCheckedReads, 1, failures);
+        snapshot("Wiki Überarbeitung, Prüfung des Vorschlags", revisionCheckedReads, false, failures);
         assertEquals(1, ReadsReport.reading(revisionChecked, "wiki_revision").size(), "the check reads the draft revision once");
         assertEquals(200, revisionCheck.status(), revisionCheck.body());
         HeldStatements.record();
         Response result = setup.editor().get("/api/v1/wiki/pages/" + page.id() + "/ai/revision/" + revisionRun);
         List<HeldStatements.Read> resultReads = HeldStatements.recordedReads();
         rows.add(ReadsReport.row("Wiki Überarbeitung, Ergebnis", resultReads, tables));
-        snapshot("Wiki Überarbeitung, Ergebnis", resultReads, 2, failures);
+        snapshot("Wiki Überarbeitung, Ergebnis", resultReads, false, failures);
         assertEquals(200, result.status(), result.body());
         ReadsReport.write("assist-reads-documents.md", rows);
         assertEquals(List.of(), failures);
@@ -963,13 +965,12 @@ class AssistDocumentsApiTest {
      * status and field rule of the answer come from; at the result of a revision the check of the suggestion and the one reading of
      * right, state and draft the result is checked against (TASK-150, F2).
      */
-    private static void snapshot(String path, List<HeldStatements.Read> reads, int expected, List<String> failures) {
-        var reading = ReadsReport.readingTransactions(reads, java.util.Set.of("requirement", "requirement_revision", "wiki_variant", "wiki_revision"));
-        if (reading.size() != expected) {
-            failures.add(path + ": the content is read in " + reading.size() + " transactions, not " + expected);
-        }
-        reading.forEach(transaction -> transaction.stream().filter(read -> !read.isolation().equals("repeatable read"))
-            .forEach(read -> failures.add(path + ": " + read.isolation() + " for " + read.sql())));
+    /**
+     * One snapshot for the whole decision of a path (TASK-153, F2): sources, rights, configuration, the record of the execution and
+     * its suggestion come from the one transaction the connection reports as repeatable read; see {@link ReadsReport#decided}.
+     */
+    private static void snapshot(String path, List<HeldStatements.Read> reads, boolean start, List<String> failures) {
+        failures.addAll(ReadsReport.decided(path, reads, java.util.Set.of("requirement", "requirement_revision", "wiki_variant", "wiki_revision"), start));
     }
 
     /**
@@ -2212,8 +2213,17 @@ class AssistDocumentsApiTest {
             UUID revisionRun = runId(revise(setup.editor(), page, 2, 1, "shorter", null));
             assertEquals("succeeded", finished(setup.editor(), revisionRun).get("state").asString());
             Map<UUID, List<String>> broken = Map.of(
-                reviewRun, List.of("'{references,purpose}', '\"other\"'", "'{references,revision}', '\"1\"'", "'{references,digest}', 'null'"),
-                revisionRun, List.of("'{references,purpose}', '\"other\"'", "'{references,fingerprint}', '7'"));
+                // TASK-153, F3: every kind of break of a stored value: a type, a range, a form; a revision that is a whole number
+                // but does not exist is an unexpected answer of the port and technical too, never a changed source.
+                reviewRun, List.of("'{references,purpose}', '\"other\"'", "'{references,revision}', '\"1\"'", "'{references,digest}', 'null'",
+                    "'{references,revision}', '0'", "'{references,revision}', '-1'", "'{references,revision}', '1.5'", "'{references,revision}', '3000000000'",
+                    "'{references,revision}', '999'", "'{references,language}', '\"fr\"'", "'{references,language}', 'null'",
+                    "'{references,digest}', '\"abc\"'", "'{references,digest}', '\"%s\"'".formatted("A".repeat(64)),
+                    "'{references,version}', '\"1\"'", "'{references,version}', '-1'"),
+                revisionRun, List.of("'{references,purpose}', '\"other\"'", "'{references,fingerprint}', '7'", "'{references,fingerprint}', '\"\"'",
+                    "'{references,fingerprint}', '\"%s\"'".formatted("g".repeat(64)), "'{references,language}', '\"fr\"'", "'{references,language}', 'null'",
+                    "'{references,section}', '0'", "'{references,section}', '\"1\"'", "'{references,section}', '1.5'", "'{references,heading}', '5'",
+                    "'{references,placeholders}', '\"x\"'"));
             for (var entry : broken.entrySet()) {
                 UUID run = entry.getKey();
                 String whole = jdbc.queryForObject("select sources::text from ai_suggestion where run_id = ?", String.class, run);

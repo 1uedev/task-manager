@@ -520,7 +520,7 @@ function runRaw(group, backend, support, values) {
   let ran = 0;
   for (const expected of inputs.raw.filter((entry) => entry.group === group)) {
     ran += 1;
-    const bytes = 'bodyBase64' in expected ? Buffer.from(expected.bodyBase64, 'base64') : 'body' in expected ? Buffer.from(expected.body, 'utf8') : null;
+    const bytes = 'bodyBase64' in expected ? Buffer.from(expected.bodyBase64, 'base64') : 'body' in expected ? Buffer.from(fill(expected.body, values), 'utf8') : null;
     const answer = backend.exchange(support, expected.method, fill(expected.path, values), expected.headers ?? {}, bytes);
     const code = answer.status >= 400 && !answer.empty && !answer.raw ? answer.body?.code ?? null : null;
     const allow = (answer.headers?.Allow ?? '').split(',').filter(Boolean).sort();
@@ -555,6 +555,17 @@ test('the ticket routes answer every input class of the shared catalog like the 
   const values = { project: backend.project.id, ticket: String(ticket.number) };
   assert.deepEqual(runInputs('ticket', backend, who, values), []);
   assert.deepEqual(runRaw('ticket', backend, who, values), []);
+});
+
+test('the status and administration routes of the AI answer every raw case of the shared catalog like the server', () => {
+  // TASK-153, F6: the group `ai` of the raw catalog, run through the exchange of the stand in as the administration (ai.manage).
+  const backend = createBackend();
+  backend.state.groups.push({ id: '00000000-0000-4000-8000-0000001501f2', name: 'KI', members: [backend.anna.id], actions: [{ action: 'ai.manage', projectId: null }], fields: [] });
+  backend.state.ai.providers.push({ id: OLLAMA, kind: 'ollama', name: 'Lokal', baseUrl: 'http://ollama:11434', apiKey: null, caCertificate: null,
+    dataPath: 'local', enabled: true, version: 1, updatedAt: '2026-12-01T08:00:00Z', updatedBy: backend.anna.id, removed: false });
+  backend.state.ai.models.push({ id: LLAMA, providerId: OLLAMA, name: 'Lokal', modelKey: 'llama3.2', contextTokens: 120000, outputTokens: 2000, enabled: true,
+    version: 1, updatedAt: '2026-12-01T08:00:00Z', removed: false });
+  assert.deepEqual(runRaw('ai', backend, backend.anna, { provider: OLLAMA, model: LLAMA }), []);
 });
 
 // ------------------------------------------------------------------------------------------------ visible text
@@ -600,9 +611,24 @@ test('the inputs of the AI administration follow the shared catalog in the stand
   let counter = 0;
   for (const entry of inputs.cases) {
     const name = entry.case;
-    const value = 'value' in entry ? entry.value : `${entry.prefix}${entry.fill.repeat(entry.count)}${entry.suffix}`;
+    // TASK-153, F5: {a} and {b} are the two certificates of the catalog.
+    const expand = (text) => text.replaceAll('{a}', inputs.certificates.a).replaceAll('{b}', inputs.certificates.b);
+    const value = expand('value' in entry ? entry.value : `${entry.prefix}${entry.fill.repeat(entry.count)}${entry.suffix}`);
     let answer;
+    let updated = null;
     switch (entry.field) {
+      case 'caCertificate': answer = backend.call(anna, 'POST', '/api/v1/ai/admin/providers',
+        { kind: 'ollama', name: `Katalog ${++counter}`, baseUrl: 'http://ollama:11434', apiKey: null, caCertificate: value, dataPath: 'local' }); break;
+      case 'caUpdate': {
+        const made = backend.call(anna, 'POST', '/api/v1/ai/admin/providers',
+          { kind: 'openai', name: `Katalog ${++counter}`, baseUrl: null, apiKey: 'sk-catalog-key', caCertificate: expand('{a}'), dataPath: null });
+        assert.equal(made.status, 201, `${name}: ${JSON.stringify(made.body)}`);
+        assert.equal(made.body.keySet, true, name);
+        updated = made.body.id;
+        answer = backend.call(anna, 'PUT', `/api/v1/ai/admin/providers/${updated}`,
+          { kind: 'openai', name: made.body.name, baseUrl: null, caCertificate: value, dataPath: null }, '', { 'if-match': `"${made.body.version}"` });
+        break;
+      }
       case 'sample': answer = backend.call(anna, 'POST', '/api/v1/ai/admin/skills/ticket_summary/de/trial', { sample: value, goal: 'kurz' }); break;
       case 'accessName': answer = backend.call(anna, 'POST', '/api/v1/ai/admin/providers',
         { kind: 'ollama', name: value, baseUrl: 'http://ollama:11434', apiKey: null, dataPath: 'local' }); break;
@@ -620,6 +646,8 @@ test('the inputs of the AI administration follow the shared catalog in the stand
     }
     if (entry.valid) {
       assert.ok(answer.status >= 200 && answer.status < 300, `${name}: ${answer.status} ${JSON.stringify(answer.body)}`);
+      if ('storedCa' in entry) assert.equal(answer.body.caCertificate, entry.storedCa === null ? null : expand(entry.storedCa), name);
+      if ('keySet' in entry) assert.equal(answer.body.keySet, entry.keySet, name);
       if ('stored' in entry) {
         const stored = entry.field === 'skillName' ? answer.body.draft.name : entry.field === 'skillContent' ? answer.body.draft.content : answer.body.name;
         assert.equal(stored, entry.stored, name);
@@ -627,6 +655,12 @@ test('the inputs of the AI administration follow the shared catalog in the stand
     } else {
       assert.equal(answer.status, 400, `${name}: ${JSON.stringify(answer.body)}`);
       assert.ok(answer.body.violations.includes(inputs.violations[entry.field]), `${name}: ${JSON.stringify(answer.body)}`);
+      if (updated !== null) {
+        // A refused change leaves the access as it was: the key and the CA it had.
+        const kept = backend.call(anna, 'GET', '/api/v1/ai/admin/providers').body.find((one) => one.id === updated);
+        assert.equal(kept.keySet, entry.keySet, name);
+        assert.equal(kept.caCertificate, expand(entry.storedCa), name);
+      }
     }
   }
 });

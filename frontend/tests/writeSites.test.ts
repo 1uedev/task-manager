@@ -15,11 +15,11 @@ import ts from 'typescript';
 /** The calls that write a field, an editor or the clipboard, by the name of the called function or method. */
 const WRITES = {
   /** Identifiers that are write callbacks of the AI assistance. */
-  calls: new Set(['onDraft', 'onTakeOver', 'writeClipboard']),
+  calls: new Set(['onDraft', 'onTakeOver', 'writeClipboard', 'titleWith', 'criteriaWith']),
   /** Methods of the editor and of the browser clipboard; an identifier of the same name (a React state setter) is no write. */
   methods: new Set(['setContent', 'insertContent', 'insertContentAt', 'writeText', 'onDraft', 'onTakeOver']),
   /** JSX attributes that hand a write of the AI assistance on to the component that holds the field or the editor. */
-  attributes: new Set(['onDraft', 'onTakeOver']),
+  attributes: new Set(['onDraft', 'onTakeOver', 'proposal']),
 };
 
 interface Found {
@@ -43,6 +43,8 @@ type Site = {
   readonly held: readonly string[];
   /** Calls (`name(`) or comparisons (`a !== b`) that must stand in the same function before the write, as syntax. */
   readonly guards: readonly string[];
+  /** The arguments of the write call as written (TASK-153, F1): what the write receives is part of the recorded interface. */
+  readonly argument?: string;
   readonly tests: readonly { readonly file: string; readonly title: string }[];
 } | {
   /** A component that receives an AI write already guarded at its source and hands it into its field or editor. */
@@ -50,6 +52,8 @@ type Site = {
   readonly what: string;
   /** The AI site whose guard holds before this hand over runs. */
   readonly from: string;
+  /** What the hand over passes on, as written: the value of the attribute (TASK-153, F1). Both sides of a hand over are recorded. */
+  readonly value?: string;
 } | {
   readonly kind: 'not ai';
   readonly why: string;
@@ -74,7 +78,7 @@ const SITES: readonly Site[] = [
       { file: 'ai-assist.test.mjs', title: 'two clicks right after each other start one check and one write' }] },
   { file: 'pages/RequirementAi.tsx', owner: 'RequirementAiReview/takeOver', write: 'onTakeOver', kind: 'ai',
     what: 'the take over into the requirement editor, only for the placement the server confirms for the shown revision and version',
-    held: ['clicked', 'shown', 'mine'], guards: ['mine !== takes.current', 'stillBound('],
+    held: ['clicked', 'shown', 'mine'], guards: ['mine !== takes.current', 'stillBound('], argument: 'bind(fresh,requirement)',
     tests: [{ file: 'ai-documents.test.mjs', title: 'of two take overs only the newer one reaches the editor' },
       { file: 'ai-documents.test.mjs', title: 'a switch of the language while the take over is checked inserts nothing' }] },
   { file: 'pages/RequirementAi.tsx', owner: 'RequirementAiReview/copy', write: 'writeClipboard', kind: 'ai',
@@ -92,10 +96,23 @@ const SITES: readonly Site[] = [
     what: 'the portal answer hands its field to the draft', from: 'AiDraft/draft, AiDraft/replace' },
   { file: 'pages/TicketHelpdesk.tsx', owner: 'ReplyComposer', write: '<onDraft=', kind: 'handover',
     what: 'the mail answer hands its field to the draft', from: 'AiDraft/draft, AiDraft/replace' },
-  { file: 'pages/RequirementsPage.tsx', owner: 'DetailView', write: '<onTakeOver=', kind: 'handover',
-    what: 'the checked proposal opens the editor fresh; saved only by the normal save with If-Match', from: 'RequirementAiReview/takeOver' },
-  { file: 'pages/RequirementsPage.tsx', owner: 'EditorPanel', write: 'editor.commands.setContent', kind: 'handover',
-    what: 'the editor that opened fresh with the proposal sets the proposed description once, after its baseline', from: 'RequirementAiReview/takeOver' },
+  { file: 'pages/RequirementsPage.tsx', owner: 'DetailView', write: '<onTakeOver=', kind: 'handover', value: '(next)=>{setNotice(null);setProposal(next);setMode(\'edit\');}',
+    what: 'the checked proposal, bound to the state the server confirmed it for, opens the editor fresh; saved only by the normal save with If-Match',
+    from: 'RequirementAiReview/takeOver' },
+  { file: 'pages/RequirementsPage.tsx', owner: 'DetailView', write: '<proposal=', kind: 'handover', value: '{proposal}',
+    what: 'the editor receives the bound proposal and checks it itself against what it opens with', from: 'RequirementAiReview/takeOver' },
+  { file: 'pages/RequirementsPage.tsx', owner: 'EditorPanel', write: 'titleWith', kind: 'ai',
+    what: 'the editor starts with the proposed title only where it opens with exactly the state the proposal was computed against',
+    held: ['adopted'], guards: ['adoptable('], argument: 'adopted,requirement.content.title??\'\'',
+    tests: [{ file: 'ai-documents.test.mjs', title: 'rule 1: the findings of the shown revision go into the editor' }] },
+  { file: 'pages/RequirementsPage.tsx', owner: 'EditorPanel', write: 'criteriaWith', kind: 'ai',
+    what: 'the editor starts with the proposed criterion only where it opens with exactly the state the proposal was computed against',
+    held: ['adopted'], guards: ['adoptable('], argument: 'adopted,draftsOf(requirement.content.criteria,next),(text)=>({key:next(),id:null,text})',
+    tests: [{ file: 'ai-documents.test.mjs', title: 'rule 1: the findings of the shown revision go into the editor' }] },
+  { file: 'pages/RequirementsPage.tsx', owner: 'EditorPanel', write: 'editor.commands.setContent', kind: 'ai',
+    what: 'the editor sets the proposed description once, after its baseline, only where it opened with exactly the state the proposal was computed against',
+    held: ['adopted'], guards: ['adoptable('], argument: 'adopted.documentasWikiDocument',
+    tests: [{ file: 'ai-documents.test.mjs', title: 'rule 1: the findings of the shown revision go into the editor' }] },
   { file: 'pages/WikiPage.tsx', owner: 'EditorPanel', write: '<onTakeOver=', kind: 'handover',
     what: 'the prop that hands the checked document to the wiki editor', from: 'WikiAiRevision/takeOver' },
   { file: 'pages/WikiPage.tsx', owner: 'EditorPanel/onTakeOver', write: 'editor.commands.setContent', kind: 'handover',
@@ -190,6 +207,8 @@ function holds(scope: ts.Node, before: number, name: string): boolean {
   const visit = (node: ts.Node): void => {
     if (seen || node.getStart() >= before) return;
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name) seen = true;
+    // A name bound by destructuring, as in `const [adopted] = useState(...)`, is held as well.
+    if (ts.isBindingElement(node) && ts.isIdentifier(node.name) && node.name.text === name) seen = true;
     ts.forEachChild(node, visit);
   };
   ts.forEachChild(scope, visit);
@@ -218,6 +237,10 @@ test('each AI write compares the held state of the click right before it, in its
     if (site.kind === 'ai') {
       const at = place.node.getStart();
       for (const guard of site.guards) if (!guarded(place.scope, at, guard)) missing.push(`${key(site)}: comparison ${guard} before the write`);
+      if (site.argument !== undefined) {
+        const given = ts.isCallExpression(place.node) ? place.node.arguments.map((argument) => argument.getText().replace(/\s+/g, '')).join(',') : null;
+        if (given !== site.argument.replace(/\s+/g, '')) missing.push(`${key(site)}: arguments ${given} instead of ${site.argument}`);
+      }
       for (const name of site.held) if (!holds(place.scope, at, name)) missing.push(`${key(site)}: the held state ${name}`);
       for (const proof of site.tests) {
         const tests = await readFile(new URL(`./browser/${proof.file}`, import.meta.url), 'utf8');
@@ -226,6 +249,11 @@ test('each AI write compares the held state of the click right before it, in its
     } else if (site.kind === 'handover') {
       for (const from of site.from.split(', ')) {
         if (!SITES.some((other) => other.kind === 'ai' && other.owner === from)) missing.push(`${key(site)}: no AI site ${from}`);
+      }
+      if (site.value !== undefined) {
+        const given = ts.isJsxAttribute(place.node) ? (place.node.initializer?.getText() ?? '').replace(/\s+/g, '') : null;
+        const wanted = site.value.replace(/\s+/g, '');
+        if (given === null || !given.includes(wanted)) missing.push(`${key(site)}: the attribute passes ${given} instead of ${site.value}`);
       }
     }
   }
@@ -253,6 +281,8 @@ test('the syntax finds a write however it is spaced or reached', () => {
 test('the comparisons the sites share are functions of their own, each with a unit test that proves every condition alone', async () => {
   const units = [
     { source: 'pages/clickState.ts', test: 'clickState.test.ts', needs: ['live !== clicked', 'bound === clicked', 'now !== atClick', 'isBlank(atClick)'] },
+    { source: 'pages/requirementProposal.ts', test: 'requirementProposal.test.ts', needs: ['base.revision !== now.revision', 'base.version !== now.version',
+      'base.title !== now.title', 'base.criteria !== now.criteria', 'base.description !== now.description'] },
     { source: 'pages/wikiTakeOver.ts', test: 'wikiTakeOver.test.ts', needs: ['now === null', 'now.revision !== clicked.revision', 'now.document !== clicked.document',
       '!sameBinding(binding, live)', 'bound !== binding'] },
   ];

@@ -12,7 +12,7 @@ import type { MessageKey } from '../i18n/index.ts';
 import { useAiProblem, useAiReason } from './AiPage.tsx';
 import { busy, runText, usable, useAssistRun } from './assistRun.ts';
 import { stillBound } from './clickState.ts';
-import { fieldOf, findingsOf, proposalFor, type Finding, type Proposal } from './requirementProposal.ts';
+import { bind, fieldOf, findingsOf, proposalFor, type BoundProposal, type Finding, type Proposal } from './requirementProposal.ts';
 
 // The AI review of a requirement (TASK-127, rule 1): findings on the shown revision with passage, reason and proposal. A
 // proposal goes only into the editor, after the server confirmed the suggestion once more; the AI approves nothing and changes
@@ -62,7 +62,7 @@ export function RequirementAiReview({ requirement, revision = requirement.revisi
   /** The shown revision: the current one, or an older one in the history, whose findings can only be copied. */
   readonly revision?: number;
   /** Absent: no take over into the editor. */
-  readonly onTakeOver?: (proposal: Proposal) => void;
+  readonly onTakeOver?: (proposal: BoundProposal) => void;
   /** The requirement changed since it was shown (412): it is read again. */
   readonly onStale?: () => void;
 }) {
@@ -158,7 +158,8 @@ export function RequirementAiReview({ requirement, revision = requirement.revisi
     if (fresh === null || fieldOf(fresh) !== field) return setNotice({ kind: 'info', text: say.current('assist.review.gone') });
     // The requirement as it is shown now right before the insertion (TASK-148, F1): a reload meanwhile takes nothing over.
     if (!stillBound(clicked, live.current, bound.current)) return setNotice({ kind: 'info', text: say.current('assist.review.gone') });
-    onTakeOver(fresh);
+    // The proposal goes on together with the state the server confirmed it for, so the editor can check it where it writes (TASK-153, F1).
+    onTakeOver(bind(fresh, requirement));
   }
 
   async function copy(finding: Finding) {

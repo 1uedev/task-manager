@@ -10,7 +10,7 @@ import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
+import taskmanager.platform.Snapshots;
 import taskmanager.ai.AiRequest;
 import taskmanager.ai.AiRuns;
 import taskmanager.ai.AiSource;
@@ -49,16 +49,14 @@ public class RequirementAssist {
     private final RequirementReviews requirements;
     private final AiRuns runs;
     private final ObjectProvider<AccountNames> names;
-    private final TransactionTemplate read;
-    private final TransactionTemplate separate;
+    private final Snapshots read;
 
     RequirementAssist(RequirementReviews requirements, AiRuns runs, ObjectProvider<AccountNames> names, PlatformTransactionManager transactions) {
         this.requirements = requirements;
         this.runs = runs;
         this.names = names;
-        // TASK-150, F2: every reading over several statements reads one snapshot of the database, see Snapshot.
-        this.read = Snapshot.of(transactions);
-        this.separate = Snapshot.of(transactions);
+        // TASK-150, F2: every reading over several statements reads one snapshot of the database, see Snapshots.
+        this.read = Snapshots.of(transactions);
     }
 
     /**
@@ -128,7 +126,13 @@ public class RequirementAssist {
      */
     public Started review(AccessContext actor, UUID requirementId, int revision, Long version, String requestedLanguage) {
         String language = "en".equals(requestedLanguage) ? "en" : "de";
-        Context context = read.execute(status -> context(actor, requirementId, revision, language));
+        // TASK-153, F2: the sources and the start of the execution are one decision: the requirement is read in a snapshot, and the
+        // start plans its execution (rights, assignment, model, access, skill) in that same snapshot before it writes its record.
+        return read.execute(status -> reviewIn(actor, requirementId, revision, version, language));
+    }
+
+    private Started reviewIn(AccessContext actor, UUID requirementId, int revision, Long version, String language) {
+        Context context = context(actor, requirementId, revision, language);
         if (context.current()) {
             if (version == null) {
                 throw ApiProblemException.of(428, "requirement.precondition_required");
@@ -164,7 +168,13 @@ public class RequirementAssist {
      * after the reading of the execution (TASK-150, F2), so a change that happened before the answer is never missed.
      */
     public Takeover takeover(AccessContext actor, UUID requirementId, UUID runId, String field) {
-        read.executeWithoutResult(status -> requirements.editing(actor, requirementId));
+        // TASK-153, F2: the requirement and its rights, the record and the suggestion with its check of the sources and the state
+        // the take over is checked against are one decision and come from one snapshot of the database.
+        return read.execute(status -> takeoverIn(actor, requirementId, runId, field));
+    }
+
+    private Takeover takeoverIn(AccessContext actor, UUID requirementId, UUID runId, String field) {
+        RequirementReviews.Editing editing = requirements.editing(actor, requirementId);
         AiRuns.Suggestion suggestion = runs.suggestion(actor, runId);
         if (suggestion.useCase() != AiUseCase.REQUIREMENT_REVIEW || !OBJECT_KIND.equals(suggestion.objectKind())
                 || !requirementId.equals(suggestion.objectId())) {
@@ -176,7 +186,6 @@ public class RequirementAssist {
             }
             throw ApiProblemException.of(409, "cancelled".equals(suggestion.state()) ? "ai.cancelled" : "assist.not_ready");
         }
-        RequirementReviews.Editing editing = read.execute(status -> requirements.editing(actor, requirementId));
         References references = references(suggestion.references());
         if (references != null) {
             if (references.version() == null) {
@@ -210,17 +219,14 @@ public class RequirementAssist {
             References references = references(JSON.readTree(referencesJson));
             if (references == null) {
                 // TASK-150, F3: unreadable stored references are a broken record, no statement about the sources.
-                throw new IllegalStateException("the stored references of a suggestion are unreadable");
+                throw StoredReferences.unreadable("none");
             }
-            Context context = separate.execute(status -> context(actor, objectId, references.revision(), references.language()));
+            Context context = read.execute(status -> context(actor, objectId, references.revision(), references.language()));
             return context.projectId().equals(projectId) && context.digest().equals(references.digest());
         } catch (ApiProblemException refused) {
-            // TASK-150, F3: a 5xx answer of a port (an unavailable store, a busy service) is a technical failure, never a statement
-            // about the sources; only a refusal of the business rules (4xx) makes the suggestion invalid.
-            if (refused.status() >= 500) {
-                throw refused;
-            }
-            return false;
+            // TASK-153, F3: only the refusals the rules expect make the suggestion invalid; a 5xx answer and any other answer of a
+            // port are technical failures, never a statement about the sources.
+            return StoredReferences.invalidOrTechnical(refused, StoredReferences.REQUIREMENT_REFUSALS);
         } catch (PermissionDenied refused) {
             // TASK-150, F3: only a refusal of the business rules (a lost right, a lost object) makes the suggestion invalid. A lock
             // conflict is passed on and answered 503 with a hint to repeat; every other failure, of the database or of the stored
@@ -229,14 +235,20 @@ public class RequirementAssist {
         }
     }
 
+    /**
+     * The references of a review as the start wrote them, read strictly (TASK-153, F3): purpose, a revision of at least 1, the
+     * version of the requirement or null for an older revision, the language and the checksum. {@code null} only where none are
+     * stored; any other deviation is a broken record and takes the technical path.
+     */
     private static References references(JsonNode node) {
-        if (node == null || !PURPOSE.equals(node.path("purpose").asString()) || !node.path("revision").isInt()
-                || !node.path("digest").isString()) {
+        if (StoredReferences.absent(node)) {
             return null;
         }
+        StoredReferences.purpose(node.path("purpose"), PURPOSE);
         JsonNode version = node.path("version");
-        return new References(PURPOSE, node.path("revision").asInt(), version.isIntegralNumber() ? version.asLong() : null,
-            node.path("language").asString(), node.path("digest").asString());
+        return new References(PURPOSE, StoredReferences.integer(node.path("revision"), "revision", 1),
+            StoredReferences.absent(version) ? null : (Long) StoredReferences.number(version, "version", 0),
+            StoredReferences.language(node.path("language")), StoredReferences.checksum(node.path("digest"), "digest"));
     }
 
     private Context context(AccessContext actor, UUID requirementId, int revision, String language) {

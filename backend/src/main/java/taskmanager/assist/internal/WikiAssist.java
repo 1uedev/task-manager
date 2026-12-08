@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
+import taskmanager.platform.Snapshots;
 import taskmanager.ai.AiRequest;
 import taskmanager.ai.AiRuns;
 import taskmanager.ai.AiSource;
@@ -36,15 +36,13 @@ public class WikiAssist {
 
     private final WikiDrafts wiki;
     private final AiRuns runs;
-    private final TransactionTemplate read;
-    private final TransactionTemplate separate;
+    private final Snapshots read;
 
     WikiAssist(WikiDrafts wiki, AiRuns runs, PlatformTransactionManager transactions) {
         this.wiki = wiki;
         this.runs = runs;
-        // TASK-150, F2: every reading over several statements reads one snapshot of the database, see Snapshot.
-        this.read = Snapshot.of(transactions);
-        this.separate = Snapshot.of(transactions);
+        // TASK-150, F2: every reading over several statements reads one snapshot of the database, see Snapshots.
+        this.read = Snapshots.of(transactions);
     }
 
     /** The fixed goals of the interface; {@code custom} takes the own text of the person. */
@@ -112,7 +110,15 @@ public class WikiAssist {
         if (!violations.isEmpty()) {
             throw ApiProblemException.withViolations(400, "request.invalid", violations);
         }
-        WikiDrafts.Section part = read.execute(status -> wiki.section(actor, pageId, language, revision, section));
+        // TASK-153, F2: the section and the start of the execution are one decision: the section is read in a snapshot, and the start
+        // plans its execution (rights, assignment, model, access, skill) in that same snapshot before it writes its record.
+        return read.execute(status -> {
+            WikiDrafts.Section part = wiki.section(actor, pageId, language, revision, section);
+            return startIn(actor, pageId, part, goal, custom);
+        });
+    }
+
+    private Started startIn(AccessContext actor, UUID pageId, WikiDrafts.Section part, Goal goal, String custom) {
         if (part.empty()) {
             throw ApiProblemException.of(409, "assist.no_sources");
         }
@@ -140,7 +146,13 @@ public class WikiAssist {
      * wiki (TASK-148, H1).
      */
     public Result result(AccessContext actor, UUID pageId, String language, UUID runId) {
-        String version = read.execute(status -> wiki.version(actor, pageId, language));
+        // TASK-153, F2: the page and its language, the record and the suggestion with its check of the sources, the rights, the state of
+        // the page and the draft the result is checked against are one decision and come from one snapshot of the database.
+        return read.execute(status -> resultIn(actor, pageId, language, runId));
+    }
+
+    private Result resultIn(AccessContext actor, UUID pageId, String language, UUID runId) {
+        String version = wiki.version(actor, pageId, language);
         AiRuns.Suggestion suggestion = runs.suggestion(actor, runId);
         if (suggestion.useCase() != AiUseCase.WIKI_REVISION || !OBJECT_KIND.equals(suggestion.objectKind()) || !pageId.equals(suggestion.objectId())
                 || !version.equals(suggestion.language())) {
@@ -156,17 +168,15 @@ public class WikiAssist {
         // would tell a lost wiki.edit or an archived page as ai.source_changed. TASK-150, F2: right, state and the draft the result
         // is checked against come from one snapshot, so a page archived or a right lost between the two readings is never missed.
         References references = references(suggestion.references());
-        WikiDrafts.Revised revised = read.execute(status -> {
-            wiki.drafting(actor, pageId, version);
-            if (suggestion.content() == null) {
-                throw ApiProblemException.of(409, suggestion.invalid() != null ? suggestion.invalid() : "ai.suggestion_expired");
-            }
-            if (references == null || !version.equals(references.language())) {
-                throw ApiProblemException.of(404, "ai.run_not_found");
-            }
-            return wiki.revise(actor, pageId, references.language(), references.section(), references.fingerprint(),
-                suggestion.content().path("text").asString());
-        });
+        wiki.drafting(actor, pageId, version);
+        if (suggestion.content() == null) {
+            throw ApiProblemException.of(409, suggestion.invalid() != null ? suggestion.invalid() : "ai.suggestion_expired");
+        }
+        if (references == null || !version.equals(references.language())) {
+            throw ApiProblemException.of(404, "ai.run_not_found");
+        }
+        WikiDrafts.Revised revised = wiki.revise(actor, pageId, references.language(), references.section(), references.fingerprint(),
+            suggestion.content().path("text").asString());
         List<String> notes = new ArrayList<>();
         suggestion.content().path("notes").forEach(note -> notes.add(note.asString()));
         return new Result(revised.revision(), references.section(), references.heading(), revised.original(), revised.revised(),
@@ -179,18 +189,15 @@ public class WikiAssist {
             References references = references(JSON.readTree(referencesJson));
             if (references == null) {
                 // TASK-150, F3: unreadable stored references are a broken record, no statement about the sources.
-                throw new IllegalStateException("the stored references of a suggestion are unreadable");
+                throw StoredReferences.unreadable("none");
             }
-            WikiDrafts.Section section = separate.execute(status -> wiki.section(actor, objectId, references.language(), null,
+            WikiDrafts.Section section = read.execute(status -> wiki.section(actor, objectId, references.language(), null,
                 references.section()));
             return section.projectId().equals(projectId) && section.fingerprint().equals(references.fingerprint());
         } catch (ApiProblemException refused) {
-            // TASK-150, F3: a 5xx answer of a port (an unavailable store, a busy service) is a technical failure, never a statement
-            // about the sources; only a refusal of the business rules (4xx) makes the suggestion invalid.
-            if (refused.status() >= 500) {
-                throw refused;
-            }
-            return false;
+            // TASK-153, F3: only the refusals the rules expect make the suggestion invalid; a 5xx answer and any other answer of a
+            // port are technical failures, never a statement about the sources.
+            return StoredReferences.invalidOrTechnical(refused, StoredReferences.WIKI_REFUSALS);
         } catch (PermissionDenied refused) {
             // TASK-150, F3: only a refusal of the business rules (a lost right, a lost object) makes the suggestion invalid. A lock
             // conflict is passed on and answered 503 with a hint to repeat; every other failure, of the database or of the stored
@@ -208,16 +215,37 @@ public class WikiAssist {
         return WikiDrafts.problem(content.path("text").asString(), references.placeholders());
     }
 
+    /**
+     * The references of a revision as the start wrote them, read strictly (TASK-153, F3): purpose, the language version, the
+     * number of the section (at least 1) or null for the whole version, the heading or null, the fingerprint as SHA-256 and the
+     * placeholders as strings. {@code null} only where none are stored; any other deviation is a broken record and takes the
+     * technical path.
+     */
     private static References references(JsonNode node) {
-        if (node == null || !PURPOSE.equals(node.path("purpose").asString()) || !node.path("fingerprint").isString()) {
+        if (StoredReferences.absent(node)) {
             return null;
         }
+        StoredReferences.purpose(node.path("purpose"), PURPOSE);
+        JsonNode placeholdersNode = node.path("placeholders");
+        if (!placeholdersNode.isArray()) {
+            throw StoredReferences.unreadable("placeholders");
+        }
         List<String> placeholders = new ArrayList<>();
-        node.path("placeholders").forEach(token -> placeholders.add(token.asString()));
+        for (JsonNode token : placeholdersNode) {
+            if (!token.isString()) {
+                throw StoredReferences.unreadable("placeholders");
+            }
+            placeholders.add(token.asString());
+        }
         JsonNode section = node.path("section");
         JsonNode heading = node.path("heading");
-        return new References(PURPOSE, node.path("language").asString(), section.isInt() ? section.asInt() : null,
-            heading.isString() ? heading.asString() : null, node.path("fingerprint").asString(), List.copyOf(placeholders));
+        if (!StoredReferences.absent(heading) && !heading.isString()) {
+            throw StoredReferences.unreadable("heading");
+        }
+        return new References(PURPOSE, StoredReferences.language(node.path("language")),
+            StoredReferences.absent(section) ? null : (Integer) StoredReferences.integer(section, "section", 1),
+            StoredReferences.absent(heading) ? null : heading.asString(),
+            StoredReferences.checksum(node.path("fingerprint"), "fingerprint"), List.copyOf(placeholders));
     }
 
     private static String goal(Goal goal, String custom, boolean de) {
