@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 20 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-155](#task-155-befunde-f2-bis-f6-und-hinweise-h2-und-h3-der-codex-prüfung-von-task-153-beheben) | Befunde F2 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-153 beheben | claude-20261208-aifix-14 | 2026-12-08 |
 
 ### Blockiert – BLOCKIERT
 
@@ -452,6 +454,34 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte gegen den fertigen Stand (docs/REVIEW_TASK-153_SELF.md); ihre Befunde sind behoben, und der Bericht liegt dem PR bei.
 
 **Nächster Schritt:** Prüfung durch Codex nach dem Prüfauftrag (/mnt/project-files/a16/codex-pruefauftrag-task-153.md) und Abnahme durch Holger. Übergabe: Alle Befunde und Hinweise sind nach den Regeln 1 bis 8 behoben, die eigene Gegenprüfung steht in docs/REVIEW_TASK-153_SELF.md mit den Varianten je Befund, den benannten Grenzen und dem Stand gelaufen und nicht gelaufen; die Vollsuiten, alle Browserdateien und die Gegenproben laufen in der CI und in der Codex Prüfung.
+
+## TASK-155 Befunde F2 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-153 beheben
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261208-aifix-14 · **Aktualisiert:** 2026-12-08
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-186; docs/REVIEW_TASK-153_PR-391.md; docs/REVIEW_TASK-153_SELF.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Abhängigkeiten:** TASK-153 auf main (PR #391). **Arbeitsstand:** Die Codex Prüfung von TASK-153 (docs/REVIEW_TASK-153_PR-391.md) empfiehlt am 8. Dezember 2026 nachbessern: F1 ist erledigt, es fehlt nur ein durchgängiger Browserfall; F2 bis F4 betreffen die Genauigkeit der Konfigurationsgrenze beim Eintrag des Starts, den Nachweis des Entzugs von Sitzung und Konto je Reihenfolge, die Vollständigkeit der Lesetabellen, nullbare und fehlende Pflichtschlüssel gespeicherter Bezüge und den Abbruch eines als alt gelesenen Laufs mit laufender Task; F5 und F6 betreffen die Beschreibung der Grenzen von CA Eingabe und Transport und zwei Routendifferenzen von `GET /api/v1/ai/admin/runs`; H2 betrifft zwei Gegenproben ohne eindeutigen Nachweis und die Datenabhängigkeit der Schreibstellenprüfung; H3 eine überholte Aussage im Backend README. Holger wählt die Behebung am 8. Dezember 2026 mit „Alles beheben als TASK-155“ (DEC-186) und verlangt, dass es diesmal ohne weitere Runden gelingt. Geplanter Branch claude/project-thread-1shuz2, ohne Migration.
+
+**Umfang:** Behebung der Befunde F2 bis F6 und der Hinweise H2 und H3 sowie des fehlenden Browserfalls zu F1 aus docs/REVIEW_TASK-153_PR-391.md an den vier Anwendungsfällen der KI Unterstützung: Modul `ai` (Eintrag und Plan des Starts, Altlauf und Abbruch), Modul `assist` (gespeicherte Bezüge), die Test Hilfen (`ReadsReport`, `HeldStatements`), Vertrag contracts/assist.openapi.yaml und contracts/ai.openapi.yaml, die Kataloge unter contracts/cases/, der Testersatz (Paginierung der Läufe, Binder), Oberfläche (Browserfall zu F1), backend/README.md, tools/mutations/, die eigene Gegenprüfung. Nicht Teil: neue Anwendungsfälle, Freigabe, Statuswechsel oder Veröffentlichung durch KI, eine Migration, die serverseitige Idempotenz der Bestätigung (benannte Grenze von A11), H1 (TASK-151).
+
+**Fachliche Regeln** (Vorschlag mit dem Auftrag bestätigt):
+1. Arbeitsweise dieser Aufgabe (Holgers Vorgabe vom 8. Dezember 2026): Jeder Befund und jede im Bericht beanstandete Gegenprobe wird zuerst als automatisierter Test oder Gegenprobe umgesetzt, der auf dem Stand von main nachweislich rot ist (der rote Lauf steht in der Übergabe); erst danach wird behoben, bis er grün ist. Je Befund wird die ganze Klasse aufgezählt (alle Pfade, Reihenfolgen, Bezugsarten) und für jede Variante ein Beleg genannt. Die Gegenproben der betroffenen Bereiche laufen wirklich (`tools/mutations/run.py` für die geänderten Einträge) und jede liefert den erwarteten Nachweis; das ist für diese Aufgabe ausdrücklich erlaubt. Ist ein Befund nicht sauber lösbar, steht das vorher offen in der Übergabe statt einer Teillösung.
+2. F2, Konfiguration: Die Grenze zwischen Plan und Eintrag eines Starts wird genau eingehalten. Entweder hält der Eintrag die gelesenen Konfigurationszeilen (Zuordnung, Zugang, Modell, Skill) bis zum Commit gegen eine gleichzeitige Verwaltung fest, oder der Vertrag, die Übergabe und backend/README.md nennen die verbleibende Spanne genau und der Test belegt sie. Die Probe der Konfigurationsänderung deckt Zuordnung, Zugang, Modell und Skill ab, hält an jeder Lesestelle des Plans und lässt je Änderung nur die eine erwartete Antwort zu.
+3. F2, Entzug: Sitzung, Konto und Gruppe oder Rechteversion werden je Anwendungsfall und je Phase (Start, Prüfung eines Vorschlags, Übernahme, Wiki Ergebnis) in beiden Reihenfolgen getrennt belegt: vor der fachlichen Prüfung bestätigt und danach zwingend verweigert, und nach ihrer Sperre blockiert und dann entweder vor dem Ende der Entscheidung nicht durchgegangen oder mit 503 abgelehnt. Die Haltepunkte liegen an den Lesungen der fachlichen Entscheidung und nicht an der vorgelagerten Anmeldung; jede Antwort ist je Fall genau bestimmt.
+4. F2, Lesetabellen: `ReadsReport` erfasst alle für eine Entscheidung beobachteten Tabellen einschließlich der deklarierten Ausnahmen (`wiki_page`, `ai_limit` und alle weiteren), und jede zusätzlich beobachtete oder nicht deklarierte Tabelle lässt den Test fehlschlagen. Eine neue Transaktion, die nur Anmeldetabellen liest, wird an jeder Stelle entdeckt.
+5. F3: Gespeicherte Bezüge unterscheiden fehlende Pflichtschlüssel (technischer Fehler) von dokumentierten Nullwerten (explizites JSON `null`) und binden einen ausdrücklich leeren Wert (historische Revision, ganze Seite) an die Art des Starts. Alle drei Anwendungsfälle, alle Schlüssel und beide Formen (fehlend, `null`) haben eine Variante beschädigter Datensätze im Test; fehlendes `version` beim Anforderungsstart und fehlendes `section` beim Wiki sind benannt.
+6. F4: Die Altersgrenze offener Läufe wird im Vertrag (contracts/ai.openapi.yaml) und in backend/README.md als bereinigungsunabhängige Regel mit ihrer Voraussetzung (gleiche Uhr, gleiche längste Laufdauer) beschrieben; ein schneller Bereinigungsprozess und ein als alt gelesener Lauf mit laufender Task ergeben dieselbe Antwort und denselben Endzustand `ai.interrupted`, der Abbruch einer solchen Task schließt die Zeile nicht als `cancelled` ab. Ein Test mit laufender Task belegt es.
+7. F5 und F6: backend/README.md benennt die Grenze der PEM Prüfung (Form statt X.509) und die Grenzen je Route und je Eingabe (Medientyp nur bei gebundenem Körper, Zeichensatz des Ersatzes, `1.0` bei Boolean Feldern) mit Katalogfällen aus nicht ASCII Bytes; `GET /api/v1/ai/admin/runs` antwortet im Testersatz bei `limit` und `before` wie der Server (`limit=0`, Obergrenze, `Instant.parse`), und der Vergleich der Katalogfälle erfasst auch die Seitengröße und den Antwortmedientyp.
+8. H2: `T153-F6-required-body` und `T153-F6-unmapped` bekommen einen Katalogfall, der ohne den jeweiligen Schutz anders antwortet (leerer gebundener Körper mit eigenem Fehlerdetail, nicht zugeordneter Verwaltungspfad für eine Rolle ohne `ai.manage`); die Probe am Catch von Ticket und Wiki wird wirksam; die Schreibstellenprüfung belegt die Datenabhängigkeit des Werts `adopted` vom Vergleich; jede Gegenprobe der Aufgabe ist ausgeführt und trägt ihren Nachweis in der Übergabe.
+9. F1: Ein durchgängiger Browserfall belegt das Nachladen genau zwischen Bestätigung und Öffnen des Editors.
+10. H3: Die überholte Aussage zu `assist.busy` in backend/README.md nennt die tatsächlich geprüften Codes.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Jeder Befund ist nach seiner Regel behoben; zu jedem steht in der Übergabe der Lauf, der vorher rot war, und der Lauf, der jetzt grün ist.
+2. Die Tests der geänderten Klassen und Browserdateien und die Repository Prüfungen laufen, dazu die ausgeführten Gegenproben der betroffenen Bereiche; die Vollsuiten laufen in der CI und in der Codex Prüfung.
+3. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Wege dieser Klasse mit dem Beleg je Variante.
+4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung (docs/REVIEW_TASK-155_SELF.md) und die Prüfung durch eine getrennte Claude Prüfung gegen den Codex Bericht; deren Befunde sind behoben.
+
+**Nächster Schritt:** Reservierung durch Holgers Merge dieses Claim PR; danach rote Tests und gescheiterte Gegenproben zuerst, die Behebung in der Reihenfolge F3, F4, F2, F6, F5, H2, H3, F1, die Claude Prüfung, Ergebnis PR und Prüfauftrag für Codex.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 
