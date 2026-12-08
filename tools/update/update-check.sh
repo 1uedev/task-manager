@@ -625,7 +625,8 @@ guide_block() {
       if [ "$1" = compose ] && [ -n "$inject_no_template" ]; then
         # A directory without the template, as an operator may stand in it: plain docker compose finds no file.
         shift
-        (cd "$work/no-template" && env -u COMPOSE_FILE -u COMPOSE_PROJECT_NAME command docker compose "$@")
+        # env runs the docker program itself, never the function of this block ("command" is a builtin env cannot run).
+        (cd "$work/no-template" && env -u COMPOSE_FILE -u COMPOSE_PROJECT_NAME docker compose "$@")
       elif [ "$1" = compose ]; then
         shift
         case "$*" in
