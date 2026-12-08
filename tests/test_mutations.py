@@ -24,6 +24,8 @@ FINDINGS = {"F1", "F3", "F4", "F5", "F6", "H1", "H2"}
 FINDINGS_150 = {f"{name} (TASK-150)" for name in ("F1", "F2", "F3", "F4", "F5", "F6", "H2")}
 # TASK-153: the same, with "T153-" in the id (H2 is repaired in the existing entries, so it has none of its own).
 FINDINGS_153 = {f"{name} (TASK-153)" for name in ("F1", "F2", "F3", "F4", "F5", "F6")}
+# TASK-155: the same, with "T155-" in the id (F1 is a browser case, F5 and H3 are texts and catalogs with no replacement of code).
+FINDINGS_155 = {f"{name} (TASK-155)" for name in ("F2", "F3", "F4", "F6", "H2")}
 
 
 class MutationListTest(unittest.TestCase):
@@ -37,10 +39,12 @@ class MutationListTest(unittest.TestCase):
     def test_ids_are_unique_and_every_finding_has_entries(self) -> None:
         counts = Counter(entry["id"] for entry in self.entries)
         self.assertEqual([], [name for name, number in counts.items() if number > 1])
-        self.assertEqual(FINDINGS | FINDINGS_150 | FINDINGS_153, {entry["finding"] for entry in self.entries})
+        self.assertEqual(FINDINGS | FINDINGS_150 | FINDINGS_153 | FINDINGS_155, {entry["finding"] for entry in self.entries})
         for entry in self.entries:
             finding = entry["finding"]
-            if finding in FINDINGS_153:
+            if finding in FINDINGS_155:
+                prefix = "T155-" + finding.split(" ")[0] + "-"
+            elif finding in FINDINGS_153:
                 prefix = "T153-" + finding.split(" ")[0] + "-"
             else:
                 prefix = "T150-" + finding.split(" ")[0] + "-" if finding in FINDINGS_150 else finding + "-"

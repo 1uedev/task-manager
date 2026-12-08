@@ -801,6 +801,28 @@ class AssistDocumentsApiTest {
         assertEquals("ai.source_changed", lost.get("invalid").asString());
     }
 
+    /**
+     * TASK-155, H2: a refusal of the rules at the check makes the suggestion invalid and nothing else. The person keeps the right to
+     * use the AI assistance but loses the object (the requirement they could read): the port refuses with its own 404 inside the
+     * check, and the route answers the suggestion as invalid (200), never as a technical error of a snapshot the refusal poisoned.
+     */
+    @Test
+    void aRequirementThePersonCanNoLongerSeeMakesItsReviewInvalidAndNeverATechnicalError() throws InterruptedException {
+        Setup setup = setup();
+        Response created = requirement(setup.editor(), setup);
+        Browser reader = member(setup);
+        grant(reader.id, setup.project(), "ai.use");
+        UUID seeing = grant(reader.id, setup.project(), "requirement.read", "READ:*");
+        UUID run = runId(review(reader, created, 1));
+        assertEquals("succeeded", finished(reader, run).get("state").asString());
+        assertTrue(reader.get("/api/v1/ai/runs/" + run).json().get("invalid").isNull());
+        leave(reader.id, seeing);
+        Response read = reader.get("/api/v1/ai/runs/" + run);
+        assertEquals(200, read.status(), read.body());
+        assertTrue(read.json().get("content").isNull(), read.body());
+        assertEquals("ai.source_changed", read.json().get("invalid").asString());
+    }
+
     // ---------------------------------------------------------------- wiki
 
     private static Map<String, Object> node(String type, Object... content) {
@@ -1721,6 +1743,33 @@ class AssistDocumentsApiTest {
             default -> "";
         };
         return who.get(base + "/ai/revision/" + run + language);
+    }
+
+    /**
+     * TASK-155, H2: the same for a wiki revision: a page archived after the revision was written and a page the person can no
+     * longer see are refusals of the rules at the check, answered as an invalid suggestion and never as a technical error.
+     */
+    @Test
+    void anArchivedOrHiddenPageMakesItsRevisionInvalidAndNeverATechnicalError() throws InterruptedException {
+        Setup setup = setup();
+        Page page = page(setup);
+        Browser reader = member(setup);
+        grant(reader.id, setup.project(), "ai.use");
+        UUID seeing = grant(reader.id, setup.project(), "wiki.read", "wiki.edit");
+        MODEL.answer = answer("## Ablauf\n\nAnfrage öffnen und prüfen, siehe [[LINK-1]].\n\n[[IMAGE-1]]\n");
+        UUID hidden = runId(revise(reader, page, 2, 2, "shorter", null));
+        assertEquals("succeeded", finished(reader, hidden).get("state").asString());
+        UUID archived = runId(revise(reader, page, 2, 2, "clearer", null));
+        assertEquals("succeeded", finished(reader, archived).get("state").asString());
+        assertTrue(reader.get("/api/v1/ai/runs/" + archived).json().get("invalid").isNull());
+        archive(setup, page);
+        Response afterArchive = reader.get("/api/v1/ai/runs/" + archived);
+        assertEquals(200, afterArchive.status(), afterArchive.body());
+        assertEquals("ai.source_changed", afterArchive.json().get("invalid").asString());
+        leave(reader.id, seeing);
+        Response afterLeaving = reader.get("/api/v1/ai/runs/" + hidden);
+        assertEquals(200, afterLeaving.status(), afterLeaving.body());
+        assertEquals("ai.source_changed", afterLeaving.json().get("invalid").asString());
     }
 
     private void archive(Setup setup, Page page) {

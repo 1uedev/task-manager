@@ -816,6 +816,49 @@ class AssistApiTest {
     }
 
     /**
+     * TASK-155, H2: a link the support removes after a draft was written makes the draft invalid, as a changed customer does. The
+     * ports refuse the new state with 409 (no contact for a mail, no customer for the portal); that is a statement about the
+     * sources, never a technical error.
+     */
+    @Test
+    void aRemovedContactOrCustomerMakesADraftInvalidAndNeverATechnicalError() throws InterruptedException {
+        for (String channel : List.of("mail", "portal")) {
+            Setup setup = setup();
+            long number = ticket(setup, "Export bricht ab", "Text", setup.nordwerk(), setup.contact());
+            mail(setup, number, setup.nordwerk(), "Export", "Der Export bricht ab.", 10);
+            MODEL.answer = DRAFT;
+            UUID run = runId(setup.agent().send("POST", base(setup, number) + "/ai/reply-draft", draft(channel, null), null));
+            assertEquals("succeeded", finished(setup.agent(), run).get("state").asString());
+            assertTrue(setup.agent().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), channel);
+            Map<String, Object> link = new HashMap<>();
+            link.put("customerId", channel.equals("mail") ? setup.nordwerk() : null);
+            link.put("contactId", null);
+            assertEquals(200, setup.agent().send("PUT", base(setup, number) + "/helpdesk/customer", link, null).status());
+            Response read = setup.agent().get("/api/v1/ai/runs/" + run);
+            assertEquals(200, read.status(), channel + " " + read.body());
+            assertEquals("ai.source_changed", read.json().get("invalid").asString(), channel);
+        }
+        // The same for the rights the draft needs: a person who loses the right of an answer no longer reads the draft.
+        for (String channel : List.of("mail", "portal")) {
+            Setup setup = setup();
+            long number = ticket(setup, "Export bricht ab", "Text", setup.nordwerk(), setup.contact());
+            mail(setup, number, setup.nordwerk(), "Export", "Der Export bricht ab.", 10);
+            Browser other = person();
+            member(setup, other);
+            UUID whole = grant(other.id, setup.project(), "ticket.read", "ai.use", "helpdesk.reply", "portal.answer", "READ:*");
+            MODEL.answer = DRAFT;
+            UUID run = runId(other.send("POST", base(setup, number) + "/ai/reply-draft", draft(channel, null), null));
+            assertEquals("succeeded", finished(other, run).get("state").asString());
+            assertTrue(other.get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), channel);
+            grant(other.id, setup.project(), "ticket.read", "ai.use", "READ:*");
+            leave(other.id, whole);
+            Response read = other.get("/api/v1/ai/runs/" + run);
+            assertEquals(200, read.status(), "rights " + channel + " " + read.body());
+            assertTrue(read.json().get("content").isNull(), read.body());
+        }
+    }
+
+    /**
      * F1: the digest holds the real identifiers of the entries. Another mail with exactly the same sender, subject, text and time
      * in place of the one given is another source.
      */

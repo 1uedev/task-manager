@@ -111,6 +111,13 @@ final class StoredReferences {
 
     /** The refusals a guard of the ticket suggestions expects. */
     static final Set<String> TICKET_REFUSALS = Set.of("auth.forbidden", "project.not_found", "ticket.not_found");
+    /**
+     * The refusals a guard of the reply drafts expects (TASK-155, H2): besides the common ones the two states the support can reach
+     * after the draft was written, a contact without address for a mail and no customer for the portal. Both say that the
+     * customer context of the draft is gone and make the suggestion invalid; they are no technical error.
+     */
+    static final Set<String> DRAFT_REFUSALS = Set.of("auth.forbidden", "project.not_found", "ticket.not_found", "helpdesk.reply_no_contact",
+        "helpdesk.portal_no_customer");
     /** The refusals a guard of the requirement review expects; a missing revision is no expected refusal, revisions are never deleted. */
     static final Set<String> REQUIREMENT_REFUSALS = Set.of("auth.forbidden", "project.not_found", "requirement.not_found");
     /** The refusals a guard of the wiki revision expects, with a section that no longer exists. */

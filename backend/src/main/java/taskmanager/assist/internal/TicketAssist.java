@@ -207,7 +207,7 @@ public class TicketAssist {
     boolean stillValid(AiUseCase useCase, AccessContext actor, UUID projectId, UUID objectId, String referencesJson) {
         try {
             References references = storedReferences(useCase, referencesJson);
-            Context context = read.execute(status -> switch (references.purpose()) {
+            Context context = read.isolated(status -> switch (references.purpose()) {
                 case SUMMARY -> summaryContext(actor, projectId, references.number(), language(references.language()));
                 case "mail" -> draftContext(actor, projectId, references.number(), TicketConversation.Channel.MAIL);
                 default -> draftContext(actor, projectId, references.number(), TicketConversation.Channel.PORTAL);
@@ -216,7 +216,8 @@ public class TicketAssist {
         } catch (ApiProblemException refused) {
             // TASK-153, F3: only the refusals the rules expect make the suggestion invalid; a 5xx answer and any other answer of a
             // port are technical failures, never a statement about the sources.
-            return StoredReferences.invalidOrTechnical(refused, StoredReferences.TICKET_REFUSALS);
+            return StoredReferences.invalidOrTechnical(refused, useCase == AiUseCase.REPLY_DRAFT ? StoredReferences.DRAFT_REFUSALS
+                : StoredReferences.TICKET_REFUSALS);
         } catch (PermissionDenied refused) {
             // TASK-150, F3: only a refusal of the business rules (a lost right, a lost object) makes the suggestion invalid. A lock
             // conflict is passed on and answered 503 with a hint to repeat; every other failure, of the database or of the stored

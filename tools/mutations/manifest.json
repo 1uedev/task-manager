@@ -1879,6 +1879,121 @@
     }
    ],
    "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T155-H2-adopted-derivation",
+   "finding": "H2 (TASK-155)",
+   "layer": "Editor der Anforderung: `adopted` kommt nicht aus dem Vergleich, obwohl der Vergleich im Text stehen bleibt",
+   "file": "frontend/src/pages/RequirementsPage.tsx",
+   "replace": "const [adopted] = useState(() => adoptable(proposal, requirement));",
+   "with": "const checked = adoptable(proposal, requirement); const [adopted] = useState(() => (checked === null ? proposal?.proposal ?? null : proposal?.proposal ?? null));",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "writeSites.test.ts"
+    }
+   ],
+   "expect": "each AI write compares the held state of the click right before it"
+  },
+  {
+   "id": "T155-H2-ticket-catch",
+   "finding": "H2 (TASK-155)",
+   "layer": "Ticketprüfer: jede Antwort eines Anschlusses entwertet den Vorschlag, auch eine unerwartete",
+   "file": "backend/src/main/java/taskmanager/assist/internal/TicketAssist.java",
+   "replace": "return StoredReferences.invalidOrTechnical(refused, useCase == AiUseCase.REPLY_DRAFT ? StoredReferences.DRAFT_REFUSALS\n                : StoredReferences.TICKET_REFUSALS);",
+   "with": "return false;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "PortAnswersAtTheCheckTest",
+     "name": "anExpectedRefusalOfAPortMakesATicketSuggestionInvalidAndAnyOtherAnswerIsATechnicalError"
+    }
+   ],
+   "expect": "anExpectedRefusalOfAPortMakesATicketSuggestionInvalidAndAnyOtherAnswerIsATechnicalError"
+  },
+  {
+   "id": "T155-H2-wiki-catch",
+   "finding": "H2 (TASK-155)",
+   "layer": "Wiki Prüfer: jede Antwort eines Anschlusses entwertet den Vorschlag, auch eine unerwartete",
+   "file": "backend/src/main/java/taskmanager/assist/internal/WikiAssist.java",
+   "replace": "return StoredReferences.invalidOrTechnical(refused, StoredReferences.WIKI_REFUSALS);",
+   "with": "return false;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "PortAnswersAtTheCheckTest",
+     "name": "anExpectedRefusalOfThePortMakesAWikiSuggestionInvalidAndAnyOtherAnswerIsATechnicalError"
+    }
+   ],
+   "expect": "anExpectedRefusalOfThePortMakesAWikiSuggestionInvalidAndAnyOtherAnswerIsATechnicalError"
+  },
+  {
+   "id": "T155-H2-draft-refusals",
+   "finding": "H2 (TASK-155)",
+   "layer": "Ticketprüfer: Zustände ohne Kontakt und ohne Kunden entwerten einen Entwurf",
+   "file": "backend/src/main/java/taskmanager/assist/internal/TicketAssist.java",
+   "replace": "useCase == AiUseCase.REPLY_DRAFT ? StoredReferences.DRAFT_REFUSALS\n                : StoredReferences.TICKET_REFUSALS",
+   "with": "StoredReferences.TICKET_REFUSALS",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "PortAnswersAtTheCheckTest",
+     "name": "theStatesOfTheCustomerContextMakeADraftInvalidAndAreNoExpectedAnswerOfASummary"
+    },
+    {
+     "class": "AssistApiTest",
+     "name": "aRemovedContactOrCustomerMakesADraftInvalidAndNeverATechnicalError"
+    }
+   ],
+   "expect": "theStatesOfTheCustomerContextMakeADraftInvalidAndAreNoExpectedAnswerOfASummary"
+  },
+  {
+   "id": "T155-H2-isolated-ticket",
+   "finding": "H2 (TASK-155)",
+   "layer": "Ticketprüfer liest in eigener Transaktion, eine Ablehnung vergiftet den Schnappschuss nicht",
+   "file": "backend/src/main/java/taskmanager/assist/internal/TicketAssist.java",
+   "replace": "read.isolated(status -> switch",
+   "with": "read.execute(status -> switch",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aRemovedContactOrCustomerMakesADraftInvalidAndNeverATechnicalError"
+    }
+   ],
+   "expect": "aRemovedContactOrCustomerMakesADraftInvalidAndNeverATechnicalError"
+  },
+  {
+   "id": "T155-H2-isolated-requirement",
+   "finding": "H2 (TASK-155)",
+   "layer": "Anforderungsprüfer liest in eigener Transaktion",
+   "file": "backend/src/main/java/taskmanager/assist/internal/RequirementAssist.java",
+   "replace": "read.isolated(status -> context(",
+   "with": "read.execute(status -> context(",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aRequirementThePersonCanNoLongerSeeMakesItsReviewInvalidAndNeverATechnicalError"
+    }
+   ],
+   "expect": "aRequirementThePersonCanNoLongerSeeMakesItsReviewInvalidAndNeverATechnicalError"
+  },
+  {
+   "id": "T155-H2-isolated-wiki",
+   "finding": "H2 (TASK-155)",
+   "layer": "Wikiprüfer liest in eigener Transaktion",
+   "file": "backend/src/main/java/taskmanager/assist/internal/WikiAssist.java",
+   "replace": "read.isolated(status -> wiki.section(",
+   "with": "read.execute(status -> wiki.section(",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "anArchivedOrHiddenPageMakesItsRevisionInvalidAndNeverATechnicalError"
+    }
+   ],
+   "expect": "anArchivedOrHiddenPageMakesItsRevisionInvalidAndNeverATechnicalError"
   }
  ],
  "retired": [

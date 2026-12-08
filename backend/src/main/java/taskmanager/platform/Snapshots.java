@@ -43,6 +43,17 @@ public final class Snapshots {
         return active() ? body.doInTransaction(new SimpleTransactionStatus(false)) : fresh.execute(body);
     }
 
+    /**
+     * A snapshot of its own, also inside the snapshot of the caller (TASK-155, H2). For a read that may be refused: a port that is
+     * a transaction of its own joins the snapshot it runs in and marks it rollback-only when it throws, also for a refusal the
+     * caller expects and catches, so that the commit of a joined snapshot would fail with a technical error. Here the refusal
+     * ends only this transaction. The read sees the state of its own start, never an older one than the caller's, so it can only
+     * refuse more than the caller's rights decision allowed, never less.
+     */
+    public <T> T isolated(TransactionCallback<T> body) {
+        return fresh.execute(body);
+    }
+
     public void executeWithoutResult(Consumer<TransactionStatus> body) {
         execute(status -> {
             body.accept(status);
