@@ -213,7 +213,7 @@ function guarded(scope: ts.Node, before: number, guard: string): boolean {
  */
 /**
  * TASK-155, H3: the held name is initialized exactly as declared. A fallback appended to the comparison
- * (`adoptable(...) ?? proposal?.proposal`) would write the raw proposal and must not pass.
+ * (`useState(() => adoptable(...))[0] ?? proposal.proposal`) would write the raw proposal and must not pass.
  */
 export function derivesExactly(given: string | null, from: string): boolean {
   return given !== null && given === from.replace(/\s+/g, '');
@@ -318,7 +318,7 @@ test('the derivation check follows the data: a held name that does not come from
   // Exactly the declared initializer: a fallback appended to the comparison is refused, spacing is not (TASK-155, H3).
   const from = 'useState(() => adoptable(proposal, requirement))';
   assert.ok(derivesExactly(read(good, 'adopted'), from));
-  const fallback = 'function EditorPanel({ proposal, requirement }) {\n  const [adopted] = useState(() => adoptable(proposal, requirement) ?? proposal?.proposal);\n}';
+  const fallback = 'function EditorPanel({ proposal, requirement }) {\n  const adopted = useState(() => adoptable(proposal, requirement))[0] ?? proposal.proposal;\n}';
   assert.ok(!derivesExactly(read(fallback, 'adopted'), from));
   assert.ok(!derivesExactly(null, from));
 });
