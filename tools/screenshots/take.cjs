@@ -21,6 +21,11 @@ async function person(browser, username, options = {}) {
   }
   const state = { context, page: await context.newPage() };
   await state.page.goto(base + '/');
+  if (!username) {
+    // The login page loads the public appearance after the first paint; without this wait the picture shows the
+    // placeholder letter instead of the example logo (TASK-154). No logo within 10 seconds ends the run with an error.
+    await waitForLogo(state.page);
+  }
   if (username) {
     await state.page.getByLabel(/^(Anmeldename|User name)/).fill(username);
     await state.page.getByLabel(/^(Passwort|Password)/).fill(password);
@@ -29,6 +34,14 @@ async function person(browser, username, options = {}) {
     await state.page.waitForLoadState('networkidle');
   }
   return state;
+}
+
+async function waitForLogo(page) {
+  const logo = page.locator('.brand img.brand-logo');
+  await logo.waitFor({ state: 'visible', timeout: 10000 });
+  await page.waitForFunction((image) => image.complete && image.naturalWidth > 0, await logo.elementHandle(),
+    { timeout: 10000 });
+  await page.waitForLoadState('networkidle');
 }
 
 // Every picture opens its address in a fresh tab of the same session, so unsaved input of the previous picture never
@@ -65,6 +78,9 @@ async function get(state, path) {
   const browser = await chromium.launch();
   const visitor = await person(browser, null);
   await shot(visitor, '01-anmeldung', null);
+  const visitorEnglish = await person(browser, null, { language: 'en' });
+  await shot(visitorEnglish, '36-anmeldung-englisch', null);
+  await visitorEnglish.context.close();
 
   const admin = await person(browser, 'admin');
   const projects = Object.fromEntries((await get(admin, '/projects')).map((p) => [p.key, p.id]));

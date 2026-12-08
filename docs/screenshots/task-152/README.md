@@ -1,6 +1,6 @@
 # Screenshots der aktuellen Oberfläche (TASK-152)
 
-Aufgenommen am 7. Dezember 2026 in Chromium bei 1280 mal 860 Pixeln (mobil 320 Pixel breit) gegen den Stand von main nach TASK-150 (Commit 68bffb8 und dieser Aufgabe), gebaut wie im Vorführimage (Oberfläche in das Backend gepackt) mit Java 21 statt 25 und PostgreSQL 16 statt 18.6 auf der Maschine, die Hintergrundaufträge im selben Prozess. Die Daten stammen aus `demo seed --profile demo` mit dem Beispiellogo, tools/demo/git-examples.sql und den Ergänzungen von [tools/screenshots/prepare.py](../../../tools/screenshots/prepare.py). Alle Konten, Kunden, Texte und Buchungen sind synthetisch; Passwörter stehen nirgends im Repository. Die Bilder sind auf 256 Farben reduziert. Sie ersetzen nicht die älteren Bilder aus [TASK-030](../task-030/README.md) und [TASK-036](../task-036/README.md), die die damaligen Prüfabläufe belegen, sondern zeigen den heutigen Stand aller Bereiche.
+Aufgenommen am 7. Dezember 2026 in Chromium bei 1280 mal 860 Pixeln (mobil 320 Pixel breit) gegen den Stand von main nach TASK-150 (Commit 68bffb8 und dieser Aufgabe), gebaut wie im Vorführimage (Oberfläche in das Backend gepackt) mit Java 21 statt 25 und PostgreSQL 16 statt 18.6 auf der Maschine, die Hintergrundaufträge im selben Prozess. Die Daten stammen aus `demo seed --profile demo` mit dem Beispiellogo, tools/demo/git-examples.sql und den Ergänzungen von [tools/screenshots/prepare.py](../../../tools/screenshots/prepare.py). Alle Konten, Kunden, Texte und Buchungen sind synthetisch; Passwörter stehen nirgends im Repository. Die Bilder sind auf 256 Farben reduziert. Die Aufnahmen 01-anmeldung und 36-anmeldung-englisch stammen vom 8. Dezember 2026 (TASK-154) aus derselben Umgebung. Sie ersetzen nicht die älteren Bilder aus [TASK-030](../task-030/README.md) und [TASK-036](../task-036/README.md), die die damaligen Prüfabläufe belegen, sondern zeigen den heutigen Stand aller Bereiche.
 
 ## Was über die Demodaten hinaus eingerichtet wurde
 
@@ -23,7 +23,7 @@ node tools/screenshots/take.cjs AUSGABEORDNER          # Playwright mit Chromium
 python3 tools/screenshots/reduce.py AUSGABEORDNER     # 256 Farben, braucht Pillow
 ```
 
-`take.cjs` sucht Projekte, Wikiseite und Anforderung über die API und öffnet jedes Bild in einem frischen Reiter derselben Sitzung, damit eine ungespeicherte Eingabe des vorigen Bilds das nächste nicht aufhält. `demo verify` gehört danach, nicht davor: es ändert einen Tickettitel und hängt eine Datei an.
+`take.cjs` sucht Projekte, Wikiseite und Anforderung über die API und öffnet jedes Bild in einem frischen Reiter derselben Sitzung, damit eine ungespeicherte Eingabe des vorigen Bilds das nächste nicht aufhält. Vor jedem Bild ohne Anmeldung wartet es, bis das Logo geladen ist, und bricht nach 10 Sekunden ohne Logo mit Fehler ab (TASK-154): Die Anmeldeseite lädt den öffentlichen Auftritt erst nach dem ersten Zeichnen, und die erste Aufnahme von 01-anmeldung am 7. Dezember 2026 zeigte deshalb noch den Platzhalter. `demo verify` gehört danach, nicht davor: es ändert einen Tickettitel und hängt eine Datei an.
 
 ## Bilder
 
@@ -64,6 +64,7 @@ python3 tools/screenshots/reduce.py AUSGABEORDNER     # 256 Farben, braucht Pill
 | [33-portal-liste.png](33-portal-liste.png) | Kundenportal mit den Anfragen von Nordwerk, ganze Seite (TASK-075, TASK-076) | lea.nordwerk |
 | [34-portal-anfrage.png](34-portal-anfrage.png) | Anfrage HELP-1 im Portal mit Verlauf und Antwortfeld | lea.nordwerk |
 | [35-portal-englisch.png](35-portal-englisch.png) | Kundenportal auf Englisch | tom.suedtechnik |
+| [36-anmeldung-englisch.png](36-anmeldung-englisch.png) | Anmeldeseite auf Englisch mit Beispiellogo (TASK-154) | ohne |
 
 ## Grenzen
 

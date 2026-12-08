@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 19 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 20 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-154](#task-154-anmeldeseite-mit-dem-beispiellogo-neu-aufnehmen) | Anmeldeseite mit dem Beispiellogo neu aufnehmen | claude-20261208-loginlogo-01 | 2026-12-08 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -64,6 +62,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-148](#task-148-befunde-f1-bis-f6-und-hinweise-h1-und-h2-der-codex-prüfung-von-task-147-beheben) | Befunde F1 bis F6 und Hinweise H1 und H2 der Codex Prüfung von TASK-147 beheben | claude-20261201-aifix-10 | 2026-12-01 |
 | [TASK-149](#task-149-befunde-f1-bis-f6-und-hinweise-h1-und-h2-der-codex-prüfung-von-task-148-beheben) | Befunde F1 bis F6 und Hinweise H1 und H2 der Codex Prüfung von TASK-148 beheben | claude-20261202-aifix-11 | 2026-12-02 |
 | [TASK-150](#task-150-befunde-f1-bis-f6-und-hinweise-h1-bis-h3-der-codex-prüfung-von-task-149-beheben) | Befunde F1 bis F6 und Hinweise H1 bis H3 der Codex Prüfung von TASK-149 beheben | claude-20261203-aifix-12 | 2026-12-06 |
+| [TASK-154](#task-154-anmeldeseite-mit-dem-beispiellogo-neu-aufnehmen) | Anmeldeseite mit dem Beispiellogo neu aufnehmen | claude-20261208-loginlogo-01 | 2026-12-08 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -429,7 +428,7 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 
 ## TASK-154 Anmeldeseite mit dem Beispiellogo neu aufnehmen
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261208-loginlogo-01 · **Aktualisiert:** 2026-12-08
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261208-loginlogo-01 · **Aktualisiert:** 2026-12-08
 
 **Bezug:** REQ-BRAND-001, REQ-UX-001; DEC-111, DEC-183, DEC-185; docs/screenshots/task-152, tools/screenshots/take.cjs. **Abhängigkeiten:** TASK-152 (abgenommen), TASK-081 (Auftritt auf der Anmeldeseite, abgenommen). **Arbeitsstand:** Holger schrieb am 8. Dezember 2026 „das logo soll auch schon beim anmeldescreen erscheinen“ (DEC-185). Die Anmeldeseite zeigt das Logo bereits, sobald `GET /appearance/public` geladen ist (lokal geprüft); `take.cjs` nahm 01-anmeldung aber direkt nach dem Öffnen auf, bevor das Logo geladen war. Geplanter Branch claude/project-thread-th7b3e, ohne Migration.
 
@@ -440,7 +439,13 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 2. Das Aufnahmewerkzeug nimmt keine Seite ohne Anmeldung mehr auf, bevor das Logo geladen ist, und bricht mit Fehler ab, wenn kein Logo erscheint.
 3. Gezielte Prüfungen grün (Aufnahme, `verify`, Repository Prüfungen); keine Volltests.
 
-**Nächster Schritt:** Nach dem Merge des Claim PR umsetzen.
+**Ergebnis und Übergabe (8. Dezember 2026):**
+- Kriterium 1: docs/screenshots/task-152/01-anmeldung.png neu aufgenommen, zeigt das Beispiellogo; dazu 36-anmeldung-englisch.png. Gleiche Umgebung wie TASK-152 (Java 21, PostgreSQL 16, Demodaten mit Beispiellogo).
+- Kriterium 2: `take.cjs` wartet in `person()` für jedes Bild ohne Anmeldung mit `waitForLogo` auf das sichtbare und vollständig geladene Bild `.brand img.brand-logo` und das Ende der Anfragen, mit 10 Sekunden Grenze. Gegenprobe: mit blockierter Logoadresse bricht der Lauf mit `TimeoutError` und Exit 1 ab, ohne Blockade läuft er durch.
+- README der Screenshots um Bild 36, das Warten und die Herkunft der neuen Aufnahmen ergänzt.
+- Kriterium 3: Aufnahme und Gegenprobe wie oben, `demo verify` prüft das Logo vor der Anmeldung weiter (seit TASK-152, unverändert), Repository Prüfungen, `node --check`. Keine Volltests, kein Produktcode geändert.
+
+**Nächster Schritt:** Prüfung und Abnahme durch Holger.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 
