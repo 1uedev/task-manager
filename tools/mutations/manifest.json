@@ -1379,10 +1379,10 @@
    "tests": [
     {
      "class": "AssistApiTest",
-     "name": "aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStart"
+     "name": "aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary"
     }
    ],
-   "expect": "aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStart"
+   "expect": "aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary"
   },
   {
    "id": "T153-F3-helper-5xx",

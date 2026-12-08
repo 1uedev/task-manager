@@ -39,7 +39,7 @@ Der Fall hält also genau dann, wenn eine der beiden Schichten „Prüfung gegen
 | Teil des Befunds | Behebung | Beleg |
 | --- | --- | --- |
 | Grenze der Konfigurationsprüfung zu weit formuliert | Die Spanne ist eine Lesung lang und benannt (README, Vertrag, Übergabe); die 409 Grenze liegt genau am erneuten Vergleich | `aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary`: beide Enden, fünf Arten der Änderung (Zuordnung aus und an, ausgeschaltet, Modell, Zugang, Skill), beide Routen |
-| Entzug von Sitzung und Konto, beide Reihenfolgen | Früh (vor der Sperre, die Antwort ist die eine Verweigerung) und spät (hinter der Sperre, der Entzug muss auf das Ende des Aufrufs warten) | `aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt`: Ticketzusammenfassung, Mail, Portal, mal Sitzung, Konto, Gruppe, mal Start und Prüfung, mal früh und spät, 36 Fälle mit je eigener festgeschriebener Antwort |
+| Entzug von Sitzung und Konto, beide Reihenfolgen | Früh (vor der Sperre, die Antwort ist die eine Verweigerung), mitten (nach Beginn des Schnappschusses, 503 zum Wiederholen, siehe P2) und spät (hinter der Sperre, der Entzug muss auf das Ende des Aufrufs warten) | `aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt`: Ticketzusammenfassung, Mail, Portal, mal Sitzung, Konto, Gruppe, mal Start und Prüfung, mal früh, mitten und spät, 54 Fälle mit je eigener festgeschriebener Antwort |
 | Haltepunkte zwischen Authentifizierung und Entscheidung unterscheiden | `disturbEveryIn(isolation, …)` greift nur in der Transaktion mit der geforderten Isolation | `HeldStatements`, genutzt vom Entzugstest |
 | Lesebericht: `wiki_page`, `ai_limit`, unbekannte Tabelle, späte Transaktion nur mit Authentifizierungstabellen | `ReadsReport` erfasst jede beobachtete Entscheidungstabelle samt Ausnahmen, eine nicht deklarierte Tabelle und eine zweite Transaktion lassen den Bericht scheitern | `ReadsReportTest`: sechs Fälle (vollständig, nicht deklarierte Tabelle auch im Schnappschuss, späte Transaktion mit nur Authentifizierungstabellen, zweiter Schnappschuss, Entscheidungstabelle außerhalb, Schnappschuss ohne Rechte); `everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction` und `everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement` mit `wiki_page` |
 
@@ -109,6 +109,21 @@ Lauf aller 24 Einträge mit `python3 tools/mutations/run.py --ids T155-` in eine
 
 Der überholte Satz in der Beschreibung von TASK-150 im Backend README (`assist.busy` entfalle) ist an die geprüften Codes angeglichen (Start `assist.busy`, Prüfung `ai.db_busy`).
 
+## Getrennte Prüfung: Punkte P1, P2 und H1 bis H4
+
+Ein getrennter Claude Faden hat den Stand (Kopf 3f8a204) gegen den Codex Bericht geprüft (Bericht `/mnt/project-files/a16/REVIEW_TASK-155_CLAUDE.md`). Er fand zwei offene Punkte und vier Hinweise; alle sind behoben und mit einem Test belegt, der vor der Behebung rot war, oder, wo es um Dokumentation geht, am Text.
+
+| Punkt | Behebung | Beleg |
+| --- | --- | --- |
+| P1: `AiStore.failOpenOf` (Deaktivierung eines Kontos) schrieb alte offene Läufe ohne Altersgrenze als `ai.account_deactivated` neu (Klasse F4: ein Schreibweg ohne Altersregel) | Die Abfrage unterscheidet nach dem Alter: ein alter Lauf endet als `ai.interrupted` mit Start plus längste Dauer, ein junger als deaktiviert | `AiApiTest.aDeactivationEndsAnOldOpenExecutionAsInterruptedAndARecentOneAsDeactivated`; Gegenprobe `T155-P1-deactivation-age`. Alle Schreiber von `ai_run` wurden aufgezählt: Start, Ergebnis, Fehler, Abbruch, Aufräumen, Deaktivierung, Wiederholung der Verwaltung, jeder liest über `lockLive`, `effective` oder die Altersgrenze |
+| P2: ein Entzug zwischen Beginn des Schnappschusses und Sperre (40001) war an den echten Anschlüssen nicht getestet, die dritte Reihenfolge von F2 | Die Entzugstests haben drei Phasen: früh, mitten (der Entzug wird bestätigt, nachdem der Schnappschuss besteht), spät | `AssistApiTest.aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt` jetzt 54 Fälle (3 Arten x 3 Wege x 2 Schritte x 3 Phasen) und `AssistDocumentsApiTest` mit 54 Fällen: mitten ist überall 503 (Start `assist.busy`, Prüfung `ai.db_busy`, Übernahme und Ergebnis `assist.busy`), ohne Inhalt, ohne Ausführung, die Person danach draußen. Gegenproben `T155-P2-assist-40001` und `T155-P2-ai-40001` (die Abbildung auf 503 entfällt). Die erste Fassung dieser Gegenprobe entfernte nur die Zustandsliste und überlebte, weil Spring 40001 schon in eine Ausnahme der Sperrfehler übersetzt: aufgefallen und auf die Abbildung selbst umgestellt |
+| H1: nichts prüfte, dass ein Schnappschuss nichts schreibt | `ReadsReport.decided` meldet jedes Statement außer `select`, `with` und `set local` in einer Transaktion mit REPEATABLE READ | `ReadsReportTest.aWriteInsideTheSnapshotFailsButASetLocalAndALockingReadDoNot`, Gegenprobe `T155-H1-snapshot-write`; die echten Läufe der drei Klassen bleiben grün |
+| H2: drei veraltete Kommentare ("Transaktion für sich") und ein verwaister Javadoc | in `TicketAssist`, `RequirementAssist`, `WikiAssist` angepasst | Text |
+| H3: Gegenproben fehlten je Aufrufstelle | je ein Eintrag für `StoredReferences.shape` bei Ticket, Anforderung und Wiki, die Paarbedingung von Abschnitt und Überschrift, `lockLive` bei Start, Ergebnis und Fehler, die Herleitung der Schreibstellen (`derivesExactly`, jetzt genau statt `includes`) | `T155-H3-*`; der Start einer alten wartenden Ausführung bekam dafür einen eigenen Test (`aWaitingExecutionThatBecameOldIsNeverStartedAndEndsInterrupted`), weil die Gegenprobe zu `lockLive` im Start zuerst überlebte |
+| H4: die Zeichensatzfälle belegen Annahme, nicht Dekodierung | README zurückgenommen: sie belegen, ob Bytes unter dem Zeichensatz angenommen oder abgewiesen werden, nicht den dekodierten Wert | Text (`backend/README.md`) |
+
+Außerdem behoben: Der Ausfall des Frontend Jobs der CI (Testersatz `exchange`: ein Versprechen wurde wie ein Objekt gespreizt) in `frontend/tests/browser/backend.mjs`, mit der Browsersuite danach grün.
+
 ## Rot auf main
 
 Produktcode von main (`backend/src/main`), Tests und Kataloge dieses Stands. Die Klassen `AssistApiTest`, `AssistDocumentsApiTest`, `AiApiTest` laufen im Ganzen; die übrigen Fehlschläge der Klasse `AiApiTest` sind Folgen eines Tests, der auf main rot ist und sein Leck nicht aufräumt (Tageslimit des Unternehmens), und deshalb nicht einzeln gezählt.
@@ -136,7 +151,8 @@ Nicht rot auf main und das ist richtig: F2 (Entzug beide Reihenfolgen, Konfigura
 4. Rohfälle (F6): Was kein Fall nennt, ist nicht belegt (mehr als ein `charset` Parameter, mehrere Typen, Zahlen jenseits von long).
 5. Zeitpunkte im Browser: ein Zwischenzeitpunkt, der nur am Server entsteht, ist im Browser nicht erreichbar; der Server Test deckt ihn.
 6. Entzugstest: Wartezeit von 700 ms als Nachweis des Wartens an der Sperre; auf sehr langsamer Hardware kann ein früher Fall länger als 700 ms dauern, ein später aber nie kürzer blockieren, ohne dass die Sperre gehalten wird.
-7. Schnappschuss: Der Rollback nach einer abgefangenen Ablehnung setzt voraus, dass ein Schnappschuss nichts schreibt (Aufzeichnung und Verweigerungen laufen in Transaktionen für sich); ein Schreiben im Schnappschuss ginge in diesem Fall verloren.
+7. Schnappschuss: Der Rollback nach einer abgefangenen Ablehnung setzt voraus, dass ein Schnappschuss nichts schreibt (Aufzeichnung und Verweigerungen laufen in Transaktionen für sich); ein Schreiben im Schnappschuss ginge in diesem Fall verloren. Seit H1 prüft der Lesebericht das an den echten Pfaden, soweit die Pfade des Berichts reichen.
+8. Phase mitten (P2): Der Entzug wird an der ersten Anweisung im Schnappschuss bestätigt; Entzüge an anderen Stellen zwischen Beginn und Sperre laufen auf dasselbe Sperren hinaus (40001), sind aber nicht einzeln gehalten.
 
 ## Nicht gelaufen
 
