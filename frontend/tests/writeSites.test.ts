@@ -211,6 +211,14 @@ function guarded(scope: ts.Node, before: number, guard: string): boolean {
  * The initializer, without white space, of the declaration of `name` in the scope before the write (a variable or a name of a
  * destructuring such as `const [adopted] = useState(...)`), or null when no declaration with an initializer is found (TASK-155, H2).
  */
+/**
+ * TASK-155, H3: the held name is initialized exactly as declared. A fallback appended to the comparison
+ * (`adoptable(...) ?? proposal?.proposal`) would write the raw proposal and must not pass.
+ */
+export function derivesExactly(given: string | null, from: string): boolean {
+  return given !== null && given === from.replace(/\s+/g, '');
+}
+
 export function initializerOf(scope: ts.Node, before: number, name: string): string | null {
   let initializer: string | null = null;
   const visit = (node: ts.Node): void => {
@@ -273,7 +281,7 @@ test('each AI write compares the held state of the click right before it, in its
       for (const name of site.held) if (!holds(place.scope, at, name)) missing.push(`${key(site)}: the held state ${name}`);
       for (const { name, from } of site.derived ?? []) {
         const given = initializerOf(place.scope, at, name);
-        if (given === null || !given.includes(from.replace(/\s+/g, ''))) missing.push(`${key(site)}: ${name} is initialized from ${given} instead of ${from}`);
+        if (!derivesExactly(given, from)) missing.push(`${key(site)}: ${name} is initialized from ${given} instead of ${from}`);
       }
       for (const proof of site.tests) {
         const tests = await readFile(new URL(`./browser/${proof.file}`, import.meta.url), 'utf8');
@@ -307,6 +315,12 @@ test('the derivation check follows the data: a held name that does not come from
   assert.ok(!'useState(()=>proposal.proposal)'.includes('useState(()=>adoptable(proposal,requirement))'));
   // No declaration, no derivation.
   assert.equal(read('function EditorPanel() { adopted = 1; }', 'adopted'), null);
+  // Exactly the declared initializer: a fallback appended to the comparison is refused, spacing is not (TASK-155, H3).
+  const from = 'useState(() => adoptable(proposal, requirement))';
+  assert.ok(derivesExactly(read(good, 'adopted'), from));
+  const fallback = 'function EditorPanel({ proposal, requirement }) {\n  const [adopted] = useState(() => adoptable(proposal, requirement) ?? proposal?.proposal);\n}';
+  assert.ok(!derivesExactly(read(fallback, 'adopted'), from));
+  assert.ok(!derivesExactly(null, from));
 });
 
 test('the syntax finds a write however it is spaced or reached', () => {

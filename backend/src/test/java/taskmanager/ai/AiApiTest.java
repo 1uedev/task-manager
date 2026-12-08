@@ -1057,6 +1057,34 @@ class AiApiTest {
         STUB.reset();
     }
 
+    /**
+     * TASK-155, H3: the start of a waiting execution is a writer of its own. A queued execution that reads as interrupted by its age
+     * when its turn comes ends as interrupted and the provider is never called for it: the row is read through the common lock, not
+     * as stored. The place is held by a first execution, the waiting one is made old, and only then the first one is released.
+     */
+    @Test
+    void aWaitingExecutionThatBecameOldIsNeverStartedAndEndsInterrupted() throws InterruptedException {
+        Setup setup = setup("ollama");
+        STUB.reset();
+        STUB.hold();
+        UUID running = runId(trial(setup.admin(), "alt belegt"));
+        STUB.awaitHeld();
+        UUID waiting = runId(trial(setup.admin(), "alt wartet"));
+        assertEquals("queued", jdbc.queryForObject("select state from ai_run where id = ?", String.class, waiting));
+        jdbc.update("update ai_run set started_at = now() - interval '3 days' where id = ?", waiting);
+        int calls = STUB.seen.size();
+        STUB.gate.countDown();
+        assertEquals("succeeded", finished(setup.admin(), running).get("state").asString());
+        Thread.sleep(500);
+        assertEquals(calls, STUB.seen.size(), "the provider was never called for the old waiting execution");
+        Map<String, Object> row = jdbc.queryForMap("select state, code from ai_run where id = ?", waiting);
+        assertEquals("failed", row.get("state"), row.toString());
+        assertEquals("ai.interrupted", row.get("code"), row.toString());
+        assertEquals(0, jdbc.queryForObject("select count(*) from ai_suggestion where run_id = ?", Integer.class, waiting));
+        jdbc.update("delete from ai_run where id = ?", waiting);
+        STUB.reset();
+    }
+
     // ---------------------------------------------------------------- TASK-129
 
     private JsonNode providerEntry(Browser admin, UUID id) {

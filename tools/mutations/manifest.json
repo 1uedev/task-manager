@@ -2082,10 +2082,10 @@
    "tests": [
     {
      "class": "AiApiTest",
-     "name": "anOldExecutionWithARunningRequestEndsInterruptedWhateverItsProcessReports"
+     "name": "aWaitingExecutionThatBecameOldIsNeverStartedAndEndsInterrupted"
     }
    ],
-   "expect": "anOldExecutionWithARunningRequestEndsInterruptedWhateverItsProcessReports"
+   "expect": "aWaitingExecutionThatBecameOldIsNeverStartedAndEndsInterrupted"
   },
   {
    "id": "T155-H3-lock-live-deliver",
@@ -2150,6 +2150,21 @@
     }
    ],
    "expect": "aWriteInsideTheSnapshotFailsButASetLocalAndALockingReadDoNot"
+  },
+  {
+   "id": "T155-H3-derived-exact",
+   "finding": "H3 (TASK-155)",
+   "layer": "Quelltextprüfung der Schreibstellen: die gehaltene Größe stammt genau aus dem Vergleich, ohne angehängten Rückfall",
+   "file": "frontend/tests/writeSites.test.ts",
+   "replace": "given === from.replace(/\\s+/g, '');",
+   "with": "given.includes(from.replace(/\\s+/g, ''));",
+   "runner": "node",
+   "tests": [
+    {
+     "file": "writeSites.test.ts"
+    }
+   ],
+   "expect": "derivation"
   }
  ],
  "retired": [
