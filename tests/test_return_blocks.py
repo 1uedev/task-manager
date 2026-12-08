@@ -410,6 +410,22 @@ class ReturnBlocksTest(unittest.TestCase):
         self.assertNotEqual(0, self.delete().returncode)
         self.assertEqual([], self.calls("change volume rm"))
 
+    def test_no_random_part_stops_the_attempt_before_it_registers(self):
+        # od fails or prints nothing: the pipe to tr hides the status, so the length of the part decides.
+        self.assertEqual(0, self.archive().returncode)
+        for case, text in {"fails": "#!/bin/sh\nexit 1\n", "silent": "#!/bin/sh\nexit 0\n",
+                           "short": "#!/bin/sh\necho ' 0a 0b'\n"}.items():
+            with self.subTest(case=case):
+                (self.bin / "od").write_text(text)
+                (self.bin / "od").chmod(0o755)
+                result = self.archive()
+                self.assertNotEqual(0, result.returncode, result.stdout)
+                self.assertIn("kein Name für den Versuch", result.stderr)
+                self.assertFalse((self.here / "sicherung-neueste").exists())
+                self.assertEqual(1, len(self.attempts()))
+                self.assertNotEqual(0, self.delete().returncode)
+        self.assertEqual([], self.calls("change volume rm"))
+
     def test_a_damaged_registration_never_deletes(self):
         self.assertEqual(0, self.archive().returncode)
         [attempt] = self.attempts()

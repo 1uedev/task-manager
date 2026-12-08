@@ -56,7 +56,7 @@ sql() { psql -X -A -t -q -v ON_ERROR_STOP=1 -c "$1"; }
 #
 # snapshot_records reads the answer of "restic snapshots --json" and prints one line per snapshot: its id, then its
 # tags, separated by single blanks. backup_snapshot_id reads the answer of "restic backup --json" (one JSON object per
-# line) and prints the snapshot_id of its one summary.
+# line) and prints the snapshot_id of its one summary; for it, "one complete JSON value" holds per line.
 unique_keys() {
   # Every leaf of the stream of jq names its whole path; a key given twice in one object gives the same path twice.
   jq -n --stream -e '[inputs | select(length == 2) | .[0]] | length == (unique | length)' > /dev/null 2>&1
@@ -79,15 +79,18 @@ snapshot_records() {
 }
 
 backup_snapshot_id() {
-  local answer
+  # restic writes one JSON object per line, many status lines and one summary; each line must be one JSON object, and
+  # the key check applies to each summary line for itself (status lines repeat their keys from line to line).
+  local answer summaries
   answer=$(cat) || return 1
-  unique_keys <<< "$answer" || return 1
-  jq -n -r '
-    [inputs]
-    | if any(.[]; type != "object") then error("a line that is no object") else . end
-    | map(select(.message_type == "summary"))
-    | if length != 1 then error("not exactly one summary") else .[0].snapshot_id end
-    | if type != "string" or (test("^[0-9a-f]{64}$") | not) then error("no snapshot id") else . end' <<< "$answer" 2> /dev/null
+  summaries=$(jq -R -n -r '
+    inputs | select(length > 0) | . as $line | fromjson
+    | if type != "object" then error("a line that is no object") else . end
+    | select(.message_type == "summary") | $line' <<< "$answer" 2> /dev/null) || return 1
+  [ -n "$summaries" ] && [ "$(wc -l <<< "$summaries")" -eq 1 ] || return 1
+  unique_keys <<< "$summaries" || return 1
+  jq -r '.snapshot_id | if type != "string" or (test("^[0-9a-f]{64}$") | not) then error("no snapshot id") else . end' \
+    <<< "$summaries" 2> /dev/null
 }
 
 # The repository exists after the first start; a second init would fail, so it is only initialized when missing.

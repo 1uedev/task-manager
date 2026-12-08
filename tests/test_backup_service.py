@@ -220,6 +220,7 @@ class BackupServiceTest(unittest.TestCase):
             "id no hex": json.dumps(TARGET[:3] + [dict(TARGET[3], id=CANDIDATE_1100.upper())]),
             "no list": json.dumps({"snapshots": TARGET}),
             "garbage after": whole + " x",
+            "empty list first": "[]" + whole,
             "empty": "",
         }
 
@@ -272,8 +273,20 @@ class BackupServiceTest(unittest.TestCase):
 
     def test_a_damaged_answer_of_the_backup_never_completes_the_point(self):
         summary = '{"message_type":"summary","snapshot_id":"%s"}' % ("e" * 64)
+        status = '{"message_type":"status","percent_done":0.5,"files_done":3}'
+        # The answer of a real run: many status lines with the same keys, then the one summary. It completes the point.
+        (self.state / "last-name-epoch").write_text(str(1795518000))
+        (self.state / "names-taken-over").write_text("x\n")
+        (self.fake / "candidates.json").write_text("[]")
+        (self.fake / "backup.out").write_text((status + "\n") * 50 + summary + "\n")
+        result, calls = self.service()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue([call for call in calls if " tag --add point --remove candidate " + "e" * 64 in call], calls)
         for case, text in {"cut off": summary[:-1] + "\n",
                            "two summaries": summary + "\n" + summary.replace("e" * 64, "f" * 64) + "\n",
+                           "two summaries of another shape": summary + "\n" + '{"message_type":"summary","x":1,'
+                           '"snapshot_id":"%s"}\n' % ("f" * 64),
+                           "two objects on one line": status + summary + "\n",
                            "id no hex": summary.replace("e" * 64, "E" * 64) + "\n",
                            "id twice": summary[:-1] + ',"snapshot_id":"%s"}\n' % ("f" * 64),
                            "garbage line": '{"message_type":"status"}\nkaputt\n' + summary + "\n",

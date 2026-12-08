@@ -243,6 +243,13 @@ class CheckTagTest(unittest.TestCase):
             "explicit tag": head + "permissions:\n  contents: !!str write\n" + job,
             "duplicate permissions": head + "permissions: {}\npermissions: 'write-all'\n" + job,
             "duplicate scope": head + "permissions:\n  contents: read\n  contents: write\n" + job,
+            # A key given twice where the later value is harmless: which one counts is a doubt, never the later one.
+            "duplicate scope write first": head + "permissions:\n  contents: write\n  contents: read\n" + job,
+            "duplicate permissions write first": head + "permissions: write-all\npermissions: {}\n" + job,
+            "duplicate job write first": head + "permissions: {}\njobs:\n  a:\n    permissions: write-all\n  a:\n"
+                                                "    runs-on: x\n",
+            "duplicate in flow": head + "permissions: {contents: write, contents: read}\n" + job,
+            "unknown escape": head + 'permissions:\n  contents: "rea\\d"\n' + job,
             "duplicate job": head + "permissions: {}\njobs:\n  a:\n    runs-on: x\n  a:\n    permissions: write-all\n",
             "job without rights beside the workflow default": head + "jobs:\n  a:\n    permissions: {}\n  b:\n"
                                                                      "    runs-on: x\n",
