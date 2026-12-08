@@ -58,8 +58,28 @@ sql() { psql -X -A -t -q -v ON_ERROR_STOP=1 -c "$1"; }
 # tags, separated by single blanks. backup_snapshot_id reads the answer of "restic backup --json" (one JSON object per
 # line) and prints the snapshot_id of its one summary; for it, "one complete JSON value" holds per line.
 unique_keys() {
-  # Every leaf of the stream of jq names its whole path; a key given twice in one object gives the same path twice.
-  jq -n --stream -e '[inputs | select(length == 2) | .[0]] | length == (unique | length)' > /dev/null 2>&1
+  # No key twice in any object, whatever its values are (TASK-156, K2 of the separate Claude review): the stream of jq
+  # gives the keys of each object in the order of the text. A key is open from its first event until its value ended (a
+  # leaf event at its own path, or the closing event of its container); a key that opens again in the same object was
+  # given twice, also with a list, an object or an empty container as one of its values.
+  jq -n --stream -e '
+    reduce inputs as $event ({open: {}, seen: {}, twice: false};
+      $event[0] as $path
+      | if ($event | length) == 2 then
+          reduce range(0; $path | length) as $depth (.;
+            if ($path[$depth] | type) == "string" then
+              ($path[:$depth] | tojson) as $object
+              | (if .open[$object] != $path[$depth] then
+                   (if ((.seen[$object] // []) | index([$path[$depth]])) != null then .twice = true else . end)
+                   | .seen[$object] = ((.seen[$object] // []) + [$path[$depth]])
+                   | .open[$object] = $path[$depth]
+                 else . end)
+              | if $depth == ($path | length) - 1 then .open[$object] = null else . end
+            else . end)
+        elif ($path | length) >= 2 and ($path[-2] | type) == "string" then
+          .open[$path[:-2] | tojson] = null
+        else . end)
+    | .twice | not' > /dev/null 2>&1
 }
 
 snapshot_records() {

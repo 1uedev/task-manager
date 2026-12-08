@@ -285,6 +285,40 @@ class CheckTagTest(unittest.TestCase):
                 result = self.check("v1.4.1", commit, reference=commit)
                 self.assertEqual(0, result.returncode, result.stderr)
 
+    def test_a_character_another_yaml_parser_reads_as_a_line_break_or_hides_refuses_the_tag(self):
+        # TASK-156, K1 of the separate Claude review: YAML 1.1 parsers (PyYAML, go-yaml, the libyaml family) break lines
+        # also at U+0085, U+2028 and U+2029; a comment would hide a second line from the reader. Every control and format
+        # character except the line feed and the CR of a CRLF, the tab, every space other than U+0020 and every private
+        # or unassigned code point refuses the tag, in every workflow.
+        characters = ["\x85", "\u2028", "\u2029", "\x0b", "\x0c", "\x1b", "\x7f", "\x00", "\x9b", "\ufeff",
+                      "\u200b", "\u200e", "\u202e", "\u2066", "\u00ad", "\t", "\r", "\u00a0", "\u3000", "\u2007",
+                      "\ue000", "\U000e0001", "\u0378"]
+        head = "name: x\non: push\npermissions: read-all\njobs:\n  a:\n    runs-on: x\n"
+        for character in characters:
+            hidden = {
+                "rights": {"other.yml": head + f"    # harmless{character}    permissions: write-all\n"},
+                "events": {"release.yml": "on:\n  workflow_dispatch:\n" + f"  # note{character}  push:{character}"
+                           "    tags: ['v*']\njobs:\n  release:\n    runs-on: x\n"},
+                "value": {"other.yml": head.replace("read-all", f"read{character}-all")},
+            }
+            for case, files in hidden.items():
+                with self.subTest(character=hex(ord(character)), case=case):
+                    commit = self.state(files)
+                    result = self.check("v1.5.0", commit, reference=commit)
+                    self.assertEqual(1, result.returncode, result.stdout)
+                    self.assertIn("do not pass the check", result.stderr)
+                    self.assertEqual("", result.stdout)
+
+    def test_letters_in_comments_and_line_ends_with_a_carriage_return_still_pass(self):
+        # The counter case of K1: umlauts and other letters in comments and CRLF line ends are no doubtful characters.
+        head = "name: x\non: push\npermissions: read-all\njobs:\n  a:\n    runs-on: x\n"
+        for files in ({"other.yml": head + "    # Prüfung für Größen, Zeichen é ß\n"},
+                      {"other.yml": head.replace("\n", "\r\n")}):
+            with self.subTest(files=files):
+                commit = self.state(files)
+                result = self.check("v1.5.0", commit, reference=commit)
+                self.assertEqual(0, result.returncode, result.stderr)
+
     def test_this_repository_passes_its_own_check(self):
         # The workflows of the current state and of the earliest releasable state pass the structural check of
         # check-tag.sh (read only, no tag is set); otherwise no tag on them could ever be released.
@@ -461,7 +495,7 @@ case "$1 $2" in
         [ ! -e "$STATE" ] || mine=$(jq -nc --arg draft "$(cat "$STATE")" --arg immutable "$IMMUTABLE" \
           '[{id: 4242, tag_name: "v1.0.0", draft: ($draft == "draft"), immutable: ($immutable == "true")}]')
         pages "$older" "$mine" ;;
-      orgs/1uedev/packages/container/*/versions*)
+      users/1uedev/packages/container/*/versions*)
         older=$(jq -nc '[range(100) | {id: (2000 + .), name: ("sha256:" + ("0" * 63) + "\(. % 10)"), metadata: {container: {tags: ["0.0.\(.)"]}}}]')
         pages "$older" "$(cat "$VERSIONS" 2> /dev/null || echo '[]')" ;;
       *) echo "unexpected gh $*" >&2; exit 9 ;;

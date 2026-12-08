@@ -377,13 +377,24 @@ class ReturnBlocksTest(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
         self.assertEqual([], self.calls("change volume rm"))
 
-    def test_a_refused_project_or_volume_keeps_the_registered_attempt(self):
-        # A block that stops at its checks changed nothing, so it neither registers nor revokes anything.
+    def test_a_refused_project_keeps_the_registration_and_every_later_refusal_revokes_it(self):
+        # TASK-156, K3 of the separate Claude review: the registration is revoked right after the check of the project.
+        # Another project stops before it, because its directory may hold the registration of another installation; a
+        # refusal at the volumes or at a container that still uses one is a new attempt and revokes the older release.
         self.assertEqual(0, self.archive().returncode)
         self.assertNotEqual(0, self.archive(PROJECT="andere").returncode)
-        self.assertNotEqual(0, self.archive(LABEL_PROJECT="andere").returncode)
-        self.assertNotEqual(0, self.archive(IN_USE="task-manager_db-data").returncode)
+        self.assertNotEqual(0, self.archive(NO_COMPOSE="1").returncode)
+        self.assertTrue((self.here / "sicherung-neueste").exists())
         self.assertEqual(0, self.delete().returncode)
+        for case, settings in {"another installation": {"LABEL_PROJECT": "andere"}, "volume missing":
+                               {"VOLUMES": "task-manager_db-data"}, "volume in use": {"IN_USE": "task-manager_db-data"}}.items():
+            with self.subTest(case=case):
+                self.reset()
+                self.assertEqual(0, self.archive().returncode)
+                self.assertNotEqual(0, self.archive(**settings).returncode)
+                self.assertFalse((self.here / "sicherung-neueste").exists())
+                self.assertNotEqual(0, self.delete().returncode)
+                self.assertEqual([], self.calls("change volume rm"))
 
     def test_an_attempt_in_the_same_second_touches_no_earlier_attempt(self):
         self.assertEqual(0, self.archive().returncode)

@@ -62,6 +62,7 @@ if ! reason=$(python3 -I - "$commit" <<'PY' 2>&1
 import re
 import subprocess
 import sys
+import unicodedata
 
 commit = sys.argv[1]
 
@@ -73,11 +74,31 @@ def git(*arguments):
     return result.stdout
 
 
+def doubtful(character):
+    # Characters another YAML parser may read as a line break, as white space, drop or treat differently than this
+    # reader, which splits only at \n and knows only the space as white space (TASK-156, K1 of the separate Claude
+    # review): every C0 control including the tab (a carriage return only right before a line feed), DEL, the C1 block
+    # with NEL U+0085, every space other than U+0020 such as U+00A0 or U+3000, the separators U+2028 and U+2029, every
+    # format character such as the byte order mark or a zero width character, and unassigned or private code points,
+    # anywhere in the file. Letters such as umlauts in comments stay allowed.
+    code = ord(character)
+    if character in "\n ":
+        return False
+    return code < 0x20 or 0x7F <= code <= 0x9F or unicodedata.category(character) in {"Cf", "Zl", "Zp", "Zs", "Cs", "Co", "Cn"}
+
+
 def text(path):
     try:
-        return git("show", f"{commit}:{path}").decode("utf-8")
+        content = git("show", f"{commit}:{path}").decode("utf-8")
     except UnicodeDecodeError:
         raise SystemExit(f"{path} of the tagged commit is no UTF-8 text")
+    content = content.replace("\r\n", "\n")
+    for line, row in enumerate(content.split("\n"), 1):
+        for character in row:
+            if doubtful(character):
+                raise SystemExit(f"{path} of the tagged commit holds the character U+{ord(character):04X} in line {line},"
+                                 " which YAML parsers read differently; no tag is accepted")
+    return content
 
 
 KEY = re.compile(r"""^(?P<key>[A-Za-z_][A-Za-z0-9_-]*|"[A-Za-z_][A-Za-z0-9_-]*"|'[A-Za-z_][A-Za-z0-9_-]*')[ ]*:(?:[ ]+(?P<rest>.*))?$""")

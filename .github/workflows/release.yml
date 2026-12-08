@@ -254,9 +254,10 @@ jobs:
           # with when the push broke off before a digest was known, and the release, also a draft, from all pages of
           # the list of releases (GitHub finds a draft only there, never by its tag).
           owner=${GITHUB_REPOSITORY%%/*}
+          # The repository belongs to a personal account; the path of an organization is only the second try.
           versions() {
-            gh api --paginate "orgs/$owner/packages/container/$1/versions?per_page=100" --jq "$2" 2> /dev/null \
-              || gh api --paginate "users/$owner/packages/container/$1/versions?per_page=100" --jq "$2"
+            gh api --paginate "users/$owner/packages/container/$1/versions?per_page=100" --jq "$2" 2> /dev/null \
+              || gh api --paginate "orgs/$owner/packages/container/$1/versions?per_page=100" --jq "$2"
           }
           if [ -s "$RUNNER_TEMP/pushed" ]; then
             echo "::error::these images were pushed to ghcr.io and stay reachable until they are deleted: $(sort -u "$RUNNER_TEMP/pushed" | paste -sd' ' -). Delete these versions as described in docs/INSTALL.md, section 'Veröffentlichen einer Version', way back."

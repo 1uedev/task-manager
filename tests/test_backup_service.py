@@ -213,6 +213,14 @@ class BackupServiceTest(unittest.TestCase):
             "id only nested": json.dumps(TARGET[:3] + [{"parent": {"id": CANDIDATE_1100}, "tags": ["candidate"]}]),
             "tags twice": whole[:-2] + ', "tags": ["candidate"]}]',
             "id twice": whole[:-2] + ', "id": "%s"}]' % ("9" * 64),
+            # K2 of the separate Claude review: a key given twice whose values are lists or objects of other shapes.
+            "empty tags after full tags": whole[:-2] + ', "tags": []}]',
+            "full tags after empty tags": json.dumps(TARGET[:3])[:-1] + ', {"id": "%s", "tags": [], "tags": %s}]' % (
+                CANDIDATE_1100, json.dumps(TARGET[3]["tags"])),
+            "two objects of other keys": whole[:-2] + ', "summary": {"other": 1}}]',
+            "object and text": whole[:-2] + ', "summary": "x"}]',
+            "tags as text then list": json.dumps(TARGET[:3])[:-1] + ', {"id": "%s", "tags": "x", "tags": %s}]' % (
+                CANDIDATE_1100, json.dumps(TARGET[3]["tags"])),
             "tags no list": json.dumps(TARGET[:3] + [dict(TARGET[3], tags="candidate point=20261124T110000Z")]),
             "tag no text": json.dumps(TARGET[:3] + [dict(TARGET[3], tags=["candidate", {"point": "20261124T110000Z"}])]),
             "tag with a blank": json.dumps(TARGET[:3] + [dict(TARGET[3], tags=["candidate", "point=20261124T110000Z x"])]),
@@ -289,6 +297,8 @@ class BackupServiceTest(unittest.TestCase):
                            "two objects on one line": status + summary + "\n",
                            "id no hex": summary.replace("e" * 64, "E" * 64) + "\n",
                            "id twice": summary[:-1] + ',"snapshot_id":"%s"}\n' % ("f" * 64),
+                           "object twice": summary[:-1] + ',"x":{"a":1},"x":{"b":2}}\n',
+                           "empty list twice": summary[:-1] + ',"x":[],"x":[1]}\n',
                            "garbage line": '{"message_type":"status"}\nkaputt\n' + summary + "\n",
                            "no summary": '{"message_type":"status","snapshot_id":"%s"}\n' % ("e" * 64)}.items():
             with self.subTest(case=case):
@@ -318,6 +328,36 @@ class BackupServiceTest(unittest.TestCase):
                 result = self.restore_points(json.dumps(TARGET[:2] + [snapshot("e" * 64, *tags)]))
                 self.assertNotEqual(0, result.returncode, result.stdout)
                 self.assertEqual("", result.stdout)
+
+    def manifest_valid(self, text, point="20261124T100000Z"):
+        functions = "".join(subprocess.run(["sed", "-n", f"/^{name}() {{/,/^}}/p", str(source)], check=True,
+                                           capture_output=True, text=True).stdout
+                            for name, source in (("unique_keys", SERVICE.parent / "lib.sh"), ("manifest_valid", RESTORE)))
+        return subprocess.run(["bash", "-c", "set -euo pipefail\n" + functions + '\nmanifest_valid "$1"', "x", point],
+                              input=text, capture_output=True, text=True).returncode
+
+    def test_only_a_manifest_of_exactly_this_point_in_its_form_is_taken(self):
+        # TASK-156, K2 and H3 of the separate Claude review: the manifest is one object without a key twice, names this
+        # point, its base and restore point in the form the service writes (a comma would add a condition to the tag
+        # filter of restic), and a whole number of contents.
+        good = {"point": "20261124T100000Z", "time": "t", "timeAfter": "t", "restorePoint": "tm-20261124T100000Z",
+                "lsn": "0/1", "segment": "s", "base": "20261124T080000Z", "schema": "0074", "contents": 3}
+        self.assertEqual(0, self.manifest_valid(json.dumps(good)))
+        text = json.dumps(good)
+        for case, damaged in {
+                "other point": json.dumps(dict(good, point="20261124T110000Z")),
+                "comma in base": json.dumps(dict(good, base="20261124T080000Z,point")),
+                "base no name": json.dumps(dict(good, base="base")),
+                "restore point of another": json.dumps(dict(good, restorePoint="tm-20261124T110000Z")),
+                "contents no whole number": json.dumps(dict(good, contents=2.5)),
+                "contents negative": json.dumps(dict(good, contents=-1)),
+                "contents text": json.dumps(dict(good, contents="3")),
+                "base twice": text[:-1] + ', "base": "20261124T070000Z"}',
+                "object twice": text[:-1] + ', "x": {"a": 1}, "x": {"b": 2}}',
+                "two values": text + text,
+                "cut off": text[:-2]}.items():
+            with self.subTest(case=case):
+                self.assertNotEqual(0, self.manifest_valid(damaged))
 
     def restore_points(self, text):
         (self.fake / "snapshots.json").write_text(text)

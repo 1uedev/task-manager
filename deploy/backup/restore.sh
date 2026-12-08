@@ -61,7 +61,8 @@ manifest_valid() {
     [inputs] as $values
     | ($values | length) == 1 and ($values[0] | type) == "object"
       and ($values[0] | .point == $point
-        and all(.base, .restorePoint; type == "string" and test("^[^\\s]+$"))
+        and (.base | type == "string" and test("^[0-9]{8}T[0-9]{6}Z$"))
+        and .restorePoint == "tm-" + $point
         and (.contents | type == "number" and . >= 0 and . == floor))' <<< "$answer" > /dev/null 2>&1
 }
 
