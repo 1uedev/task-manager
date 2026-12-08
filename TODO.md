@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 21 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-156](#task-156-befunde-f1-f3-f4-und-f7-der-codex-nachprüfung-von-task-146-beheben) | Befunde F1, F3, F4 und F7 der Codex Nachprüfung von TASK-146 beheben | claude-20261208-opsfix-07 | 2026-12-08 |
 
 ### Blockiert – BLOCKIERT
 
@@ -453,6 +455,31 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte gegen den fertigen Stand (docs/REVIEW_TASK-153_SELF.md); ihre Befunde sind behoben, und der Bericht liegt dem PR bei.
 
 **Nächster Schritt:** Prüfung durch Codex nach dem Prüfauftrag (/mnt/project-files/a16/codex-pruefauftrag-task-153.md) und Abnahme durch Holger. Übergabe: Alle Befunde und Hinweise sind nach den Regeln 1 bis 8 behoben, die eigene Gegenprüfung steht in docs/REVIEW_TASK-153_SELF.md mit den Varianten je Befund, den benannten Grenzen und dem Stand gelaufen und nicht gelaufen; die Vollsuiten, alle Browserdateien und die Gegenproben laufen in der CI und in der Codex Prüfung.
+
+## TASK-156 Befunde F1, F3, F4 und F7 der Codex Nachprüfung von TASK-146 beheben
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261208-opsfix-07 · **Aktualisiert:** 2026-12-08
+
+**Bezug:** REQ-OPS-004, REQ-OPS-005, REQ-OPS-006, REQ-SEC-001; ACC-008; DEC-162, DEC-166, DEC-167, DEC-170, DEC-171, DEC-178, DEC-187; docs/REVIEW_TASK-146_PR-377.md; docs/REVIEW_TASK-140_PR-364.md; docs/OPERATIONS.md (Prüffälle O01 und O11). **Abhängigkeiten:** TASK-146 auf main (PR #377). **Arbeitsstand:** Die Codex Nachprüfung von TASK-146 (docs/REVIEW_TASK-146_PR-377.md) empfiehlt am 8. Dezember 2026 nachbessern: F1, F3, F4 und F7 sind als Fehlerklassen offen, F2 fehlt der Lauf ohne Compose Vorlage in der Updateprüfung, F5 hat einen Hinweis zu `isCached`, F6 ist behoben. Holger beauftragt die Behebung am selben Tag und verlangt, dass sie diesmal hält. Geplanter Branch claude/project-thread-elfpvq, Entscheidung DEC-187, ohne Migration.
+
+**Umfang:** Rückkehr der Anleitung (docs/INSTALL.md) mit tests/test_return_blocks.py und tools/update/update-check.sh, Tagprüfung (tools/release/check-tag.sh) und der Block vor dem Tag Push, Workflow „Release“ mit tests/test_release_tools.py, Sicherungsdienst (deploy/backup/backup.sh, lib.sh) mit tests/test_backup_service.py und tests/test_backup_names.py, SchemaGuard und SchemaGuardSettingsTest, docs/BACKUP_RESTORE.md, die eigene Gegenprüfung. Nicht Teil: Betriebsübersicht (TASK-133), Messung und Freigabe (TASK-134), die Einrichtung der Release Einstellungen durch Holger.
+
+**Fachliche Regeln** (Vorschlag mit dem Auftrag bestätigt):
+1. Arbeitsweise (Holgers Vorgabe vom 8. Dezember 2026): Jeder Befund und jede im Bericht beschriebene Gegenprobe wird zuerst als automatisierter Test umgesetzt, der auf dem Stand von main nachweislich rot ist (der rote Lauf steht in der Übergabe); erst danach wird behoben. Je Befund wird die ganze Klasse aufgezählt und je Variante belegt. Lokal laufen nur gezielte Tests; Vollsuiten laufen in CI und in der Codex Prüfung. Vor dem Ergebnis PR stehen eine eigene Gegenprüfung (docs/REVIEW_TASK-156_SELF.md) und eine getrennte Claude Prüfung gegen den Codex Bericht.
+2. F1: Jeder Sicherungsversuch wird nach der Projektprüfung und vor jeder Änderung eindeutig registriert, und diese Registrierung entzieht jede ältere Löschfreigabe sofort. Der Löschblock gibt nur den Satz des registrierten jüngsten Versuchs frei, wenn genau dieser vollständig und geprüft ist; Verzeichnisname und Uhr entscheiden nichts. Gegenproben über den Löschblock mit null Löschaufrufen: Fehler in derselben Sekunde, zurückgestellte Uhr, Fehler vor dem Anlegen des Verzeichnisses, Fehler vor und nach dem ersten Archiv.
+3. F3: Der Block vor dem Tag Push liest den Prüfer aus `origin/main` in eine Datei, verlangt den erfolgreichen Abruf und einen nicht leeren Inhalt, führt ihn erst dann aus und pusht nur nach dessen Erfolg; ein Lesefehler ist ein eigener Negativfall. Die Tagprüfung liest jede Workflow Datei als YAML, verweigert bei Lesefehler, doppelten Schlüsseln oder Mehrdeutigkeit und prüft `permissions` auf Workflow und Jobebene am dekodierten Baum, auch mit Escapes in quotierten Skalaren.
+4. F4: Der Workflow vergleicht das Tag nach der Anmeldung bei GHCR unmittelbar vor den Pushes erneut. Der Fehlerschritt und der Rückweg in docs/INSTALL.md finden die Registry Version auch ohne Digest über den aufgezeichneten Tag und Releases einschließlich Entwürfen über die paginierte Liste mit Release ID. Gegenproben: Tagwechsel beim Login, stehen gebliebener Entwurf, Push Abbruch ohne lokal bekannten Digest.
+5. F7: `backup.sh` liest die Snapshotliste als vollständiges JSON Array, validiert je Objekt ID und Tagliste und leitet ID Abgleich und höchsten Namen nur aus validierten Objekten ab. Eine beschädigte Antwort mit weiterhin passenden IDs bricht über `backup.sh once` vor `forget`, Namensvergabe und Übernahmemarke ab.
+6. F2: Die Updateprüfung führt alle Blöcke der Rückkehr auch ohne Compose Vorlage aus und belegt, dass nichts angehalten oder geändert wird.
+7. F5: Die Ausnahme der Cache Getter gilt genau für die benannten Methoden; ein neuer Getter mit Präfix `isCached` oder `getCached` lässt den Test fehlschlagen.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Jeder Befund ist nach seiner Regel behoben; zu jedem steht in der Übergabe der vorher rote und jetzt grüne Lauf.
+2. Die Workflows Backend, Update, Restore und Repository Prüfungen sind grün.
+3. Die Übergabe listet je Befund alle Wege der Klasse mit Beleg; die eigene Gegenprüfung und die getrennte Claude Prüfung liegen vor, ihre Befunde sind behoben.
+4. docs/INSTALL.md, docs/BACKUP_RESTORE.md, TODO.md und DEC-187 entsprechen dem Code.
+
+**Nächster Schritt:** Reservierung durch Holgers Merge dieses Claim PR; danach rote Tests zuerst, Behebung in der Reihenfolge F1, F3, F7, F4, F2, F5, eigene Gegenprüfung, getrennte Claude Prüfung, Ergebnis PR und Prüfauftrag für Codex.
 
 ## TASK-155 Befunde F2 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-153 beheben
 
