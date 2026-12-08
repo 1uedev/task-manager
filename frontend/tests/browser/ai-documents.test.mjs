@@ -367,6 +367,48 @@ describe('AI review of a requirement', () => {
     });
   });
 
+  // TASK-155, F1: the page is loaded again exactly between the confirmation that was asked and the opening of the editor. The person
+  // clicked take over, the server has not answered yet; meanwhile someone else saved the requirement and the person left the page
+  // and came back, so the requirement is read again at its new version. The held answer of the click then arrives: it belongs to
+  // the old version, so it opens no editor and puts nothing into the new view, whatever it says. The same with an answer that
+  // arrives before the other reading and with one that arrives after it.
+  for (const order of ['the answer of the click arrives after the new page', 'the answer of the click arrives while the new page loads']) {
+    test(`a reload between the confirmation and the editor takes nothing over: ${order} (F1)`, async () => {
+      await withApp({ prepare: (backend) => prepareRequirement(backend), hash: detail }, async (page, backend, { item }) => {
+        const panel = page.getByTestId('requirement-ai');
+        await panel.getByTestId('requirement-ai-start').click();
+        const findings = panel.getByTestId('requirement-ai-finding');
+        await findings.first().waitFor();
+        const held = await holdTakeovers(page, backend);
+        await findings.nth(0).getByTestId('requirement-ai-take').click();
+        await until(() => held.length === 1, 'the check of the title proposal');
+        const writes = backend.writes().length;
+        // Someone else saved the requirement: a new title, a new version.
+        backend.state.requirements.revisions.find((entry) => entry.requirementId === item.id).title = 'Kunden erhalten zeitnah eine Rückmeldung';
+        item.version += 1;
+        const reads = () => backend.state.requests.filter((request) => request.method === 'GET' && request.path === `/api/v1/requirements/${item.id}`).length;
+        const before = reads();
+        await page.evaluate(() => { location.hash = '#/tickets'; });
+        await page.getByTestId('requirement-title').waitFor({ state: 'detached' });
+        if (order.includes('while')) {
+          held[0].release();
+          await held[0];
+        }
+        await page.evaluate((hash) => { location.hash = hash; }, detail(backend, { item }));
+        await page.getByTestId('requirement-title').getByText('Kunden erhalten zeitnah eine Rückmeldung').waitFor();
+        assert.ok(reads() > before, 'the requirement was read again');
+        if (!order.includes('while')) {
+          held[0].release();
+          await held[0];
+        }
+        await pause(500);
+        assert.equal(await page.getByTestId('requirement-edit').count(), 0, 'no editor was opened by the answer of the old click');
+        assert.ok((await page.getByTestId('requirement-title').textContent()).endsWith('Kunden erhalten zeitnah eine Rückmeldung'));
+        assert.equal(backend.writes().length, writes, 'nothing was written');
+      });
+    });
+  }
+
   test('an older revision shown in the history can be reviewed; its findings are only copied (F2)', async () => {
     await withApp({ prepare: (backend) => {
       const prepared = prepareRequirement(backend, { status: 'approved' });
