@@ -607,6 +607,7 @@ mkdir -p "$return_dir"
   || fail "the section 'Rückkehr' of the guide no longer has the ten blocks this check runs"
 inject_archive_failure=
 inject_clock_back=
+inject_no_template=
 guide_block() {
   local number=$1 expected=$2 log=$3
   python3 -I tools/update/guide_blocks.py docs/INSTALL.md Rückkehr "$number" > "$work/block.sh" \
@@ -621,7 +622,11 @@ guide_block() {
     cd "$return_dir"
     # shellcheck disable=SC2329
     docker() {
-      if [ "$1" = compose ]; then
+      if [ "$1" = compose ] && [ -n "$inject_no_template" ]; then
+        # A directory without the template, as an operator may stand in it: plain docker compose finds no file.
+        shift
+        (cd "$work/no-template" && env -u COMPOSE_FILE -u COMPOSE_PROJECT_NAME command docker compose "$@")
+      elif [ "$1" = compose ]; then
         shift
         case "$*" in
           pull) echo "pull left out: the images of this check are local"; return 0 ;;
@@ -668,6 +673,26 @@ diff "$work/installation-vorher" "$work/installation-nachher" > /dev/null \
   || { diff "$work/installation-vorher" "$work/installation-nachher" || true; fail "a block under a wrong name changed the installation"; }
 [ -z "$(ls -A "$return_dir")" ] || fail "a block under a wrong name made an attempt directory"
 echo "F2: all $blocks blocks of 'Rückkehr' stop under a wrong name before they change anything; containers and volumes unchanged"
+
+# F2 without the template (TASK-156, F2 of the follow up review of TASK-146): every block run in a directory without
+# compose.yaml stops before it changes anything, with the right name of the installation filled in.
+mkdir -p "$work/no-template"
+[ -z "$(ls -A "$work/no-template")" ] || fail "the directory without template is not empty"
+inject_no_template=1
+for number in $(seq 1 "$blocks"); do
+  guide_block "$number" "$check_project" "$results/return-no-template-$number.log"
+  if [ "$block_status" = 0 ]; then
+    cat "$results/return-no-template-$number.log"; fail "block $number of 'Rückkehr' ran without the template"
+  fi
+  grep -q "no configuration file provided" "$results/return-no-template-$number.log" \
+    || { cat "$results/return-no-template-$number.log"; fail "block $number of 'Rückkehr' did not stop at the missing template"; }
+done
+inject_no_template=
+state_of_installation ohne-vorlage
+diff "$work/installation-vorher" "$work/installation-ohne-vorlage" > /dev/null \
+  || { diff "$work/installation-vorher" "$work/installation-ohne-vorlage" || true; fail "a block without the template changed the installation"; }
+[ -z "$(ls -A "$return_dir")" ] || fail "a block without the template left a file or an attempt directory"
+echo "F2: all $blocks blocks of 'Rückkehr' stop without the template before they change anything; containers and volumes unchanged"
 
 guide_block 1 "$check_project" "$results/return-check.log"
 [ "$block_status" = 0 ] || { cat "$results/return-check.log"; fail "the check of the way back failed"; }
