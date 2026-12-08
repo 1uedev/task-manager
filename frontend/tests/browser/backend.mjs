@@ -4745,8 +4745,12 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       : anonymousAppearance && url.pathname === '/api/v1/session' ? ok({ authenticated: false })
         : handle(session, method, url.pathname, url.searchParams, headers, json ?? {}, transport);
     // The media type the adapter fulfils the answer with: the type of a page of its own, none for no content, else JSON or problem JSON.
-    const media = answer.raw ? answer.type ?? null : answer.status === 204 || (answer.empty && method !== 'HEAD') ? null : answer.status < 400 ? 'application/json' : 'application/problem+json';
-    return method === 'HEAD' ? { ...answer, raw: undefined, empty: true, media } : { ...answer, media };
+    // A test may hold an answer back (a promise); the type is added when it arrives.
+    const finish = (settled) => {
+      const media = settled.raw ? settled.type ?? null : settled.status === 204 || (settled.empty && method !== 'HEAD') ? null : settled.status < 400 ? 'application/json' : 'application/problem+json';
+      return method === 'HEAD' ? { ...settled, raw: undefined, empty: true, media } : { ...settled, media };
+    };
+    return typeof answer.then === 'function' ? answer.then(finish) : finish(answer);
   }
 
   async function install(context, page, { as = null } = {}) {
