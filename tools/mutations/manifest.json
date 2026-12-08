@@ -1341,8 +1341,8 @@
    "finding": "F2 (TASK-153)",
    "layer": "Schnappschuss: Hilfsfunktion tritt nie einem Schnappschuss bei",
    "file": "backend/src/main/java/taskmanager/platform/Snapshots.java",
-   "replace": "return active() ? body.doInTransaction(new SimpleTransactionStatus(false)) : fresh.execute(body);",
-   "with": "return fresh.execute(body);",
+   "replace": "if (active()) {\n            return body.doInTransaction(new SimpleTransactionStatus(false));\n        }",
+   "with": "",
    "runner": "backend",
    "tests": [
     {
@@ -1948,52 +1948,28 @@
    "expect": "aRemovedContactOrCustomerMakesADraftInvalidAndNeverATechnicalError"
   },
   {
-   "id": "T155-H2-isolated-ticket",
+   "id": "T155-H2-isolated-rollback",
    "finding": "H2 (TASK-155)",
-   "layer": "Ticketprüfer liest in eigener Transaktion, eine Ablehnung vergiftet den Schnappschuss nicht",
-   "file": "backend/src/main/java/taskmanager/assist/internal/TicketAssist.java",
-   "replace": "read.isolated(status -> switch",
-   "with": "read.execute(status -> switch",
+   "layer": "Schnappschuss endet nach einer abgefangenen Ablehnung eines Anschlusses im Rollback statt im Abschluss mit 500",
+   "file": "backend/src/main/java/taskmanager/platform/Snapshots.java",
+   "replace": "if (status.isRollbackOnly()) {",
+   "with": "if (false) {",
    "runner": "backend",
    "tests": [
     {
      "class": "AssistApiTest",
      "name": "aRemovedContactOrCustomerMakesADraftInvalidAndNeverATechnicalError"
-    }
-   ],
-   "expect": "aRemovedContactOrCustomerMakesADraftInvalidAndNeverATechnicalError"
-  },
-  {
-   "id": "T155-H2-isolated-requirement",
-   "finding": "H2 (TASK-155)",
-   "layer": "Anforderungsprüfer liest in eigener Transaktion",
-   "file": "backend/src/main/java/taskmanager/assist/internal/RequirementAssist.java",
-   "replace": "read.isolated(status -> context(",
-   "with": "read.execute(status -> context(",
-   "runner": "backend",
-   "tests": [
+    },
     {
      "class": "AssistDocumentsApiTest",
      "name": "aRequirementThePersonCanNoLongerSeeMakesItsReviewInvalidAndNeverATechnicalError"
-    }
-   ],
-   "expect": "aRequirementThePersonCanNoLongerSeeMakesItsReviewInvalidAndNeverATechnicalError"
-  },
-  {
-   "id": "T155-H2-isolated-wiki",
-   "finding": "H2 (TASK-155)",
-   "layer": "Wikiprüfer liest in eigener Transaktion",
-   "file": "backend/src/main/java/taskmanager/assist/internal/WikiAssist.java",
-   "replace": "read.isolated(status -> wiki.section(",
-   "with": "read.execute(status -> wiki.section(",
-   "runner": "backend",
-   "tests": [
+    },
     {
      "class": "AssistDocumentsApiTest",
      "name": "anArchivedOrHiddenPageMakesItsRevisionInvalidAndNeverATechnicalError"
     }
    ],
-   "expect": "anArchivedOrHiddenPageMakesItsRevisionInvalidAndNeverATechnicalError"
+   "expect": "aRemovedContactOrCustomerMakesADraftInvalidAndNeverATechnicalError"
   }
  ],
  "retired": [

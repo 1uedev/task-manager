@@ -191,7 +191,7 @@ public class WikiAssist {
                 // TASK-150, F3: unreadable stored references are a broken record, no statement about the sources.
                 throw StoredReferences.unreadable("none");
             }
-            WikiDrafts.Section section = read.isolated(status -> wiki.section(actor, objectId, references.language(), null,
+            WikiDrafts.Section section = read.execute(status -> wiki.section(actor, objectId, references.language(), null,
                 references.section()));
             return section.projectId().equals(projectId) && section.fingerprint().equals(references.fingerprint());
         } catch (ApiProblemException refused) {

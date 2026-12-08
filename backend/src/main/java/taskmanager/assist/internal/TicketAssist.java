@@ -207,7 +207,7 @@ public class TicketAssist {
     boolean stillValid(AiUseCase useCase, AccessContext actor, UUID projectId, UUID objectId, String referencesJson) {
         try {
             References references = storedReferences(useCase, referencesJson);
-            Context context = read.isolated(status -> switch (references.purpose()) {
+            Context context = read.execute(status -> switch (references.purpose()) {
                 case SUMMARY -> summaryContext(actor, projectId, references.number(), language(references.language()));
                 case "mail" -> draftContext(actor, projectId, references.number(), TicketConversation.Channel.MAIL);
                 default -> draftContext(actor, projectId, references.number(), TicketConversation.Channel.PORTAL);

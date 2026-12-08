@@ -221,7 +221,7 @@ public class RequirementAssist {
                 // TASK-150, F3: unreadable stored references are a broken record, no statement about the sources.
                 throw StoredReferences.unreadable("none");
             }
-            Context context = read.isolated(status -> context(actor, objectId, references.revision(), references.language()));
+            Context context = read.execute(status -> context(actor, objectId, references.revision(), references.language()));
             return context.projectId().equals(projectId) && context.digest().equals(references.digest());
         } catch (ApiProblemException refused) {
             // TASK-153, F3: only the refusals the rules expect make the suggestion invalid; a 5xx answer and any other answer of a

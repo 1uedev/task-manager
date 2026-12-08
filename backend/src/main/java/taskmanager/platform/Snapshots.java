@@ -39,19 +39,25 @@ public final class Snapshots {
             && Integer.valueOf(TransactionDefinition.ISOLATION_REPEATABLE_READ).equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel());
     }
 
-    public <T> T execute(TransactionCallback<T> body) {
-        return active() ? body.doInTransaction(new SimpleTransactionStatus(false)) : fresh.execute(body);
-    }
-
     /**
-     * A snapshot of its own, also inside the snapshot of the caller (TASK-155, H2). For a read that may be refused: a port that is
-     * a transaction of its own joins the snapshot it runs in and marks it rollback-only when it throws, also for a refusal the
-     * caller expects and catches, so that the commit of a joined snapshot would fail with a technical error. Here the refusal
-     * ends only this transaction. The read sees the state of its own start, never an older one than the caller's, so it can only
-     * refuse more than the caller's rights decision allowed, never less.
+     * Runs the body in the snapshot of the caller or in a new one. A snapshot only reads: everything it decides is written, where it
+     * is written at all, in a transaction of its own (the record of a start, the refusal records). It therefore ends in a rollback
+     * when something inside it marked it rollback-only and the body still returned (TASK-155, H2). A port that is a transaction of
+     * its own joins the snapshot and marks it so when it throws, also for a refusal the body expects and catches (the check of a
+     * suggestion whose contact, customer, requirement or page is gone); the commit would then fail with a technical error
+     * ({@code UnexpectedRollbackException}) instead of returning the answer. A body that throws is rolled back as before.
      */
-    public <T> T isolated(TransactionCallback<T> body) {
-        return fresh.execute(body);
+    public <T> T execute(TransactionCallback<T> body) {
+        if (active()) {
+            return body.doInTransaction(new SimpleTransactionStatus(false));
+        }
+        return fresh.execute(status -> {
+            T result = body.doInTransaction(status);
+            if (status.isRollbackOnly()) {
+                status.setRollbackOnly();
+            }
+            return result;
+        });
     }
 
     public void executeWithoutResult(Consumer<TransactionStatus> body) {
