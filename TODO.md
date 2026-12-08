@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 19 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-154](#task-154-anmeldeseite-mit-dem-beispiellogo-neu-aufnehmen) | Anmeldeseite mit dem Beispiellogo neu aufnehmen | claude-20261208-loginlogo-01 | 2026-12-08 |
 
 ### Blockiert – BLOCKIERT
 
@@ -424,6 +426,21 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 - Gelaufen (gezielt, Holgers Vorgabe vom 2. Dezember 2026): die neuen und geänderten Tests in AiApiTest, AssistApiTest, AssistDocumentsApiTest, AssistInputsCoverageTest, AssistContractTest, PermissionsIntegrationTest; `npm run verify` (157 Einheitentests); Browserdateien ai, ai-assist, ai-documents, assist-cases, accounts, ldap, git, helpdesk, portal, tags, configuration, app, requirements; Repository Prüfungen. Nicht gelaufen: Vollsuiten, übrige Browserdateien und die Gegenproben (CI und Codex).
 
 **Nächster Schritt:** Codex Prüfung des Ergebnis PR; danach Holgers Abnahme von TASK-126, TASK-127 und TASK-141 bis TASK-150 zusammen.
+
+## TASK-154 Anmeldeseite mit dem Beispiellogo neu aufnehmen
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261208-loginlogo-01 · **Aktualisiert:** 2026-12-08
+
+**Bezug:** REQ-BRAND-001, REQ-UX-001; DEC-111, DEC-183, DEC-185; docs/screenshots/task-152, tools/screenshots/take.cjs. **Abhängigkeiten:** TASK-152 (abgenommen), TASK-081 (Auftritt auf der Anmeldeseite, abgenommen). **Arbeitsstand:** Holger schrieb am 8. Dezember 2026 „das logo soll auch schon beim anmeldescreen erscheinen“ (DEC-185). Die Anmeldeseite zeigt das Logo bereits, sobald `GET /appearance/public` geladen ist (lokal geprüft); `take.cjs` nahm 01-anmeldung aber direkt nach dem Öffnen auf, bevor das Logo geladen war. Geplanter Branch claude/project-thread-th7b3e, ohne Migration.
+
+**Umfang:** `take.cjs` wartet vor jeder Aufnahme ohne Anmeldung auf das geladene Logo und das Ende der Anfragen; 01-anmeldung neu aufgenommen, dazu eine englische Aufnahme der Anmeldeseite; README der Screenshots und Kopie unter den Projektdateien nachgeführt. Nicht Teil: Änderungen an Oberfläche oder Backend, Migration, neue Funktionen.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Die Aufnahme der Anmeldeseite unter docs/screenshots/task-152 zeigt das Beispiellogo.
+2. Das Aufnahmewerkzeug nimmt keine Seite ohne Anmeldung mehr auf, bevor das Logo geladen ist, und bricht mit Fehler ab, wenn kein Logo erscheint.
+3. Gezielte Prüfungen grün (Aufnahme, `verify`, Repository Prüfungen); keine Volltests.
+
+**Nächster Schritt:** Nach dem Merge des Claim PR umsetzen.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 
