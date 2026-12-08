@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 20 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 21 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-155](#task-155-befunde-f2-bis-f6-und-hinweise-h2-und-h3-der-codex-prüfung-von-task-153-beheben) | Befunde F2 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-153 beheben | claude-20261208-aifix-14 | 2026-12-08 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -65,6 +63,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-149](#task-149-befunde-f1-bis-f6-und-hinweise-h1-und-h2-der-codex-prüfung-von-task-148-beheben) | Befunde F1 bis F6 und Hinweise H1 und H2 der Codex Prüfung von TASK-148 beheben | claude-20261202-aifix-11 | 2026-12-02 |
 | [TASK-150](#task-150-befunde-f1-bis-f6-und-hinweise-h1-bis-h3-der-codex-prüfung-von-task-149-beheben) | Befunde F1 bis F6 und Hinweise H1 bis H3 der Codex Prüfung von TASK-149 beheben | claude-20261203-aifix-12 | 2026-12-06 |
 | [TASK-153](#task-153-befunde-f1-bis-f6-und-hinweise-h2-und-h3-der-codex-prüfung-von-task-150-beheben) | Befunde F1 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-150 beheben | claude-20261208-aifix-13 | 2026-12-08 |
+| [TASK-155](#task-155-befunde-f2-bis-f6-und-hinweise-h2-und-h3-der-codex-prüfung-von-task-153-beheben) | Befunde F2 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-153 beheben | claude-20261208-aifix-14 | 2026-12-08 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -457,7 +456,7 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 
 ## TASK-155 Befunde F2 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-153 beheben
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261208-aifix-14 · **Aktualisiert:** 2026-12-08
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261208-aifix-14 · **Aktualisiert:** 2026-12-08
 
 **Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-186; docs/REVIEW_TASK-153_PR-391.md; docs/REVIEW_TASK-153_SELF.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Abhängigkeiten:** TASK-153 auf main (PR #391). **Arbeitsstand:** Die Codex Prüfung von TASK-153 (docs/REVIEW_TASK-153_PR-391.md) empfiehlt am 8. Dezember 2026 nachbessern: F1 ist erledigt, es fehlt nur ein durchgängiger Browserfall; F2 bis F4 betreffen die Genauigkeit der Konfigurationsgrenze beim Eintrag des Starts, den Nachweis des Entzugs von Sitzung und Konto je Reihenfolge, die Vollständigkeit der Lesetabellen, nullbare und fehlende Pflichtschlüssel gespeicherter Bezüge und den Abbruch eines als alt gelesenen Laufs mit laufender Task; F5 und F6 betreffen die Beschreibung der Grenzen von CA Eingabe und Transport und zwei Routendifferenzen von `GET /api/v1/ai/admin/runs`; H2 betrifft zwei Gegenproben ohne eindeutigen Nachweis und die Datenabhängigkeit der Schreibstellenprüfung; H3 eine überholte Aussage im Backend README. Holger wählt die Behebung am 8. Dezember 2026 mit „Alles beheben als TASK-155“ (DEC-186) und verlangt, dass es diesmal ohne weitere Runden gelingt. Geplanter Branch claude/project-thread-1shuz2, ohne Migration.
 
@@ -481,7 +480,7 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 3. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Wege dieser Klasse mit dem Beleg je Variante.
 4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung (docs/REVIEW_TASK-155_SELF.md) und die Prüfung durch eine getrennte Claude Prüfung gegen den Codex Bericht; deren Befunde sind behoben.
 
-**Nächster Schritt:** Reservierung durch Holgers Merge dieses Claim PR; danach rote Tests und gescheiterte Gegenproben zuerst, die Behebung in der Reihenfolge F3, F4, F2, F6, F5, H2, H3, F1, die Claude Prüfung, Ergebnis PR und Prüfauftrag für Codex.
+**Nächster Schritt:** Prüfung durch Codex nach dem Prüfauftrag (/mnt/project-files/a16/codex-pruefauftrag-task-155.md) und Abnahme durch Holger. Übergabe: Alle Befunde und Hinweise sind nach den Regeln 1 bis 10 behoben, auch der fehlende Browserfall zu F1. Jeder Befund und jede wirkungslose Gegenprobe wurde zuerst als Test geschrieben und auf dem Stand von main rot gesehen (docs/REVIEW_TASK-155_SELF.md, „Rot auf main“). Die eigene Gegenprüfung steht in docs/REVIEW_TASK-155_SELF.md mit den Varianten je Befund, den benannten Grenzen und dem Stand gelaufen und nicht gelaufen. Zwei Funde der eigenen Prüfung gehen über die Berichte hinaus und stehen dort vorn: S1 (500 statt „Vorschlag ungültig“ bei der Prüfung nach einer abgefangenen Ablehnung eines Anschlusses, behoben in `Snapshots.execute`) und S2 (500 statt 400 für `before` außerhalb des Jahresbereichs). Eine getrennte Claude Prüfung gegen den Codex Bericht fand zwei offene Punkte und vier Hinweise (P1 Entzug beim Deaktivieren ohne Altersregel, P2 Entzug zwischen Schnappschuss und Sperre, H1 bis H4); alle sind behoben und belegt. 36 Gegenproben mit TASK-155 im Namen laufen im sauberen Worktree, alle gefangen. Die ganzen Klassen `AssistApiTest`, `AssistDocumentsApiTest`, `AiApiTest` und die kleinen Klassen sind grün gelaufen; die Vollsuiten und alle Browserdateien laufen in der CI und in der Codex Prüfung. Ohne Migration; H1 der Prüfung von TASK-153 (Laufzeit der Suche) bleibt bei TASK-151.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 
