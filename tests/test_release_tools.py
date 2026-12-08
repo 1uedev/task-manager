@@ -1,6 +1,7 @@
 """The checks of a release without publishing anything (TASK-136, findings F7 and F12 of the review of TASK-132)."""
 
 from pathlib import Path
+import json
 import os
 import re
 import shutil
@@ -421,16 +422,43 @@ case "$1" in
 esac
 '''
 
+# The stand in of gh keeps the release of this run in $STATE and answers the lists of releases and of package versions
+# as GitHub does: pages of 100 JSON objects, only the first without --paginate, with --jq applied to each page. 100 older
+# releases come first, so the release of this run is on the second page. $FAIL_DELETE makes the deletion of a draft fail.
 RELEASE_GH = r'''#!/usr/bin/env bash
 echo "gh $*" >> "$LOG"
 [ "gh $*" != "$MOVE_AT" ] || { git -C "$WORK" tag -f "$TAG" "$OTHER" > /dev/null && git -C "$WORK" push -q -f origin "refs/tags/$TAG"; }
+paginate=; filter=.; path=
+for argument in "$@"; do
+  case "$previous" in --jq) filter=$argument ;; esac
+  case "$argument" in --paginate) paginate=1 ;; repos/*|orgs/*|users/*) path=$argument ;; esac
+  previous=$argument
+done
+pages() {
+  local page
+  for page in "$@"; do
+    jq -r "$filter" <<< "$page" || exit 1
+    [ -n "$paginate" ] || break
+  done
+}
 case "$1 $2" in
   "release create") echo draft > "$STATE" ;;
-  "release delete") rm -f "$STATE" ;;
+  "release delete") [ -z "${FAIL_DELETE:-}" ] || exit 1; rm -f "$STATE" ;;
   "release edit") echo published > "$STATE" ;;
-  "api repos/1uedev/task-manager/releases/tags/"*) echo "$IMMUTABLE" ;;
-  "api repos/1uedev/task-manager/releases?per_page=100")
-    [ ! -e "$STATE" ] || echo "draft=$([ "$(cat "$STATE")" = draft ] && echo true || echo false) immutable=$IMMUTABLE" ;;
+  "api "*)
+    case "$path" in
+      repos/1uedev/task-manager/releases/tags/*) echo "$IMMUTABLE" ;;
+      "repos/1uedev/task-manager/releases?per_page=100")
+        older=$(jq -nc '[range(100) | {id: (1000 + .), tag_name: "v0.0.\(.)", draft: false, immutable: true}]')
+        mine='[]'
+        [ ! -e "$STATE" ] || mine=$(jq -nc --arg draft "$(cat "$STATE")" --arg immutable "$IMMUTABLE" \
+          '[{id: 4242, tag_name: "v1.0.0", draft: ($draft == "draft"), immutable: ($immutable == "true")}]')
+        pages "$older" "$mine" ;;
+      orgs/1uedev/packages/container/*/versions*)
+        older=$(jq -nc '[range(100) | {id: (2000 + .), name: ("sha256:" + ("0" * 63) + "\(. % 10)"), metadata: {container: {tags: ["0.0.\(.)"]}}}]')
+        pages "$older" "$(cat "$VERSIONS" 2> /dev/null || echo '[]')" ;;
+      *) echo "unexpected gh $*" >&2; exit 9 ;;
+    esac ;;
 esac
 '''
 
@@ -554,11 +582,13 @@ class ReleaseFlowTest(unittest.TestCase):
         self.temp = self.directory / "runner"
         self.temp.mkdir()
 
-    def release(self, move_at="", fail_push="", immutable="true"):
+    def release(self, move_at="", fail_push="", immutable="true", fail_delete="", versions=None):
+        if versions is not None:
+            (self.directory / "versions.json").write_text(json.dumps(versions))
         environment = dict(
             os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", LOG=str(self.directory / "log"),
             STATE=str(self.directory / "release-state"), WORK=str(self.work), OTHER=self.other, MOVE_AT=move_at,
-            FAIL_PUSH=fail_push, IMMUTABLE=immutable, RUNNER_TEMP=str(self.temp), GITHUB_REPOSITORY="1uedev/task-manager",
+            FAIL_PUSH=fail_push, IMMUTABLE=immutable, FAIL_DELETE=fail_delete, VERSIONS=str(self.directory / "versions.json"), RUNNER_TEMP=str(self.temp), GITHUB_REPOSITORY="1uedev/task-manager",
             GITHUB_ACTOR="holger", GITHUB_OUTPUT=str(self.directory / "output"), APP_IMAGE="ghcr.io/1uedev/task-manager",
             BACKUP_IMAGE="ghcr.io/1uedev/task-manager-backup", VERSION="1.0.0", TAG="v1.0.0", CHECKED=self.built,
             REGISTRY_TOKEN="synthetic", GH_TOKEN="synthetic", GIT_CONFIG_GLOBAL=os.devnull)
@@ -597,21 +627,64 @@ class ReleaseFlowTest(unittest.TestCase):
         self.assertNotIn("were pushed to ghcr.io", output)
         self.assertNotIn("release v1.0.0 exists", output)
 
+    def test_a_tag_moved_at_the_login_or_between_the_pushes_pushes_nothing_more(self):
+        # TASK-156, F4 of the follow up review of TASK-146: the tag is compared after the login right before each push.
+        failed, output, log = self.release(move_at="docker login ghcr.io --username holger --password-stdin")
+        self.assertEqual("Publish both images", failed, output)
+        self.assertFalse([line for line in log if line.startswith(("docker push", "gh release"))], log)
+        self.assertNotIn("were pushed to ghcr.io", output)
+        for leftover in (self.directory / "log", self.temp / "pushed"):
+            leftover.unlink()
+        git(self.work, "tag", "-f", "v1.0.0", self.built)
+        git(self.work, "push", "-q", "-f", "origin", "refs/tags/v1.0.0")
+        failed, output, log = self.release(move_at="docker push ghcr.io/1uedev/task-manager:1.0.0",
+                                           versions=[self.version(7001, "f" * 64, "1.0.0")])
+        self.assertEqual("Publish both images", failed, output)
+        self.assertEqual(["docker push ghcr.io/1uedev/task-manager:1.0.0"],
+                         [line for line in log if line.startswith("docker push")])
+        self.assertIn("ghcr.io/1uedev/task-manager@sha256:" + "f" * 64, output)
+        self.assertNotIn("task-manager-backup:1.0.0", output)
+
+    @staticmethod
+    def version(identifier, digest, *tags):
+        return {"id": identifier, "name": "sha256:" + digest, "metadata": {"container": {"tags": list(tags)}}}
+
+    def test_the_way_back_names_a_left_draft_and_a_version_pushed_without_digest_by_their_ids(self):
+        # A draft the run could not delete stands on the second page of the releases; GitHub finds drafts only in the
+        # list. A push that broke off left no digest on the runner; the registry version is found by its tag.
+        failed, output, log = self.release(move_at="gh release create v1.0.0 --repo 1uedev/task-manager --verify-tag "
+                                           "--draft --title Task Manager 1.0.0 --notes-file " + str(self.temp / "notes.md")
+                                           + " release/digests-1.0.0.env", fail_delete="1")
+        self.assertEqual("Create the release", failed, output)
+        self.assertIn("release v1.0.0 exists (id=4242 draft=true", output)
+        for leftover in (self.directory / "log", self.temp / "pushed", self.directory / "release-state"):
+            if leftover.exists():
+                leftover.unlink()
+        git(self.work, "tag", "-f", "v1.0.0", self.built)
+        git(self.work, "push", "-q", "-f", "origin", "refs/tags/v1.0.0")
+        failed, output, log = self.release(fail_push="ghcr.io/1uedev/task-manager:1.0.0",
+                                           versions=[self.version(7002, "a" * 64, "1.0.0")])
+        self.assertEqual("Publish both images", failed, output)
+        self.assertIn("ghcr.io/1uedev/task-manager:1.0.0 is package version 7002 (sha256:" + "a" * 64 + ")", output)
+        # Not in the registry: said so, never silently left out.
+        for leftover in (self.directory / "log", self.temp / "pushed"):
+            leftover.unlink()
+        failed, output, log = self.release(fail_push="ghcr.io/1uedev/task-manager:1.0.0", versions=[])
+        self.assertIn("ghcr.io/1uedev/task-manager:1.0.0 has no package version in the registry", output)
+
     def test_every_failure_after_a_push_names_the_pushed_images_and_the_release(self):
         app = "ghcr.io/1uedev/task-manager@sha256:" + "f" * 64
         backup = "ghcr.io/1uedev/task-manager-backup@sha256:" + "f" * 64
         for case, arguments, step, names, release in (
-                ("tag moved at the login", {"move_at": "docker login ghcr.io --username holger --password-stdin"},
-                 "Create the release", (app, backup), None),
                 ("tag moved after the pushes", {"move_at": "docker logout ghcr.io"}, "Create the release",
                  (app, backup), None),
                 ("tag moved while the draft was made", {"move_at": "gh release create v1.0.0 --repo 1uedev/task-manager "
                  "--verify-tag --draft --title Task Manager 1.0.0 --notes-file " + str(self.temp / "notes.md") + " release/"
                  "digests-1.0.0.env"}, "Create the release", (app, backup), None),
                 ("tag moved during the publication", {"move_at": "gh release edit v1.0.0 --repo 1uedev/task-manager "
-                 "--draft=false"}, "Create the release", (app, backup), "draft=false immutable=true"),
+                 "--draft=false"}, "Create the release", (app, backup), "id=4242 draft=false immutable=true"),
                 ("published without immutability", {"immutable": "false"}, "Create the release", (app, backup),
-                 "draft=false immutable=false"),
+                 "id=4242 draft=false immutable=false"),
                 ("second push failed", {"fail_push": "ghcr.io/1uedev/task-manager-backup:1.0.0"}, "Publish both images",
                  (app, "ghcr.io/1uedev/task-manager-backup:1.0.0"), None)):
             with self.subTest(case=case):
