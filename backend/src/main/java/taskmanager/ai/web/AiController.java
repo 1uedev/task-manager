@@ -392,6 +392,10 @@ class AiController {
             .map(u -> new UsageBody(u.day(), u.useCase(), u.runs(), u.succeeded(), u.inputTokens(), u.outputTokens())).toList();
     }
 
+    /** The years -4712 to 294276, within which every instant is a value of PostgreSQL's timestamptz (TASK-155, F6). */
+    private static final Instant RECORDS_FROM = Instant.parse("-4712-01-01T00:00:00Z");
+    private static final Instant RECORDS_UNTIL = Instant.parse("+294276-12-31T23:59:59Z");
+
     @GetMapping("/api/v1/ai/admin/runs")
     RecordsBody records(@RequestParam(required = false) String before, @RequestParam(defaultValue = "50") int limit) {
         requests.administrator();
@@ -402,6 +406,10 @@ class AiController {
             try {
                 beforeAt = Instant.parse(before.substring(0, split));
                 beforeId = UUID.fromString(before.substring(split + 1));
+                // PostgreSQL holds no instant beyond these years: a position outside them is no position, never a technical error.
+                if (beforeAt.isBefore(RECORDS_FROM) || beforeAt.isAfter(RECORDS_UNTIL)) {
+                    throw new IllegalArgumentException("before");
+                }
             } catch (RuntimeException invalid) {
                 throw ApiProblemException.withViolations(400, "request.invalid", List.of("before.invalid"));
             }

@@ -191,6 +191,8 @@ public class TicketAssist {
         if (StoredReferences.absent(node)) {
             throw StoredReferences.unreadable("none");
         }
+        // TASK-155, F3: every key of the record is written by the start, none is optional.
+        StoredReferences.shape(node, "purpose", "number", "language", "digest");
         JsonNode purposeNode = node.path("purpose");
         String purpose = purposeNode.isString() ? purposeNode.asString() : "";
         boolean known = useCase == AiUseCase.TICKET_SUMMARY ? SUMMARY.equals(purpose)

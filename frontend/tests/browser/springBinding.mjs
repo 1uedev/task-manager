@@ -84,6 +84,118 @@ export function javaUuid(text) {
   return `${hex(most >> 32n, 8)}-${hex(most >> 16n, 4)}-${hex(most, 4)}-${hex(least >> 48n, 4)}-${hex(least, 12)}`;
 }
 
+/** Days from 1970-01-01 of a date of the proleptic Gregorian calendar, as BigInt (algorithm of Howard Hinnant). */
+function daysFromCivil(year, month, day) {
+  const y = BigInt(year) - (month <= 2 ? 1n : 0n);
+  const era = (y >= 0n ? y : y - 399n) / 400n;
+  const yoe = y - era * 400n;
+  const doy = BigInt(Math.floor((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5) + day - 1);
+  const doe = yoe * 365n + yoe / 4n - yoe / 100n + doy;
+  return era * 146097n + doe - 719468n;
+}
+
+const INSTANT = /^([+-]?)(\d{4,10})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{0,9}))?(?:([Zz])|([+-])(\d{2}):(\d{2})(?::(\d{2}))?)$/i;
+
+/**
+ * Instant.parse of Java (DateTimeFormatter.ISO_INSTANT): the nanoseconds since the epoch as a BigInt, or null where Java throws.
+ * A year of four digits with no sign or a minus, of five to ten digits with a sign; two digits for month, day, hour, minute and
+ * second (a real date, hour 24 only at 24:00:00, second 60 as a leap second); up to nine fraction digits; `Z` or an offset
+ * `+HH:MM` or `+HH:MM:SS` of at most 18 hours; T and Z in either case (TASK-155, F6).
+ */
+export function javaInstant(text) {
+  const found = INSTANT.exec(text);
+  if (!found) return null;
+  const [, sign, digits, mo, da, ho, mi, se, fraction = '', zulu, offsetSign, offsetHours, offsetMinutes, offsetSeconds] = found;
+  // EXCEEDS_PAD: a plus sign only where the year needs more than four digits, never one without a sign beyond them.
+  if (sign === '+' && digits.length === 4) return null;
+  if (sign === '' && digits.length > 4) return null;
+  const year = Number(sign === '-' ? `-${digits}` : digits);
+  const month = Number(mo);
+  const day = Number(da);
+  let hour = Number(ho);
+  const minute = Number(mi);
+  let second = Number(se);
+  if (month < 1 || month > 12 || day < 1 || minute > 59 || second > 60 || hour > 24) return null;
+  // A leap second only as 23:59:60 as written.
+  if (second === 60 && !(hour === 23 && minute === 59)) return null;
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  if (day > [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]) return null;
+  const nanos = BigInt(fraction.padEnd(9, '0'));
+  let extraDays = 0n;
+  if (hour === 24) {
+    if (minute !== 0 || second !== 0 || nanos !== 0n) return null;
+    hour = 0;
+    extraDays = 1n;
+  }
+  if (second === 60) second = 59;
+  let offset = 0n;
+  if (!zulu) {
+    const seconds = BigInt(Number(offsetHours) * 3600 + Number(offsetMinutes) * 60 + Number(offsetSeconds ?? 0));
+    if (Number(offsetHours) > 18 || Number(offsetMinutes) > 59 || Number(offsetSeconds ?? 0) > 59 || seconds > 18n * 3600n) return null;
+    offset = offsetSign === '-' ? -seconds : seconds;
+  }
+  const days = daysFromCivil(year, month, day) + extraDays;
+  const epochSeconds = days * 86400n + BigInt(hour * 3600 + minute * 60 + second) - offset;
+  // Instant.MIN and MAX: the year of the result lies within one billion.
+  if (year > 1_000_000_000 || year < -1_000_000_000) return null;
+  return epochSeconds * 1_000_000_000n + nanos;
+}
+
+/** The charset parameter of a Content-Type header: its value in lower case without quotes, or null without one. */
+function charsetOf(header) {
+  for (const parameter of header.split(';').slice(1)) {
+    const at = parameter.indexOf('=');
+    if (at < 0) continue;
+    if (parameter.slice(0, at).replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').toLowerCase() !== 'charset') continue;
+    return parameter.slice(at + 1).replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/^"(.*)"$/, '$1').toLowerCase();
+  }
+  return null;
+}
+
+const JACKSON_ENCODINGS = new Set(['utf-8', 'utf8', 'utf-16', 'utf-16be', 'utf-16le', 'utf-32', 'utf-32be', 'utf-32le']);
+const SINGLE_BYTE = new Map([['iso-8859-1', 'latin1'], ['latin1', 'latin1'], ['us-ascii', 'ascii'], ['ascii', 'ascii'], ['windows-1252', 'windows-1252']]);
+
+/** The text of a JSON body as the message converter reads it, or `unsupported` for a charset name Java does not know. */
+function decodeJsonBody(bytes, charset) {
+  if (charset !== null && !JACKSON_ENCODINGS.has(charset)) {
+    const single = SINGLE_BYTE.get(charset);
+    if (single === undefined) return { unsupported: true };
+    // InputStreamReader replaces what it cannot decode; Latin-1 maps every byte, ASCII turns a byte above 127 into U+FFFD.
+    if (single === 'latin1') return { text: Buffer.from(bytes).toString('latin1') };
+    if (single === 'ascii') return { text: [...bytes].map((byte) => (byte < 128 ? String.fromCharCode(byte) : '\uFFFD')).join('') };
+    return { text: new TextDecoder('windows-1252').decode(bytes) };
+  }
+  // ByteSourceJsonBootstrapper: a byte order mark, else the pattern of null bytes in the first four bytes, else UTF-8.
+  const b = [...bytes.subarray(0, 4)];
+  let encoding = 'utf-8';
+  if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) encoding = 'utf-8';
+  else if (b[0] === 0x00 && b[1] === 0x00 && b[2] === 0xfe && b[3] === 0xff) encoding = 'utf-32be';
+  else if (b[0] === 0xff && b[1] === 0xfe && b[2] === 0x00 && b[3] === 0x00) encoding = 'utf-32le';
+  else if (b[0] === 0xfe && b[1] === 0xff) encoding = 'utf-16be';
+  else if (b[0] === 0xff && b[1] === 0xfe) encoding = 'utf-16le';
+  else if (b.length === 4 && b[0] === 0 && b[1] === 0 && b[2] === 0) encoding = 'utf-32be';
+  else if (b.length === 4 && b[1] === 0 && b[2] === 0 && b[3] === 0) encoding = 'utf-32le';
+  else if (b[0] === 0 && b[1] !== 0) encoding = 'utf-16be';
+  else if (b[1] === 0 && b[0] !== 0) encoding = 'utf-16le';
+  try {
+    if (encoding.startsWith('utf-32')) {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const little = encoding === 'utf-32le';
+      let at = 0;
+      if (view.getUint32(0, false) === 0x0000feff && !little) at = 4;
+      if (view.getUint32(0, true) === 0x0000feff && little) at = 4;
+      let text = '';
+      for (; at + 4 <= bytes.length; at += 4) text += String.fromCodePoint(view.getUint32(at, little));
+      return { text };
+    }
+    const label = encoding === 'utf-16be' ? 'utf-16be' : encoding === 'utf-16le' ? 'utf-16le' : 'utf-8';
+    return { text: new TextDecoder(label, { fatal: true }).decode(bytes) };
+  } catch {
+    // Malformed bytes or a value beyond U+10FFFF: Jackson refuses the body, so the text is none and JSON.parse refuses it.
+    return { text: '\u0000' };
+  }
+}
+
 /** The converter of Spring for a path variable of the type UUID: null where the request is refused with 400. */
 export function springUuid(raw) {
   if (![...raw].some((character) => !javaWhitespace(character.codePointAt(0)))) return null;
@@ -137,10 +249,12 @@ function jacksonText(value) {
  * A Boolean as Jackson binds it (TASK-153, F6): a truth value; a whole number (not zero is true); a string after Java trim that is
  * true, True or TRUE, false, False or FALSE, empty or "null" (no value); nothing else, and no number with a fraction.
  */
-function jacksonBool(value) {
+function jacksonBool(value, decimalToken = false) {
   if (value === null || value === undefined) return { ok: true, value: null };
   if (typeof value === 'boolean') return { ok: true, value };
-  if (typeof value === 'number') return Number.isInteger(value) ? { ok: true, value: value !== 0 } : { ok: false };
+  // A number written with a fraction or an exponent is no whole number for Jackson, whatever its value (`1.0`, `0.0`, `1e0`, `-0.0`);
+  // a whole number of any size is one (TASK-155, F6).
+  if (typeof value === 'number') return Number.isInteger(value) && !decimalToken ? { ok: true, value: value !== 0 } : { ok: false };
   if (typeof value === 'string') {
     const text = javaTrim(value);
     if (text === '' || text === 'null') return { ok: true, value: null };
@@ -301,21 +415,35 @@ export function bindAssistRequest(method, path, query, body, transport = null) {
     }
   }
   let record = body;
+  const decimals = new Set();
   // The body of the route for this method: an optional one (the assistance routes) or a required one (the administration).
   const spec = found.bodies ? found.bodies[mapped] ?? null : found.body ? { required: false, fields: found.body } : null;
   if (spec && transport) {
     // The bytes as the message converter of Jackson reads them: no bytes are no body (a required body then is 400, an optional
     // one is empty), bytes without a media type or of a media type other than application/json or application/*+json are 415,
-    // bytes that are no UTF-8 or no single JSON value are 400 (TASK-150 and TASK-153, F6). Only the media type before the
-    // semicolon counts and the bytes are always read as UTF-8: a charset parameter is not modeled.
+    // bytes that are no UTF-8 or no single JSON value are 400 (TASK-150 and TASK-153, F6). The charset parameter is read as
+    // AbstractJacksonHttpMessageConverter does (TASK-155, F6): none, UTF-8, UTF-16 or UTF-32 leave the encoding to Jackson, which
+    // takes it from the bytes (byte order mark or the pattern of null bytes) and refuses malformed UTF-8; ISO-8859-1, US-ASCII
+    // and windows-1252 decode the bytes with that charset; a name Java does not know is 415.
     const bytes = transport.raw;
     if (!bytes || bytes.length === 0) {
       body = null;
     } else {
-      const type = (transport.headers['content-type'] ?? '').split(';')[0].replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').toLowerCase();
+      const header = transport.headers['content-type'] ?? '';
+      const type = header.split(';')[0].replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').toLowerCase();
       if (type !== 'application/json' && !/^application\/[^/]+\+json$/.test(type)) return refused(415, 'request.unsupported_media_type');
+      const decoded = decodeJsonBody(bytes, charsetOf(header));
+      if (decoded.unsupported) return refused(415, 'request.unsupported_media_type');
       try {
-        body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+        // The source text of every number: Jackson reads a truth value from a whole number only, and `1.0` or `1e0` is no whole
+        // number there although JavaScript reads both as 1 (TASK-155, F6); the keys of the body written as decimal numbers are kept.
+        const numbers = [];
+        const parsed = JSON.parse(decoded.text, function (key, value, context) {
+          if (typeof value === 'number' && /[.eE]/.test(context?.source ?? '')) numbers.push([this, key]);
+          return value;
+        });
+        body = parsed;
+        for (const [holder, key] of numbers) if (holder === parsed) decimals.add(key);
       } catch {
         return invalid();
       }
@@ -327,7 +455,7 @@ export function bindAssistRequest(method, path, query, body, transport = null) {
     record = {};
     for (const [name, kind] of Object.entries(spec.fields)) {
       const value = body?.[name];
-      const read = kind === TEXT ? jacksonText(value) : kind === BOOL ? jacksonBool(value) : kind === UUIDV ? jacksonUuid(value)
+      const read = kind === TEXT ? jacksonText(value) : kind === BOOL ? jacksonBool(value, decimals.has(name)) : kind === UUIDV ? jacksonUuid(value)
         : jacksonWhole(value, kind === LONG ? 64 : 32);
       if (!read.ok) return invalid();
       record[name] = typeof read.value === 'bigint' ? Number(read.value) : read.value;

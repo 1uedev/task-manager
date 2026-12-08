@@ -25,6 +25,7 @@ public class HeldStatements implements BeanPostProcessor {
     private static volatile String heldSql;
     private static volatile Predicate<String> repeating;
     private static volatile Runnable disturbance;
+    private static volatile String isolationOnly;
     private static volatile Predicate<String> failing;
     private static volatile String failingState;
     private static final java.util.concurrent.atomic.AtomicInteger DISTURBED = new java.util.concurrent.atomic.AtomicInteger();
@@ -49,6 +50,16 @@ public class HeldStatements implements BeanPostProcessor {
         DISTURBED.set(0);
         disturbance = action;
         repeating = sql;
+    }
+
+    /**
+     * TASK-155, F2: like {@link #disturbEvery}, but only for a query that runs in a transaction the connection reports with the
+     * given isolation ({@code repeatable read} for the snapshot of the decision), so the authentication that read the same table
+     * before is not mistaken for the point inside the decision.
+     */
+    public static void disturbEveryIn(String isolation, Predicate<String> sql, Runnable action) {
+        isolationOnly = isolation;
+        disturbEvery(sql, action);
     }
 
     /**
@@ -89,6 +100,7 @@ public class HeldStatements implements BeanPostProcessor {
     public static int stopDisturbing() {
         repeating = null;
         disturbance = null;
+        isolationOnly = null;
         return DISTURBED.get();
     }
 
@@ -168,7 +180,7 @@ public class HeldStatements implements BeanPostProcessor {
                     }
                     if ("executeQuery".equals(m.getName())) {
                         failIfDue(sql);
-                        disturb(sql);
+                        disturb(sql, statement);
                         hold(sql);
                     }
                 }
@@ -178,10 +190,14 @@ public class HeldStatements implements BeanPostProcessor {
         return result;
     }
 
-    private static void disturb(String sql) {
+    private static void disturb(String sql, PreparedStatement statement) {
         Predicate<String> predicate = repeating;
         Runnable action = disturbance;
         if (predicate == null || action == null || INSIDE.get() || !predicate.test(sql)) {
+            return;
+        }
+        String only = isolationOnly;
+        if (only != null && !observed(sql, statement).isolation().equals(only)) {
             return;
         }
         INSIDE.set(true);

@@ -117,8 +117,12 @@ paths:
         rechtzeitig frei wird, oder auf eine nach dem Schnappschuss geänderte Zeile der Rechte- oder Identitätsprüfung
         (SQLSTATE 40001), antwortet der Server 503 `assist.busy` mit `Retry-After`, und die Person beginnt neu; einen Stand von
         vor einem Entzug verwendet er nie. Der Plan der Ausführung (Rechte, Zuordnung, Zugang, Modell, Skill) stammt aus demselben
-        Stand; ändert sich die Konfiguration, bevor die Ausführung eingetragen wird, antwortet der Server 409
-        `ai.configuration_changed` (TASK-153, F2). Titel, Beschreibung, Felder, Namen, Betreffe und Texte werden mit dem
+        Stand. Vor dem Eintrag der Ausführung vergleicht der Server die Konfiguration (Zuordnung, Zugang, Modell, Skill) ein
+        letztes Mal im bestätigten Stand; war eine Änderung bis dahin bestätigt, antwortet er 409 `ai.configuration_changed`
+        (TASK-153, F2). Eine Änderung, die erst nach dem Lesen dieses Vergleichs bestätigt wird, auch noch vor dem Eintrag, hält
+        den Start nicht auf: er antwortet 202, und die Ausführung endet vor dem Senden als `failed` mit
+        `ai.configuration_changed`, wie bei jeder Änderung nach dem Start; der Anbieter sieht nichts, ein Vorschlag entsteht nicht
+        (benannte Grenze, TASK-155, F2). Titel, Beschreibung, Felder, Namen, Betreffe und Texte werden mit dem
         Leerraum von Java gekürzt (`String.strip`): U+00A0, U+2007, U+202F und U+FEFF bleiben, U+001C bis U+001F entfallen; ein
         in diesem Sinn leerer Wert lässt seine Zeile aus. Fallkatalog contracts/cases/assist-routes.json (`ticketSources`).
       requestBody:

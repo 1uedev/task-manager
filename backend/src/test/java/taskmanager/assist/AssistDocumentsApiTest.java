@@ -295,7 +295,7 @@ class AssistDocumentsApiTest {
                 String text = new String(response.body(), java.nio.charset.StandardCharsets.UTF_8);
                 AssistCatalog.Answer read = AssistCatalog.answer(response.statusCode(), text);
                 return new AssistCatalog.RawAnswer(response.statusCode(), read.code(), AssistCatalog.allow(response.headers().firstValue("Allow").orElse(null)),
-                    response.body().length == 0, text);
+                    response.body().length == 0, text, AssistCatalog.RawAnswer.mediaOf(response.headers().firstValue("Content-Type").orElse(null)));
             } catch (IOException e) {
                 throw new IllegalStateException(e);
             } catch (InterruptedException e) {
@@ -881,6 +881,10 @@ class AssistDocumentsApiTest {
         return who.send("POST", "/api/v1/wiki/pages/" + page.id() + "/ai/revision", body, null);
     }
 
+    /** The tables whose rows are sources of the document use cases, wiki_page for the state and project of a page (TASK-155, F2). */
+    private static final java.util.Set<String> DOCUMENT_SOURCES = java.util.Set.of("requirement", "requirement_revision", "wiki_page",
+        "wiki_variant", "wiki_revision", "wiki_image");
+
     private static String answer(String text) {
         return JSON.writeValueAsString(Map.of("text", text, "notes", List.of("gekürzt")));
     }
@@ -896,7 +900,7 @@ class AssistDocumentsApiTest {
         Setup setup = setup();
         Response requirement = requirement(setup.editor(), setup);
         Page page = page(setup);
-        java.util.Set<String> tables = ReadsReport.decision(java.util.Set.of("requirement", "requirement_revision", "wiki_variant", "wiki_revision"));
+        java.util.Set<String> tables = ReadsReport.decision(DOCUMENT_SOURCES);
         List<String> rows = new ArrayList<>();
         List<String> failures = new ArrayList<>();
 
@@ -970,7 +974,7 @@ class AssistDocumentsApiTest {
      * its suggestion come from the one transaction the connection reports as repeatable read; see {@link ReadsReport#decided}.
      */
     private static void snapshot(String path, List<HeldStatements.Read> reads, boolean start, List<String> failures) {
-        failures.addAll(ReadsReport.decided(path, reads, java.util.Set.of("requirement", "requirement_revision", "wiki_variant", "wiki_revision"), start));
+        failures.addAll(ReadsReport.decided(path, reads, DOCUMENT_SOURCES, start));
     }
 
     /**
@@ -2036,6 +2040,140 @@ class AssistDocumentsApiTest {
     }
 
     /**
+     * TASK-153, F2; TASK-155, F2: the withdrawal of session, account and group in both orders at every path of the two document use
+     * cases: start, check of the suggestion and take over of the requirement review, start, check and result of the wiki revision.
+     * {@code early}: committed after the authentication of the request and before the decision takes its lock; it does not wait,
+     * and the call is refused or shows only the reason. {@code late}: started right after the decision took the lock it needs inside
+     * its REPEATABLE READ snapshot; it waits for the end of the call, and the call answers from the one state it began with.
+     * After the call the person is out in every case. The expected answers are pinned per path.
+     */
+    @Test
+    void aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt() throws Exception {
+        List<String> failures = new ArrayList<>();
+        int cases = 0;
+        for (String path : List.of("review start", "review check", "review takeover", "wiki start", "wiki check", "wiki result")) {
+            for (String kind : List.of("session", "account", "group")) {
+                for (boolean early : List.of(true, false)) {
+                    cases++;
+                    String name = path + " " + kind + " " + (early ? "early" : "late");
+                    Setup setup = setup();
+                    Browser who = person();
+                    Response project = setup.admin().get("/api/v1/projects/" + setup.project());
+                    assertEquals(200, setup.admin().send("PUT", "/api/v1/projects/" + setup.project() + "/members/" + who.id, null, project.etag()).status());
+                    UUID group = grant(who.id, setup.project(), "requirement.read", "requirement.edit", "wiki.read", "wiki.edit", "ai.use", "READ:*", "WRITE:*");
+                    Setup own = new Setup(setup.admin(), setup.project(), who);
+                    Response requirement = requirement(who, own);
+                    Page page = page(own);
+                    java.util.function.Supplier<Response> call;
+                    if (path.startsWith("review")) {
+                        MODEL.answer = REVIEW;
+                        UUID run = path.equals("review start") ? null : runId(review(who, requirement, 1));
+                        if (run != null) {
+                            finished(who, run);
+                        }
+                        call = switch (path) {
+                            case "review start" -> () -> review(who, requirement, 1);
+                            case "review check" -> () -> who.get("/api/v1/ai/runs/" + run);
+                            default -> () -> takeover(who, requirement, run, "title");
+                        };
+                    } else {
+                        MODEL.answer = answer("## Ablauf\n\nAnfrage öffnen und prüfen, siehe [[LINK-1]].\n\n[[IMAGE-1]]\n");
+                        UUID run = path.equals("wiki start") ? null : runId(revise(who, page, 2, 2, "shorter", null));
+                        if (run != null) {
+                            finished(who, run);
+                        }
+                        call = switch (path) {
+                            case "wiki start" -> () -> revise(who, page, 2, 2, "shorter", null);
+                            case "wiki check" -> () -> who.get("/api/v1/ai/runs/" + run);
+                            default -> () -> who.get("/api/v1/wiki/pages/" + page.id() + "/ai/revision/" + run);
+                        };
+                    }
+                    Runnable withdraw = switch (kind) {
+                        case "session" -> () -> jdbc.update("update identity_session set revoked_at = now(), revoke_reason = 'test' where account_id = ? and revoked_at is null", who.id);
+                        case "account" -> () -> jdbc.update("update identity_account set active = false where id = ?", who.id);
+                        default -> () -> leave(who.id, group);
+                    };
+                    java.util.function.Predicate<String> lock = switch (kind) {
+                        case "session" -> sql -> sql.contains("from identity_session");
+                        case "account" -> sql -> sql.contains("from identity_account");
+                        default -> sql -> sql.contains("from permissions_revision");
+                    };
+                    java.util.concurrent.ExecutorService other = java.util.concurrent.Executors.newSingleThreadExecutor();
+                    try {
+                        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.Future<?>> started = new java.util.concurrent.atomic.AtomicReference<>();
+                        java.util.concurrent.atomic.AtomicBoolean blocked = new java.util.concurrent.atomic.AtomicBoolean();
+                        java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
+                        Runnable change = () -> {
+                            if (!done.compareAndSet(false, true)) {
+                                return;
+                            }
+                            var future = other.submit(withdraw);
+                            started.set(future);
+                            try {
+                                future.get(700, TimeUnit.MILLISECONDS);
+                            } catch (java.util.concurrent.TimeoutException waiting) {
+                                blocked.set(true);
+                            } catch (Exception failed) {
+                                throw new IllegalStateException(failed);
+                            }
+                        };
+                        if (early) {
+                            HeldStatements.disturbEveryIn("read committed", sql -> sql.contains("from permissions_revision"), change);
+                        } else {
+                            HeldStatements.disturbEveryIn("repeatable read", lock, change);
+                        }
+                        Response answer;
+                        try {
+                            answer = call.get();
+                        } finally {
+                            HeldStatements.stopDisturbing();
+                        }
+                        if (started.get() != null) {
+                            started.get().get(30, TimeUnit.SECONDS);
+                        }
+                        String seen = name + ": " + answer.status() + " " + (answer.status() >= 400 ? answer.code() : "") + " blocked=" + blocked.get() + " ran=" + done.get();
+                        if (!done.get()) {
+                            failures.add(name + ": the withdrawal did not start");
+                        }
+                        if (early == blocked.get()) {
+                            failures.add(name + ": " + (early ? "an early withdrawal waited" : "a withdrawal behind the lock did not wait") + " " + seen);
+                        }
+                        boolean check = path.endsWith("check");
+                        int expected = early ? (check ? 200 : 404) : (path.endsWith("start") ? 202 : 200);
+                        if (answer.status() != expected) {
+                            failures.add(name + ": expected " + expected + " but " + seen);
+                        }
+                        if (early && !check) {
+                            String code = path.startsWith("wiki") ? "wiki.page_not_found" : "requirement.not_found";
+                            if (answer.status() == 404 && !code.equals(answer.code())) {
+                                failures.add(name + ": the refusal names " + answer.code() + " instead of " + code);
+                            }
+                        }
+                        if (check && answer.status() == 200) {
+                            boolean shown = answer.json().get("invalid").isNull() && !answer.json().get("content").isNull();
+                            boolean reason = !answer.json().get("invalid").isNull() && answer.json().get("content").isNull()
+                                && "ai.rights_changed".equals(answer.json().get("invalid").asString());
+                            if (early ? !reason : !shown) {
+                                failures.add(name + ": " + (early ? "only the reason, no content" : "the content of its one state") + " expected: " + answer.body());
+                            }
+                        }
+                        Response next = call.get();
+                        boolean refusedRecord = check && next.status() == 200 && !next.json().get("invalid").isNull() && next.json().get("content").isNull();
+                        int door = kind.equals("group") ? 404 : 401;
+                        if (!(check && kind.equals("group") ? refusedRecord : next.status() == door)) {
+                            failures.add(name + ": the next call is not refused: " + next.status() + " " + next.body());
+                        }
+                    } finally {
+                        other.shutdownNow();
+                    }
+                }
+            }
+        }
+        assertEquals(36, cases);
+        assertEquals(List.of(), failures);
+    }
+
+    /**
      * TASK-148, F2: a save committed after the start read the requirement and before it could read the content of the revision.
      * The start reads version, current revision and content in one statement: it is held right after that statement, the save
      * commits, and the start goes on. It names the version it read and sends only the content of exactly that version; the
@@ -2212,25 +2350,43 @@ class AssistDocumentsApiTest {
         try {
             UUID revisionRun = runId(revise(setup.editor(), page, 2, 1, "shorter", null));
             assertEquals("succeeded", finished(setup.editor(), revisionRun).get("state").asString());
+            // TASK-155, F3: a revision of the whole version has an explicit null section and heading; both must stay in the record.
+            UUID wholeRun = runId(revise(setup.editor(), page, 2, null, "shorter", null));
+            assertEquals("succeeded", finished(setup.editor(), wholeRun).get("state").asString());
             Map<UUID, List<String>> broken = Map.of(
+                wholeRun, List.of("remove:section", "remove:heading", "'{references,heading}', '\"x\"'", "'{references,section}', '1'",
+                    "'{references,heading}', '5'", "'{references,fingerprint}', 'null'"),
                 // TASK-153, F3: every kind of break of a stored value: a type, a range, a form; a revision that is a whole number
                 // but does not exist is an unexpected answer of the port and technical too, never a changed source.
                 reviewRun, List.of("'{references,purpose}', '\"other\"'", "'{references,revision}', '\"1\"'", "'{references,digest}', 'null'",
                     "'{references,revision}', '0'", "'{references,revision}', '-1'", "'{references,revision}', '1.5'", "'{references,revision}', '3000000000'",
                     "'{references,revision}', '999'", "'{references,language}', '\"fr\"'", "'{references,language}', 'null'",
                     "'{references,digest}', '\"abc\"'", "'{references,digest}', '\"%s\"'".formatted("A".repeat(64)),
-                    "'{references,version}', '\"1\"'", "'{references,version}', '-1'"),
+                    "'{references,version}', '\"1\"'", "'{references,version}', '-1'",
+                    // TASK-155, F3: every key of the record is written by the start; a missing one is broken, only `version` may be
+                    // an explicit null (an older revision), so removing it is no older revision.
+                    "remove:purpose", "remove:revision", "remove:version", "remove:language", "remove:digest", "'{references,extra}', 'true'"),
                 revisionRun, List.of("'{references,purpose}', '\"other\"'", "'{references,fingerprint}', '7'", "'{references,fingerprint}', '\"\"'",
                     "'{references,fingerprint}', '\"%s\"'".formatted("g".repeat(64)), "'{references,language}', '\"fr\"'", "'{references,language}', 'null'",
                     "'{references,section}', '0'", "'{references,section}', '\"1\"'", "'{references,section}', '1.5'", "'{references,heading}', '5'",
-                    "'{references,placeholders}', '\"x\"'"));
+                    "'{references,placeholders}', '\"x\"'",
+                    // TASK-155, F3: no key is optional; `section` and `heading` are null together for a whole version and both set
+                    // for a section, so a missing `section` is no whole version, and either one alone is broken.
+                    "remove:purpose", "remove:language", "remove:section", "remove:heading", "remove:fingerprint", "remove:placeholders",
+                    "'{references,extra}', 'true'", "'{references,heading}', 'null'", "'{references,section}', 'null'"));
             for (var entry : broken.entrySet()) {
                 UUID run = entry.getKey();
                 String whole = jdbc.queryForObject("select sources::text from ai_suggestion where run_id = ?", String.class, run);
                 for (String change : entry.getValue()) {
-                    jdbc.update("update ai_suggestion set sources = jsonb_set(sources, " + change + ") where run_id = ?", run);
+                    jdbc.update("update ai_suggestion set sources = " + StoredReferencesSql.change(change) + " where run_id = ?", run);
                     Response read = setup.editor().get("/api/v1/ai/runs/" + run);
                     assertEquals(500, read.status(), change + " " + read.body());
+                    if (run.equals(reviewRun) && (change.startsWith("remove:") || change.contains("extra"))) {
+                        // TASK-155, F3: the take over reads the same record before anything else: a missing key is no older
+                        // revision (409) and no changed version (412) but a broken record.
+                        Response taken = takeover(setup.editor(), current(setup.editor(), created), reviewRun, "title");
+                        assertEquals(500, taken.status(), "take over " + change + " " + taken.body());
+                    }
                     jdbc.update("update ai_suggestion set sources = ?::jsonb where run_id = ?", whole, run);
                     assertTrue(setup.editor().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), change + ": whole again");
                 }

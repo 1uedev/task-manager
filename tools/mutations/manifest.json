@@ -1229,8 +1229,8 @@
    "finding": "F6 (TASK-150)",
    "layer": "Testersatz: Körper muss gültiges UTF-8 sein (ein Fall, der sonst gültig wäre: Zugang mit unbekannter Nummer)",
    "file": "frontend/tests/browser/springBinding.mjs",
-   "replace": "new TextDecoder('utf-8', { fatal: true })",
-   "with": "new TextDecoder('utf-8')",
+   "replace": "new TextDecoder(label, { fatal: true })",
+   "with": "new TextDecoder(label)",
    "runner": "browser",
    "tests": [
     {
@@ -1533,7 +1533,7 @@
    "finding": "F6 (TASK-153)",
    "layer": "Binder: ein Wahrheitswert aus einer Zahl mit Nachkommastellen",
    "file": "frontend/tests/browser/springBinding.mjs",
-   "replace": "Number.isInteger(value) ? { ok: true, value: value !== 0 } : { ok: false }",
+   "replace": "Number.isInteger(value) && !decimalToken ? { ok: true, value: value !== 0 } : { ok: false }",
    "with": "{ ok: true, value: value !== 0 }",
    "runner": "browser",
    "tests": [
@@ -1564,6 +1564,310 @@
    "id": "T153-F6-unmapped",
    "finding": "F6 (TASK-153)",
    "layer": "Binder: ein Pfad unter der KI Verwaltung ohne Zuordnung ist keine 404",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "  /^\\/ai\\/status(\\/.*)?$/, /^\\/ai\\/admin(\\/.*)?$/];",
+   "with": "  /^\\/ai\\/status(\\/.*)?$/];",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T155-F3-shape-size",
+   "finding": "F3 (TASK-155)",
+   "layer": "Bezüge: ein Schlüssel, den der Start nie schreibt, macht den Satz nicht unlesbar",
+   "file": "backend/src/main/java/taskmanager/assist/internal/StoredReferences.java",
+   "replace": "if (!node.isObject() || node.size() != keys.length) {",
+   "with": "if (!node.isObject()) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "StoredReferencesTest",
+     "name": "aRecordHasExactlyTheKeysTheStartWrote"
+    }
+   ],
+   "expect": "aRecordHasExactlyTheKeysTheStartWrote"
+  },
+  {
+   "id": "T155-F3-shape-present",
+   "finding": "F3 (TASK-155)",
+   "layer": "Bezüge: ein fehlender Schlüssel gilt als vorhanden",
+   "file": "backend/src/main/java/taskmanager/assist/internal/StoredReferences.java",
+   "replace": "if (!node.has(key)) {",
+   "with": "if (false) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "StoredReferencesTest",
+     "name": "aRecordHasExactlyTheKeysTheStartWrote"
+    }
+   ],
+   "expect": "aRecordHasExactlyTheKeysTheStartWrote"
+  },
+  {
+   "id": "T155-F4-lock-live",
+   "finding": "F4 (TASK-155)",
+   "layer": "Ergebnisschreiber: ein als alt gelesener Lauf wird trotzdem mit eigenem Ergebnis geschlossen",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "        if (read.open()) {\n            return run;\n        }\n        store.finish(runId, read.state()",
+   "with": "        if (true) {\n            return run;\n        }\n        store.finish(runId, read.state()",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "anOldExecutionWithARunningRequestEndsInterruptedWhateverItsProcessReports"
+    }
+   ],
+   "expect": "anOldExecutionWithARunningRequestEndsInterruptedWhateverItsProcessReports"
+  },
+  {
+   "id": "T155-F2-config-compare",
+   "finding": "F2 (TASK-155)",
+   "layer": "Eintrag des Starts: die Konfiguration wird nicht mehr verglichen",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "if (compare && configurationChanged(companyId, draft.kind(), request.useCase(), request.language(), draft.stamp()) != null) {",
+   "with": "if (false && configurationChanged(companyId, draft.kind(), request.useCase(), request.language(), draft.stamp()) != null) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary"
+    }
+   ],
+   "expect": "aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary"
+  },
+  {
+   "id": "T155-F2-session-lock",
+   "finding": "F2 (TASK-155)",
+   "layer": "Identitätsprüfung: die Sitzungszeile wird nicht gesperrt, ein Entzug wartet nicht auf den Aufruf",
+   "file": "backend/src/main/java/taskmanager/identity/session/JdbcIdentityVerification.java",
+   "replace": "                for share of s\n",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+    }
+   ],
+   "expect": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+  },
+  {
+   "id": "T155-F2-account-lock",
+   "finding": "F2 (TASK-155)",
+   "layer": "Identitätsprüfung: die Kontozeile der Vollprüfung wird nicht gesperrt",
+   "file": "backend/src/main/java/taskmanager/identity/session/JdbcIdentityVerification.java",
+   "replace": "select active, password_change_required from identity_account where id = ? for share",
+   "with": "select active, password_change_required from identity_account where id = ?",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+    }
+   ],
+   "expect": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+  },
+  {
+   "id": "T155-F2-group-lock",
+   "finding": "F2 (TASK-155)",
+   "layer": "Rechteprüfung: die Rechteversion wird nur mit KEY SHARE gelesen, die Rechteänderung wartet nicht",
+   "file": "backend/src/main/java/taskmanager/permissions/internal/JdbcPermissions.java",
+   "replace": "+ (exclusive ? \"update\" : \"share\"), Long.class, actor.companyId());",
+   "with": "+ (exclusive ? \"update\" : \"key share\"), Long.class, actor.companyId());",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+    }
+   ],
+   "expect": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+  },
+  {
+   "id": "T155-F2-reads-undeclared",
+   "finding": "F2 (TASK-155)",
+   "layer": "Lesebericht: eine nicht deklarierte Tabelle fällt nicht auf",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "undeclared.removeAll(decision);",
+   "with": "undeclared.clear();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportTest",
+     "name": "aTableNobodyDeclaredFailsEvenInsideTheSnapshot"
+    }
+   ],
+   "expect": "aTableNobodyDeclaredFailsEvenInsideTheSnapshot"
+  },
+  {
+   "id": "T155-F2-reads-late-auth",
+   "finding": "F2 (TASK-155)",
+   "layer": "Lesebericht: eine späte Transaktion, die nur Authentifizierungstabellen liest, wird zugelassen",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "} else if (i < snapshotIndex && AUTHENTICATION.containsAll(read)) {",
+   "with": "} else if (AUTHENTICATION.containsAll(read)) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportTest",
+     "name": "aLateTransactionThatReadsOnlyTheAuthenticationTablesFails"
+    }
+   ],
+   "expect": "aLateTransactionThatReadsOnlyTheAuthenticationTablesFails"
+  },
+  {
+   "id": "T155-F2-reads-second-snapshot",
+   "finding": "F2 (TASK-155)",
+   "layer": "Lesebericht: ein zweiter Schnappschuss wird zugelassen",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "if (snapshots != 1) {",
+   "with": "if (snapshots < 1) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportTest",
+     "name": "aSecondSnapshotFails"
+    }
+   ],
+   "expect": "aSecondSnapshotFails"
+  },
+  {
+   "id": "T155-F6-limit",
+   "finding": "F6 (TASK-155)",
+   "layer": "Laufliste im Testersatz: limit=0 fällt auf 50 zurück",
+   "file": "frontend/tests/browser/backend.mjs",
+   "replace": "Math.min(Math.max(Number(query.get('limit') ?? '50'), 1), 200)",
+   "with": "Math.min(Number(query.get('limit') ?? '50') || 50, 200)",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T155-F6-before-day",
+   "finding": "F6 (TASK-155)",
+   "layer": "Instant.parse im Testersatz: ein Tag, den der Monat nicht hat, wird gelesen",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "if (day > [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]) return null;",
+   "with": "",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T155-F6-before-month",
+   "finding": "F6 (TASK-155)",
+   "layer": "Instant.parse im Testersatz: Monat 99 wird gelesen",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "if (month < 1 || month > 12 || day < 1",
+   "with": "if (day < 1",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T155-F6-year-range",
+   "finding": "F6 (TASK-155)",
+   "layer": "Laufliste im Testersatz: ein Zeitpunkt außerhalb der Jahre -4712 bis 294276 ist eine Position",
+   "file": "frontend/tests/browser/backend.mjs",
+   "replace": " || at < YEAR_MIN || at > YEAR_MAX",
+   "with": "",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T155-F6-server-range",
+   "finding": "F6 (TASK-155)",
+   "layer": "Laufliste am Server: ein Zeitpunkt jenseits von PostgreSQL ist 500 statt 400",
+   "file": "backend/src/main/java/taskmanager/ai/web/AiController.java",
+   "replace": "if (beforeAt.isBefore(RECORDS_FROM) || beforeAt.isAfter(RECORDS_UNTIL)) {",
+   "with": "if (false) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog"
+    }
+   ],
+   "expect": "theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog"
+  },
+  {
+   "id": "T155-F6-charset-unknown",
+   "finding": "F6 (TASK-155)",
+   "layer": "Binder: ein unbekannter Zeichensatz ist kein 415",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "if (single === undefined) return { unsupported: true };",
+   "with": "if (single === undefined) return { text: Buffer.from(bytes).toString('utf8') };",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T155-F6-decimal-token",
+   "finding": "F6 (TASK-155)",
+   "layer": "Binder: ein Wahrheitswert aus einer Zahl mit Bruch oder Exponent wie 1.0",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "Number.isInteger(value) && !decimalToken",
+   "with": "Number.isInteger(value)",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T155-F6-required-limits",
+   "finding": "F6 (TASK-155)",
+   "layer": "Binder: ein fehlender Körper der Grenzen ist kein Fehler (der leere Körper führt zu 412)",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "    if (spec.required && (body === null || body === undefined)) return invalid();\n",
+   "with": "",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T155-F6-unmapped-member",
+   "finding": "F6 (TASK-155)",
+   "layer": "Binder: ein Pfad unter der KI Verwaltung ohne Zuordnung antwortet einer Person ohne Verwaltungsrecht nicht mit 404",
    "file": "frontend/tests/browser/springBinding.mjs",
    "replace": "  /^\\/ai\\/status(\\/.*)?$/, /^\\/ai\\/admin(\\/.*)?$/];",
    "with": "  /^\\/ai\\/status(\\/.*)?$/];",

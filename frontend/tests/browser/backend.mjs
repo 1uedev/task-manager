@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 // The visible text of a document exactly as the server builds it, shared with the interface (TASK-148, F4 and F6).
 import { isBlank, javaStrip as stripLikeJava, javaTrim, javaWhitespace, present, strip, stripTrailing, visibleText } from '../../src/pages/visibleText.ts';
-import { bindAssistRequest, bindsTransport } from './springBinding.mjs';
+import { bindAssistRequest, bindsTransport, javaInstant, javaUuid } from './springBinding.mjs';
 
 export const TOKEN = 'csrf-token-for-browser-tests-0001';
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000' + '1f15c4890000000d49444154789c6360f8cfc0f01f0005000201' + 'e2d1b0a50000000049454e44ae426082', 'hex');
@@ -3965,15 +3965,28 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       return ok([...rows.values()]);
     }
     if (p === '/ai/admin/runs' && method === 'GET') {
-      const limit = Math.min(Math.max(Number.parseInt(query.get('limit') ?? '50', 10) || 50, 1), 200);
+      const YEAR_MIN = javaInstant('-4712-01-01T00:00:00Z');
+      const YEAR_MAX = javaInstant('+294276-12-31T23:59:59Z');
+      // As AiController.records: a size from 1 to 200 (0 and negative numbers are 1, the binder has refused what is no int), a
+      // position of an instant that Instant.parse reads, an underscore and a UUID that UUID.fromString reads, and the page of the
+      // runs strictly before it in the order of started_at and id, newest first (TASK-155, F6).
+      const limit = Math.min(Math.max(Number(query.get('limit') ?? '50'), 1), 200);
       const before = query.get('before');
-      // As AiController.records: a position that is no instant, an underscore and a UUID is 400 (TASK-153, F6).
-      if (before !== null && strip(before) !== '' && !/^\d{4}-\d{2}-\d{2}T[\d:.]+Z_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(before)) {
-        return problem(400, 'request.invalid', { violations: ['before.invalid'] });
+      let position = null;
+      if (before !== null && !isBlank(before)) {
+        const split = before.indexOf('_');
+        const at = split < 0 ? null : javaInstant(before.slice(0, split));
+        const id = split < 0 ? null : javaUuid(before.slice(split + 1));
+        // Outside the years -4712 to 294276 no instant is a value of the database: no position (the server refuses it like a misspelled one).
+        if (at === null || id === null || at < YEAR_MIN || at > YEAR_MAX) return problem(400, 'request.invalid', { violations: ['before.invalid'] });
+        position = { at, id };
       }
-      const from = before === null ? 0 : ai.runs.findIndex((run) => `${run.startedAt}_${run.id}` === before) + 1;
-      const page = ai.runs.slice(from, from + limit);
-      const next = ai.runs.length > from + limit ? `${page[page.length - 1].startedAt}_${page[page.length - 1].id}` : null;
+      const nanos = (run) => javaInstant(run.startedAt);
+      const ordered = [...ai.runs].sort((a, b) => (nanos(b) > nanos(a) ? 1 : nanos(b) < nanos(a) ? -1 : b.id < a.id ? -1 : b.id > a.id ? 1 : 0));
+      const rest = position === null ? ordered
+        : ordered.filter((run) => nanos(run) < position.at || (nanos(run) === position.at && run.id < position.id));
+      const page = rest.slice(0, limit);
+      const next = rest.length > limit ? `${page[page.length - 1].startedAt}_${page[page.length - 1].id}` : null;
       return ok({ runs: page.map(({ assist, ...run }) => ({ ...run, content: null, invalid: null })), next });
     }
     return problem(404, 'resource.not_found');
@@ -4731,7 +4744,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       : unreadable ? problem(400, 'request.invalid')
       : anonymousAppearance && url.pathname === '/api/v1/session' ? ok({ authenticated: false })
         : handle(session, method, url.pathname, url.searchParams, headers, json ?? {}, transport);
-    return method === 'HEAD' ? { ...answer, raw: undefined, empty: true } : answer;
+    // The media type the adapter fulfils the answer with: the type of a page of its own, none for no content, else JSON or problem JSON.
+    const media = answer.raw ? answer.type ?? null : answer.status === 204 || (answer.empty && method !== 'HEAD') ? null : answer.status < 400 ? 'application/json' : 'application/problem+json';
+    return method === 'HEAD' ? { ...answer, raw: undefined, empty: true, media } : { ...answer, media };
   }
 
   async function install(context, page, { as = null } = {}) {
