@@ -50,14 +50,18 @@ class ReadsReportTest {
     void aLateTransactionThatReadsOnlyTheAuthenticationTablesFails() {
         List<HeldStatements.Read> reads = whole();
         reads.add(read("identity_account", "read committed", "5/1"));
-        assertEquals(1, ReadsReport.decided("late", reads, SOURCES, true).size());
+        List<String> failures = ReadsReport.decided("late", reads, SOURCES, true);
+        assertEquals(1, failures.size(), failures.toString());
+        assertTrue(failures.getFirst().contains("after the snapshot"), failures.getFirst());
     }
 
     @Test
     void aSecondSnapshotFails() {
         List<HeldStatements.Read> reads = whole();
         reads.add(read("ticket", "repeatable read", "6/1"));
-        assertTrue(!ReadsReport.decided("second", reads, SOURCES, true).isEmpty());
+        List<String> failures = ReadsReport.decided("second", reads, SOURCES, true);
+        assertEquals(1, failures.size(), failures.toString());
+        assertTrue(failures.getFirst().contains("2 snapshots, not one"), failures.getFirst());
     }
 
     @Test
