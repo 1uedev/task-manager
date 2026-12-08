@@ -663,6 +663,26 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-152 Beispiellogo in den Demodaten, aktuelle Screenshots und Doku nachziehen
+
+**Bezug:** REQ-BRAND-001, REQ-UX-001, REQ-OPS-001, REQ-I18N-001; DEC-060, DEC-071, DEC-111, DEC-183; docs/DEMO.md, docs/screenshots/task-152, README.md, frontend/README.md, backend/README.md. **Verantwortlich:** claude-20261207-screenshots-01. **Abgeschlossen:** 2026-12-08.
+
+**Abnahmekriterien:** (1) Nach `seed --profile demo` zeigt die Vorführumgebung das Beispiellogo in Anwendung, Anmeldeseite und Portal; `verify` meldet einen Fehler, wenn das Logo fehlt. (2) Screenshots aller Bereiche liegen mit Übersicht im Repository, aufgenommen gegen Backend und PostgreSQL mit den Demodaten, ohne Kennwörter oder echte Daten. (3) Die Doku beschreibt den aktuellen Stand; die nachgezogenen Abweichungen sind im Ergebnis PR aufgezählt. (4) Gezielte Prüfungen grün (Demowerkzeug, Repository Prüfungen); keine Volltests.
+
+**Umfang:** Holgers hochgeladenes Logo als Beispiellogo der Demodaten, neue Screenshots der aktuellen Oberfläche und Nutzer und Projektdoku auf den Stand des Codes. Nicht Teil: Änderungen am Produktverhalten, Migration, neue Funktionen, Demodaten für Zeiterfassung oder KI über das Logo hinaus.
+
+**Ergebnis:** Ergebnis PR #387, ohne Produktcode und ohne Migration. Zu den Kriterien: 1 `tools/demo/demo-logo.png`, `seed_logo` setzt es über `PUT /appearance/logo` mit If-Match; `verify` prüft vor der Anmeldung, dass `GET /appearance/public` ein Logo nennt und `GET /appearance/public/logo` genau diese Bytes als image/png liefert; Gegenprobe ohne Logo und mit anderem PNG meldet FAILED. 2 35 Aufnahmen unter docs/screenshots/task-152 mit README (Bildtabelle, Vorgehen, Grenzen), Aufnahmewerkzeug unter tools/screenshots (`prepare.py`, `ai_standin.py` als fester lokaler Ersatz nur für Bilder, `take.cjs`, `reduce.py`), Kennwörter nur aus der Umgebung. 3 README.md, docs/DEMO.md (Rundgang Schritte 11 bis 16), frontend/README.md (Fachseiten seit TASK-030), backend/README.md (Modultabelle), Hinweise in den Übersichten von TASK-030 und TASK-036; Liste im PR #387. 4 siehe Prüfungen.
+
+**Prüfungen:** `seed` und `verify` gegen frische Datenbank mit Java 21 und PostgreSQL 16 (alle Prüfungen bestanden), Repository Prüfungen, Unittests der Skripte, `py_compile` und `node --check` der Werkzeuge. CI des PR #387 grün außer dem Workflow „GitLab 16“, der an externen Ursachen scheiterte (Maven Central 429, danach GitLab Container 500 beim Umbenennen), am PR erklärt. Nicht gelaufen: Backend und Browser Suiten, weil kein Produktcode geändert wurde.
+
+**Review:** Keine getrennte KI Prüfung beauftragt; fachliche Abnahme durch Holger. Die Eigenprüfung der Sitzung ist keine gegenseitige Prüfung.
+
+**Abnahme:** Holger, 2026-12-08, im Projektgespräch mit „ist abgenommen“; bestätigt durch Merge dieses Abschluss PR.
+
+**Offen und Folgeaufgaben** (nicht beauftragt): Die Startkarte „Suche“ nennt nur Tickets und Projekte, obwohl die Suche auch Wiki und Anforderungen findet. Die Demodaten enthalten weiter keine Rechte für Zeiterfassung und keine KI Einrichtung.
+
+**Referenz:** Reservierung #386 (04d1be8), Ergebnis #387 (a0b0813); verknüpft mit TASK-031, TASK-036, TASK-081 und DEC-183.
+
 ## TASK-113 Git Demodaten, Nachweis gegen echte Anbieter und Betriebsdokumentation (A15 Teil 3)
 
 **Bezug:** REQ-GIT-001, REQ-GIT-002, REQ-GIT-003; DEC-036, DEC-143, DEC-145, DEC-169; OPEN-010; ACC-006; docs/GIT_MIGRATION.md, docs/DEMO.md, README.md. **Verantwortlich:** claude-20261113-git-01. **Abgeschlossen:** 2026-11-25.
