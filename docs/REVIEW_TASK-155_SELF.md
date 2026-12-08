@@ -76,6 +76,8 @@ Neue Einträge in `tools/mutations/manifest.json` mit TASK-155 im Namen: 24 (15 
 
 Lauf aller 24 Einträge mit `python3 tools/mutations/run.py --ids T155-` in einem sauberen Worktree des Commits dieses Standes (Backend gegen eine lokale PostgreSQL 16, Browser gegen Chromium): **24 von 24 gefangen**, jeweils mit dem erwarteten Test als erstem Fehlschlag. Eine Mutation gilt nur als gefangen, wenn der unveränderte Baum für denselben Test grün ist, der veränderte rot und der erwartete Test der erste ist, der fällt. Dazu die älteren Einträge, die dieselben Dateien berühren und neu liefen: `T153-F2-join`, `T153-F2-weaker`.
 
+Nach der getrennten Prüfung kamen zwölf Einträge dazu (`T155-P1-`, `T155-P2-`, `T155-H1-`, `T155-H3-`), zusammen 36 mit TASK-155 im Namen. Die zwölf neuen liefen im sauberen Worktree des Commits und sind **12 von 12 gefangen** (`lock-live-execute` erst nach dem eigenen Test für den Start einer alten wartenden Ausführung, `P2-*-40001` erst nach Umstellung auf die Abbildung selbst, `derived-exact` erst nach einem Beispiel, das die schwache Prüfung wirklich täuscht). Die Einträge zu F2, F4 und H2 sowie `T150-F2-*` und `T153-F2-*` liefen nach den Änderungen am Stand neu: alle gefangen; dabei fiel ein Eintrag auf (`T153-F2-admit-compare`), der einen umbenannten Test nannte und deshalb als Fehler endete, er nennt jetzt den Test mit dem neuen Namen. Die Browser Einträge `T155-F6-*` liefen vor den Änderungen (Testersatz und Katalog sind danach nur im `exchange` des Testersatzes verändert, dessen Browsersuite grün war).
+
 ## Gegenproben der Aufgabe
 
 | Eintrag | Erster Fehlschlag |
