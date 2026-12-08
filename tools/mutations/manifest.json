@@ -1957,19 +1957,19 @@
    "runner": "backend",
    "tests": [
     {
-     "class": "AssistApiTest",
-     "name": "aRemovedContactOrCustomerMakesADraftInvalidAndNeverATechnicalError"
-    },
-    {
      "class": "AssistDocumentsApiTest",
      "name": "aRequirementThePersonCanNoLongerSeeMakesItsReviewInvalidAndNeverATechnicalError"
     },
     {
      "class": "AssistDocumentsApiTest",
      "name": "anArchivedOrHiddenPageMakesItsRevisionInvalidAndNeverATechnicalError"
+    },
+    {
+     "class": "AssistApiTest",
+     "name": "aRemovedContactOrCustomerMakesADraftInvalidAndNeverATechnicalError"
     }
    ],
-   "expect": "aRemovedContactOrCustomerMakesADraftInvalidAndNeverATechnicalError"
+   "expect": "aRequirementThePersonCanNoLongerSeeMakesItsReviewInvalidAndNeverATechnicalError"
   }
  ],
  "retired": [
