@@ -663,6 +663,24 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-154 Anmeldeseite mit dem Beispiellogo neu aufnehmen
+
+**Bezug:** REQ-BRAND-001, REQ-UX-001; DEC-111, DEC-183, DEC-185; docs/screenshots/task-152, tools/screenshots/take.cjs. **Verantwortlich:** claude-20261208-loginlogo-01. **Abgeschlossen:** 2026-12-08.
+
+**Abnahmekriterien:** (1) Die Aufnahme der Anmeldeseite unter docs/screenshots/task-152 zeigt das Beispiellogo. (2) Das Aufnahmewerkzeug nimmt keine Seite ohne Anmeldung mehr auf, bevor das Logo geladen ist, und bricht mit Fehler ab, wenn kein Logo erscheint. (3) Gezielte Prüfungen grün (Aufnahme, `verify`, Repository Prüfungen); keine Volltests.
+
+**Umfang:** Holger schrieb am 8. Dezember 2026 „das logo soll auch schon beim anmeldescreen erscheinen“. Die Anmeldeseite zeigte das Logo nach TASK-081 bereits; die Aufnahme 01-anmeldung aus TASK-152 entstand vor dem Laden des öffentlichen Auftritts. Nicht Teil: Änderungen an Oberfläche oder Backend, Migration, neue Funktionen.
+
+**Ergebnis:** Ergebnis PR #390, ohne Produktcode. Zu den Kriterien: 1 01-anmeldung.png neu mit Beispiellogo, dazu 36-anmeldung-englisch.png. 2 `take.cjs` wartet mit `waitForLogo` in `person()` vor jedem Bild ohne Anmeldung auf das sichtbare und geladene `.brand img.brand-logo` und das Ende der Anfragen, mit 10 Sekunden Grenze; README der Screenshots ergänzt. 3 siehe Prüfungen.
+
+**Prüfungen:** Aufnahme gegen die lokale Anwendung (Java 21, PostgreSQL 16, Demodaten mit Beispiellogo); Gegenprobe mit blockierter Logoadresse bricht mit `TimeoutError` und Exit 1 ab, ohne Blockade läuft der Lauf durch; Repository Prüfungen, Unittests der Skripte, `node --check`. Nicht gelaufen: Backend und Browser Suiten, weil kein Produktcode geändert wurde.
+
+**Review:** Keine getrennte KI Prüfung beauftragt; fachliche Abnahme durch Holger.
+
+**Abnahme:** Holger, 2026-12-08, im Projektgespräch mit „task 154 ist abgenommen“; bestätigt durch Merge des PR #390, der Ergebnis und Abschluss zusammen enthält.
+
+**Referenz:** Reservierung mit dem Abschluss von TASK-152 in #388, Ergebnis und Abschluss #390; verknüpft mit TASK-152, TASK-081 und DEC-185.
+
 ## TASK-152 Beispiellogo in den Demodaten, aktuelle Screenshots und Doku nachziehen
 
 **Bezug:** REQ-BRAND-001, REQ-UX-001, REQ-OPS-001, REQ-I18N-001; DEC-060, DEC-071, DEC-111, DEC-183; docs/DEMO.md, docs/screenshots/task-152, README.md, frontend/README.md, backend/README.md. **Verantwortlich:** claude-20261207-screenshots-01. **Abgeschlossen:** 2026-12-08.
