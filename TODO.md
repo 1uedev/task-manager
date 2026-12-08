@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 21 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 22 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-156](#task-156-befunde-f1-f3-f4-und-f7-der-codex-nachprüfung-von-task-146-beheben) | Befunde F1, F3, F4 und F7 der Codex Nachprüfung von TASK-146 beheben | claude-20261208-opsfix-07 | 2026-12-08 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -66,6 +64,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-150](#task-150-befunde-f1-bis-f6-und-hinweise-h1-bis-h3-der-codex-prüfung-von-task-149-beheben) | Befunde F1 bis F6 und Hinweise H1 bis H3 der Codex Prüfung von TASK-149 beheben | claude-20261203-aifix-12 | 2026-12-06 |
 | [TASK-153](#task-153-befunde-f1-bis-f6-und-hinweise-h2-und-h3-der-codex-prüfung-von-task-150-beheben) | Befunde F1 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-150 beheben | claude-20261208-aifix-13 | 2026-12-08 |
 | [TASK-155](#task-155-befunde-f2-bis-f6-und-hinweise-h2-und-h3-der-codex-prüfung-von-task-153-beheben) | Befunde F2 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-153 beheben | claude-20261208-aifix-14 | 2026-12-08 |
+| [TASK-156](#task-156-befunde-f1-f3-f4-und-f7-der-codex-nachprüfung-von-task-146-beheben) | Befunde F1, F3, F4 und F7 der Codex Nachprüfung von TASK-146 beheben | claude-20261208-opsfix-07 | 2026-12-08 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -458,7 +457,7 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 
 ## TASK-156 Befunde F1, F3, F4 und F7 der Codex Nachprüfung von TASK-146 beheben
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261208-opsfix-07 · **Aktualisiert:** 2026-12-08
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261208-opsfix-07 · **Aktualisiert:** 2026-12-08
 
 **Bezug:** REQ-OPS-004, REQ-OPS-005, REQ-OPS-006, REQ-SEC-001; ACC-008; DEC-162, DEC-166, DEC-167, DEC-170, DEC-171, DEC-178, DEC-187; docs/REVIEW_TASK-146_PR-377.md; docs/REVIEW_TASK-140_PR-364.md; docs/OPERATIONS.md (Prüffälle O01 und O11). **Abhängigkeiten:** TASK-146 auf main (PR #377). **Arbeitsstand:** Die Codex Nachprüfung von TASK-146 (docs/REVIEW_TASK-146_PR-377.md) empfiehlt am 8. Dezember 2026 nachbessern: F1, F3, F4 und F7 sind als Fehlerklassen offen, F2 fehlt der Lauf ohne Compose Vorlage in der Updateprüfung, F5 hat einen Hinweis zu `isCached`, F6 ist behoben. Holger beauftragt die Behebung am selben Tag und verlangt, dass sie diesmal hält. Geplanter Branch claude/project-thread-elfpvq, Entscheidung DEC-187, ohne Migration.
 
@@ -479,7 +478,17 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 3. Die Übergabe listet je Befund alle Wege der Klasse mit Beleg; die eigene Gegenprüfung und die getrennte Claude Prüfung liegen vor, ihre Befunde sind behoben.
 4. docs/INSTALL.md, docs/BACKUP_RESTORE.md, TODO.md und DEC-187 entsprechen dem Code.
 
-**Nächster Schritt:** Reservierung durch Holgers Merge dieses Claim PR; danach rote Tests zuerst, Behebung in der Reihenfolge F1, F3, F7, F4, F2, F5, eigene Gegenprüfung, getrennte Claude Prüfung, Ergebnis PR und Prüfauftrag für Codex.
+**Übergabe (2026-12-08):** Umgesetzt ohne Migration, je Befund zuerst rot auf main (d1778bb), dann grün; Läufe, Klassen und Mutationen in docs/REVIEW_TASK-156_SELF.md.
+- F1: Der Sicherungsblock entfernt nach den Prüfungen die Eintragung `sicherung-neueste`, legt ein neues Verzeichnis `gescheitert-ZEIT-ZUFALL` an und trägt nur dieses ein; der Löschblock gibt nur den eingetragenen Versuch frei. Rot: 18 Fälle in tests/test_return_blocks.py (jede Fehlerstelle mit fortlaufender, gleicher und zurückgestellter Uhr, kopierter Versuch); grün: 20 Tests. Die Updateprüfung lässt den gescheiterten Versuch unter zurückgestellter Uhr laufen.
+- F3: Der Block vor dem Tag Push liest den Prüfer in eine Datei, bricht bei Lesefehler oder leerer Datei vor dem Tag ab und pusht nur, wenn der Prüfer genau Version und Commit meldet. check-tag.sh liest die Rechte aller anderen Workflows mit einem strengen YAML Leser (nur Standardbibliothek) als Baum auf Workflow und Jobebene. Rot: 19 Fälle; grün: 20 Tests; Abgleich mit PyYAML über die Workflows und rund 21.000 erzeugte Dokumente ohne Abweichung.
+- F7: Jede JSON Antwort von restic (Snapshotliste, Kandidaten, Zusammenfassung der Sicherung, Punkte und Basis der Rücksicherung) und das Manifest werden mit `jq` als ein vollständiger Wert ohne doppelte Schlüssel gelesen und je Sicherung geprüft; das Image enthält dafür `jq`. Rot: 18 Fälle über `backup.sh once` und `restore.sh points`; grün: 19 Tests mit tests/test_backup_names.py.
+- F4: Tagvergleich nach der Anmeldung vor jedem Push; der Rückweg nennt Paketversionen mit Nummer über Digest oder Tag und Releases mit Nummer über alle Seiten, auch als Entwurf; docs/INSTALL.md entsprechend. Rot: 4 Fälle in ReleaseFlowTest; grün: 5 Tests.
+- F2: tools/update/update-check.sh führt alle zehn Blöcke ohne Vorlage aus und vergleicht Container und Volumes; Beleg im Workflow Update.
+- F5: SchemaGuard nimmt genau `getCachedDataSources` und `getCachedResolvedEnvironments` nach Namen aus. Rot: NoSuchMethodException; grün.
+- Gegenprüfung: 20 Mutationen, 18 erkannt, 2 gleichwertig; dabei gefunden und behoben: die Prüfung doppelter Schlüssel hätte jede echte Ausgabe von `restic backup --json` abgelehnt, und eine Zuweisung aus zwei Ersetzungen verschluckte einen Fehler der Uhr.
+- Nicht lokal gelaufen: Updateprüfung, Rücksicherungsprobe, Image Bau und die Datenbanktests von SchemaGuard (CI).
+
+**Nächster Schritt:** getrennte Claude Prüfung gegen den Codex Bericht, dann Codex Nachprüfung und Abnahme durch Holger.
 
 ## TASK-155 Befunde F2 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-153 beheben
 
