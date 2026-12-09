@@ -100,11 +100,22 @@ Beide Absätze nennen jetzt `assist.busy` für jeden Start, die Übernahme der A
 
 ## Gegenproben
 
-ERGEBNIS_GEGENPROBEN
+Alle Gegenproben laufen mit `tools/mutations/run.py` in einem sauberen Worktree des Commits (ein Eintrag ersetzt eine Stelle des Quelltexts genau einmal, die genannten Tests müssen danach rot sein). Zwei Läufe:
+
+- **Neue Einträge `T157-*`:** 22 Einträge, 21 im ersten Lauf gefangen, einer überlebte (`T157-F3-null-takeover`: die Prüfung des Vorschlags wirft vor dem Zweig der Übernahme). Daraufhin kam der Fall mit vorherigem Konfigurationswechsel in den Test (S1 oben); im zweiten Lauf ist der Eintrag gefangen.
+- **Nachgeführte Einträge `T155-*`, `T153-F2/F4/F6`, `F6-*` und `T157-F3`:** 68 Einträge. 65 gefangen, drei überlebten und wurden behoben, bevor das Ergebnis weitergeht: `T153-F4-end` (der Test schloss die Zeile vorher über den Abbruch, das Ende des Aufräumens war ungeprüft; neuer Test `theCleanUpStoresTheEndEveryReadShowsForAnOldOpenExecution`), `T153-F6-infinite` (die Streichung war gleichwertig, weil die Bereichsprüfung dieselbe Antwort gibt; die Probe wirft jetzt wie der frühere Fehler des Testersatzes) und `T155-F2-reads-late-auth` (der Test benutzte den Aufrufer „route“ und wurde schon dadurch abgelehnt; jetzt prüfen zwei Fälle Lage und Aufrufer einzeln). Alle drei sind danach in einem frischen Worktree gefangen.
+
+`python3 tools/mutations/run.py --check` bestätigt 157 Einträge mit vorhandenen Tests.
 
 ## Läufe
 
-ERGEBNIS_LAEUFE
+Gelaufen sind jeweils als Ganzes, ohne Auswahl einzelner Fälle, gegen PostgreSQL 16:
+
+- Backend: `AiApiTest` 40, `AssistDocumentsApiTest` 34, `AssistApiTest` 26, `ReadsReportTest` 11, `StoredReferencesTest` 8, `PortAnswersAtTheCheckTest` 3 Tests, alle grün.
+- Frontend: `npm run verify` (Prüfung, Bau), Browserdateien `assist-cases`, `ai`, `ai-assist`, `ai-documents` mit 124 Tests, alle grün.
+- Repository: `validate_repository.py`, `task_board.py --check`, `python3 -m unittest discover -s tests` (172 Tests), `git diff --check origin/main...HEAD`.
+
+Nicht gelaufen: die Vollsuiten des Backends und der Browsertests (CI und Codex Prüfung), der Lauf gegen echte Anbieter (TASK-128).
 
 ## Rot auf main
 
@@ -119,6 +130,10 @@ ERGEBNIS_LAEUFE
 | `AiApiTest.theAgeOfAnOpenExecutionFollowsTheClockOfTheDatabaseAndNeverTheClockOfTheProcess` | F4 | auf main nicht vorhanden; Gegenproben `T157-F4-age-process-clock`, `T157-F4-cleanup-fast-clock` |
 | `assist-cases.test.mjs`, Rohfälle `runs_before_negative_zero_year*` | F6 | rot (200 statt 400) |
 | `ReadsReportTest` (vier neue Tests) | F2 Lesebericht | auf main nicht vorhanden; Gegenproben `T157-F2-reads-*` |
+
+## Getrennte Prüfung
+
+Nach dem Ergebnis PR prüft ein getrennter Claude Faden den Stand gegen den Codex Bericht (docs/REVIEW_TASK-155_PR-393.md). Sein Bericht und die Behebung seiner Befunde werden hier und im PR nachgetragen, bevor Holger den Stand zur Abnahme bekommt.
 
 ## Grenzen
 
