@@ -19,6 +19,8 @@ Alle Befunde und der Hinweis sind behoben. Vorab, was diese Aufgabe von der vori
 - **S3, zwei Gegenproben überlebten im ersten Lauf (F2.2):** `T158-F2.2-takeover-wrong-content` und `T158-F2.2-wiki-wrong-content` (vorhandener, aber falscher Inhalt). Mein erster Vergleich stellte die späte Antwort der ungestörten Antwort desselben Codes gegenüber; ein falscher Inhalt ist mit sich selbst gleich. Jetzt wird der späte Inhalt zusätzlich gegen den Text des Modells verglichen, der im Test steht (Titelvorschlag, Original und neue Fassung des Abschnitts, jede auf der richtigen Seite). Danach sind beide Proben gefangen.
 - **S4, die Gegenprobe am Planner:** Für den Lesebericht genügt es nicht, dass der Leser meine Formen versteht. `ReadsReport.againstThePlanner` plant jede aufgezeichnete Anweisung der echten Läufe mit `EXPLAIN (FORMAT JSON)` und vergleicht die Relationen des Plans mit der Lesung des Texts. Eine Anweisung, die der Server nicht planen kann, und eine, deren Plan eine Tabelle liest, die der Text nicht nennt, sind Fehler des Berichts. Die benannte Grenze bleibt der Inhalt einer Sicht oder Funktion (der Plan einer Sicht nennt die Tabelle dahinter, der Text nicht; das meldet die Gegenprobe als Fehler).
 
+- **S5, eine Abhängigkeit zwischen Tests (F4):** Der erste Lauf der ganzen Klasse `AiApiTest` hatte 20 Fehlschläge. Mein Test des Tageswechsels ließ eine Ausführung eine Mikrosekunde vor Tagesbeginn stehen; `limitsPlacesCancellingAndAConfigurationChangeDuringTheGeneration` zählt alle Ausführungen der Datenbank als die von heute und setzte das Tageslimit der Firma daneben, brach ab und ließ es stehen, worauf die späteren Tests 429 bekamen. Der Test stellt seine Ausführungen jetzt zurück. Einzelne Testläufe hatten das nicht gezeigt; deshalb laufen die Klassen als Ganzes.
+
 ## F2.1: Konfigurationsgrenze, Nachweis, Vertragswortlaut
 
 | Teil des Berichts | Behebung | Beleg |
@@ -29,7 +31,7 @@ Alle Befunde und der Hinweis sind behoben. Vorab, was diese Aufgabe von der vori
 | „Jede Änderung erhöht einen Zähler“ ist für Verwerfen zu wörtlich | Das Verwerfen eines Entwurfs wird über den Zustand der Zeile getragen, nicht über einen Zähler (die Nummer eines Entwurfs wird nie wieder vergeben); das steht in der Beschreibung von `AiStore.configurationVector`, im README und im Test (der Test behauptet beides: höchste Nummer bleibt, Vektor bewegt sich) | Test, README, Beschreibung |
 | Vertragswortlaut reicht über die belegte Zeitspanne hinaus | `assist.openapi.yaml` nennt die Grenze bis zur letzten Prüfung im Ausführer unmittelbar vor dem Aufruf des Anbieters; was danach bestätigt wird, bricht im selben Prozess die laufende Anfrage ab, in einem anderen Prozess kann die Anfrage nach der alten Konfiguration schon abgegangen sein, und das Ergebnis wird beim Speichern verworfen | Vertragstext, README |
 
-Wegen des Berichts („Aus und an erhöht allein den Zähler“): Die Änderungsart „Zuordnung aus und an“ steht im Katalog als eigene Art neben „ausgeschaltet“; beide laufen an jedem Haltepunkt.
+Zum Hinweis des Berichts („Aus und an“ erhöht allein den Zähler): Das stimmt und ist so gewollt. „Zuordnung aus und an“ erhöht nur die Version, der Zustand ist danach wie vorher; „Zuordnung ausgeschaltet“ ändert Version und Zustand. Beide stehen als eigene Arten im Katalog und laufen an jedem Haltepunkt; README und Katalog nennen den Unterschied jetzt (`ConfigurationChanges.changes()`).
 
 ## F2.2: Sperrgraph bindet an die Aktion, später Inhalt konkret
 
@@ -89,15 +91,188 @@ Damit gilt die frühere Aussage „eine Revision über der aktuellen ist immer `
 
 Die Liste mit allen IDs und Ergebnissen steht im nächsten Abschnitt. Die Zählungen aus dem Manifest, das `python3 tools/mutations/run.py --check` gegen den Baum prüft:
 
-@@COUNTS@@
+- Aktive Einträge im Manifest: 198, davon 31 neue `T158-*` und 167 ältere; ersetzte Einträge in `retired`: 14.
+- Ältere aktive Einträge nach Familie: F1 22, F3 2, F4 7, F5 6, F6 19, H1 4, H2 2, T150 18, T153 19, T155 36, T157 32.
+- Davon sieben `T157-C2-*` (je Schreibstelle einer Zeit von `ai_run`): `T157-C2-start-clock`, `T157-C2-refused-clock`, `T157-C2-success-end`, `T157-C2-cancel-late-end`, `T157-C2-changed-end`, `T157-C2-failure-end`, `T157-C2-queued-cancel-end`.
+- In dieser Aufgabe ersetzt (in `retired`): `T157-F2-reads-write-cte` und `T157-F2-reads-comma-list` (durch den SQL Leser, `T158-F2.3-*`) und `T157-H3-waiting-anyone` (durch die an die Aktion gebundene Wartebeweisführung, `T158-F2.2-pid-binding` und `-chain`). Die vorige Gegenprüfung nannte acht `T157-C2-*`; das Manifest enthält sieben (Start, abgelehnter Start, Erfolg, späten Abbruch, geänderte Konfiguration, Fehler, wartenden Abbruch). Die Zahl ihrer „68 Wiederholungen“ ist durch die Familienzahlen oben ersetzt, die Einzelergebnisse stehen in der Liste der älteren Einträge.
 
 ## Gegenproben
 
-@@PROBES@@
+### Neue Einträge `T158-*` (31)
+
+Alle liefen in einem sauberen Worktree des Commits mit `python3 tools/mutations/run.py --root … --ids T158-` (Lauf 1) und, wo ein Eintrag überlebte, nach der Stärkung des Tests erneut (Lauf 2). Ein Eintrag gilt als gefangen, wenn der Baum für denselben Test grün ist, der veränderte Baum rot und der genannte Test der erste rote. Lauf 1 stand am Commit 6e75239, Lauf 2 am Commit d5f1102; die älteren Einträge liefen am Commit 4624933. Danach änderten sich nur Dokumentation und README, kein Quelltext der Tests oder Proben.
+
+| ID | Befund | Lauf 1 | Lauf 2 | Test, der als erster rot wird |
+| --- | --- | --- | --- | --- |
+| `T158-F2.1-vector-access-docs` | F2.1 | caught | nicht nötig | AssistDocumentsApiTest ▸ aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary |
+| `T158-F2.1-vector-model-docs` | F2.1 | caught | nicht nötig | AssistDocumentsApiTest ▸ aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary |
+| `T158-F2.1-vector-assignment-docs` | F2.1 | caught | nicht nötig | AssistDocumentsApiTest ▸ aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary |
+| `T158-F2.1-vector-selection-docs` | F2.1 | caught | nicht nötig | AssistDocumentsApiTest ▸ aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary |
+| `T158-F2.1-vector-access-tickets` | F2.1 | caught | nicht nötig | AssistApiTest ▸ aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary |
+| `T158-F2.1-remove-access` | F2.1 | caught | nicht nötig | AiApiTest ▸ everyAdministrationRouteThatChangesTheConfigurationMovesTheVectorAndNoReadDoes |
+| `T158-F2.1-draft-save-again` | F2.1 | caught | nicht nötig | AiApiTest ▸ everyAdministrationRouteThatChangesTheConfigurationMovesTheVectorAndNoReadDoes |
+| `T158-F2.2-pid-binding` | F2.2 | caught | nicht nötig | HeldStatementsLockTest ▸ onlyTheLabelledBackendOfTheActionCountsAsWaiting |
+| `T158-F2.2-chain` | F2.2 | caught | nicht nötig | HeldStatementsLockTest ▸ onlyTheLabelledBackendOfTheActionCountsAsWaiting |
+| `T158-F2.2-takeover-wrong-content` | F2.2 | survived | caught | AssistDocumentsApiTest ▸ aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt |
+| `T158-F2.2-wiki-wrong-content` | F2.2 | survived | caught | AssistDocumentsApiTest ▸ aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt |
+| `T158-F2.3-quoted-names` | F2.3 | caught | nicht nötig | ReadsReportFormsTest ▸ everyFormInEverySpellingReadsTheTablesThePlannerReads |
+| `T158-F2.3-comma-after-join-on` | F2.3 | caught | nicht nötig | ReadsReportFormsTest ▸ everyFormInEverySpellingReadsTheTablesThePlannerReads |
+| `T158-F2.3-cte-hides-base` | F2.3 | caught | nicht nötig | ReadsReportFormsTest ▸ everyFormInEverySpellingReadsTheTablesThePlannerReads |
+| `T158-F2.3-select-into` | F2.3 | caught | nicht nötig | ReadsReportFormsTest ▸ everyFormInEverySpellingReadsTheTablesThePlannerReads |
+| `T158-F2.3-update-target` | F2.3 | caught | nicht nötig | ReadsReportFormsTest ▸ everyFormInEverySpellingReadsTheTablesThePlannerReads |
+| `T158-F2.3-unknown-form` | F2.3 | caught | nicht nötig | ReadsReportTest ▸ aFormTheReadingDoesNotKnowIsAFailureAndNeverSilentlyEmpty |
+| `T158-F2.3-planner-missing` | F2.3 | caught | nicht nötig | ReadsReportFormsTest ▸ theCheckAgainstThePlannerFailsWhereTheReadingAndThePlanDiffer |
+| `T158-F2.3-planner-unplannable` | F2.3 | caught | nicht nötig | ReadsReportFormsTest ▸ theCheckAgainstThePlannerFailsWhereTheReadingAndThePlanDiffer |
+| `T158-F2.3-statement-recording` | F2.3 | caught | nicht nötig | HeldStatementsRecordingTest ▸ aPlainStatementIsRecordedForEveryWayToRunIt |
+| `T158-F2.3-batch-recording` | F2.3 | caught | nicht nötig | HeldStatementsRecordingTest ▸ aBatchIsRecordedWithEveryStatementItRuns |
+| `T158-F2.3-prepared-batch` | F2.3 | caught | nicht nötig | HeldStatementsRecordingTest ▸ aBatchIsRecordedWithEveryStatementItRuns |
+| `T158-F3-above-current-takeover` | F3 | caught | nicht nötig | AssistDocumentsApiTest ▸ storedReferencesOfADocumentThatCannotBeReadAreATechnicalError |
+| `T158-F3-above-current-fetch` | F3 | caught | nicht nötig | AssistDocumentsApiTest ▸ storedReferencesOfADocumentThatCannotBeReadAreATechnicalError |
+| `T158-F4-usage-day-clock` | F4 | caught | nicht nötig | AiApiTest ▸ theUtcDayOfTheStatisticsAndTheLimitsIsTheDayOfTheDatabaseNotOfTheProcess |
+| `T158-F4-count-today-clock` | F4 | caught | nicht nötig | AiApiTest ▸ theUtcDayOfTheStatisticsAndTheLimitsIsTheDayOfTheDatabaseNotOfTheProcess |
+| `T158-F4-admit-day-clock` | F4 | caught | nicht nötig | AiApiTest ▸ theUtcDayOfTheStatisticsAndTheLimitsIsTheDayOfTheDatabaseNotOfTheProcess |
+| `T158-F6-before-rounding-stand-in` | F6 | caught | nicht nötig | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T158-F6-before-truncate-server` | F6 | caught | nicht nötig | AssistApiTest ▸ theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog |
+| `T158-F6-long-handover` | F6 | caught | nicht nötig | assist-cases.test.mjs ▸ a number token is bound by its text as Jackson binds it: exact integers, doubles by their value, any size for a truth value |
+| `T158-F6-long-compare` | F6 | caught | nicht nötig | assist-cases.test.mjs ▸ a version beyond what a double holds is compared exactly at the review start, as the server compares a long |
+
+Ergebnis: caught 31 von 31.
+
+### Ältere Einträge der berührten Bereiche (116)
+
+Alle älteren Einträge, deren Test in einer geänderten Klasse (`AiApiTest`, `AssistApiTest`, `AssistDocumentsApiTest`, `ReadsReportTest`, `HeldStatementsLockTest`) oder in `assist-cases.test.mjs` liegt, im selben Verfahren am selben Commit.
+
+| ID | Ergebnis | Test, der als erster rot wird |
+| --- | --- | --- |
+| `F3-expiry-by-time` | caught | AssistDocumentsApiTest ▸ theTakeOverOfTheRequirementAnswersEveryCaseOfTheSharedCatalog |
+| `F3-expiry-wiki` | caught | AssistDocumentsApiTest ▸ theResultRouteOfTheWikiAnswersEveryCaseOfTheSharedCatalog |
+| `F4-server-draft-goal` | caught | AssistApiTest ▸ theTicketRoutesAnswerEveryCaseOfTheSharedCatalog |
+| `F4-server-ticket-entry` | caught | AssistApiTest ▸ theTicketSourcesAreStrippedLikeJavaForEveryCaseOfTheSharedCatalog |
+| `F4-server-ticket-line` | caught | AssistApiTest ▸ theTicketSourcesAreStrippedLikeJavaForEveryCaseOfTheSharedCatalog |
+| `F4-stand-in-ticket-line` | caught | assist-cases.test.mjs ▸ the sources of a ticket are stripped like Java for every case of the shared catalog |
+| `F6-binding-before-portal` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `F6-binding-fraction` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `F6-binding-method` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `F6-binding-repeated-text` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `F6-binding-required-parameter` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `F6-binding-text-coercion` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `F6-binding-text-null` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `F6-binding-ticket-number` | caught | assist-cases.test.mjs ▸ the ticket routes answer every input class of the shared catalog like the server |
+| `F6-binding-trim` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `F6-binding-unicode-digits` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `F6-binding-unmapped-tail` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `F6-binding-uuid-length` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `F6-binding-whitespace` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `F6-server-body-required` | caught | AssistDocumentsApiTest ▸ everyInputClassOfTheDocumentRoutesIsAnsweredAsTheSharedCatalogSays |
+| `F6-server-required-revision` | caught | AssistDocumentsApiTest ▸ theOptionRoutesAnswerEveryCaseOfTheSharedCatalog |
+| `F6-server-ticket-number-type` | caught | AssistApiTest ▸ everyInputClassOfTheTicketRoutesIsAnsweredAsTheSharedCatalogSays |
+| `H1-limit-characters` | caught | AssistDocumentsApiTest ▸ theMergedVersionAnswersEverySizeCaseOfTheSharedCatalog |
+| `H1-limit-exactly` | caught | AssistDocumentsApiTest ▸ theMergedVersionAnswersEverySizeCaseOfTheSharedCatalog |
+| `H1-merged-valid-but-changed` | caught | AssistDocumentsApiTest ▸ theMergedVersionAnswersEverySizeCaseOfTheSharedCatalog |
+| `H1-stand-in-limit-bytes` | caught | assist-cases.test.mjs ▸ the merged version answers every size case of the shared catalog like the server |
+| `H2-requirement-split-select` | caught | AssistDocumentsApiTest ▸ everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement |
+| `H2-wiki-split-select` | caught | AssistDocumentsApiTest ▸ everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement |
+| `T150-F2-snapshot` | caught | AssistApiTest ▸ aChangeAfterAnyReadOfAStartStaysOutsideTheSnapshot |
+| `T150-F3-ticket-references` | caught | AssistApiTest ▸ storedReferencesThatCannotBeReadAreATechnicalErrorAndNeverAChangedSource |
+| `T150-F4-clock-order` | caught | AssistDocumentsApiTest ▸ theAnswerAtTheExpiryDoesNotDependOnWhenTheCleanUpRuns |
+| `T150-F4-grace` | caught | AiApiTest ▸ aUseNeedsAiUseAndStaysWithItsPersonUntilItExpires |
+| `T150-F5-admin-strip` | caught | assist-cases.test.mjs ▸ the inputs of the AI administration follow the shared catalog in the stand in |
+| `T150-F6-bracket-name` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `T150-F6-csrf-safe` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T150-F6-head` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `T150-F6-hex-minimum` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `T150-F6-media-type` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `T150-F6-options` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `T150-F6-run-route` | caught | assist-cases.test.mjs ▸ the document routes answer every input class of the shared catalog like the server |
+| `T150-F6-strict-utf8` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T153-F2-admit-compare` | caught | AssistApiTest ▸ aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary |
+| `T153-F2-join` | caught | AssistApiTest ▸ theSnapshotHelperJoinsASnapshotAndNeverAWeakerTransaction |
+| `T153-F2-weaker` | caught | AssistApiTest ▸ theSnapshotHelperJoinsASnapshotAndNeverAWeakerTransaction |
+| `T153-F3-requirement-catch` | caught | AssistDocumentsApiTest ▸ storedReferencesOfADocumentThatCannotBeReadAreATechnicalError |
+| `T153-F4-cancel` | caught | AiApiTest ▸ anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp |
+| `T153-F4-effective-load` | caught | AiApiTest ▸ anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp |
+| `T153-F4-end` | caught | AiApiTest ▸ theCleanUpStoresTheEndEveryReadShowsForAnOldOpenExecution |
+| `T153-F5-ca-form` | caught | assist-cases.test.mjs ▸ the inputs of the AI administration follow the shared catalog in the stand in |
+| `T153-F5-ca-strip` | caught | assist-cases.test.mjs ▸ the inputs of the AI administration follow the shared catalog in the stand in |
+| `T153-F6-bool-fraction` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T153-F6-infinite` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T153-F6-required-body` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T153-F6-unmapped` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T155-F2-account-lock` | caught | AssistApiTest ▸ aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt |
+| `T155-F2-config-compare` | caught | AssistApiTest ▸ aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary |
+| `T155-F2-group-lock` | caught | AssistApiTest ▸ aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt |
+| `T155-F2-reads-late-auth` | caught | ReadsReportTest ▸ aLateTransactionThatReadsOnlyTheAuthenticationTablesFails |
+| `T155-F2-reads-second-snapshot` | caught | ReadsReportTest ▸ aSecondSnapshotFails |
+| `T155-F2-reads-undeclared` | caught | ReadsReportTest ▸ aTableNobodyDeclaredFailsEvenInsideTheSnapshot |
+| `T155-F2-session-lock` | caught | AssistApiTest ▸ aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt |
+| `T155-F4-lock-live` | caught | AiApiTest ▸ anOldExecutionWithARunningRequestEndsInterruptedWhateverItsProcessReports |
+| `T155-F6-before-day` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T155-F6-before-month` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T155-F6-charset-unknown` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T155-F6-decimal-token` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T155-F6-limit` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T155-F6-required-limits` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T155-F6-server-range` | caught | AssistApiTest ▸ theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog |
+| `T155-F6-unmapped-member` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T155-F6-year-range` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T155-H1-snapshot-write` | caught | ReadsReportTest ▸ aWriteInsideTheSnapshotFailsButASetLocalAndALockingReadDoNot |
+| `T155-H2-draft-refusals` | caught | AssistApiTest ▸ aRemovedContactOrCustomerMakesADraftInvalidAndNeverATechnicalError |
+| `T155-H2-isolated-rollback` | caught | AssistDocumentsApiTest ▸ aRequirementThePersonCanNoLongerSeeMakesItsReviewInvalidAndNeverATechnicalError |
+| `T155-H3-lock-live-deliver` | caught | AiApiTest ▸ anOldExecutionWithARunningRequestEndsInterruptedWhateverItsProcessReports |
+| `T155-H3-lock-live-execute` | caught | AiApiTest ▸ aWaitingExecutionThatBecameOldIsNeverStartedAndEndsInterrupted |
+| `T155-H3-lock-live-finish` | caught | AiApiTest ▸ anOldExecutionWithARunningRequestEndsInterruptedWhateverItsProcessReports |
+| `T155-H3-shape-requirement` | caught | AssistDocumentsApiTest ▸ storedReferencesOfADocumentThatCannotBeReadAreATechnicalError |
+| `T155-H3-shape-ticket` | caught | AssistApiTest ▸ storedReferencesThatCannotBeReadAreATechnicalErrorAndNeverAChangedSource |
+| `T155-H3-shape-wiki` | caught | AssistDocumentsApiTest ▸ storedReferencesOfADocumentThatCannotBeReadAreATechnicalError |
+| `T155-H3-wiki-pair` | caught | AssistDocumentsApiTest ▸ storedReferencesOfADocumentThatCannotBeReadAreATechnicalError |
+| `T155-P1-deactivation-age` | caught | AiApiTest ▸ aDeactivationEndsAnOldOpenExecutionAsInterruptedAndARecentOneAsDeactivated |
+| `T155-P2-ai-40001` | caught | AssistDocumentsApiTest ▸ aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt |
+| `T155-P2-assist-40001` | caught | AssistApiTest ▸ aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt |
+| `T157-C1-entry-check` | caught | AssistApiTest ▸ everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction |
+| `T157-C1-filter-only` | caught | AssistApiTest ▸ everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction |
+| `T157-C2-cancel-late-end` | caught | AiApiTest ▸ noClockOfTheProcessEntersTheTimesOfAnExecution |
+| `T157-C2-changed-end` | caught | AiApiTest ▸ noClockOfTheProcessEntersTheTimesOfAnExecution |
+| `T157-C2-failure-end` | caught | AiApiTest ▸ noClockOfTheProcessEntersTheTimesOfAnExecution |
+| `T157-C2-queued-cancel-end` | caught | AiApiTest ▸ noClockOfTheProcessEntersTheTimesOfAnExecution |
+| `T157-C2-refused-clock` | caught | AiApiTest ▸ noClockOfTheProcessEntersTheTimesOfAnExecution |
+| `T157-C2-start-clock` | caught | AiApiTest ▸ noClockOfTheProcessEntersTheTimesOfAnExecution |
+| `T157-C2-success-end` | caught | AiApiTest ▸ noClockOfTheProcessEntersTheTimesOfAnExecution |
+| `T157-C3-cancel-age` | caught | AiApiTest ▸ aSlowClockOfTheProcessDoesNotKeepAnOldExecutionAliveAtTheResultOrTheCancel |
+| `T157-C3-lock-live-age` | caught | AiApiTest ▸ aSlowClockOfTheProcessDoesNotKeepAnOldExecutionAliveAtTheResultOrTheCancel |
+| `T157-F2-config-vector` | caught | AssistApiTest ▸ aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary |
+| `T157-F2-config-vector-docs` | caught | AssistDocumentsApiTest ▸ aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary |
+| `T157-F2-config-vector-selection` | caught | AssistApiTest ▸ aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary |
+| `T157-F2-lock-proof` | caught | AssistApiTest ▸ aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt |
+| `T157-F2-reads-caller` | caught | ReadsReportTest ▸ aTransactionOfTheRouteThatReadsOnlyAuthenticationTablesBeforeTheSnapshotIsNoAuthentication |
+| `T157-F2-takeover-content` | caught | AssistDocumentsApiTest ▸ aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt |
+| `T157-F3-null-takeover` | caught | AssistDocumentsApiTest ▸ storedReferencesOfADocumentThatCannotBeReadAreATechnicalError |
+| `T157-F3-null-valid` | caught | AssistDocumentsApiTest ▸ storedReferencesOfADocumentThatCannotBeReadAreATechnicalError |
+| `T157-F4-age-process-clock` | caught | AiApiTest ▸ theAgeOfAnOpenExecutionFollowsTheClockOfTheDatabaseAndNeverTheClockOfTheProcess |
+| `T157-F4-cancel-end` | caught | AiApiTest ▸ cancellingAnOldWaitingExecutionClosesItsRowAsInterrupted |
+| `T157-F4-cleanup-fast-clock` | caught | AiApiTest ▸ theAgeOfAnOpenExecutionFollowsTheClockOfTheDatabaseAndNeverTheClockOfTheProcess |
+| `T157-F4-deactivation-time` | caught | AiApiTest ▸ aDeactivationJudgesTheAgeOfARunOnlyAfterItHoldsItsRow |
+| `T157-F6-cursor-value` | caught | AssistApiTest ▸ theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog |
+| `T157-F6-cursor-value-stand-in` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T157-F6-double-range` | caught | assist-cases.test.mjs ▸ a number token is bound by its text as Jackson binds it: exact integers, doubles by their value, any size for a truth value |
+| `T157-F6-exact-integer` | caught | assist-cases.test.mjs ▸ a number token is bound by its text as Jackson binds it: exact integers, doubles by their value, any size for a truth value |
+| `T157-F6-huge-bool` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T157-F6-instant-year-zero` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T157-F6-limit-bound` | caught | AssistApiTest ▸ theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog |
+| `T157-F6-limit-bound-stand-in` | caught | assist-cases.test.mjs ▸ the status and administration routes of the AI answer every raw case of the shared catalog like the server |
+| `T157-H2-model-version` | caught | AiApiTest ▸ everyAdministrationRouteThatChangesTheConfigurationMovesTheVectorAndNoReadDoes |
+
+Ergebnis: caught 116 von 116.
 
 ## Läufe
 
-@@RUNS@@
+Gelaufen sind jeweils als Ganzes, ohne Auswahl einzelner Fälle, gegen PostgreSQL 16 (Stand des Commits vor der Übergabe, danach nur Dokumentation):
+
+- Backend (139 Tests, alle grün): `AiApiTest` 44, `AssistApiTest` 26, `AssistDocumentsApiTest` 34, `ReadsReportTest` 15, `ReadsReportFormsTest` 2, `HeldStatementsRecordingTest` 5, `HeldStatementsLockTest` 1, `StoredReferencesTest` 8, `PortAnswersAtTheCheckTest` 3, `AiRecordsPageTest` 1. Der erste Lauf aller Klassen zeigte die Testabhängigkeit S5 in `AiApiTest` (20 Fehlschläge, ausgelöst durch meinen Test des Tageswechsels); nach der Behebung ist `AiApiTest` als Ganzes erneut gelaufen und grün.
+- Frontend: `npm run verify` (Prüfung, Bau) und die Browserdateien `assist-cases`, `ai`, `ai-assist`, `ai-documents` mit 125 Tests, alle grün.
+- Gegenproben: 31 neue und 116 ältere Einträge, alle gefangen (Abschnitt „Gegenproben“).
+- Repository: `validate_repository.py`, `task_board.py --check`, `tools/mutations/run.py --check` (198 Einträge), `python3 -m unittest discover -s tests` (191 Tests), `git diff --check origin/main...HEAD`.
+
+Nicht gelaufen: die Vollsuiten des Backends und der Browsertests (CI und Codex Prüfung), der Lauf gegen echte Anbieter (TASK-128).
 
 ## Rot auf main
 
@@ -112,7 +287,7 @@ Die Liste mit allen IDs und Ergebnissen steht im nächsten Abschnitt. Die Zählu
 
 ## Getrennte Prüfung
 
-@@CLAUDE@@
+Die getrennte Claude Prüfung gegen den Codex Bericht ist beauftragt; ihr Ergebnis und die Behebung ihrer Punkte stehen hier, sobald sie vorliegt.
 
 ## Grenzen
 
