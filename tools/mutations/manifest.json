@@ -845,8 +845,8 @@
    "finding": "F6",
    "layer": "Testersatz: eine Zahl oder ein Wahrheitswert wird als Text gelesen",
    "file": "frontend/tests/browser/springBinding.mjs",
-   "replace": "if (typeof value === 'number' || typeof value === 'boolean') return { ok: true, value: String(value) };",
-   "with": "if (typeof value === 'boolean') return { ok: true, value: String(value) };",
+   "replace": "if (typeof value === 'number') return { ok: true, value: source ?? String(value) };",
+   "with": "// a number is no text",
    "runner": "browser",
    "tests": [
     {
@@ -1373,8 +1373,8 @@
    "finding": "F2 (TASK-153)",
    "layer": "Start: die Konfiguration wird beim Eintragen nicht mehr verglichen",
    "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
-   "replace": "if (compare && configurationChanged(companyId, draft.kind(), request.useCase(), request.language(), draft.stamp()) != null) {",
-   "with": "if (false && configurationChanged(companyId, draft.kind(), request.useCase(), request.language(), draft.stamp()) != null) {",
+   "replace": "if (compare && (configurationChanged(",
+   "with": "if (false && (configurationChanged(",
    "runner": "backend",
    "tests": [
     {
@@ -1437,8 +1437,8 @@
    "finding": "F4 (TASK-153)",
    "layer": "Lauf: ein alter offener Lauf liest sich erst nach dem Aufräumen als unterbrochen",
    "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
-   "replace": "Run run = effective(recorded, clock.instant());",
-   "with": "Run run = recorded;",
+   "replace": "Run run = effective(recorded, store.databaseNow());\n        if (!\"succeeded\".equals(run.state())) {",
+   "with": "Run run = recorded;\n        if (!\"succeeded\".equals(run.state())) {",
    "runner": "backend",
    "tests": [
     {
@@ -1469,16 +1469,16 @@
    "finding": "F4 (TASK-153)",
    "layer": "Aufräumen: das Ende eines unterbrochenen Laufs ist die Uhrzeit des Aufräumens",
    "file": "backend/src/main/java/taskmanager/ai/internal/AiStore.java",
-   "replace": "finished_at = started_at + ? * interval '1 microsecond'",
-   "with": "finished_at = now() + ? * interval '0 microsecond'",
+   "replace": "finished_at = r.started_at + :longest * interval '1 microsecond'\n                from t where r.state",
+   "with": "finished_at = t.now + :longest * interval '0 microsecond'\n                from t where r.state",
    "runner": "backend",
    "tests": [
     {
      "class": "AiApiTest",
-     "name": "anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp"
+     "name": "theCleanUpStoresTheEndEveryReadShowsForAnOldOpenExecution"
     }
    ],
-   "expect": "anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp"
+   "expect": "theCleanUpStoresTheEndEveryReadShowsForAnOldOpenExecution"
   },
   {
    "id": "T153-F5-ca-strip",
@@ -1515,10 +1515,10 @@
   {
    "id": "T153-F6-infinite",
    "finding": "F6 (TASK-153)",
-   "layer": "Binder: eine nichtendliche Zahl wird nicht als Fehler beantwortet",
+   "layer": "Binder: eine nichtendliche Zahl wird als Fehler des Testersatzes statt als abgelehnter Wert beantwortet",
    "file": "frontend/tests/browser/springBinding.mjs",
    "replace": "    if (!Number.isFinite(value)) return { ok: false };\n",
-   "with": "",
+   "with": "    if (!Number.isFinite(value)) throw new Error('stand in: number beyond a double');\n",
    "runner": "browser",
    "tests": [
     {
@@ -1533,8 +1533,8 @@
    "finding": "F6 (TASK-153)",
    "layer": "Binder: ein Wahrheitswert aus einer Zahl mit Nachkommastellen",
    "file": "frontend/tests/browser/springBinding.mjs",
-   "replace": "Number.isInteger(value) && !decimalToken ? { ok: true, value: value !== 0 } : { ok: false }",
-   "with": "{ ok: true, value: value !== 0 }",
+   "replace": "return /[.eE]/.test(source) ? { ok: false }",
+   "with": "return /[.]/.test(source) ? { ok: false }",
    "runner": "browser",
    "tests": [
     {
@@ -1629,8 +1629,8 @@
    "finding": "F2 (TASK-155)",
    "layer": "Eintrag des Starts: die Konfiguration wird nicht mehr verglichen",
    "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
-   "replace": "if (compare && configurationChanged(companyId, draft.kind(), request.useCase(), request.language(), draft.stamp()) != null) {",
-   "with": "if (false && configurationChanged(companyId, draft.kind(), request.useCase(), request.language(), draft.stamp()) != null) {",
+   "replace": "if (compare && (configurationChanged(",
+   "with": "if (false && (configurationChanged(",
    "runner": "backend",
    "tests": [
     {
@@ -1709,8 +1709,8 @@
    "finding": "F2 (TASK-155)",
    "layer": "Lesebericht: eine späte Transaktion, die nur Authentifizierungstabellen liest, wird zugelassen",
    "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
-   "replace": "} else if (i < snapshotIndex && AUTHENTICATION.containsAll(read)) {",
-   "with": "} else if (AUTHENTICATION.containsAll(read)) {",
+   "replace": "} else if (i < snapshotIndex && AUTHENTICATION.containsAll(read) && transaction",
+   "with": "} else if (AUTHENTICATION.containsAll(read) && transaction",
    "runner": "backend",
    "tests": [
     {
@@ -1837,8 +1837,8 @@
    "finding": "F6 (TASK-155)",
    "layer": "Binder: ein Wahrheitswert aus einer Zahl mit Bruch oder Exponent wie 1.0",
    "file": "frontend/tests/browser/springBinding.mjs",
-   "replace": "Number.isInteger(value) && !decimalToken",
-   "with": "Number.isInteger(value)",
+   "replace": "/[.eE]/.test(source) ? { ok: false } : { ok: true, value: !/^-?0$/.test(source) }",
+   "with": "{ ok: true, value: !/^-?0$/.test(source) }",
    "runner": "browser",
    "tests": [
     {
@@ -1990,7 +1990,7 @@
   {
    "id": "T155-P2-ai-40001",
    "finding": "P2 (TASK-155)",
-   "layer": "Prüfung, Übernahme und Ergebnis: ein beim Sperren abgebrochener Schnappschuss (40001) antwortet wiederholbar mit 503, nicht mit 500",
+   "layer": "Abruf eines Laufs (damit die Prüfung des Vorschlags über diese Route): ein beim Sperren abgebrochener Schnappschuss (40001) antwortet wiederholbar mit 503 `ai.db_busy`, nicht mit 500; Start, Übernahme und Wiki Ergebnis laufen über AssistRequests (T155-P2-assist-40001)",
    "file": "backend/src/main/java/taskmanager/ai/web/AiRequests.java",
    "replace": "if (retryable(failure)) {",
    "with": "if (false) {",
@@ -2124,7 +2124,7 @@
    "finding": "P1 (TASK-155)",
    "layer": "Deaktivierung: alte offene Läufe enden als unterbrochen, junge als deaktiviert",
    "file": "backend/src/main/java/taskmanager/ai/internal/AiStore.java",
-   "replace": "code = case when started_at < :cutoff then 'ai.interrupted' else :code end,",
+   "replace": "code = case when r.started_at < t.now - :longest * interval '1 microsecond' then 'ai.interrupted' else :code end,",
    "with": "code = :code,",
    "runner": "backend",
    "tests": [
@@ -2165,6 +2165,578 @@
     }
    ],
    "expect": "derivation"
+  },
+  {
+   "id": "T157-F2-config-vector",
+   "finding": "F2 (TASK-157)",
+   "layer": "Eintrag des Starts: die letzte Lesung der Konfiguration ist eine einzige Abfrage; ohne ihren Vergleich bleibt eine Änderung zwischen den Einzellesungen unbemerkt (Ticketwege)",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "|| !draft.vector().equals(store.configurationVector(companyId, request.useCase(), request.language(), !\"use\".equals(draft.kind()))))) {",
+   "with": "|| false)) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary"
+    }
+   ],
+   "expect": "aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary"
+  },
+  {
+   "id": "T157-F2-config-vector-docs",
+   "finding": "F2 (TASK-157)",
+   "layer": "Eintrag des Starts: dieselbe letzte Lesung für Anforderungsprüfung und Wiki Überarbeitung",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "|| !draft.vector().equals(store.configurationVector(companyId, request.useCase(), request.language(), !\"use\".equals(draft.kind()))))) {",
+   "with": "|| false)) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary"
+    }
+   ],
+   "expect": "aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary"
+  },
+  {
+   "id": "T157-F2-config-vector-selection",
+   "finding": "F2 (TASK-157)",
+   "layer": "Abfrage der Konfiguration: der Auswahlzähler der Skills fehlt in ihrem Ergebnis",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiStore.java",
+   "replace": "coalesce((select s.selection::text from ai_skill_selection s",
+   "with": "coalesce((select '0' from ai_skill_selection s",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary"
+    }
+   ],
+   "expect": "aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary"
+  },
+  {
+   "id": "T157-F2-reads-write-cte",
+   "finding": "F2 (TASK-157)",
+   "layer": "Lesebericht: eine schreibende CTE im Schnappschuss wird nicht als Schreibzugriff erkannt",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "\"\\\\binsert\\\\s+into\\\\b\"), Pattern.compile(\"\\\\bdelete\\\\s+from\\\\b\")",
+   "with": "\"^insert\\\\s+into\\\\b\"), Pattern.compile(\"^delete\\\\s+from\\\\b\")",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportTest",
+     "name": "aWriteIsFoundInACteASubqueryAndEveryOtherPlace"
+    }
+   ],
+   "expect": "aWriteIsFoundInACteASubqueryAndEveryOtherPlace"
+  },
+  {
+   "id": "T157-F2-reads-comma-list",
+   "finding": "F2 (TASK-157)",
+   "layer": "Lesebericht: eine zweite Tabelle in einer Liste hinter FROM wird nicht gesehen",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "} while (list && comma(text, at));",
+   "with": "} while (false);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportTest",
+     "name": "aTableInACommaListAJoinOrASubqueryIsReportedAsUndeclared"
+    },
+    {
+     "class": "ReadsReportTest",
+     "name": "theTablesOfAStatementAreFoundInEveryFormThatReadsOne"
+    }
+   ],
+   "expect": "aTableInACommaListAJoinOrASubqueryIsReportedAsUndeclared"
+  },
+  {
+   "id": "T157-F2-reads-caller",
+   "finding": "F2 (TASK-157)",
+   "layer": "Lesebericht: jede Transaktion vor dem Schnappschuss, die nur Anmeldetabellen liest, gilt als Authentifizierung",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": " && transaction.stream().allMatch(one -> one.caller().equals(\"authentication\"))) {",
+   "with": ") {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportTest",
+     "name": "aTransactionOfTheRouteThatReadsOnlyAuthenticationTablesBeforeTheSnapshotIsNoAuthentication"
+    }
+   ],
+   "expect": "aTransactionOfTheRouteThatReadsOnlyAuthenticationTablesBeforeTheSnapshotIsNoAuthentication"
+  },
+  {
+   "id": "T157-F2-lock-proof",
+   "finding": "F2 (TASK-157)",
+   "layer": "Entzugsmatrix: der Beweis des Wartens am Sperrgraphen meldet nie ein Warten",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "if (waiting != null && waiting > 0) {\n                return true;",
+   "with": "if (waiting != null && waiting > 0) {\n                return false;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+    }
+   ],
+   "expect": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+  },
+  {
+   "id": "T157-F2-takeover-content",
+   "finding": "F2 (TASK-157)",
+   "layer": "Übernahme der Anforderungsprüfung: der späte Durchgang liefert keinen Inhalt seines einen Standes",
+   "file": "backend/src/main/java/taskmanager/assist/internal/RequirementAssist.java",
+   "replace": "return new Takeover(references.revision(), editing.version(), field, suggestion.content());",
+   "with": "return new Takeover(references.revision(), editing.version(), field, null);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+    }
+   ],
+   "expect": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+  },
+  {
+   "id": "T157-F3-null-takeover",
+   "finding": "F3 (TASK-157)",
+   "layer": "Übernahme: ein Nullwert von version bei der aktuellen Revision ist eine Historie (409) statt ein technischer Fehler",
+   "file": "backend/src/main/java/taskmanager/assist/internal/RequirementAssist.java",
+   "replace": "if (references.revision() >= editing.currentRevision()) {",
+   "with": "if (false) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+    }
+   ],
+   "expect": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+  },
+  {
+   "id": "T157-F3-null-valid",
+   "finding": "F3 (TASK-157)",
+   "layer": "Prüfung des Vorschlags: ein Nullwert von version bei der aktuellen Revision bleibt gültig",
+   "file": "backend/src/main/java/taskmanager/assist/internal/RequirementAssist.java",
+   "replace": "if (references.version() == null && context.current()) {",
+   "with": "if (false) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+    }
+   ],
+   "expect": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+  },
+  {
+   "id": "T157-F4-age-process-clock",
+   "finding": "F4 (TASK-157)",
+   "layer": "Lauf: das Alter eines offenen Laufs folgt der Uhr des antwortenden Prozesses statt der Uhr der Datenbank",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "Run run = effective(recorded, store.databaseNow());\n        if (!\"succeeded\".equals(run.state())) {",
+   "with": "Run run = effective(recorded, clock.instant());\n        if (!\"succeeded\".equals(run.state())) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "theAgeOfAnOpenExecutionFollowsTheClockOfTheDatabaseAndNeverTheClockOfTheProcess"
+    }
+   ],
+   "expect": "theAgeOfAnOpenExecutionFollowsTheClockOfTheDatabaseAndNeverTheClockOfTheProcess"
+  },
+  {
+   "id": "T157-F4-cleanup-fast-clock",
+   "finding": "F4 (TASK-157)",
+   "layer": "Aufräumen: die Altersgrenze liegt für das Aufräumen später als für die Leser (schnellere Uhr)",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiStore.java",
+   "replace": "from t where r.state in ('queued', 'running') and r.started_at < t.now - :longest * interval '1 microsecond'",
+   "with": "from t where r.state in ('queued', 'running') and r.started_at < t.now + interval '1 hour' - :longest * interval '1 microsecond'",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "theAgeOfAnOpenExecutionFollowsTheClockOfTheDatabaseAndNeverTheClockOfTheProcess"
+    }
+   ],
+   "expect": "theAgeOfAnOpenExecutionFollowsTheClockOfTheDatabaseAndNeverTheClockOfTheProcess"
+  },
+  {
+   "id": "T157-F4-deactivation-time",
+   "finding": "F4 (TASK-157)",
+   "layer": "Deaktivierung: die Zeit der Altersgrenze ist älter als die Sperre der Zeile",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiStore.java",
+   "replace": "with t as (select clock_timestamp() as now)\n                    update ai_run r set state = 'failed',",
+   "with": "with t as (select clock_timestamp() - interval '1 hour' as now)\n                    update ai_run r set state = 'failed',",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "aDeactivationJudgesTheAgeOfARunOnlyAfterItHoldsItsRow"
+    }
+   ],
+   "expect": "aDeactivationJudgesTheAgeOfARunOnlyAfterItHoldsItsRow"
+  },
+  {
+   "id": "T157-F4-cancel-end",
+   "finding": "F4 (TASK-157)",
+   "layer": "Abbruch: eine alte wartende Ausführung bleibt als wartend gespeichert",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "} else if (recorded.open()) {",
+   "with": "} else if (false) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "cancellingAnOldWaitingExecutionClosesItsRowAsInterrupted"
+    }
+   ],
+   "expect": "cancellingAnOldWaitingExecutionClosesItsRowAsInterrupted"
+  },
+  {
+   "id": "T157-F6-instant-year-zero",
+   "finding": "F6 (TASK-157)",
+   "layer": "Testersatz: das Jahr null mit Minuszeichen wird als Instant gelesen",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "if (sign === '-' && /^0+$/.test(digits)) return null;",
+   "with": "",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T157-F6-cursor-value",
+   "finding": "F6 (TASK-157)",
+   "layer": "Server: die Folgeseite nennt nicht die letzte Zeile",
+   "file": "backend/src/main/java/taskmanager/ai/web/AiController.java",
+   "replace": "next = last.startedAt() + \"_\" + last.id();",
+   "with": "next = page.get(0).startedAt() + \"_\" + page.get(0).id();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog"
+    }
+   ],
+   "expect": "theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog"
+  },
+  {
+   "id": "T157-F6-cursor-value-stand-in",
+   "finding": "F6 (TASK-157)",
+   "layer": "Testersatz: die Folgeseite nennt nicht die letzte Zeile",
+   "file": "frontend/tests/browser/backend.mjs",
+   "replace": "`${page[page.length - 1].startedAt}_${page[page.length - 1].id}`",
+   "with": "`${page[0].startedAt}_${page[0].id}`",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T157-F6-limit-bound",
+   "finding": "F6 (TASK-157)",
+   "layer": "Server: die Seitengröße der Läufe ist nicht auf 200 begrenzt",
+   "file": "backend/src/main/java/taskmanager/ai/web/AiController.java",
+   "replace": "Math.min(limit, 200)",
+   "with": "Math.min(limit, 205)",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog"
+    }
+   ],
+   "expect": "theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog"
+  },
+  {
+   "id": "T157-F6-limit-bound-stand-in",
+   "finding": "F6 (TASK-157)",
+   "layer": "Testersatz: die Seitengröße der Läufe ist nicht auf 200 begrenzt",
+   "file": "frontend/tests/browser/backend.mjs",
+   "replace": "Number(query.get('limit') ?? '50'), 1), 200);",
+   "with": "Number(query.get('limit') ?? '50'), 1), 205);",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T157-F6-double-range",
+   "finding": "F6 (TASK-157)",
+   "layer": "Binder: ein ganzzahliges Feld prüft den abgeschnittenen Wert statt des double",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "if (value < Number(min) || value > Number(max)) return { ok: false };",
+   "with": "if (Math.trunc(value) < Number(min) || Math.trunc(value) > Number(max)) return { ok: false };",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "a number token is bound by its text"
+    }
+   ],
+   "expect": "a number token is bound by its text"
+  },
+  {
+   "id": "T157-F6-exact-integer",
+   "finding": "F6 (TASK-157)",
+   "layer": "Binder: ein Ganzzahltoken wird über ein double gelesen und verliert Stellen",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "const exact = source !== null ? BigInt(source) : BigInt(value);",
+   "with": "const exact = BigInt(value);",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "a number token is bound by its text"
+    }
+   ],
+   "expect": "a number token is bound by its text"
+  },
+  {
+   "id": "T157-F6-huge-bool",
+   "finding": "F6 (TASK-157)",
+   "layer": "Binder: ein Wahrheitswert aus einer ganzen Zahl jenseits eines double ist ein Fehler",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "return /[.eE]/.test(source) ? { ok: false } : { ok: true, value: !/^-?0$/.test(source) };",
+   "with": "return /[.eE]/.test(source) || !Number.isFinite(value) ? { ok: false } : { ok: true, value: !/^-?0$/.test(source) };",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T157-C1-entry-check",
+   "finding": "C1 (TASK-157)",
+   "layer": "Lesebericht: der Eintrag der Rechterevision im Controller zählt nicht als Authentifizierung",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "classNames.contains(ENTRY) || classNames.contains(FILTER) && !classNames.contains(DISPATCHER)",
+   "with": "classNames.contains(FILTER) && !classNames.contains(DISPATCHER)",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction"
+    },
+    {
+     "class": "ReadsReportTest",
+     "name": "theCallerIsTheFilterOnlyWhereTheDispatcherIsNotBelowIt"
+    }
+   ],
+   "expect": "everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction"
+  },
+  {
+   "id": "T157-C1-filter-only",
+   "finding": "C1 (TASK-157)",
+   "layer": "Lesebericht: der Filter auf dem Stapel allein gilt als Authentifizierung (alles darunter ist Filter)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "classNames.contains(ENTRY) || classNames.contains(FILTER) && !classNames.contains(DISPATCHER)",
+   "with": "classNames.contains(ENTRY) || classNames.contains(FILTER)",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction"
+    },
+    {
+     "class": "ReadsReportTest",
+     "name": "theCallerIsTheFilterOnlyWhereTheDispatcherIsNotBelowIt"
+    }
+   ],
+   "expect": "everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction"
+  },
+  {
+   "id": "T157-C2-start-clock",
+   "finding": "C2 (TASK-157)",
+   "layer": "Start einer Ausführung: Startzeit und Tagesbeginn von der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "        Limits limits = store.limits(companyId);\n        Instant now = store.databaseNow();",
+   "with": "        Limits limits = store.limits(companyId);\n        Instant now = clock.instant();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+    }
+   ],
+   "expect": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+  },
+  {
+   "id": "T157-C2-refused-clock",
+   "finding": "C2 (TASK-157)",
+   "layer": "Abgelehnter Start: Zeit des Eintrags von der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "        Instant now = store.databaseNow();\n        separate.executeWithoutResult",
+   "with": "        Instant now = clock.instant();\n        separate.executeWithoutResult",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+    }
+   ],
+   "expect": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+  },
+  {
+   "id": "T157-C2-success-end",
+   "finding": "C2 (TASK-157)",
+   "layer": "Ergebnis: das Ende einer erfolgreichen Ausführung von der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "store.finish(run.id(), \"succeeded\", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), store.databaseNow());",
+   "with": "store.finish(run.id(), \"succeeded\", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), now);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+    }
+   ],
+   "expect": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+  },
+  {
+   "id": "T157-C2-cancel-late-end",
+   "finding": "C2 (TASK-157)",
+   "layer": "Ergebnis nach Abbruch: das Ende von der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "store.finish(run.id(), \"cancelled\", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), store.databaseNow());",
+   "with": "store.finish(run.id(), \"cancelled\", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), now);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+    }
+   ],
+   "expect": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+  },
+  {
+   "id": "T157-C2-changed-end",
+   "finding": "C2 (TASK-157)",
+   "layer": "Ergebnis nach Konfigurationswechsel: das Ende von der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "store.finish(run.id(), \"failed\", changed, run.truncated(), completion.inputTokens(), completion.outputTokens(), store.databaseNow());",
+   "with": "store.finish(run.id(), \"failed\", changed, run.truncated(), completion.inputTokens(), completion.outputTokens(), now);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+    }
+   ],
+   "expect": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+  },
+  {
+   "id": "T157-C2-failure-end",
+   "finding": "C2 (TASK-157)",
+   "layer": "Fehler des Anbieters: das Ende von der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "completion == null ? null : completion.outputTokens(), store.databaseNow());",
+   "with": "completion == null ? null : completion.outputTokens(), clock.instant());",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+    }
+   ],
+   "expect": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+  },
+  {
+   "id": "T157-C2-queued-cancel-end",
+   "finding": "C2 (TASK-157)",
+   "layer": "Abbruch einer wartenden Ausführung: das Ende von der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "store.finish(runId, \"cancelled\", null, run.truncated(), null, null, store.databaseNow());",
+   "with": "store.finish(runId, \"cancelled\", null, run.truncated(), null, null, clock.instant());",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+    }
+   ],
+   "expect": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+  },
+  {
+   "id": "T157-C3-lock-live-age",
+   "finding": "C3 (TASK-157)",
+   "layer": "Ergebnis, Fehler und Start einer wartenden: das Alter an der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "        Run read = effective(run, store.databaseNow());",
+   "with": "        Run read = effective(run, clock.instant());",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "aSlowClockOfTheProcessDoesNotKeepAnOldExecutionAliveAtTheResultOrTheCancel"
+    }
+   ],
+   "expect": "aSlowClockOfTheProcessDoesNotKeepAnOldExecutionAliveAtTheResultOrTheCancel"
+  },
+  {
+   "id": "T157-C3-cancel-age",
+   "finding": "C3 (TASK-157)",
+   "layer": "Abbruch: das Alter an der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "            Run run = effective(recorded, store.databaseNow());\n            // TASK-153, F4",
+   "with": "            Run run = effective(recorded, clock.instant());\n            // TASK-153, F4",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "aSlowClockOfTheProcessDoesNotKeepAnOldExecutionAliveAtTheResultOrTheCancel"
+    }
+   ],
+   "expect": "aSlowClockOfTheProcessDoesNotKeepAnOldExecutionAliveAtTheResultOrTheCancel"
+  },
+  {
+   "id": "T157-H3-waiting-anyone",
+   "finding": "H3 (TASK-157)",
+   "layer": "Wartenachweis: jede wartende Sitzung zählt, nicht nur eine, die auf den Halter wartet",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "and ? = any(pg_blocking_pids(pid))\"",
+   "with": "and cardinality(pg_blocking_pids(pid)) > 0 and ? > -1\"",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsLockTest",
+     "name": "onlyASessionThatWaitsForTheHolderCountsAsWaiting"
+    }
+   ],
+   "expect": "onlyASessionThatWaitsForTheHolderCountsAsWaiting"
+  },
+  {
+   "id": "T157-H2-model-version",
+   "finding": "H2 (TASK-157)",
+   "layer": "Verwaltung: das Ändern eines Modells erhöht den Zähler der Version nicht",
+   "file": "backend/src/main/java/taskmanager/ai/internal/ConfigService.java",
+   "replace": "current.providerId(), settings, current, current.version() + 1, current.createdAt(),\n            current.createdBy(), now, actor);\n        if (store.modelNameTaken",
+   "with": "current.providerId(), settings, current, current.version(), current.createdAt(),\n            current.createdBy(), now, actor);\n        if (store.modelNameTaken",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "everyAdministrationRouteThatChangesTheConfigurationMovesTheVectorAndNoReadDoes"
+    }
+   ],
+   "expect": "everyAdministrationRouteThatChangesTheConfigurationMovesTheVectorAndNoReadDoes"
   }
  ],
  "retired": [

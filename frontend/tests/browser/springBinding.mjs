@@ -100,7 +100,7 @@ const INSTANT = /^([+-]?)(\d{4,10})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.
  * Instant.parse of Java (DateTimeFormatter.ISO_INSTANT): the nanoseconds since the epoch as a BigInt, or null where Java throws.
  * A year of four digits with no sign or a minus, of five to ten digits with a sign; two digits for month, day, hour, minute and
  * second (a real date, hour 24 only at 24:00:00, second 60 as a leap second); up to nine fraction digits; `Z` or an offset
- * `+HH:MM` or `+HH:MM:SS` of at most 18 hours; T and Z in either case (TASK-155, F6).
+ * `+HH:MM` or `+HH:MM:SS` of at most 18 hours; T and Z in either case (TASK-155, F6); never a year zero with a minus sign (TASK-157, F6).
  */
 export function javaInstant(text) {
   const found = INSTANT.exec(text);
@@ -109,6 +109,8 @@ export function javaInstant(text) {
   // EXCEEDS_PAD: a plus sign only where the year needs more than four digits, never one without a sign beyond them.
   if (sign === '+' && digits.length === 4) return null;
   if (sign === '' && digits.length > 4) return null;
+  // The year zero with a minus sign ("-0000", "-00000") is refused by the strict parser of Java (TASK-157, F6).
+  if (sign === '-' && /^0+$/.test(digits)) return null;
   const year = Number(sign === '-' ? `-${digits}` : digits);
   const month = Number(mo);
   const day = Number(da);
@@ -217,16 +219,30 @@ export function springNumber(raw, bits) {
   return javaParse(text, 10, bits);
 }
 
-/** The value of a whole number as Jackson binds it: `{ ok, value }`, where `ok` false is a body Jackson refuses. */
-function jacksonWhole(value, bits) {
+/**
+ * The value of a whole number as Jackson binds it: `{ ok, value }`, where `ok` false is a body Jackson refuses. `source` is the text
+ * of the JSON number token when the value came from one (TASK-157, F6): a token without fraction and exponent is an integer of any
+ * size, read exactly (BigInteger) and refused when no int or long holds it; a token with a fraction or exponent is a double that
+ * Jackson range checks as it is, before it cuts the fraction, so `2147483647.9` is refused for an int although `2147483647.0` is not.
+ */
+function jacksonWhole(value, bits, source = null) {
   if (value === null || value === undefined) return { ok: true, value: null };
   if (typeof value === 'number') {
-    // A JSON number of an exponent beyond a double is Infinity in JavaScript; Jackson reads the digits as they are and refuses a
-    // value no int or long holds, so it is no value here either, never an error of the stand in (TASK-153, F6).
+    const max = (1n << BigInt(bits - 1)) - 1n;
+    const min = -(1n << BigInt(bits - 1));
+    // Without a token text (a body that did not come through the transport) a whole JavaScript number counts as an integer token.
+    const integerToken = source !== null ? !/[.eE]/.test(source) : Number.isInteger(value);
+    if (integerToken && Number.isFinite(value)) {
+      const exact = source !== null ? BigInt(source) : BigInt(value);
+      return exact >= min && exact <= max ? { ok: true, value: exact } : { ok: false };
+    }
+    // A JSON number of an exponent beyond a double is Infinity in JavaScript; Jackson refuses what no int or long holds, so it is
+    // no value here either, never an error of the stand in (TASK-153, F6).
     if (!Number.isFinite(value)) return { ok: false };
+    // The check is on the double itself, with the limits as doubles (Jackson: MIN_INT_D, MAX_INT_D, MIN_LONG_D, MAX_LONG_D).
+    if (value < Number(min) || value > Number(max)) return { ok: false };
     const cut = BigInt(Math.trunc(value));
-    const limit = 1n << BigInt(bits - 1);
-    return cut >= -limit && cut < limit ? { ok: true, value: cut } : { ok: false };
+    return { ok: true, value: cut > max ? max : cut < min ? min : cut };
   }
   if (typeof value === 'string') {
     const text = javaTrim(value);
@@ -238,10 +254,12 @@ function jacksonWhole(value, bits) {
 }
 
 /** The value of a String as Jackson binds it: a string, a number or a truth value become text, null stays none. */
-function jacksonText(value) {
+function jacksonText(value, source = null) {
   if (value === null || value === undefined) return { ok: true, value: null };
   if (typeof value === 'string') return { ok: true, value };
-  if (typeof value === 'number' || typeof value === 'boolean') return { ok: true, value: String(value) };
+  // A number becomes the text of its token (TASK-157, F6), also where JavaScript would write it in another form or as Infinity.
+  if (typeof value === 'number') return { ok: true, value: source ?? String(value) };
+  if (typeof value === 'boolean') return { ok: true, value: String(value) };
   return { ok: false };
 }
 
@@ -249,12 +267,16 @@ function jacksonText(value) {
  * A Boolean as Jackson binds it (TASK-153, F6): a truth value; a whole number (not zero is true); a string after Java trim that is
  * true, True or TRUE, false, False or FALSE, empty or "null" (no value); nothing else, and no number with a fraction.
  */
-function jacksonBool(value, decimalToken = false) {
+function jacksonBool(value, source = null) {
   if (value === null || value === undefined) return { ok: true, value: null };
   if (typeof value === 'boolean') return { ok: true, value };
-  // A number written with a fraction or an exponent is no whole number for Jackson, whatever its value (`1.0`, `0.0`, `1e0`, `-0.0`);
-  // a whole number of any size is one (TASK-155, F6).
-  if (typeof value === 'number') return Number.isInteger(value) && !decimalToken ? { ok: true, value: value !== 0 } : { ok: false };
+  if (typeof value === 'number') {
+    // The token decides, not the JavaScript number (TASK-157, F6): a token with a fraction or exponent is no whole number for
+    // Jackson (`1.0`, `0.0`, `1e0`, `-0.0`), and a token without them is one of any size: not zero is true, also where the digits
+    // are beyond a double (310 nines are true here as they are for Jackson, never Infinity).
+    if (source !== null) return /[.eE]/.test(source) ? { ok: false } : { ok: true, value: !/^-?0$/.test(source) };
+    return Number.isInteger(value) ? { ok: true, value: value !== 0 } : { ok: false };
+  }
   if (typeof value === 'string') {
     const text = javaTrim(value);
     if (text === '' || text === 'null') return { ok: true, value: null };
@@ -415,7 +437,7 @@ export function bindAssistRequest(method, path, query, body, transport = null) {
     }
   }
   let record = body;
-  const decimals = new Set();
+  const sources = new Map();
   // The body of the route for this method: an optional one (the assistance routes) or a required one (the administration).
   const spec = found.bodies ? found.bodies[mapped] ?? null : found.body ? { required: false, fields: found.body } : null;
   if (spec && transport) {
@@ -435,15 +457,16 @@ export function bindAssistRequest(method, path, query, body, transport = null) {
       const decoded = decodeJsonBody(bytes, charsetOf(header));
       if (decoded.unsupported) return refused(415, 'request.unsupported_media_type');
       try {
-        // The source text of every number: Jackson reads a truth value from a whole number only, and `1.0` or `1e0` is no whole
-        // number there although JavaScript reads both as 1 (TASK-155, F6); the keys of the body written as decimal numbers are kept.
+        // The source text of every number of the body (TASK-155 and TASK-157, F6): Jackson reads a truth value from a whole number
+        // only, an int from an integer token exactly and from a decimal token by its double value, and JavaScript reads `1.0`,
+        // `1e0` and a token of 310 nines in a way none of these do; the texts of the keys of the body are kept.
         const numbers = [];
         const parsed = JSON.parse(decoded.text, function (key, value, context) {
-          if (typeof value === 'number' && /[.eE]/.test(context?.source ?? '')) numbers.push([this, key]);
+          if (typeof value === 'number' && typeof context?.source === 'string') numbers.push([this, key, context.source]);
           return value;
         });
         body = parsed;
-        for (const [holder, key] of numbers) if (holder === parsed) decimals.add(key);
+        for (const [holder, key, text] of numbers) if (holder === parsed) sources.set(key, text);
       } catch {
         return invalid();
       }
@@ -455,8 +478,8 @@ export function bindAssistRequest(method, path, query, body, transport = null) {
     record = {};
     for (const [name, kind] of Object.entries(spec.fields)) {
       const value = body?.[name];
-      const read = kind === TEXT ? jacksonText(value) : kind === BOOL ? jacksonBool(value, decimals.has(name)) : kind === UUIDV ? jacksonUuid(value)
-        : jacksonWhole(value, kind === LONG ? 64 : 32);
+      const read = kind === TEXT ? jacksonText(value, sources.get(name) ?? null) : kind === BOOL ? jacksonBool(value, sources.get(name) ?? null) : kind === UUIDV ? jacksonUuid(value)
+        : jacksonWhole(value, kind === LONG ? 64 : 32, sources.get(name) ?? null);
       if (!read.ok) return invalid();
       record[name] = typeof read.value === 'bigint' ? Number(read.value) : read.value;
     }

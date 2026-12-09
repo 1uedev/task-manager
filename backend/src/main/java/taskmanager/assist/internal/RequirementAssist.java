@@ -189,6 +189,11 @@ public class RequirementAssist {
         References references = references(suggestion.references());
         if (references != null) {
             if (references.version() == null) {
+                // TASK-157, F3: an explicit null names a revision older than the current one; for the current revision the start
+                // always wrote the version, so a null there is a broken record, the same answer as at the run route.
+                if (references.revision() >= editing.currentRevision()) {
+                    throw StoredReferences.unreadable("version");
+                }
                 throw ApiProblemException.of(409, "assist.review_not_current");
             }
             if (references.version() != editing.version() || references.revision() != editing.currentRevision()) {
@@ -222,6 +227,10 @@ public class RequirementAssist {
                 throw StoredReferences.unreadable("none");
             }
             Context context = read.execute(status -> context(actor, objectId, references.revision(), references.language()));
+            if (references.version() == null && context.current()) {
+                // TASK-157, F3: no version is bound only to an older revision; the current one always carries its version.
+                throw StoredReferences.unreadable("version");
+            }
             return context.projectId().equals(projectId) && context.digest().equals(references.digest());
         } catch (ApiProblemException refused) {
             // TASK-153, F3: only the refusals the rules expect make the suggestion invalid; a 5xx answer and any other answer of a

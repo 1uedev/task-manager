@@ -229,6 +229,23 @@ final class AssistCatalog {
             }
         }
 
+        /**
+         * Whether the {@code next} cursor of a JSON answer is exactly the start time and the identifier of the last run of the page,
+         * joined by an underscore (TASK-157, F6): the position the next page continues from, not only that one is named.
+         */
+        boolean nextIsLast() {
+            try {
+                JsonNode json = JSON.readTree(body);
+                if (!json.has("next") || json.get("next").isNull() || !json.has("runs") || json.get("runs").isEmpty()) {
+                    return false;
+                }
+                JsonNode last = json.get("runs").get(json.get("runs").size() - 1);
+                return json.get("next").asString().equals(last.get("startedAt").asString() + "_" + last.get("id").asString());
+            } catch (RuntimeException e) {
+                return false;
+            }
+        }
+
         /** Whether a JSON answer with {@code runs} names a next page. */
         boolean more() {
             try {
@@ -288,6 +305,7 @@ final class AssistCatalog {
                 seen.put("media", answer.media());
                 seen.put("runs", answer.runs());
                 seen.put("more", answer.more());
+                seen.put("nextIsLast", answer.nextIsLast());
                 observed.put(expected.get("case").asString(), seen);
                 continue;
             }
@@ -297,13 +315,15 @@ final class AssistCatalog {
             // TASK-155, F6: a case may also name the media type of the answer, the number of runs of a page and whether a next page follows.
             boolean differs = expected.has("media") && !Objects.equals(answer.media(), expected.get("media").isNull() ? null : expected.get("media").asString())
                 || expected.has("runs") && answer.runs() != expected.get("runs").asInt()
-                || expected.has("more") && answer.more() != expected.get("more").asBoolean();
+                || expected.has("more") && answer.more() != expected.get("more").asBoolean()
+                || expected.has("nextIsLast") && answer.nextIsLast() != expected.get("nextIsLast").asBoolean();
             if (differs || answer.status() != expected.get("status").asInt() || !Objects.equals(code, wantedCode) || !wantedAllow.equals(answer.allow())
                 || answer.empty() != expected.get("empty").asBoolean()) {
                 failures.add(name + ": " + answer.status() + " " + code + " allow " + answer.allow() + " empty " + answer.empty() + " instead of "
                     + expected.get("status").asInt() + " " + wantedCode + " allow " + wantedAllow + " empty " + expected.get("empty").asBoolean()
                     + " media " + answer.media() + " (wanted " + (expected.has("media") ? expected.get("media") : "any") + ") runs " + answer.runs() + " (wanted "
-                    + (expected.has("runs") ? expected.get("runs") : "any") + ") more " + answer.more() + " (wanted " + (expected.has("more") ? expected.get("more") : "any")
+                    + (expected.has("runs") ? expected.get("runs") : "any") + ") next is the last run " + answer.nextIsLast() + " (wanted "
+                    + (expected.has("nextIsLast") ? expected.get("nextIsLast") : "any") + ") more " + answer.more() + " (wanted " + (expected.has("more") ? expected.get("more") : "any")
                     + ") (" + answer.body() + ")");
             }
         }

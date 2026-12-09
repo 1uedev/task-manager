@@ -19,8 +19,6 @@ import java.util.regex.Pattern;
  * counts that make a path one stable state, so the table in the report is a result and no description.
  */
 final class ReadsReport {
-    private static final Pattern TABLE = Pattern.compile("(?i)\\b(?:from|join)\\s+([a-z_][a-z0-9_]*)");
-
     private ReadsReport() {
     }
 
@@ -28,19 +26,179 @@ final class ReadsReport {
     static List<String> reading(List<String> sql, String table) {
         List<String> found = new ArrayList<>();
         for (String statement : sql) {
-            String text = statement.stripLeading().toLowerCase(java.util.Locale.ROOT);
+            String text = clean(statement);
             if (!text.startsWith("select") && !text.startsWith("with")) {
                 continue;
             }
-            Matcher tables = TABLE.matcher(statement);
-            while (tables.find()) {
-                if (tables.group(1).equalsIgnoreCase(table)) {
-                    found.add(statement);
-                    break;
-                }
+            if (tablesOf(statement).contains(table.toLowerCase(java.util.Locale.ROOT))) {
+                found.add(statement);
             }
         }
         return found;
+    }
+
+    // ------------------------------------------------------------------------------------------------ reading SQL (TASK-157, F2)
+
+    /** The statement in lower case, without comments, with the content of string literals removed and white space collapsed. */
+    static String clean(String sql) {
+        StringBuilder out = new StringBuilder();
+        int i = 0;
+        int n = sql.length();
+        while (i < n) {
+            char c = sql.charAt(i);
+            if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+                int end = sql.indexOf("*/", i + 2);
+                i = end < 0 ? n : end + 2;
+                out.append(' ');
+            } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
+                int end = sql.indexOf('\n', i);
+                i = end < 0 ? n : end;
+                out.append(' ');
+            } else if (c == '\'') {
+                i++;
+                while (i < n) {
+                    if (sql.charAt(i) == '\'') {
+                        if (i + 1 < n && sql.charAt(i + 1) == '\'') {
+                            i += 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    i++;
+                }
+                i++;
+                out.append("''");
+            } else {
+                out.append(Character.toLowerCase(c));
+                i++;
+            }
+        }
+        return out.toString().replaceAll("\\s+", " ").strip();
+    }
+
+    private static final Pattern CTE = Pattern.compile(
+        "(?:\\bwith\\s+(?:recursive\\s+)?|\\)\\s*,\\s*)([a-z_][a-z0-9_]*)\\s*(?:\\([^)]*\\)\\s*)?as\\s*(?:not\\s+materialized\\s+|materialized\\s+)?\\(");
+    private static final Pattern FROM_OR_JOIN = Pattern.compile("\\b(from|join)\\b");
+    /** Words that end a table reference and cannot be its alias. */
+    private static final Set<String> AFTER_TABLE = Set.of("where", "join", "inner", "left", "right", "full", "cross", "natural", "on", "using",
+        "group", "order", "limit", "offset", "union", "intersect", "except", "for", "having", "window", "returning", "set", "values", "select",
+        "fetch", "with", "lateral", "only", "tablesample", "as", "when", "then", "else", "end", "and", "or");
+
+    /**
+     * Every table a statement reads, in whatever form: after {@code from} a whole comma separated list of references, after every
+     * {@code join}, a table of a subquery at any depth (found by its own {@code from}), none of a function call or a name defined
+     * by a {@code with} of the statement itself. A reference is a name optionally followed by an alias; schema names are dropped.
+     */
+    static Set<String> tablesOf(String sql) {
+        String text = clean(sql);
+        Set<String> defined = new java.util.HashSet<>();
+        Matcher ctes = CTE.matcher(text);
+        while (ctes.find()) {
+            defined.add(ctes.group(1));
+        }
+        Set<String> tables = new java.util.TreeSet<>();
+        Matcher keyword = FROM_OR_JOIN.matcher(text);
+        while (keyword.find()) {
+            if (keyword.group(1).equals("from") && text.substring(0, keyword.start()).stripTrailing().endsWith("distinct")) {
+                continue;
+            }
+            int[] at = { keyword.end() };
+            boolean list = keyword.group(1).equals("from");
+            do {
+                reference(text, at, tables);
+            } while (list && comma(text, at));
+        }
+        tables.removeAll(defined);
+        tables.removeIf(table -> table.startsWith("pg_") || table.equals("information_schema"));
+        return tables;
+    }
+
+    private static int skip(String text, int from) {
+        int i = from;
+        while (i < text.length() && text.charAt(i) == ' ') {
+            i++;
+        }
+        return i;
+    }
+
+    private static int past(String text, int open) {
+        int depth = 0;
+        for (int i = open; i < text.length(); i++) {
+            if (text.charAt(i) == '(') {
+                depth++;
+            } else if (text.charAt(i) == ')' && --depth == 0) {
+                return i + 1;
+            }
+        }
+        return text.length();
+    }
+
+    private static String word(String text, int from) {
+        int i = from;
+        while (i < text.length() && (Character.isLetterOrDigit(text.charAt(i)) || text.charAt(i) == '_' || text.charAt(i) == '.')) {
+            i++;
+        }
+        return text.substring(from, i);
+    }
+
+    /** Reads one table reference at {@code at[0]} and moves {@code at[0]} behind it and its alias. */
+    private static void reference(String text, int[] at, Set<String> tables) {
+        int i = skip(text, at[0]);
+        String name = word(text, i);
+        while (name.equals("lateral") || name.equals("only")) {
+            i = skip(text, i + name.length());
+            name = word(text, i);
+        }
+        if (i < text.length() && text.charAt(i) == '(') {
+            i = past(text, i);
+        } else if (!name.isEmpty()) {
+            i += name.length();
+            int next = skip(text, i);
+            if (next < text.length() && text.charAt(next) == '(') {
+                i = past(text, next);
+            } else {
+                tables.add(name.contains(".") ? name.substring(name.lastIndexOf('.') + 1) : name);
+            }
+        }
+        i = skip(text, i);
+        String alias = word(text, i);
+        if (alias.equals("as")) {
+            i = skip(text, i + 2);
+            alias = word(text, i);
+        }
+        if (!alias.isEmpty() && !AFTER_TABLE.contains(alias)) {
+            i = skip(text, i + alias.length());
+            if (i < text.length() && text.charAt(i) == '(') {
+                i = past(text, i);
+            }
+        }
+        at[0] = i;
+    }
+
+    private static boolean comma(String text, int[] at) {
+        int i = skip(text, at[0]);
+        if (i < text.length() && text.charAt(i) == ',') {
+            at[0] = i + 1;
+            return true;
+        }
+        return false;
+    }
+
+    private static final List<Pattern> WRITES = List.of(
+        Pattern.compile("\\binsert\\s+into\\b"), Pattern.compile("\\bdelete\\s+from\\b"),
+        Pattern.compile("\\bupdate\\s+(?:only\\s+)?[a-z_][a-z0-9_.]*\\s+(?:(?:as\\s+)?[a-z_][a-z0-9_]*\\s+)?set\\b"),
+        Pattern.compile("\\bmerge\\s+into\\b"), Pattern.compile("\\btruncate\\b"), Pattern.compile("\\bcall\\b"),
+        Pattern.compile("\\bcopy\\b"), Pattern.compile("\\b(?:create|alter|drop)\\s"), Pattern.compile("^select\\b.*\\binto\\s+[a-z_]"),
+        Pattern.compile("\\b(?:nextval|setval|pg_notify)\\s*\\("));
+
+    /**
+     * Whether a statement writes anywhere in its text (TASK-157, F2): an insert, update, delete, merge, call or schema change, also
+     * inside a {@code with} (a writing CTE) or a subquery, a {@code select into} and the functions that write a sequence or notify.
+     * {@code for update} of a locking read is no write.
+     */
+    static boolean writes(String sql) {
+        String text = clean(sql);
+        return WRITES.stream().anyMatch(pattern -> pattern.matcher(text).find());
     }
 
     /** The number of SELECT statements that read each table of interest. */
@@ -146,22 +304,13 @@ final class ReadsReport {
         return all;
     }
 
-    private static final Pattern READ_TABLE = Pattern.compile("(?i)\\b(?:from|join)\\s+([a-z_][a-z0-9_]*)\\b(?!\\s*\\()");
-
     /** Every table a SELECT of the statements reads, whatever it is, system tables left out. */
     static Set<String> allRead(List<String> sql) {
         Set<String> tables = new java.util.TreeSet<>();
         for (String statement : sql) {
-            String text = statement.stripLeading().toLowerCase(java.util.Locale.ROOT);
-            if (!text.startsWith("select") && !text.startsWith("with")) {
-                continue;
-            }
-            Matcher found = READ_TABLE.matcher(statement);
-            while (found.find()) {
-                String table = found.group(1).toLowerCase(java.util.Locale.ROOT);
-                if (!table.startsWith("pg_") && !table.equals("information_schema") && !table.equals("lateral") && !table.equals("only")) {
-                    tables.add(table);
-                }
+            String text = clean(statement);
+            if (text.startsWith("select") || text.startsWith("with")) {
+                tables.addAll(tablesOf(statement));
             }
         }
         return tables;
@@ -176,7 +325,8 @@ final class ReadsReport {
      * <li>exactly one transaction the connection reports as {@code repeatable read}, which reads the rights revision (and for a
      * start the assignment) and holds only statements of that isolation;</li>
      * <li>before it, at most two read committed transactions of the authentication of the request that read nothing but the four
-     * authentication tables; none of them after the snapshot began, so a later transaction that reads only those tables fails;</li>
+     * authentication tables and ran in the authentication filter or the entry check of the route (attributed by the stack of the statement, TASK-157, F2); none
+     * of them after the snapshot began, so a later transaction that reads only those tables fails;</li>
      * <li>only for a start, after the snapshot, the transactions of the record that read nothing but the daily limits and the
      * configuration for the comparison, at most three (the record with the limits, the row of the execution, and the worker that checks the configuration before it begins).</li>
      * </ul>
@@ -203,8 +353,8 @@ final class ReadsReport {
                 // TASK-155, H1: a snapshot only reads (Snapshots.execute ends it in a rollback when marked). A statement of any other
                 // kind in it, an insert, update, delete or call, would be rolled back or committed by accident; only `set local` is allowed.
                 for (HeldStatements.Read one : transaction) {
-                    String text = one.sql().stripLeading().toLowerCase(java.util.Locale.ROOT);
-                    if (!text.startsWith("select") && !text.startsWith("with") && !text.startsWith("set local")) {
+                    String text = clean(one.sql());
+                    if ((!text.startsWith("select") && !text.startsWith("with") && !text.startsWith("set local")) || writes(one.sql())) {
                         failures.add(name + ": a snapshot writes: " + one.sql());
                     }
                 }
@@ -234,7 +384,9 @@ final class ReadsReport {
             String isolation = transaction.getFirst().isolation();
             if (isolation.equals("repeatable read")) {
                 failures.add(name + ": a second snapshot reads " + read);
-            } else if (i < snapshotIndex && AUTHENTICATION.containsAll(read)) {
+            } else if (i < snapshotIndex && AUTHENTICATION.containsAll(read) && transaction.stream().allMatch(one -> one.caller().equals("authentication"))) {
+                // TASK-157, F2: a transaction counts as the authentication of the request only when it ran below the authentication
+                // filter or the entry check (the recording names the caller from the stack), not merely because it read the four tables before the snapshot.
                 authentications++;
             } else if (start && i > snapshotIndex && RECORD_STEP.containsAll(read)) {
                 records++;

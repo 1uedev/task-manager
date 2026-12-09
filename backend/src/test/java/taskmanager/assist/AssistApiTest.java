@@ -1264,6 +1264,9 @@ class AssistApiTest {
                 "'{references,purpose}', '\"other\"'", "'{references,number}', '0'", "'{references,number}', '\"7\"'", "'{references,number}', '1.5'",
                 "'{references,digest}', 'null'", "'{references,digest}', '\"\"'"));
             broken.add("'{references,language}', 'null'");
+            // TASK-157, F3: every key of the record set to an explicit null is broken (the ticket record has no key that may be null).
+            broken.add("'{references,purpose}', 'null'");
+            broken.add("'{references,number}', 'null'");
             // TASK-155, F3: a key that is missing is broken like a key of the wrong type: the start writes every key of the record,
             // none is optional, and no other key belongs to it.
             for (String key : List.of("purpose", "number", "language", "digest")) {
@@ -1310,9 +1313,10 @@ class AssistApiTest {
 
     /**
      * Runs one call (a start or the check of an earlier execution) and commits the withdrawal of the given kind in another
-     * transaction at the given point, {@code early} before the decision takes its first lock (right after the authentication of
-     * the request, which reads the rights revision in a transaction of its own) or {@code late} right after the lock the
-     * withdrawal needs is taken inside the snapshot of the decision. The withdrawal gets 700 ms to finish before the call goes on.
+     * transaction at the given point, {@code early} before the decision takes its first lock (the halt sits in the read of the
+     * rights revision that the authentication of the request makes in a transaction of its own, so it is not a halt inside the decision;
+     * the check of the reads attributes that transaction to the authentication filter) or {@code late} right after the lock the
+     * withdrawal needs is taken inside the snapshot of the decision. The withdrawal then either finishes or is seen waiting for a lock in the lock graph of PostgreSQL before the call goes on.
      */
     private Withdrawn withdrawn(String kind, String phase, boolean check, String route) throws Exception {
         Setup setup = setup();
@@ -1331,9 +1335,8 @@ class AssistApiTest {
                 var future = other.submit(withdrawal(kind, setup));
                 started.set(future);
                 try {
-                    future.get(700, java.util.concurrent.TimeUnit.MILLISECONDS);
-                } catch (java.util.concurrent.TimeoutException waiting) {
-                    blocked.set(true);
+                    // The lock graph of PostgreSQL decides, no time window (TASK-157, F2): waiting for a lock of the call, or finished.
+                    blocked.set(HeldStatements.waitsForALockOrFinishes(future, jdbc));
                 } catch (Exception failed) {
                     throw new IllegalStateException(failed);
                 }
@@ -1368,8 +1371,8 @@ class AssistApiTest {
      * of the person ends, the account is deactivated or the group with the rights is left, committed by another transaction
      * (the SQL of the administration, with the increase of the rights revision for the group):
      * <ul>
-     * <li>{@code early}: the withdrawal is committed after the authentication of the request and before the decision takes its
-     * lock. It must not wait for the call, and the call is refused with the one status of that kind;</li>
+     * <li>{@code early}: the withdrawal is committed at the rights revision read of the authentication of the request (the halt is
+     * in the authentication, not in the decision, and no lock of the decision is held yet). It must not wait for the call, and the call is refused with the one status of that kind;</li>
      * <li>{@code late}: the withdrawal is started right after the decision took the lock it needs inside its REPEATABLE READ
      * snapshot. It must wait for the end of the call (that is the proof that the lock is held), the call answers from the one
      * state it began with, and the next call is refused.</li>
@@ -1448,20 +1451,26 @@ class AssistApiTest {
         changes.put("skill selection", "insert into ai_skill_selection (company_id, use_case, language, selection) "
             + "select company_id, use_case, l.language, 5 from ai_assignment a cross join (values ('de'), ('en')) as l(language) where a.use_case = '%s' "
             + "on conflict (company_id, use_case, language) do update set selection = ai_skill_selection.selection + 1");
-        for (String route : List.of("summary", "reply-draft:mail")) {
+        // Every read of the comparison in the transaction of the record (read committed): the change commits right after it. The last
+        // read is the single statement over the whole configuration, marked in its text; everything committed up to it is refused.
+        Map<String, java.util.function.Predicate<String>> positions = new java.util.LinkedHashMap<>();
+        positions.put("assignment", sql -> sql.contains("from ai_assignment") && !sql.contains("configuration vector"));
+        positions.put("model", sql -> sql.contains("from ai_model") && !sql.contains("configuration vector"));
+        positions.put("access", sql -> sql.contains("from ai_provider") && !sql.contains("configuration vector"));
+        positions.put("skill", sql -> sql.contains("from ai_skill_version") && !sql.contains("configuration vector"));
+        positions.put("selection", sql -> sql.contains("from ai_skill_selection") && !sql.contains("configuration vector"));
+        positions.put("vector", sql -> sql.contains("configuration vector"));
+        for (String route : List.of("summary", "reply-draft:mail", "reply-draft:portal")) {
             String useCase = route.equals("summary") ? "ticket_summary" : "reply_draft";
-            for (boolean afterTheComparison : List.of(false, true)) {
+            for (var position : positions.entrySet()) {
+                boolean last = position.getKey().equals("vector");
                 for (var change : changes.entrySet()) {
                     Setup setup = setup();
                     long number = oldState(setup);
                     MODEL.answer = route.equals("summary") ? SUMMARY : DRAFT;
                     MODEL.seen.clear();
-                    String name = route + (afterTheComparison ? " after the comparison " : " before the comparison ") + change.getKey();
-                    // The plan reads the skill selection once and the comparison reads it again as the last of its reads, right before
-                    // the record is inserted: the second read of the selection is "after the comparison".
-                    java.util.concurrent.atomic.AtomicInteger selections = new java.util.concurrent.atomic.AtomicInteger();
-                    var ran = disturbOnce(sql -> afterTheComparison ? sql.contains("from ai_skill_selection") && selections.incrementAndGet() == 2
-                        : sql.contains("from ai_assignment"), () -> assertTrue(jdbc.update(change.getValue().formatted(useCase)) > 0, name));
+                    String name = route + " after the read of " + position.getKey() + ": " + change.getKey();
+                    var ran = disturbOnceIn("read committed", position.getValue(), () -> assertTrue(jdbc.update(change.getValue().formatted(useCase)) > 0, name));
                     Response answer;
                     try {
                         answer = start(setup, number, route);
@@ -1471,7 +1480,7 @@ class AssistApiTest {
                         jdbc.update("update ai_assignment set enabled = true where use_case = ?", useCase);
                     }
                     assertTrue(ran.get(), "the change ran: " + name);
-                    if (!afterTheComparison) {
+                    if (!last) {
                         assertEquals(409, answer.status(), name + " " + answer.body());
                         assertEquals("ai.configuration_changed", answer.code(), name + " " + answer.body());
                         assertTrue(MODEL.seen.isEmpty(), "the model saw nothing: " + name);
@@ -1549,16 +1558,31 @@ class AssistApiTest {
             finished(setup.agent(), runId(start(setup, number, "summary")));
         }
         assertTrue(setup.admin().get("/api/v1/ai/admin/runs?limit=200").json().get("runs").size() >= 3);
-        List<String> failures = AssistCatalog.rawFailures("ai", expected -> {
-            byte[] bytes = AssistCatalog.rawBody(expected);
-            if (bytes != null && expected.has("body")) {
-                bytes = AssistCatalog.fill(expected.get("body").asString(), values).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        // TASK-157, F6: more than one page of the largest size (200), so the upper bound of `limit` is observed and not only assumed;
+        // the stand in has the same number. The copies are removed again: other tests count the runs of the installation.
+        List<String> columns = jdbc.queryForList("select column_name from information_schema.columns where table_name = 'ai_run' "
+            + "and column_name not in ('id', 'started_at') order by ordinal_position", String.class);
+        String list = String.join(", ", columns);
+        UUID template = jdbc.queryForObject("select id from ai_run order by started_at desc limit 1", UUID.class);
+        List<UUID> copies = jdbc.queryForList("insert into ai_run (id, started_at, " + list + ") select gen_random_uuid(), now() - g * interval '1 second', "
+            + list + " from ai_run, generate_series(1, 205) g where id = ? returning id", UUID.class, template);
+        assertEquals(205, copies.size());
+        try {
+            List<String> failures = AssistCatalog.rawFailures("ai", expected -> {
+                byte[] bytes = AssistCatalog.rawBody(expected);
+                if (bytes != null && expected.has("body")) {
+                    bytes = AssistCatalog.fill(expected.get("body").asString(), values).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                }
+                // TASK-155, H2: a case that names `who: member` is sent as a person without the right to administer the AI.
+                Browser who = expected.has("who") && expected.get("who").asString().equals("member") ? setup.agent() : setup.admin();
+                return who.raw(expected.get("method").asString(), AssistCatalog.fill(expected.get("path").asString(), values), expected.get("headers"), bytes);
+            });
+            assertEquals(List.of(), failures);
+        } finally {
+            for (UUID copy : copies) {
+                jdbc.update("delete from ai_run where id = ?", copy);
             }
-            // TASK-155, H2: a case that names `who: member` is sent as a person without the right to administer the AI.
-            Browser who = expected.has("who") && expected.get("who").asString().equals("member") ? setup.agent() : setup.admin();
-            return who.raw(expected.get("method").asString(), AssistCatalog.fill(expected.get("path").asString(), values), expected.get("headers"), bytes);
-        });
-        assertEquals(List.of(), failures);
+        }
     }
 
     // ---------------------------------------------------------------- TASK-149, F6: the shared catalog for the ticket routes
@@ -1763,6 +1787,11 @@ class AssistApiTest {
             assertEquals(200, read.status(), read.body());
             assertTrue(read.json().get("invalid").isNull(), route);
             rows.add(ReadsReport.row("Ticket, Prüfung des Vorschlags nach " + route, check, REPORTED));
+            // TASK-157, F2 (separate review C1): the caller of a recorded statement is told apart in a real run: the reads of the
+            // snapshot belong to the route, the authentication belongs to the filter, so the report's rule on them is not vacuous.
+            assertTrue(start.stream().anyMatch(one -> one.caller().equals("authentication")), route + ": the authentication is recorded below the filter");
+            assertEquals(List.of(), start.stream().filter(one -> one.isolation().equals("repeatable read") && !one.caller().equals("route"))
+                .map(HeldStatements.Read::sql).toList(), route + ": every read of the snapshot belongs to the route");
             failures.addAll(once(route + " start", start, summary));
             failures.addAll(once(route + " check", check, summary));
             failures.addAll(ReadsReport.decided("Ticket, Start " + route, start, SOURCES, true));

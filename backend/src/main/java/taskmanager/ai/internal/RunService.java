@@ -279,7 +279,8 @@ public class RunService implements AiRuns {
     }
 
     private void recordRefused(UUID companyId, UUID accountId, String kind, AiRequest request, String reason) {
-        Instant now = clock.instant();
+        // TASK-157, F4 (C2): every time of a run row is the time of the database, so no process clock enters the age of a run.
+        Instant now = store.databaseNow();
         separate.executeWithoutResult(status -> store.insertRun(new Run(UUID.randomUUID(), companyId, accountId, kind, request.useCase(),
             request.language(), request.projectId(), request.objectKind(), request.objectId(), request.objectVersion(), null, null, null, null, null,
             null, "refused", reason, false, null, null, now, now, false)));
@@ -291,7 +292,7 @@ public class RunService implements AiRuns {
      * is kept as a refusal and raised only after the daily limits, as the rules always ordered them.
      */
     private record Draft(UUID companyId, UUID accountId, String kind, AiRequest request, AiProvider provider, AiModel model, String applied,
-            String stamp, AiFrame.Built built, Refused tooLarge) {
+            String stamp, String vector, AiFrame.Built built, Refused tooLarge) {
     }
 
     private Draft design(UUID companyId, UUID accountId, String kind, AiRequest request, boolean requireEnabled, SkillService.Applied skill) {
@@ -311,7 +312,8 @@ public class RunService implements AiRuns {
             tooLarge = new Refused(companyId, ApiProblemException.of(400, "ai.context_too_large"), "ai.context_too_large");
         }
         return new Draft(companyId, accountId, kind, request, availability.provider(), availability.model(), applied.label(),
-            stamp(assignment, availability.provider(), availability.model(), applied.stampLabel()), built, tooLarge);
+            stamp(assignment, availability.provider(), availability.model(), applied.stampLabel()),
+            store.configurationVector(companyId, request.useCase(), request.language(), !"use".equals(kind)), built, tooLarge);
     }
 
     /**
@@ -323,7 +325,7 @@ public class RunService implements AiRuns {
         AiRequest request = draft.request();
         store.lockLimits(companyId);
         Limits limits = store.limits(companyId);
-        Instant now = clock.instant();
+        Instant now = store.databaseNow();
         Instant day = LocalDate.ofInstant(now, ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();
         if (store.countSince(companyId, draft.accountId(), day) >= limits.personDaily()) {
             throw new Refused(companyId, ApiProblemException.of(429, "ai.daily_limit_person"), "ai.daily_limit_person");
@@ -331,7 +333,10 @@ public class RunService implements AiRuns {
         if (store.countSince(companyId, null, day) >= limits.companyDaily()) {
             throw new Refused(companyId, ApiProblemException.of(429, "ai.daily_limit_company"), "ai.daily_limit_company");
         }
-        if (compare && configurationChanged(companyId, draft.kind(), request.useCase(), request.language(), draft.stamp()) != null) {
+        if (compare && (configurationChanged(companyId, draft.kind(), request.useCase(), request.language(), draft.stamp()) != null
+                // The last read is one statement over the whole configuration: the many reads above may mix two states, but nothing
+                // committed up to this read stays unseen, and what changes after it is caught by the check before the send (TASK-157, F2).
+                || !draft.vector().equals(store.configurationVector(companyId, request.useCase(), request.language(), !"use".equals(draft.kind()))))) {
             throw new Refused(companyId, ApiProblemException.of(409, "ai.configuration_changed"), "ai.configuration_changed");
         }
         if (draft.tooLarge() != null) {
@@ -527,18 +532,20 @@ public class RunService implements AiRuns {
      * TASK-129, F4). The run row is locked first, which orders this against the deactivation of the account (F5).
      */
     private void deliver(Plan plan, AiAdapters.Completion completion, ObjectNode content) {
+        // The suggestion lives by the clock of this process (its expiry is read with the same clock); the end of the run is the
+        // time of the database, like its start (TASK-157, F4).
         Instant now = clock.instant();
         Run run = lockLive(plan.runId());
         if (run == null) {
             return;
         }
         if (run.cancelRequested()) {
-            store.finish(run.id(), "cancelled", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), now);
+            store.finish(run.id(), "cancelled", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), store.databaseNow());
             return;
         }
         String changed = configurationChanged(run);
         if (changed != null) {
-            store.finish(run.id(), "failed", changed, run.truncated(), completion.inputTokens(), completion.outputTokens(), now);
+            store.finish(run.id(), "failed", changed, run.truncated(), completion.inputTokens(), completion.outputTokens(), store.databaseNow());
             return;
         }
         ObjectNode sources = JSON.createObjectNode();
@@ -546,7 +553,7 @@ public class RunService implements AiRuns {
         sources.set("references", JSON.readTree(plan.references()));
         store.insertSuggestion(run.id(), run.companyId(), run.accountId(), JSON.writeValueAsString(sources), JSON.writeValueAsString(content), now,
             now.plus(properties.keep()));
-        store.finish(run.id(), "succeeded", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), now);
+        store.finish(run.id(), "succeeded", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), store.databaseNow());
     }
 
     /**
@@ -561,7 +568,7 @@ public class RunService implements AiRuns {
         if (run == null || !run.open()) {
             return null;
         }
-        Run read = effective(run, clock.instant());
+        Run read = effective(run, store.databaseNow());
         if (read.open()) {
             return run;
         }
@@ -578,7 +585,7 @@ public class RunService implements AiRuns {
             }
             String finalState = run.cancelRequested() && !"succeeded".equals(state) ? "cancelled" : state;
             store.finish(runId, finalState, "cancelled".equals(finalState) ? null : code, run.truncated(),
-                completion == null ? null : completion.inputTokens(), completion == null ? null : completion.outputTokens(), clock.instant());
+                completion == null ? null : completion.inputTokens(), completion == null ? null : completion.outputTokens(), store.databaseNow());
         });
     }
 
@@ -623,7 +630,7 @@ public class RunService implements AiRuns {
         Run recorded = store.run(runId).filter(r -> r.accountId().equals(actor.userId()) && r.companyId().equals(actor.companyId()))
             .orElseThrow(() -> ApiProblemException.of(404, "ai.run_not_found"));
         // TASK-153, F4: an open execution no process finishes any more reads as interrupted by its age alone, as the clean up ends it.
-        Run run = effective(recorded, clock.instant());
+        Run run = effective(recorded, store.databaseNow());
         if (!"succeeded".equals(run.state())) {
             return new Loaded(new View(run, null, null), null);
         }
@@ -689,21 +696,26 @@ public class RunService implements AiRuns {
     public View cancel(AccessContext actor, UUID runId) {
         AiAccess.internal(actor);
         transaction.executeWithoutResult(status -> {
-            Run run = effective(store.lockRun(runId).filter(r -> r.accountId().equals(actor.userId()) && r.companyId().equals(actor.companyId()))
-                .orElseThrow(() -> ApiProblemException.of(404, "ai.run_not_found")), clock.instant());
-            // TASK-153, F4: an execution that reads as interrupted is no longer open, so cancelling it changes nothing, as after the clean up.
+            Run recorded = store.lockRun(runId).filter(r -> r.accountId().equals(actor.userId()) && r.companyId().equals(actor.companyId()))
+                .orElseThrow(() -> ApiProblemException.of(404, "ai.run_not_found"));
+            Run run = effective(recorded, store.databaseNow());
+            // TASK-153, F4: an execution that reads as interrupted is no longer open, so cancelling it changes nothing of its outcome.
             if (run.open()) {
                 store.requestCancel(runId);
                 if ("queued".equals(run.state())) {
-                    store.finish(runId, "cancelled", null, run.truncated(), null, null, clock.instant());
+                    store.finish(runId, "cancelled", null, run.truncated(), null, null, store.databaseNow());
                 }
+            } else if (recorded.open()) {
+                // TASK-157, F4: the row is still stored open, and the task dropped below leaves no worker that would close it; the
+                // cancel writes the end the clean up would write, so the row is closed at once and the clean up finds nothing to do.
+                store.finish(runId, run.state(), run.code(), run.truncated(), null, null, run.finishedAt());
             }
         });
         Task task = pending.get(runId);
         if (task != null && !task.drop() && task.future != null) {
             task.future.cancel(true);
         }
-        return transaction.execute(status -> new View(effective(store.run(runId).orElseThrow(), clock.instant()), null, null));
+        return transaction.execute(status -> new View(effective(store.run(runId).orElseThrow(), store.databaseNow()), null, null));
     }
 
     // ------------------------------------------------------------------------------------------------ administration
@@ -713,7 +725,7 @@ public class RunService implements AiRuns {
     public List<Run> records(Instant beforeAt, UUID beforeId, int limit) {
         UUID companyId = access.requireManage();
         List<Run> runs = store.runs(companyId, beforeAt, beforeId, Math.max(1, Math.min(limit, 201)));
-        Instant now = clock.instant();
+        Instant now = store.databaseNow();
         return runs.stream().map(run -> effective(run, now)).toList();
     }
 
@@ -721,7 +733,7 @@ public class RunService implements AiRuns {
     @Transactional
     public List<Usage> usage(int days) {
         UUID companyId = access.requireManage();
-        Instant from = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC).minusDays(Math.max(0, Math.min(days, 90) - 1L))
+        Instant from = LocalDate.ofInstant(store.databaseNow(), ZoneOffset.UTC).minusDays(Math.max(0, Math.min(days, 90) - 1L))
             .atStartOfDay(ZoneOffset.UTC).toInstant();
         return store.usage(companyId, from);
     }
@@ -730,7 +742,7 @@ public class RunService implements AiRuns {
     @Transactional
     public long[] countToday(UUID accountId) {
         UUID companyId = access.company();
-        Instant day = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant day = LocalDate.ofInstant(store.databaseNow(), ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();
         return new long[] { store.countSince(companyId, accountId, day), store.countSince(companyId, null, day) };
     }
 
@@ -741,7 +753,7 @@ public class RunService implements AiRuns {
      */
     @EventListener
     void deactivated(AccountDeactivated event) {
-        List<UUID> open = store.failOpenOf(event.accountId(), "ai.account_deactivated", clock.instant(), longest());
+        List<UUID> open = store.failOpenOf(event.accountId(), "ai.account_deactivated", longest());
         store.deleteSuggestionsOf(event.accountId());
         if (open.isEmpty()) {
             return;
@@ -778,8 +790,8 @@ public class RunService implements AiRuns {
     /**
      * An execution as it reads now (TASK-153, F4): an open one older than the longest it can stay open is interrupted, with the
      * end the clean up gives it, the start plus that time. The answer so never depends on whether the recurring clean up ran
-     * already; it changes only with time, as the clean up would. The statistics of the administration count what is stored and
-     * change when the clean up runs.
+     * already; it changes only with time, as the clean up would. The time is that of the database (TASK-157, F4), the same for
+     * every reader, writer and the clean up, so the clock of the process that answers or cleans up never changes the answer.
      */
     private Run effective(Run run, Instant now) {
         Duration longest = longest();
@@ -798,7 +810,8 @@ public class RunService implements AiRuns {
         Duration longest = longest();
         transaction.executeWithoutResult(status -> {
             int deleted = store.deleteExpired(now.minus(CLEAN_UP_GRACE));
-            int stale = store.failStale(now.minus(longest), longest);
+            // TASK-157, F4: the age is judged by the clock of the database, as every read judges it, never by this process.
+            int stale = store.failStale(longest);
             if (deleted > 0 || stale > 0) {
                 LOG.info("AI clean up removed {} suggestions and ended {} interrupted runs", deleted, stale);
             }
