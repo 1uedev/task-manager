@@ -945,7 +945,7 @@ class AiApiTest {
      * the start plus the longest time, and never the moment of the clean up. Nobody cancels it here, so only the clean up closes it.
      */
     @Test
-    void theCleanUpStoresTheEndEveryReadShowsForAnOldOpenExecution() {
+    void theCleanUpStoresTheEndEveryReadShowsForAnOldOpenExecution() throws InterruptedException {
         Setup setup = setup("ollama");
         UUID old = runId(trial(setup.admin(), "ende"));
         assertEquals("succeeded", finished(setup.admin(), old).get("state").asString());
