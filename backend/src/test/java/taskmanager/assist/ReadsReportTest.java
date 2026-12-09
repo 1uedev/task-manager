@@ -18,13 +18,17 @@ class ReadsReportTest {
     private static final Set<String> SOURCES = Set.of("ticket");
 
     private static HeldStatements.Read read(String table, String isolation, String transaction) {
-        return new HeldStatements.Read("select * from " + table + " where x = ?", isolation, transaction);
+        return read(table, isolation, transaction, "route");
+    }
+
+    private static HeldStatements.Read read(String table, String isolation, String transaction, String caller) {
+        return new HeldStatements.Read("select * from " + table + " where x = ?", isolation, transaction, caller);
     }
 
     private static List<HeldStatements.Read> whole() {
         List<HeldStatements.Read> reads = new ArrayList<>();
-        reads.add(read("identity_session", "read committed", "1/1"));
-        reads.add(read("permissions_revision", "read committed", "2/1"));
+        reads.add(read("identity_session", "read committed", "1/1", "filter"));
+        reads.add(read("permissions_revision", "read committed", "2/1", "filter"));
         reads.add(read("permissions_revision", "repeatable read", "3/1"));
         reads.add(read("ai_assignment", "repeatable read", "3/1"));
         reads.add(read("ticket", "repeatable read", "3/1"));
@@ -76,6 +80,81 @@ class ReadsReportTest {
         List<HeldStatements.Read> reads = new ArrayList<>(whole());
         reads.remove(2);
         assertTrue(ReadsReport.decided("norights", reads, SOURCES, true).toString().contains("rights are not read"));
+    }
+
+    /** TASK-157, F2: a transaction counts as authentication only when it ran below the authentication filter. */
+    @Test
+    void aTransactionOfTheRouteThatReadsOnlyAuthenticationTablesBeforeTheSnapshotIsNoAuthentication() {
+        List<HeldStatements.Read> reads = whole();
+        reads.add(0, read("identity_account", "read committed", "0/1", "route"));
+        List<String> failures = ReadsReport.decided("route", reads, SOURCES, true);
+        assertEquals(1, failures.size(), failures.toString());
+        assertTrue(failures.getFirst().contains("before the snapshot"), failures.getFirst());
+        List<HeldStatements.Read> other = whole();
+        other.add(0, read("identity_account", "read committed", "0/1", "filter"));
+        other.add(0, read("identity_setting", "read committed", "0/2", "filter"));
+        assertTrue(ReadsReport.decided("three filter transactions", other, SOURCES, true).toString().contains("at most two"));
+    }
+
+    /** TASK-157, F2: the tables of a statement in every form that reads one. */
+    @Test
+    void theTablesOfAStatementAreFoundInEveryFormThatReadsOne() {
+        record Case(String sql, Set<String> tables) {
+        }
+        List<Case> cases = List.of(
+            new Case("select * from ticket", Set.of("ticket")),
+            new Case("select * from ticket t, wiki_page w where t.x = w.x", Set.of("ticket", "wiki_page")),
+            new Case("select * from ticket as t , project p, requirement r", Set.of("ticket", "project", "requirement")),
+            new Case("select * from ticket t join wiki_page w on w.id = t.id left join ai_run r using (id)", Set.of("ticket", "wiki_page", "ai_run")),
+            new Case("select * from ticket t join (select x from wiki_page) w on true", Set.of("ticket", "wiki_page")),
+            new Case("select (select max(id) from wiki_page), t.id from ticket t", Set.of("ticket", "wiki_page")),
+            new Case("select * from (select id from ticket) a, (select id from project) b", Set.of("ticket", "project")),
+            new Case("select * from ticket t, lateral (select 1 from ai_run where ai_run.id = t.id) l", Set.of("ticket", "ai_run")),
+            new Case("with c as (select id from ticket) select * from c, project", Set.of("ticket", "project")),
+            new Case("with a as (select 1 from ticket), b (n) as (select 2 from project) select * from a, b", Set.of("ticket", "project")),
+            new Case("select * from unnest(?) as u(x), ticket", Set.of("ticket")),
+            new Case("select * from public.ticket", Set.of("ticket")),
+            new Case("select * from ticket where a is distinct from b", Set.of("ticket")),
+            new Case("select * from ticket /* from wiki_page */ where x = 'from project'", Set.of("ticket")),
+            new Case("select * from ticket -- from wiki_page\n where x = 1", Set.of("ticket")),
+            new Case("select * from only ticket, only project", Set.of("ticket", "project")));
+        for (Case one : cases) {
+            assertEquals(one.tables(), ReadsReport.tablesOf(one.sql()), one.sql());
+        }
+    }
+
+    /** TASK-157, F2: a table in a comma list, a join or a subquery is as visible to the report as one after the first from. */
+    @Test
+    void aTableInACommaListAJoinOrASubqueryIsReportedAsUndeclared() {
+        for (String sql : List.of("select * from ticket, wiki_page", "select * from ticket t join wiki_page w on true",
+                "select * from ticket where id in (select id from wiki_page)", "select * from ticket t, (select 1 from wiki_page) w",
+                "with c as (select 1 from wiki_page) select * from ticket, c")) {
+            List<HeldStatements.Read> reads = whole();
+            reads.add(3, new HeldStatements.Read(sql, "repeatable read", "3/1"));
+            String failure = String.join("|", ReadsReport.decided("form", reads, SOURCES, true));
+            assertTrue(failure.contains("wiki_page"), sql + " " + failure);
+        }
+    }
+
+    /** TASK-157, F2: a write is found wherever it stands in a statement; a locking read is no write. */
+    @Test
+    void aWriteIsFoundInACteASubqueryAndEveryOtherPlace() {
+        for (String statement : List.of("with changed as (update ai_run set state = 'x' returning id) select id from changed",
+                "WITH c AS (INSERT INTO ai_run (id) VALUES (1) RETURNING id) SELECT id FROM c",
+                "with c as (delete from ai_run returning id) select * from c",
+                "select * from ticket where id in (with c as (update ai_run r set state = 'y' returning id) select id from c)",
+                "select nextval('x')", "select pg_notify('a', 'b')", "select * into scratch from ticket", "with c as (select 1) select 1; drop table x",
+                "with m as (merge into ai_run using ticket on true when matched then delete returning 1) select 1")) {
+            assertTrue(ReadsReport.writes(statement), statement);
+            List<HeldStatements.Read> written = whole();
+            written.add(3, new HeldStatements.Read(statement, "repeatable read", "3/1"));
+            assertTrue(ReadsReport.decided("write", written, SOURCES, true).toString().contains("a snapshot writes"), statement);
+        }
+        for (String statement : List.of("select * from ai_run for update", "select * from ai_run for no key update skip locked",
+                "select * from ticket where title = 'update ai_run set x' or note = 'insert into y'", "select * from ticket /* delete from x */",
+                "select * from ai_run r for update of r nowait", "select * from ticket where state = 'insert'")) {
+            assertEquals(false, ReadsReport.writes(statement), statement);
+        }
     }
 
     @Test

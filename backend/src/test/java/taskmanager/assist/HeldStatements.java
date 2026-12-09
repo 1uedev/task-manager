@@ -116,7 +116,19 @@ public class HeldStatements implements BeanPostProcessor {
      * isolation level and the virtual transaction it ran in, so a test sees the boundaries of transactions and the isolation that
      * really applied instead of a text it passes itself.
      */
-    public record Read(String sql, String isolation, String transaction) {
+    public record Read(String sql, String isolation, String transaction, String caller) {
+        /** A statement of a hand built recording whose caller is not told. */
+        public Read(String sql, String isolation, String transaction) {
+            this(sql, isolation, transaction, "unknown");
+        }
+    }
+
+    /** The frame that makes a statement the authentication of the request: the filter that runs before the route (TASK-157, F2). */
+    private static final String FILTER = "taskmanager.identity.web.AuthenticationFilter";
+
+    /** {@code filter} when the statement runs below the authentication filter of the request, else {@code route}. */
+    private static String caller() {
+        return StackWalker.getInstance().walk(frames -> frames.anyMatch(frame -> frame.getClassName().equals(FILTER))) ? "filter" : "route";
     }
 
     private static final java.util.List<Read> READS = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -133,9 +145,9 @@ public class HeldStatements implements BeanPostProcessor {
              java.sql.ResultSet row = probe.executeQuery("select current_setting('transaction_isolation'), (select virtualtransaction "
                  + "from pg_locks where locktype = 'virtualxid' and pid = pg_backend_pid() and granted limit 1)")) {
             row.next();
-            return new Read(sql, row.getString(1), row.getString(2));
+            return new Read(sql, row.getString(1), row.getString(2), caller());
         } catch (java.sql.SQLException failed) {
-            return new Read(sql, "unknown", "unknown");
+            return new Read(sql, "unknown", "unknown", caller());
         }
     }
 
