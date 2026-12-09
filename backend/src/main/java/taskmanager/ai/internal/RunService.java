@@ -291,7 +291,7 @@ public class RunService implements AiRuns {
      * is kept as a refusal and raised only after the daily limits, as the rules always ordered them.
      */
     private record Draft(UUID companyId, UUID accountId, String kind, AiRequest request, AiProvider provider, AiModel model, String applied,
-            String stamp, AiFrame.Built built, Refused tooLarge) {
+            String stamp, String vector, AiFrame.Built built, Refused tooLarge) {
     }
 
     private Draft design(UUID companyId, UUID accountId, String kind, AiRequest request, boolean requireEnabled, SkillService.Applied skill) {
@@ -311,7 +311,8 @@ public class RunService implements AiRuns {
             tooLarge = new Refused(companyId, ApiProblemException.of(400, "ai.context_too_large"), "ai.context_too_large");
         }
         return new Draft(companyId, accountId, kind, request, availability.provider(), availability.model(), applied.label(),
-            stamp(assignment, availability.provider(), availability.model(), applied.stampLabel()), built, tooLarge);
+            stamp(assignment, availability.provider(), availability.model(), applied.stampLabel()),
+            store.configurationVector(companyId, request.useCase(), request.language(), !"use".equals(kind)), built, tooLarge);
     }
 
     /**
@@ -331,7 +332,10 @@ public class RunService implements AiRuns {
         if (store.countSince(companyId, null, day) >= limits.companyDaily()) {
             throw new Refused(companyId, ApiProblemException.of(429, "ai.daily_limit_company"), "ai.daily_limit_company");
         }
-        if (compare && configurationChanged(companyId, draft.kind(), request.useCase(), request.language(), draft.stamp()) != null) {
+        if (compare && (configurationChanged(companyId, draft.kind(), request.useCase(), request.language(), draft.stamp()) != null
+                // The last read is one statement over the whole configuration: the many reads above may mix two states, but nothing
+                // committed up to this read stays unseen, and what changes after it is caught by the check before the send (TASK-157, F2).
+                || !draft.vector().equals(store.configurationVector(companyId, request.useCase(), request.language(), !"use".equals(draft.kind()))))) {
             throw new Refused(companyId, ApiProblemException.of(409, "ai.configuration_changed"), "ai.configuration_changed");
         }
         if (draft.tooLarge() != null) {

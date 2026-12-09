@@ -2235,6 +2235,65 @@ class AssistDocumentsApiTest {
     }
 
     /**
+     * TASK-157, F2: the boundary of the configuration at the starts of the requirement review and the wiki revision, the same as at
+     * the ticket routes. The plan comes from the snapshot, and the record compares the configuration in a transaction of its own; a
+     * change that commits right after any read of that comparison refuses the start with 409 {@code ai.configuration_changed}, no
+     * execution is left and the model sees nothing. Only a change after the last read, the single statement over the whole
+     * configuration, lets the start through (202), and the execution then ends as failed with the same code before anything is sent.
+     */
+    @Test
+    void aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary() throws Exception {
+        Map<String, java.util.function.Predicate<String>> positions = new java.util.LinkedHashMap<>();
+        positions.put("assignment", sql -> sql.contains("from ai_assignment") && !sql.contains("configuration vector"));
+        positions.put("model", sql -> sql.contains("from ai_model") && !sql.contains("configuration vector"));
+        positions.put("access", sql -> sql.contains("from ai_provider") && !sql.contains("configuration vector"));
+        positions.put("skill", sql -> sql.contains("from ai_skill_version") && !sql.contains("configuration vector"));
+        positions.put("selection", sql -> sql.contains("from ai_skill_selection") && !sql.contains("configuration vector"));
+        positions.put("vector", sql -> sql.contains("configuration vector"));
+        Map<String, String> changes = new java.util.LinkedHashMap<>();
+        changes.put("assignment turned off and on", "update ai_assignment set version = version + 1 where use_case = '%s'");
+        changes.put("model version", "update ai_model set version = version + 1 where id = (select model_id from ai_assignment where use_case = '%s')");
+        for (String route : List.of("review", "wiki")) {
+            String useCase = route.equals("review") ? "requirement_review" : "wiki_revision";
+            for (var position : positions.entrySet()) {
+                boolean last = position.getKey().equals("vector");
+                for (var change : changes.entrySet()) {
+                    Setup setup = setup();
+                    Response requirement = requirement(setup.editor(), setup);
+                    Page page = page(setup);
+                    MODEL.answer = route.equals("review") ? REVIEW : answer("## Ablauf\n\nAnfrage öffnen und prüfen, siehe [[LINK-1]].\n\n[[IMAGE-1]]\n");
+                    MODEL.seen.clear();
+                    String name = route + " after the read of " + position.getKey() + ": " + change.getKey();
+                    java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
+                    HeldStatements.disturbEveryIn("read committed", position.getValue(), () -> {
+                        if (done.compareAndSet(false, true)) {
+                            assertTrue(jdbc.update(change.getValue().formatted(useCase)) > 0, name);
+                        }
+                    });
+                    Response answer;
+                    try {
+                        answer = route.equals("review") ? review(setup.editor(), requirement, 1) : revise(setup.editor(), page, 2, 2, "shorter", null);
+                    } finally {
+                        HeldStatements.stopDisturbing();
+                    }
+                    assertTrue(done.get(), "the change ran: " + name);
+                    if (!last) {
+                        assertEquals(409, answer.status(), name + " " + answer.body());
+                        assertEquals("ai.configuration_changed", answer.code(), name + " " + answer.body());
+                        assertTrue(MODEL.seen.isEmpty(), "the model saw nothing: " + name);
+                    } else {
+                        assertEquals(202, answer.status(), name + " " + answer.body());
+                        JsonNode result = finished(setup.editor(), runId(answer));
+                        assertEquals("failed", result.get("state").asString(), name + " " + result);
+                        assertEquals("ai.configuration_changed", result.get("code").asString(), name + " " + result);
+                        assertTrue(MODEL.seen.isEmpty(), "the model saw nothing: " + name);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * TASK-148, F2: a save committed after the start read the requirement and before it could read the content of the revision.
      * The start reads version, current revision and content in one statement: it is held right after that statement, the save
      * commits, and the start goes on. It names the version it read and sends only the content of exactly that version; the

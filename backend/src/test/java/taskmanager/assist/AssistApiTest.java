@@ -1448,20 +1448,26 @@ class AssistApiTest {
         changes.put("skill selection", "insert into ai_skill_selection (company_id, use_case, language, selection) "
             + "select company_id, use_case, l.language, 5 from ai_assignment a cross join (values ('de'), ('en')) as l(language) where a.use_case = '%s' "
             + "on conflict (company_id, use_case, language) do update set selection = ai_skill_selection.selection + 1");
-        for (String route : List.of("summary", "reply-draft:mail")) {
+        // Every read of the comparison in the transaction of the record (read committed): the change commits right after it. The last
+        // read is the single statement over the whole configuration, marked in its text; everything committed up to it is refused.
+        Map<String, java.util.function.Predicate<String>> positions = new java.util.LinkedHashMap<>();
+        positions.put("assignment", sql -> sql.contains("from ai_assignment") && !sql.contains("configuration vector"));
+        positions.put("model", sql -> sql.contains("from ai_model") && !sql.contains("configuration vector"));
+        positions.put("access", sql -> sql.contains("from ai_provider") && !sql.contains("configuration vector"));
+        positions.put("skill", sql -> sql.contains("from ai_skill_version") && !sql.contains("configuration vector"));
+        positions.put("selection", sql -> sql.contains("from ai_skill_selection") && !sql.contains("configuration vector"));
+        positions.put("vector", sql -> sql.contains("configuration vector"));
+        for (String route : List.of("summary", "reply-draft:mail", "reply-draft:portal")) {
             String useCase = route.equals("summary") ? "ticket_summary" : "reply_draft";
-            for (boolean afterTheComparison : List.of(false, true)) {
+            for (var position : positions.entrySet()) {
+                boolean last = position.getKey().equals("vector");
                 for (var change : changes.entrySet()) {
                     Setup setup = setup();
                     long number = oldState(setup);
                     MODEL.answer = route.equals("summary") ? SUMMARY : DRAFT;
                     MODEL.seen.clear();
-                    String name = route + (afterTheComparison ? " after the comparison " : " before the comparison ") + change.getKey();
-                    // The plan reads the skill selection once and the comparison reads it again as the last of its reads, right before
-                    // the record is inserted: the second read of the selection is "after the comparison".
-                    java.util.concurrent.atomic.AtomicInteger selections = new java.util.concurrent.atomic.AtomicInteger();
-                    var ran = disturbOnce(sql -> afterTheComparison ? sql.contains("from ai_skill_selection") && selections.incrementAndGet() == 2
-                        : sql.contains("from ai_assignment"), () -> assertTrue(jdbc.update(change.getValue().formatted(useCase)) > 0, name));
+                    String name = route + " after the read of " + position.getKey() + ": " + change.getKey();
+                    var ran = disturbOnceIn("read committed", position.getValue(), () -> assertTrue(jdbc.update(change.getValue().formatted(useCase)) > 0, name));
                     Response answer;
                     try {
                         answer = start(setup, number, route);
@@ -1471,7 +1477,7 @@ class AssistApiTest {
                         jdbc.update("update ai_assignment set enabled = true where use_case = ?", useCase);
                     }
                     assertTrue(ran.get(), "the change ran: " + name);
-                    if (!afterTheComparison) {
+                    if (!last) {
                         assertEquals(409, answer.status(), name + " " + answer.body());
                         assertEquals("ai.configuration_changed", answer.code(), name + " " + answer.body());
                         assertTrue(MODEL.seen.isEmpty(), "the model saw nothing: " + name);

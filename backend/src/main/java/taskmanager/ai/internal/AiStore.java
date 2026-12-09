@@ -150,6 +150,31 @@ class AiStore {
             .params(companyId, useCase.key(), language, state.key()).query((rs, row) -> skill(rs)).optional();
     }
 
+    /**
+     * Everything the stamp of an execution depends on, read by one statement and so from one state (TASK-157, F2): the assignment
+     * (version, model, switch), the model and the access it names with their versions, the selection counter of the skill slot and
+     * the versions that apply there, for a trial also the draft and the highest number. Every change of these rows raises a version or
+     * a counter, so two equal vectors prove that nothing changed between the two reads, however many reads lay between them.
+     */
+    String configurationVector(UUID companyId, AiUseCase useCase, String language, boolean trial) {
+        return jdbc.sql("""
+                select /* configuration vector */ concat_ws('|',
+                    coalesce((select a.version::text || ':' || coalesce(a.model_id::text, '-') || ':' || a.enabled::text
+                        from ai_assignment a where a.company_id = :company and a.use_case = :useCase), '-'),
+                    coalesce((select m.id::text || ':' || m.version::text || ':' || p.id::text || ':' || p.version::text
+                        from ai_assignment a join ai_model m on m.id = a.model_id join ai_provider p on p.id = m.provider_id
+                        where a.company_id = :company and a.use_case = :useCase), '-'),
+                    coalesce((select s.selection::text from ai_skill_selection s
+                        where s.company_id = :company and s.use_case = :useCase and s.language = :language), '0'),
+                    coalesce((select string_agg(v.state || ':' || v.number::text || '-' || v.revision::text, ',' order by v.number, v.state)
+                        from ai_skill_version v where v.company_id = :company and v.use_case = :useCase and v.language = :language
+                            and (v.state = 'active' or (cast(:trial as boolean) and v.state = 'draft'))), '-'),
+                    case when cast(:trial as boolean) then (select coalesce(max(v.number), 0)::text from ai_skill_version v
+                        where v.company_id = :company and v.use_case = :useCase and v.language = :language) else '0' end)
+                """).param("company", companyId).param("useCase", useCase.key()).param("language", language).param("trial", trial)
+            .query(String.class).single();
+    }
+
     /** The selection counter of a slot (TASK-130, F3); 0 while nothing was ever activated or restored. */
     long selection(UUID companyId, AiUseCase useCase, String language) {
         return jdbc.sql("select selection from ai_skill_selection where company_id = ? and use_case = ? and language = ?")
