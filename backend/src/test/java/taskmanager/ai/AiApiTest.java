@@ -64,8 +64,19 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ExtendWith(OutputCaptureExtension.class)
-@Import({ AiApiTest.UseController.class, AiApiTest.Guard.class, HeldKeyPhase.class })
+@Import({ AiApiTest.UseController.class, AiApiTest.Guard.class, HeldKeyPhase.class, AiApiTest.Clocks.class })
 class AiApiTest {
+    /** TASK-157, F4: the clock of the application, the real time unless a test moves it (the age of a run never depends on it). */
+    @org.springframework.boot.test.context.TestConfiguration
+    static class Clocks {
+        @org.springframework.context.annotation.Bean
+        @org.springframework.context.annotation.Primary
+        taskmanager.assist.OffsetClock offsetClock() {
+            return CLOCK;
+        }
+    }
+
+    static final taskmanager.assist.OffsetClock CLOCK = new taskmanager.assist.OffsetClock();
     private static final String DATABASE = freshDatabase();
     private static final String STRONG = "Correct-Horse-Battery-9";
     private static final String KEY = Base64.getEncoder().encodeToString("0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.US_ASCII));
@@ -977,6 +988,12 @@ class AiApiTest {
             seen.add(Seen.of(listed));
             return seen;
         };
+        // TASK-157, F4: a read (run route, record) writes nothing; the statistics count the stored rows by their kind and
+        // the successes, so the switch of an open run to failed changes none of their numbers.
+        assertEquals("failed", Seen.of(setup.admin().get("/api/v1/ai/runs/" + old).json()).state());
+        recorded(setup.admin(), old);
+        assertEquals("running", jdbc.queryForObject("select state from ai_run where id = ?", String.class, old), "a read writes nothing");
+        JsonNode usageOpen = setup.admin().get("/api/v1/ai/admin/usage?days=7").json();
         List<Seen> before = answers.apply(old);
         for (Seen one : before) {
             assertEquals("failed", one.state());
@@ -984,7 +1001,9 @@ class AiApiTest {
             assertNotNull(one.finishedAt());
         }
         assertEquals(1, new java.util.HashSet<>(before).size(), "every route reads the same end: " + before);
-        assertEquals("running", jdbc.queryForObject("select state from ai_run where id = ?", String.class, old), "still stored as open");
+        // TASK-157, F4: the cancel closes the row the way the clean up would, so it is not left open until a clean up that may be late.
+        assertEquals("failed:ai.interrupted", jdbc.queryForObject("select state || ':' || code from ai_run where id = ?", String.class, old));
+        assertEquals(usageOpen, setup.admin().get("/api/v1/ai/admin/usage?days=7").json(), "ending an open run changes no statistic");
         assertEquals(false, jdbc.queryForObject("select cancel_requested from ai_run where id = ?", Boolean.class, old), "cancelling an interrupted one changes nothing");
 
         runService.cleanUp();
@@ -992,6 +1011,7 @@ class AiApiTest {
         assertEquals("running", jdbc.queryForObject("select state from ai_run where id = ?", String.class, young), "a younger one stays open");
         List<Seen> after = answers.apply(old);
         assertEquals(before, after, "the clean up changes no answer");
+        assertEquals(usageOpen, setup.admin().get("/api/v1/ai/admin/usage?days=7").json(), "nor does the clean up");
         Long gap = jdbc.queryForObject("select extract(epoch from (finished_at - started_at))::bigint from ai_run where id = ?", Long.class, old);
         assertNotNull(gap);
         assertTrue(gap > 0 && gap < 3 * 24 * 3600, "the stored end is the start plus the longest time: " + gap);
@@ -1083,6 +1103,171 @@ class AiApiTest {
         assertEquals(0, jdbc.queryForObject("select count(*) from ai_suggestion where run_id = ?", Integer.class, waiting));
         jdbc.update("delete from ai_run where id = ?", waiting);
         STUB.reset();
+    }
+
+    /** The longest an execution can stay open in this test: timeout 3 s times (waiting 1 plus 2) plus 5 minutes. */
+    private static final long LONGEST_SECONDS = 3 * 3 + 300;
+
+    /**
+     * TASK-157, F4: the age of an open execution is judged by the clock of the database, never by the clock of the process that
+     * answers or cleans up. The clock of this process is pushed ten minutes ahead and then ten minutes back (a session of the test survives that): a run that is young by the
+     * database stays open at the run route, in the record and for the clean up in the first case, and a run that is old by the
+     * database reads as interrupted and is ended by the clean up in the second. Before the fix both answers followed the process.
+     */
+    @Test
+    void theAgeOfAnOpenExecutionFollowsTheClockOfTheDatabaseAndNeverTheClockOfTheProcess() throws InterruptedException {
+        Setup setup = setup("ollama");
+        UUID run = runId(trial(setup.admin(), "uhr"));
+        assertEquals("succeeded", finished(setup.admin(), run).get("state").asString());
+        jdbc.update("update ai_run set state = 'running', code = null, finished_at = null, input_tokens = null, output_tokens = null where id = ?", run);
+        jdbc.update("update ai_suggestion set expires_at = now() + interval '1 day' where run_id = ?", run);
+        try {
+            jdbc.update("update ai_run set started_at = now() - interval '1 minute' where id = ?", run);
+            CLOCK.advance(java.time.Duration.ofMinutes(10));
+            assertEquals("running", setup.admin().get("/api/v1/ai/runs/" + run).json().get("state").asString(), "young by the database");
+            runService.cleanUp();
+            assertEquals("running", jdbc.queryForObject("select state from ai_run where id = ?", String.class, run), "the clean up with a fast clock leaves it");
+            assertEquals("running", recorded(setup.admin(), run).get("state").asString(), "the record reads it open too");
+
+            CLOCK.reset();
+            CLOCK.advance(java.time.Duration.ofMinutes(-10));
+            jdbc.update("update ai_run set started_at = now() - interval '6 minutes' where id = ?", run);
+            JsonNode old = setup.admin().get("/api/v1/ai/runs/" + run).json();
+            assertEquals("failed", old.get("state").asString(), "old by the database: " + old);
+            assertEquals("ai.interrupted", old.get("code").asString());
+            assertEquals("failed", recorded(setup.admin(), run).get("state").asString());
+            runService.cleanUp();
+            assertEquals("failed:ai.interrupted", runState(run), "the clean up with a slow clock ends it");
+        } finally {
+            CLOCK.reset();
+            jdbc.update("delete from ai_suggestion where run_id = ?", run);
+            jdbc.update("delete from ai_run where id = ?", run);
+        }
+    }
+
+    /** The entry of an execution in the record of the administration (newest first, paged on until it is found). */
+    private JsonNode recorded(Browser admin, UUID run) {
+        String cursor = null;
+        do {
+            JsonNode page = admin.get("/api/v1/ai/admin/runs?limit=200" + (cursor == null ? "" : "&before=" + cursor)).json();
+            for (JsonNode entry : page.get("runs")) {
+                if (entry.get("id").asString().equals(run.toString())) {
+                    return entry;
+                }
+            }
+            cursor = page.get("next") == null || page.get("next").isNull() ? null : page.get("next").asString();
+        } while (cursor != null);
+        throw new AssertionError("not in the record: " + run);
+    }
+
+    /**
+     * TASK-157, F4: the deactivation of an account reads the time after it holds the rows of the open executions. One of them is
+     * a little younger than the longest time; another transaction holds its row, the deactivation waits for that lock (shown by
+     * the lock state of PostgreSQL, not by a time window), and the run becomes old while it waits. After the lock the execution is
+     * old, so it ends as interrupted and not as deactivated. Before the fix the time was read before the lock.
+     */
+    @Test
+    void aDeactivationJudgesTheAgeOfARunOnlyAfterItHoldsItsRow() throws Exception {
+        Setup setup = setup("ollama");
+        Browser colleague = person();
+        UUID project = project(setup.admin(), colleague);
+        grant(colleague.id, project, "ai.use");
+        STUB.reset();
+        STUB.hold();
+        Map<String, Object> body = Map.of("language", "de", "goal", "x", "texts", List.of("Fehler DEMO-42"));
+        UUID run = runId(colleague.send("POST", "/api/v1/test-ai/" + project + "/ticket_summary", body, null));
+        STUB.awaitHeld();
+        jdbc.update("update ai_run set started_at = clock_timestamp() - ? * interval '1 second' where id = ?", LONGEST_SECONDS - 3, run);
+        java.util.concurrent.ExecutorService other = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try (java.sql.Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            try (java.sql.PreparedStatement lock = holder.prepareStatement("select id from ai_run where id = ? for update")) {
+                lock.setObject(1, run);
+                lock.executeQuery();
+            }
+            java.util.concurrent.Future<?> deactivation = other.submit(() -> accounts.deactivate("test", colleague.id));
+            waitFor("the deactivation waits for the row lock",
+                () -> jdbc.queryForObject("select count(*) from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()", Integer.class) > 0);
+            waitFor("the run becomes old while the deactivation waits",
+                () -> Boolean.TRUE.equals(jdbc.queryForObject("select started_at < clock_timestamp() - ? * interval '1 second' from ai_run where id = ?",
+                    Boolean.class, LONGEST_SECONDS, run)));
+            assertFalse(deactivation.isDone(), "still waiting for the row");
+            holder.commit();
+            deactivation.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            other.shutdownNow();
+        }
+        assertEquals("failed:ai.interrupted", runState(run), "judged after the lock, so old");
+        STUB.gate.countDown();
+        accounts.reactivate("test", colleague.id);
+        jdbc.update("delete from ai_run where id = ?", run);
+        STUB.reset();
+    }
+
+    /** The deactivation with a skewed clock of the process: the age is the one of the database. */
+    @Test
+    void aDeactivationJudgesTheAgeByTheClockOfTheDatabase() throws Exception {
+        Setup setup = setup("ollama");
+        Browser colleague = person();
+        UUID project = project(setup.admin(), colleague);
+        grant(colleague.id, project, "ai.use");
+        STUB.reset();
+        STUB.hold();
+        Map<String, Object> body = Map.of("language", "de", "goal", "x", "texts", List.of("Fehler DEMO-42"));
+        UUID run = runId(colleague.send("POST", "/api/v1/test-ai/" + project + "/ticket_summary", body, null));
+        STUB.awaitHeld();
+        CLOCK.advance(java.time.Duration.ofMinutes(10));
+        try {
+            accounts.deactivate("test", colleague.id);
+        } finally {
+            CLOCK.reset();
+        }
+        assertEquals("failed:ai.account_deactivated", runState(run), "young by the database, whatever the clock of the process says");
+        STUB.gate.countDown();
+        accounts.reactivate("test", colleague.id);
+        jdbc.update("delete from ai_run where id = ?", run);
+        STUB.reset();
+    }
+
+    /**
+     * TASK-157, F4: cancelling an execution that is old and still waiting writes its end. The worker never reaches it once the task
+     * is dropped from the queue, so without the write the row would stay queued until the clean up. The answer is interrupted
+     * and the stored row is closed with the same code and end the clean up gives it, at once.
+     */
+    @Test
+    void cancellingAnOldWaitingExecutionClosesItsRowAsInterrupted() throws InterruptedException {
+        Setup setup = setup("ollama");
+        STUB.reset();
+        STUB.hold();
+        UUID running = runId(trial(setup.admin(), "alt belegt 2"));
+        STUB.awaitHeld();
+        UUID waiting = runId(trial(setup.admin(), "alt wartet 2"));
+        assertEquals("queued", jdbc.queryForObject("select state from ai_run where id = ?", String.class, waiting));
+        jdbc.update("update ai_run set started_at = now() - interval '3 days' where id = ?", waiting);
+        assertEquals("ai.interrupted", setup.admin().get("/api/v1/ai/runs/" + waiting).json().get("code").asString());
+        assertEquals("queued", jdbc.queryForObject("select state from ai_run where id = ?", String.class, waiting), "a read writes nothing");
+        Response cancelled = setup.admin().send("DELETE", "/api/v1/ai/runs/" + waiting, null, null);
+        assertEquals(200, cancelled.status(), cancelled.body());
+        assertEquals("ai.interrupted", cancelled.json().get("code").asString());
+        Map<String, Object> row = jdbc.queryForMap("select state, code, cancel_requested, extract(epoch from (finished_at - started_at))::bigint as gap from ai_run where id = ?", waiting);
+        assertEquals("failed", row.get("state"), row.toString());
+        assertEquals("ai.interrupted", row.get("code"), row.toString());
+        assertEquals(LONGEST_SECONDS, ((Number) row.get("gap")).longValue(), "the end is the start plus the longest time: " + row);
+        STUB.gate.countDown();
+        assertEquals("succeeded", finished(setup.admin(), running).get("state").asString());
+        jdbc.update("delete from ai_suggestion where run_id in (?, ?)", running, waiting);
+        jdbc.update("delete from ai_run where id in (?, ?)", running, waiting);
+        STUB.reset();
+    }
+
+    private static void waitFor(String what, java.util.function.BooleanSupplier condition) throws InterruptedException {
+        long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20);
+        while (!condition.getAsBoolean()) {
+            if (System.nanoTime() > until) {
+                throw new AssertionError("not reached: " + what);
+            }
+            Thread.sleep(25);
+        }
     }
 
     // ---------------------------------------------------------------- TASK-129

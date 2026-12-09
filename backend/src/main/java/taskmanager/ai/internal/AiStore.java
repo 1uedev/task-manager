@@ -325,21 +325,29 @@ class AiStore {
     /**
      * Locks the open runs of an account and ends them; returns their identifiers (TASK-129, F5). A run that is older than the
      * longest it can stay open already reads as interrupted everywhere, so it ends as {@code ai.interrupted} with its end at start
-     * plus {@code longest}, exactly as the clean up ends it; only a younger one ends with {@code code} now (TASK-155, P1).
+     * plus {@code longest}, exactly as the clean up ends it; only a younger one ends with {@code code} now (TASK-155, P1). The age
+     * is judged by the clock of the database in the statement that writes, after the rows are locked (TASK-157, F4): a run that
+     * became old while the deactivation waited for its row is old.
      */
-    List<UUID> failOpenOf(UUID accountId, String code, Instant now, java.time.Duration longest) {
+    List<UUID> failOpenOf(UUID accountId, String code, java.time.Duration longest) {
         List<UUID> open = jdbc.sql("select id from ai_run where account_id = ? and state in ('queued', 'running') order by id for update")
             .param(accountId).query(UUID.class).list();
         if (!open.isEmpty()) {
             jdbc.sql("""
-                    update ai_run set state = 'failed',
-                        code = case when started_at < :cutoff then 'ai.interrupted' else :code end,
-                        finished_at = case when started_at < :cutoff then started_at + :longest * interval '1 microsecond' else :now end
-                    where id in (:ids)
-                    """).param("code", code).param("now", ts(now)).param("cutoff", ts(now.minus(longest))).param("longest", longest.toNanos() / 1000)
-                .param("ids", open).update();
+                    with t as (select clock_timestamp() as now)
+                    update ai_run r set state = 'failed',
+                        code = case when r.started_at < t.now - :longest * interval '1 microsecond' then 'ai.interrupted' else :code end,
+                        finished_at = case when r.started_at < t.now - :longest * interval '1 microsecond'
+                            then r.started_at + :longest * interval '1 microsecond' else t.now end
+                    from t where r.id in (:ids)
+                    """).param("code", code).param("longest", longest.toNanos() / 1000).param("ids", open).update();
         }
         return open;
+    }
+
+    /** The time of the database at the moment of the call; the age of an open execution is judged by it everywhere (TASK-157, F4). */
+    Instant databaseNow() {
+        return jdbc.sql("select clock_timestamp()").query(java.time.OffsetDateTime.class).single().toInstant();
     }
 
     void requestCancel(UUID id) {
@@ -379,13 +387,16 @@ class AiStore {
             .list();
     }
 
-    /** Ends runs that are open longer than a process may run them, as after a stop of the process; returns how many. */
-    /** Ends the open executions started before the instant; their end is the start plus {@code longest}, as {@code RunService} reads them. */
-    int failStale(Instant startedBefore, java.time.Duration longest) {
+    /**
+     * Ends the open executions that are older than {@code longest} by the clock of the database; their end is the start plus
+     * {@code longest}, as {@code RunService} reads them (TASK-157, F4).
+     */
+    int failStale(java.time.Duration longest) {
         return jdbc.sql("""
-                update ai_run set state = 'failed', code = 'ai.interrupted', finished_at = started_at + ? * interval '1 microsecond'
-                where state in ('queued', 'running') and started_at < ?
-                """).params(longest.toNanos() / 1000, ts(startedBefore)).update();
+                with t as (select clock_timestamp() as now)
+                update ai_run r set state = 'failed', code = 'ai.interrupted', finished_at = r.started_at + :longest * interval '1 microsecond'
+                from t where r.state in ('queued', 'running') and r.started_at < t.now - :longest * interval '1 microsecond'
+                """).param("longest", longest.toNanos() / 1000).update();
     }
 
     // ------------------------------------------------------------------------------------------------ suggestions

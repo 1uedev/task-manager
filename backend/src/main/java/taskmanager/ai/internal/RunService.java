@@ -565,7 +565,7 @@ public class RunService implements AiRuns {
         if (run == null || !run.open()) {
             return null;
         }
-        Run read = effective(run, clock.instant());
+        Run read = effective(run, store.databaseNow());
         if (read.open()) {
             return run;
         }
@@ -627,7 +627,7 @@ public class RunService implements AiRuns {
         Run recorded = store.run(runId).filter(r -> r.accountId().equals(actor.userId()) && r.companyId().equals(actor.companyId()))
             .orElseThrow(() -> ApiProblemException.of(404, "ai.run_not_found"));
         // TASK-153, F4: an open execution no process finishes any more reads as interrupted by its age alone, as the clean up ends it.
-        Run run = effective(recorded, clock.instant());
+        Run run = effective(recorded, store.databaseNow());
         if (!"succeeded".equals(run.state())) {
             return new Loaded(new View(run, null, null), null);
         }
@@ -693,21 +693,26 @@ public class RunService implements AiRuns {
     public View cancel(AccessContext actor, UUID runId) {
         AiAccess.internal(actor);
         transaction.executeWithoutResult(status -> {
-            Run run = effective(store.lockRun(runId).filter(r -> r.accountId().equals(actor.userId()) && r.companyId().equals(actor.companyId()))
-                .orElseThrow(() -> ApiProblemException.of(404, "ai.run_not_found")), clock.instant());
-            // TASK-153, F4: an execution that reads as interrupted is no longer open, so cancelling it changes nothing, as after the clean up.
+            Run recorded = store.lockRun(runId).filter(r -> r.accountId().equals(actor.userId()) && r.companyId().equals(actor.companyId()))
+                .orElseThrow(() -> ApiProblemException.of(404, "ai.run_not_found"));
+            Run run = effective(recorded, store.databaseNow());
+            // TASK-153, F4: an execution that reads as interrupted is no longer open, so cancelling it changes nothing of its outcome.
             if (run.open()) {
                 store.requestCancel(runId);
                 if ("queued".equals(run.state())) {
                     store.finish(runId, "cancelled", null, run.truncated(), null, null, clock.instant());
                 }
+            } else if (recorded.open()) {
+                // TASK-157, F4: the row is still stored open, and the task dropped below leaves no worker that would close it; the
+                // cancel writes the end the clean up would write, so the row is closed at once and the clean up finds nothing to do.
+                store.finish(runId, run.state(), run.code(), run.truncated(), null, null, run.finishedAt());
             }
         });
         Task task = pending.get(runId);
         if (task != null && !task.drop() && task.future != null) {
             task.future.cancel(true);
         }
-        return transaction.execute(status -> new View(effective(store.run(runId).orElseThrow(), clock.instant()), null, null));
+        return transaction.execute(status -> new View(effective(store.run(runId).orElseThrow(), store.databaseNow()), null, null));
     }
 
     // ------------------------------------------------------------------------------------------------ administration
@@ -717,7 +722,7 @@ public class RunService implements AiRuns {
     public List<Run> records(Instant beforeAt, UUID beforeId, int limit) {
         UUID companyId = access.requireManage();
         List<Run> runs = store.runs(companyId, beforeAt, beforeId, Math.max(1, Math.min(limit, 201)));
-        Instant now = clock.instant();
+        Instant now = store.databaseNow();
         return runs.stream().map(run -> effective(run, now)).toList();
     }
 
@@ -745,7 +750,7 @@ public class RunService implements AiRuns {
      */
     @EventListener
     void deactivated(AccountDeactivated event) {
-        List<UUID> open = store.failOpenOf(event.accountId(), "ai.account_deactivated", clock.instant(), longest());
+        List<UUID> open = store.failOpenOf(event.accountId(), "ai.account_deactivated", longest());
         store.deleteSuggestionsOf(event.accountId());
         if (open.isEmpty()) {
             return;
@@ -782,8 +787,8 @@ public class RunService implements AiRuns {
     /**
      * An execution as it reads now (TASK-153, F4): an open one older than the longest it can stay open is interrupted, with the
      * end the clean up gives it, the start plus that time. The answer so never depends on whether the recurring clean up ran
-     * already; it changes only with time, as the clean up would. The statistics of the administration count what is stored and
-     * change when the clean up runs.
+     * already; it changes only with time, as the clean up would. The time is that of the database (TASK-157, F4), the same for
+     * every reader, writer and the clean up, so the clock of the process that answers or cleans up never changes the answer.
      */
     private Run effective(Run run, Instant now) {
         Duration longest = longest();
@@ -802,7 +807,8 @@ public class RunService implements AiRuns {
         Duration longest = longest();
         transaction.executeWithoutResult(status -> {
             int deleted = store.deleteExpired(now.minus(CLEAN_UP_GRACE));
-            int stale = store.failStale(now.minus(longest), longest);
+            // TASK-157, F4: the age is judged by the clock of the database, as every read judges it, never by this process.
+            int stale = store.failStale(longest);
             if (deleted > 0 || stale > 0) {
                 LOG.info("AI clean up removed {} suggestions and ended {} interrupted runs", deleted, stale);
             }

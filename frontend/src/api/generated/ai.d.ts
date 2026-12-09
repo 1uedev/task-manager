@@ -46,8 +46,9 @@ export interface paths {
          *     Eine offene Ausführung, die älter ist als die längste mögliche Dauer, liest sich hier, beim Abbrechen und in der Liste der
          *     Verwaltung als `failed` mit `ai.interrupted` und dem Ende Start plus diese Dauer, unabhängig davon, ob das wiederkehrende
          *     Aufräumen schon lief; Ergebnis, Fehler des Anbieters oder Abbruch eines Prozesses, der noch eine Anfrage hält, ändern das
-         *     nicht (TASK-155, F4). Die Dauer folgt aus der Uhr und der Konfiguration des antwortenden Prozesses; bei abweichenden Uhren
-         *     kann ein Prozess die Ausführung noch offen lesen, die ein anderer schon als beendet liest, genau in der Spanne der Abweichung.
+         *     nicht (TASK-155, F4). Die Dauer folgt aus der Konfiguration des antwortenden Prozesses, das Alter wird an der Uhr der
+         *     Datenbank gemessen und hängt von der Uhr keines Prozesses ab (TASK-157, F4). Der Abbruch einer solchen Ausführung schreibt
+         *     ihr Ende sofort; Lesen schreibt nichts.
          */
         get: operations["getAiRun"];
         put?: never;
