@@ -2230,6 +2230,12 @@ class AssistDocumentsApiTest {
                                 if (!expectedContent.equals(concrete(path, answer.json()))) {
                                     failures.add(name + ": the content of its one state differs from the undisturbed answer: " + answer.body() + " against " + undisturbed.body());
                                 }
+                                // The undisturbed answer comes from the same code, so a wrong content would equal itself: the late content is
+                                // also compared with the text the model was asked for, written down here and nowhere in the code under test.
+                                String wrong = knownContent(path, answer.json());
+                                if (wrong != null) {
+                                    failures.add(name + ": the late content is not the one of the answer of the model: " + wrong + " in " + answer.body());
+                                }
                             } catch (IllegalStateException missing) {
                                 failures.add(name + ": " + missing.getMessage());
                             }
@@ -2256,6 +2262,36 @@ class AssistDocumentsApiTest {
         }
         assertEquals(54, cases);
         assertEquals(List.of(), failures);
+    }
+
+    /**
+     * What the answer of the model of this test says, as the late take over and the late result must show it (TASK-158, F2.2):
+     * the proposed title of the review (field and text of the suggestion), the original and the revised section of the wiki, with the
+     * original and the revised text on their own sides. The result is null when the content is the expected one, else the difference.
+     */
+    private static String knownContent(String path, JsonNode body) {
+        if (path.equals("review takeover")) {
+            JsonNode findings = body.path("content").path("findings");
+            if (!"title".equals(body.path("field").asString())) {
+                return "field " + body.path("field");
+            }
+            if (!findings.isArray() || findings.size() != 1 || !"innerhalb von 5 Minuten".equals(findings.get(0).path("suggestion").asString())) {
+                return "findings " + findings;
+            }
+            return null;
+        }
+        if (path.equals("wiki result")) {
+            String original = body.path("original").toString();
+            String revised = body.path("revised").toString();
+            if (!original.contains("Erst die Anfrage öffnen") || original.contains("Anfrage öffnen und prüfen")) {
+                return "original " + original;
+            }
+            if (!revised.contains("Anfrage öffnen und prüfen") || revised.contains("Erst die Anfrage öffnen")) {
+                return "revised " + revised;
+            }
+            return null;
+        }
+        return null;
     }
 
     /**
