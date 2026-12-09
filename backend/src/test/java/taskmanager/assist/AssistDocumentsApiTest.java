@@ -2538,6 +2538,19 @@ class AssistDocumentsApiTest {
                     assertTrue(setup.editor().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), change + ": whole again");
                 }
             }
+            // TASK-157, F3: the take over reads the record strictly whatever else made the suggestion invalid first. A review whose
+            // version is an explicit null at the current revision AND whose configuration changed meanwhile is a broken record at
+            // the take over (500), not an older revision (409): the run route answers its invalid reason, the take over the break.
+            MODEL.echo = false;
+            MODEL.answer = REVIEW;
+            UUID changed = runId(review(setup.editor(), current(setup.editor(), created), 1));
+            assertEquals("succeeded", finished(setup.editor(), changed).get("state").asString());
+            jdbc.update("update ai_suggestion set sources = " + StoredReferencesSql.change("'{references,version}', 'null'") + " where run_id = ?", changed);
+            jdbc.update("update ai_assignment set version = version + 1 where use_case = 'requirement_review'");
+            JsonNode invalid = setup.editor().get("/api/v1/ai/runs/" + changed).json();
+            assertEquals("ai.configuration_changed", invalid.get("invalid").asString(), invalid.toString());
+            Response taken = takeover(setup.editor(), current(setup.editor(), created), changed, "title");
+            assertEquals(500, taken.status(), "take over of a null version at the current revision after a configuration change " + taken.body());
         } finally {
             MODEL.echo = false;
         }
