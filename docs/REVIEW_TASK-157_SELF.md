@@ -105,13 +105,15 @@ Alle Gegenproben laufen mit `tools/mutations/run.py` in einem sauberen Worktree 
 - **Neue Einträge `T157-*`:** 22 Einträge, 21 im ersten Lauf gefangen, einer überlebte (`T157-F3-null-takeover`: die Prüfung des Vorschlags wirft vor dem Zweig der Übernahme). Daraufhin kam der Fall mit vorherigem Konfigurationswechsel in den Test (S1 oben); im zweiten Lauf ist der Eintrag gefangen.
 - **Nachgeführte Einträge `T155-*`, `T153-F2/F4/F6`, `F6-*` und `T157-F3`:** 68 Einträge. 65 gefangen, drei überlebten und wurden behoben, bevor das Ergebnis weitergeht: `T153-F4-end` (der Test schloss die Zeile vorher über den Abbruch, das Ende des Aufräumens war ungeprüft; neuer Test `theCleanUpStoresTheEndEveryReadShowsForAnOldOpenExecution`), `T153-F6-infinite` (die Streichung war gleichwertig, weil die Bereichsprüfung dieselbe Antwort gibt; die Probe wirft jetzt wie der frühere Fehler des Testersatzes) und `T155-F2-reads-late-auth` (der Test benutzte den Aufrufer „route“ und wurde schon dadurch abgelehnt; jetzt prüfen zwei Fälle Lage und Aufrufer einzeln). Alle drei sind danach in einem frischen Worktree gefangen.
 
-`python3 tools/mutations/run.py --check` bestätigt 157 Einträge mit vorhandenen Tests.
+- **Einträge zur getrennten Prüfung (`T157-C1` bis `T157-H3`, `T157-F2-reads-caller` nachgeführt):** 14 Einträge. 13 im ersten Lauf gefangen, einer überlebte (`T157-C2-cancel-late-end`: mein Test unterbrach den Arbeiter durch den Abbruch, sodass das Ergebnis nie ankam; jetzt setzt er nur die Marke in der Datenbank). Danach gefangen.
+
+`python3 tools/mutations/run.py --check` bestätigt 170 Einträge mit vorhandenen Tests.
 
 ## Läufe
 
 Gelaufen sind jeweils als Ganzes, ohne Auswahl einzelner Fälle, gegen PostgreSQL 16:
 
-- Backend: `AiApiTest` 40, `AssistDocumentsApiTest` 34, `AssistApiTest` 26, `ReadsReportTest` 11, `StoredReferencesTest` 8, `PortAnswersAtTheCheckTest` 3 Tests, alle grün.
+- Backend: `AiApiTest` 43, `AssistDocumentsApiTest` 34, `AssistApiTest` 26, `ReadsReportTest` 12, `HeldStatementsLockTest` 1, `StoredReferencesTest` 8, `PortAnswersAtTheCheckTest` 3 Tests, alle grün.
 - Frontend: `npm run verify` (Prüfung, Bau), Browserdateien `assist-cases`, `ai`, `ai-assist`, `ai-documents` mit 124 Tests, alle grün.
 - Repository: `validate_repository.py`, `task_board.py --check`, `python3 -m unittest discover -s tests` (172 Tests), `git diff --check origin/main...HEAD`.
 
