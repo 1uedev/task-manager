@@ -53,10 +53,14 @@ class ReadsReportTest {
     @Test
     void aLateTransactionThatReadsOnlyTheAuthenticationTablesFails() {
         List<HeldStatements.Read> reads = whole();
-        reads.add(read("identity_account", "read committed", "5/1"));
+        // Below the filter, so that only the position after the snapshot (and not the caller) is what refuses it (TASK-157).
+        reads.add(read("identity_account", "read committed", "5/1", "filter"));
         List<String> failures = ReadsReport.decided("late", reads, SOURCES, true);
         assertEquals(1, failures.size(), failures.toString());
         assertTrue(failures.getFirst().contains("after the snapshot"), failures.getFirst());
+        List<HeldStatements.Read> fromTheRoute = whole();
+        fromTheRoute.add(read("identity_account", "read committed", "5/1"));
+        assertEquals(1, ReadsReport.decided("late route", fromTheRoute, SOURCES, true).size());
     }
 
     @Test

@@ -941,6 +941,31 @@ class AiApiTest {
         assertEquals(1, jdbc.queryForObject("select count(*) from ai_run where id = ?", Integer.class, kept));
     }
     /**
+     * TASK-157 (counter check of TASK-153, F4): the end the clean up stores for an old open execution is the end every read shows,
+     * the start plus the longest time, and never the moment of the clean up. Nobody cancels it here, so only the clean up closes it.
+     */
+    @Test
+    void theCleanUpStoresTheEndEveryReadShowsForAnOldOpenExecution() {
+        Setup setup = setup("ollama");
+        UUID old = runId(trial(setup.admin(), "ende"));
+        assertEquals("succeeded", finished(setup.admin(), old).get("state").asString());
+        jdbc.update("update ai_run set state = 'running', code = null, finished_at = null, input_tokens = null, output_tokens = null where id = ?", old);
+        jdbc.update("update ai_suggestion set expires_at = now() + interval '1 day' where run_id = ?", old);
+        jdbc.update("update ai_run set started_at = now() - interval '3 days' where id = ?", old);
+        JsonNode read = setup.admin().get("/api/v1/ai/runs/" + old).json();
+        assertEquals("ai.interrupted", read.get("code").asString());
+        String shown = read.get("finishedAt").asString();
+        assertEquals("running", jdbc.queryForObject("select state from ai_run where id = ?", String.class, old), "a read writes nothing");
+        runService.cleanUp();
+        assertEquals("failed", jdbc.queryForObject("select state from ai_run where id = ?", String.class, old));
+        JsonNode after = setup.admin().get("/api/v1/ai/runs/" + old).json();
+        assertEquals(shown, after.get("finishedAt").asString(), "the stored end is the end the read showed before");
+        Long gap = jdbc.queryForObject("select extract(epoch from (finished_at - started_at))::bigint from ai_run where id = ?", Long.class, old);
+        assertNotNull(gap);
+        assertTrue(gap > 0 && gap < 3 * 24 * 3600, "the end is the start plus the longest time, not the clean up moment: " + gap);
+    }
+
+    /**
      * TASK-153, F4: what a person sees of an execution that no process finishes any more does not depend on whether the recurring
      * clean up ran. An open one older than the longest it can stay open reads as interrupted at the run route, at the cancel route
      * and in the record, with the end the clean up stores (the start plus that time); cancelling it changes nothing; and after the

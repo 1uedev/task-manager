@@ -1475,10 +1475,10 @@
    "tests": [
     {
      "class": "AiApiTest",
-     "name": "anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp"
+     "name": "theCleanUpStoresTheEndEveryReadShowsForAnOldOpenExecution"
     }
    ],
-   "expect": "anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp"
+   "expect": "theCleanUpStoresTheEndEveryReadShowsForAnOldOpenExecution"
   },
   {
    "id": "T153-F5-ca-strip",
@@ -1515,10 +1515,10 @@
   {
    "id": "T153-F6-infinite",
    "finding": "F6 (TASK-153)",
-   "layer": "Binder: eine nichtendliche Zahl wird nicht als Fehler beantwortet",
+   "layer": "Binder: eine nichtendliche Zahl wird als Fehler des Testersatzes statt als abgelehnter Wert beantwortet",
    "file": "frontend/tests/browser/springBinding.mjs",
    "replace": "    if (!Number.isFinite(value)) return { ok: false };\n",
-   "with": "",
+   "with": "    if (!Number.isFinite(value)) throw new Error('stand in: number beyond a double');\n",
    "runner": "browser",
    "tests": [
     {

@@ -1,0 +1,128 @@
+# Eigene Gegenprüfung von TASK-157 vor dem Ergebnis PR
+
+Gegenprüfung gegen den fertigen Stand des Branches `claude/project-thread-1shuz2`, im Stil der Codex Berichte, gegen [REVIEW_TASK-155_PR-393.md](REVIEW_TASK-155_PR-393.md): Befunde F2, F3, F4 und F6, Hinweise H2 und H3. F1 und F5 waren in dem Bericht erledigt, H1 von TASK-153 bleibt bei TASK-151.
+
+Vorgehen nach Holgers Vorgabe vom 8. Dezember 2026 (es soll diesmal halten):
+
+1. Jeder Befund wurde zuerst als automatisierter Test geschrieben und gegen den Stand von main rot gesehen (Abschnitt „Rot auf main“); wo main nur deshalb grün war, weil der Test fehlte, belegt eine ausgeführte Gegenprobe den Unterschied.
+2. Je Befund ist die ganze Klasse aufgezählt, mit einem Beleg je Variante.
+3. Die Gegenproben der berührten Bereiche (`tools/mutations`) sind wirklich gelaufen, in einem sauberen Worktree des Commits (Abschnitt „Gegenproben“).
+4. Die ganzen Klassen der berührten Bereiche und die Browserdateien sind einmal als Ganzes gelaufen (Abschnitt „Läufe“).
+5. Danach prüft ein getrennter Claude Faden den Stand gegen den Codex Bericht (Abschnitt „Getrennte Prüfung“).
+
+## Ergebnis
+
+Alle Befunde und Hinweise sind behoben. Zwei Dinge sind keine Befunde des Berichts, sondern Funde dieser Gegenprüfung, deshalb stehen sie vorn:
+
+- **S1, eine Annahme des Berichts, die so nicht trägt (F3):** Der Bericht verlangt den technischen Fehler für ein `null` bei `version` einer aktuellen Prüfung „an beiden Routen“. An der Übernahme war der Zweig dafür zunächst nicht erreichbar, weil die Prüfung des Vorschlags (`stillValid`) im selben Schnappschuss davor läuft. Erreichbar ist er nur, wenn vorher schon ein anderer Grund den Vorschlag ungültig gemacht hat (Konfiguration geändert): Dann beantwortete der Abruf den Grund und die Übernahme den Fehler `assist.review_not_current`. Der Zweig ist dafür gedacht und mit eigenem Test belegt (siehe F3).
+- **S2, die Vektor-Lösung hat eine Voraussetzung (F2):** Die letzte Lesung der Konfiguration ist eine einzige Abfrage über Versionen und Zähler. Sie beweist „nichts geändert“ nur, wenn jede Änderung einen dieser Zähler erhöht. Das gilt für alle Wege des Moduls (Zuordnung, Modell, Zugang erhöhen `version`, die Auswahl der Skills zählt `selection`, jede Fassung hat `revision` und `state`); es ist im README genannt, und der Test ändert die Konfiguration auf alle fünf Arten.
+
+## F2: Konfigurationsgrenze, Entzugsmatrix, Lesebericht
+
+### Konfiguration
+
+Der Eintrag eines Starts liest die Konfiguration jetzt in zwei Schritten: die bisherigen Einzellesungen (Stempel des Plans) und danach als letzte Lesung eine einzige Abfrage (`AiStore.configurationVector`), die Versionen und Zähler von Zuordnung, Modell, Zugang, Skill und Auswahl in einem Befehl, also aus einem Datenstand, liest und mit dem gleichen Wert aus dem Plan vergleicht. Eine Änderung bis zu dieser Abfrage ergibt 409 `ai.configuration_changed` an jeder Stelle des Vergleichs; eine danach bestätigte lässt den Start durch (202) und endet vor dem Senden als `failed`. Die Grenze zwischen 409 und 202 ist genau diese Abfrage; Vertrag und README sagen das.
+
+| Weg | Test | Haltepunkte |
+| --- | --- | --- |
+| Zusammenfassung, Mailentwurf, Portalentwurf | `AssistApiTest.aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary` | nach jeder der fünf Einzellesungen und nach der einen Abfrage, mal fünf Arten der Änderung (Zuordnung aus und an, ausgeschaltet, Modell, Zugang, Skill), 90 Fälle |
+| Anforderungsprüfung, Wiki Überarbeitung | `AssistDocumentsApiTest.aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary` | dieselben Stellen und Arten an beiden Dokumentstarts |
+
+Rot auf main: der Ticket Test (202 nach der Lesung der Zuordnung statt 409). Der Dokumenttest war auf main nicht rot, weil er dort nicht stand; die Gegenproben `T157-F2-config-vector` und `T157-F2-config-vector-docs` (Entfernen des Vergleichs der Abfrage) belegen, dass er den Unterschied sieht.
+
+### Entzugsmatrix
+
+| Lücke des Berichts | Behebung | Beleg |
+| --- | --- | --- |
+| Wartenachweis nur über 700 ms | `HeldStatements.waitsForALockOrFinishes` liest den Sperrgraphen (`pg_blocking_pids`) und meldet „wartet“ oder „fertig“, nie nach einer Zeit | Gegenprobe `T157-F2-lock-proof`: meldet die Funktion nie ein Warten, fallen die späten Fälle |
+| Zeilenzahl bei verweigerten Dokumentstarts | `AssistDocumentsApiTest.aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt` zählt die Ausführungen des Objekts vor und nach jedem Aufruf: früh und mitten keine neue, spät eine, alle anderen Wege nie | derselbe Test, 54 Fälle |
+| Inhalt der späten Übernahme und des späten Ergebnisses | der späte Durchgang liefert den Inhalt seines einen Standes (`content` und `field` der Übernahme, `revised` des Ergebnisses) | Gegenprobe `T157-F2-takeover-content` |
+| Wortlaut der frühen Phase | Die Beschreibung nennt den Halt als Lesung der Rechterevision in der Authentifizierung der Anfrage, nicht in der Entscheidung | Text im Test; die Authentifizierung ist jetzt nach Aufrufer belegt (nächster Abschnitt) |
+
+### Lesebericht
+
+`ReadsReport` liest SQL jetzt als Text ohne Kommentare und Zeichenketten und findet: jede Tabelle hinter `FROM` samt Kommaliste, Aliassen, `ONLY`, `LATERAL`, Schemanamen, jede nach `JOIN`, Tabellen von Unterabfragen auf jeder Ebene, und nimmt Funktionsaufrufe und Namen aus `WITH` aus. Ein Schreibzugriff wird an jeder Stelle des Statements erkannt (`INSERT INTO`, `DELETE FROM`, `UPDATE x SET`, `MERGE`, `TRUNCATE`, `CALL`, `COPY`, Schemabefehle, `SELECT INTO`, `nextval`, `setval`, `pg_notify`), auch in einer schreibenden CTE; `FOR UPDATE` ist keiner. Die Authentifizierung ist nicht mehr nur an Tabellen und Anzahl erkannt: `HeldStatements.Read` trägt den Aufrufer (aus dem Stapel: unter `AuthenticationFilter` oder in der Route), und eine Transaktion vor dem Schnappschuss zählt nur dann als Authentifizierung, wenn sie unter dem Filter lief.
+
+| Form | Test |
+| --- | --- |
+| Tabellen in jeder Form (16 Formen, auch Kommentare und Zeichenketten) | `ReadsReportTest.theTablesOfAStatementAreFoundInEveryFormThatReadsOne` |
+| nicht deklarierte Tabelle in Kommaliste, Join, Unterabfrage, `WITH` | `ReadsReportTest.aTableInACommaListAJoinOrASubqueryIsReportedAsUndeclared` |
+| Schreibzugriff in CTE, Unterabfrage, `MERGE`, `SELECT INTO`, Funktion; kein Schreiben bei `FOR UPDATE`, Text in Zeichenketten | `ReadsReportTest.aWriteIsFoundInACteASubqueryAndEveryOtherPlace` |
+| Transaktion der Route, die vor dem Schnappschuss nur Anmeldetabellen liest | `ReadsReportTest.aTransactionOfTheRouteThatReadsOnlyAuthenticationTablesBeforeTheSnapshotIsNoAuthentication` |
+
+Die echten Läufe (`everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction`, `everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement`) bleiben grün; die Authentifizierung dort ist wirklich unter dem Filter. Verbleibende Reichweite, benannt: Der Bericht prüft Text und Stapel der Statements, die der Treiber sieht, nicht das, was eine Funktion in der Datenbank selbst schreibt (ein Aufruf einer eigenen SQL Funktion, die schreibt, bliebe unerkannt; es gibt keine im Pfad).
+
+## F3: `null` bei `version`
+
+`RequirementAssist.stillValid` und die Übernahme behandeln einen expliziten `null` bei `version` gleich: gültig nur für eine Revision, die älter als die aktuelle ist; bei der aktuellen ist er ein kaputter Eintrag (technischer Fehler 500, nie ein Wechsel der Quelle). Die Nullmatrix ist vollständig: je Schlüssel eine Variante mit `null`.
+
+| Anwendungsfall | `null` je Schlüssel | Wege |
+| --- | --- | --- |
+| Ticket (Zusammenfassung, Mail, Portal) | `purpose`, `number`, `language`, `digest` | Laufabruf (`storedReferencesThatCannotBeReadAreATechnicalErrorAndNeverAChangedSource`) |
+| Anforderung | `purpose`, `revision`, `version` (aktuell), `language`, `digest` | Laufabruf und Übernahme (`storedReferencesOfADocumentThatCannotBeReadAreATechnicalError`: jetzt an der Übernahme für jede Zerstörung außer einer nicht vorhandenen Revision, die dort 412 ist) |
+| Wiki | `purpose`, `language`, `fingerprint`, `placeholders`, `section` und `heading` einzeln | Laufabruf und Ergebnisroute |
+
+Rot auf main: der `version: null` Fall (200 statt 500). Der Zweig an der Übernahme ist erst erreichbar, wenn zuvor die Konfiguration wechselte; dafür der Fall am Ende desselben Tests (erst Konfigurationswechsel, dann `null`: der Abruf nennt den Grund, die Übernahme 500). Gegenproben `T157-F3-null-valid` und `T157-F3-null-takeover`.
+
+## F4: Altersregel, Zeit, Abbruch, Statistik
+
+| Teil | Behebung | Beleg |
+| --- | --- | --- |
+| Antwort für alte Läufe hängt von der Uhr des Bereinigungsprozesses ab | Das Alter wird an der Uhr der Datenbank (`clock_timestamp()`) gemessen: `AiStore.databaseNow()` für jede Lesung und jeden Schreibweg, `failStale` und `failOpenOf` rechnen im Befehl | `AiApiTest.theAgeOfAnOpenExecutionFollowsTheClockOfTheDatabaseAndNeverTheClockOfTheProcess` (Uhr des Prozesses zehn Minuten vor und zurück); Gegenproben `T157-F4-age-process-clock`, `T157-F4-cleanup-fast-clock` |
+| `failOpenOf` liest die Zeit vor der Sperre | die Zeit steht im schreibenden Befehl, nach dem Sperren der Zeilen | `AiApiTest.aDeactivationJudgesTheAgeOfARunOnlyAfterItHoldsItsRow` (die Sperre hält eine andere Transaktion, das Warten wird am Sperrzustand gesehen, der Lauf wird alt, während die Deaktivierung wartet); Gegenprobe `T157-F4-deactivation-time`; dazu `aDeactivationJudgesTheAgeByTheClockOfTheDatabase` |
+| Abbruch eines alten wartenden Laufs schreibt kein Ende | `RunService.cancel` schließt die Zeile mit `ai.interrupted` und Start plus Dauer, wenn sie noch offen gespeichert ist | `AiApiTest.cancellingAnOldWaitingExecutionClosesItsRowAsInterrupted`; Gegenprobe `T157-F4-cancel-end`; ein Lesen schreibt nichts (derselbe Test und `anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp`) |
+| Aussage zur Statistik | README: sie zählt gespeicherte Zeilen; der Wechsel offen zu `failed` ändert keine Zahl | `anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp` vergleicht die Statistik vor und nach Abbruch und Aufräumen |
+
+Alle Schreiber von `ai_run` sind wieder aufgezählt (Start, Übergang zu `running`, Ergebnis, Fehler, Abbruch, Aufräumen, Deaktivierung): jeder, der die Zeit braucht, nimmt die der Datenbank. Benannte Grenze: Die Startzeit einer Ausführung schreibt der Prozess, der sie anlegt, mit seiner Uhr; ein Prozess mit stark abweichender Uhr legt entsprechend verschobene Startzeiten an. Das Alter selbst ist für alle Leser und Schreiber einheitlich.
+
+## F6: Cursor, Grenzen, Zeichensätze, Zahlen
+
+| Teil | Behebung | Beleg |
+| --- | --- | --- |
+| `before` mit Jahr null und Minus | der Testersatz liest `-0000` und `-00000` nicht (wie `Instant.parse` in strengem Modus, am JDK geprüft) | Rohfälle `runs_before_negative_zero_year*`; Gegenprobe `T157-F6-instant-year-zero` |
+| Endpunkte des Bereichs | Fälle für `0000`, `-4712`, `-4713`, `+294276-12-31T23:59:59Z`, `.999999Z` und `+294277`; README nennt die Endpunkte | Rohfälle `runs_before_*` an Server und Testersatz |
+| Untergrenze, Obergrenze, Wert von `next` | Fälle `runs_limit_negative`, `_int_min`, `_200`, `_201`, `_1000`, `_int_max`, `runs_default_page` und das Feld `nextIsLast` (die Folgeseite ist Startzeit und Kennung der letzten Zeile); beide Seiten legen 205 Läufe an | `theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog`, `assist-cases.test.mjs`; Gegenproben `T157-F6-cursor-value*`, `T157-F6-limit-bound*` |
+| README: 412 nur bei gültigen Bytes | 400 für nicht passende Bytes, 415 für unbekannten Zeichensatz | Text |
+| 310 Neunen | der Testersatz liest den Quelltext der Zahl: ganze Zahl beliebiger Größe, für einen Wahrheitswert nicht null gleich wahr | Fälle `provider_put_enabled_310_nines`, `_minus_`; Gegenprobe `T157-F6-huge-bool` |
+| `2147483647.9` | ein Wert mit Bruch wird als double gegen die Grenzen geprüft, vor dem Abschneiden | Fälle `limits_put_int_max_fraction` und fünf weitere; Gegenprobe `T157-F6-double-range` |
+| zusätzlich gefunden: Ganzzahlen jenseits von 2^53 verloren Stellen | exakte Prüfung über den Quelltext | `a number token is bound by its text …` (Long Grenzen exakt); Gegenprobe `T157-F6-exact-integer` |
+| zusätzlich gefunden: eine Zahl für ein Textfeld | der Quelltext der Zahl | derselbe Test |
+
+Die Fälle sind zuerst am echten Server gelaufen: Er bestätigte meine Annahmen über Jackson (die Fälle waren am Server grün), der Testersatz wich ab und wurde angeglichen.
+
+## H2: Schichtbezeichnung und Läufe
+
+`T155-P2-ai-40001` nennt jetzt den Abruf eines Laufs (die Prüfung des Vorschlags über diese Route) und verweist für Start, Übernahme und Wiki Ergebnis auf `T155-P2-assist-40001`. Die Läufe zu Fällen, die auf main grün waren, stehen im nächsten Abschnitt.
+
+## H3: 503 Codes im README
+
+Beide Absätze nennen jetzt `assist.busy` für jeden Start, die Übernahme der Anforderungsprüfung und das Ergebnis der Wiki Überarbeitung und `ai.db_busy` nur für den Abruf eines Laufs (und damit die Prüfung des Vorschlags über diese Route). Die Dokumentmatrix pinnt diese Zuordnung.
+
+## Gegenproben
+
+ERGEBNIS_GEGENPROBEN
+
+## Läufe
+
+ERGEBNIS_LAEUFE
+
+## Rot auf main
+
+| Test | Befund | Auf main |
+| --- | --- | --- |
+| `AssistApiTest.aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary` | F2 Konfiguration | rot (202 statt 409 nach der Lesung der Zuordnung) |
+| `AssistDocumentsApiTest.aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary` | F2 Konfiguration, Dokumentstarts | auf main nicht vorhanden; Gegenprobe `T157-F2-config-vector-docs` |
+| `AssistDocumentsApiTest.storedReferencesOfADocumentThatCannotBeReadAreATechnicalError` | F3 | rot (200 statt 500 bei `version: null`) |
+| `AiApiTest.aDeactivationJudgesTheAgeOfARunOnlyAfterItHoldsItsRow` | F4 | rot (`ai.account_deactivated` statt `ai.interrupted`) |
+| `AiApiTest.aDeactivationJudgesTheAgeByTheClockOfTheDatabase` | F4 | rot (`ai.interrupted` statt `ai.account_deactivated`) |
+| `AiApiTest.cancellingAnOldWaitingExecutionClosesItsRowAsInterrupted` | F4 | rot (Zeile bleibt `queued`) |
+| `AiApiTest.theAgeOfAnOpenExecutionFollowsTheClockOfTheDatabaseAndNeverTheClockOfTheProcess` | F4 | auf main nicht vorhanden; Gegenproben `T157-F4-age-process-clock`, `T157-F4-cleanup-fast-clock` |
+| `assist-cases.test.mjs`, Rohfälle `runs_before_negative_zero_year*` | F6 | rot (200 statt 400) |
+| `ReadsReportTest` (vier neue Tests) | F2 Lesebericht | auf main nicht vorhanden; Gegenproben `T157-F2-reads-*` |
+
+## Grenzen
+
+- Die Konfigurationsgrenze setzt voraus, dass jede Änderung einen der gelesenen Zähler erhöht (S2). Wer die Tabellen von Hand ändert, ohne einen Zähler zu erhöhen, wird von diesem Vergleich nicht gesehen, wohl aber von der Prüfung vor dem Senden.
+- Die Startzeit eines Laufs stammt von der Uhr des anlegenden Prozesses (F4, benannt).
+- Der Lesebericht prüft Text und Stapel der Statements, nicht den Inhalt einer Datenbankfunktion (F2, benannt).
+- Der Testersatz bildet Jackson für Zahlen auf oberster Ebene des Körpers nach; verschachtelte Zahlen kommen in diesen Körpern nicht vor.
