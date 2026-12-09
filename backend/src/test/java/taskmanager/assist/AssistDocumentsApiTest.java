@@ -2475,18 +2475,24 @@ class AssistDocumentsApiTest {
             assertEquals("succeeded", finished(setup.editor(), wholeRun).get("state").asString());
             Map<UUID, List<String>> broken = Map.of(
                 wholeRun, List.of("remove:section", "remove:heading", "'{references,heading}', '\"x\"'", "'{references,section}', '1'",
-                    "'{references,heading}', '5'", "'{references,fingerprint}', 'null'"),
+                    "'{references,heading}', '5'", "'{references,fingerprint}', 'null'",
+                    // TASK-157, F3: every key of the record set to an explicit null, none of them is an older revision.
+                    "'{references,purpose}', 'null'", "'{references,language}', 'null'", "'{references,placeholders}', 'null'"),
                 // TASK-153, F3: every kind of break of a stored value: a type, a range, a form; a revision that is a whole number
                 // but does not exist is an unexpected answer of the port and technical too, never a changed source.
-                reviewRun, List.of("'{references,purpose}', '\"other\"'", "'{references,revision}', '\"1\"'", "'{references,digest}', 'null'",
+                reviewRun, List.of("'{references,purpose}', '\"other\"'", "'{references,purpose}', 'null'", "'{references,revision}', 'null'",
+                    "'{references,revision}', '\"1\"'", "'{references,digest}', 'null'",
                     "'{references,revision}', '0'", "'{references,revision}', '-1'", "'{references,revision}', '1.5'", "'{references,revision}', '3000000000'",
                     "'{references,revision}', '999'", "'{references,language}', '\"fr\"'", "'{references,language}', 'null'",
                     "'{references,digest}', '\"abc\"'", "'{references,digest}', '\"%s\"'".formatted("A".repeat(64)),
                     "'{references,version}', '\"1\"'", "'{references,version}', '-1'",
+                    // TASK-157, F3: an explicit null names an older revision; this one is the current revision, so the null is a
+                    // broken record at the run route and at the take over alike (never valid at one and 409 at the other).
+                    "'{references,version}', 'null'",
                     // TASK-155, F3: every key of the record is written by the start; a missing one is broken, only `version` may be
                     // an explicit null (an older revision), so removing it is no older revision.
                     "remove:purpose", "remove:revision", "remove:version", "remove:language", "remove:digest", "'{references,extra}', 'true'"),
-                revisionRun, List.of("'{references,purpose}', '\"other\"'", "'{references,fingerprint}', '7'", "'{references,fingerprint}', '\"\"'",
+                revisionRun, List.of("'{references,purpose}', '\"other\"'", "'{references,purpose}', 'null'", "'{references,fingerprint}', '7'", "'{references,fingerprint}', '\"\"'",
                     "'{references,fingerprint}', '\"%s\"'".formatted("g".repeat(64)), "'{references,language}', '\"fr\"'", "'{references,language}', 'null'",
                     "'{references,section}', '0'", "'{references,section}', '\"1\"'", "'{references,section}', '1.5'", "'{references,heading}', '5'",
                     "'{references,placeholders}', '\"x\"'",
@@ -2501,11 +2507,15 @@ class AssistDocumentsApiTest {
                     jdbc.update("update ai_suggestion set sources = " + StoredReferencesSql.change(change) + " where run_id = ?", run);
                     Response read = setup.editor().get("/api/v1/ai/runs/" + run);
                     assertEquals(500, read.status(), change + " " + read.body());
-                    if (run.equals(reviewRun) && (change.startsWith("remove:") || change.contains("extra"))) {
-                        // TASK-155, F3: the take over reads the same record before anything else: a missing key is no older
-                        // revision (409) and no changed version (412) but a broken record.
+                    // TASK-155, F3 and TASK-157, F3: the take over route of the review and the result route of the wiki read the
+                    // same record and answer a broken one as the run route does, whatever the break is. Only a revision that is a
+                    // whole number but does not exist is no broken record at the take over (it is another revision: 412).
+                    if (run.equals(reviewRun) && !change.contains("'999'")) {
                         Response taken = takeover(setup.editor(), current(setup.editor(), created), reviewRun, "title");
                         assertEquals(500, taken.status(), "take over " + change + " " + taken.body());
+                    } else if (!run.equals(reviewRun)) {
+                        Response result = setup.editor().get("/api/v1/wiki/pages/" + page.id() + "/ai/revision/" + run);
+                        assertEquals(500, result.status(), "result " + change + " " + result.body());
                     }
                     jdbc.update("update ai_suggestion set sources = ?::jsonb where run_id = ?", whole, run);
                     assertTrue(setup.editor().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), change + ": whole again");

@@ -1264,6 +1264,9 @@ class AssistApiTest {
                 "'{references,purpose}', '\"other\"'", "'{references,number}', '0'", "'{references,number}', '\"7\"'", "'{references,number}', '1.5'",
                 "'{references,digest}', 'null'", "'{references,digest}', '\"\"'"));
             broken.add("'{references,language}', 'null'");
+            // TASK-157, F3: every key of the record set to an explicit null is broken (the ticket record has no key that may be null).
+            broken.add("'{references,purpose}', 'null'");
+            broken.add("'{references,number}', 'null'");
             // TASK-155, F3: a key that is missing is broken like a key of the wrong type: the start writes every key of the record,
             // none is optional, and no other key belongs to it.
             for (String key : List.of("purpose", "number", "language", "digest")) {
