@@ -121,9 +121,12 @@ paths:
         letztes Mal im bestätigten Stand; war eine Änderung bis dahin bestätigt, antwortet er 409 `ai.configuration_changed`
         (TASK-153, F2). Dieses letzte Lesen ist eine einzige Abfrage über die ganze Konfiguration (TASK-157, F2); jede Änderung, die bis
         zu ihr bestätigt war, ergibt 409. Eine Änderung, die erst nach ihr bestätigt wird, auch noch vor dem Eintrag, hält
-        den Start nicht auf: er antwortet 202, und die Ausführung endet vor dem Senden als `failed` mit
-        `ai.configuration_changed`, wie bei jeder Änderung nach dem Start; der Anbieter sieht nichts, ein Vorschlag entsteht nicht
-        (benannte Grenze, TASK-155, F2). Titel, Beschreibung, Felder, Namen, Betreffe und Texte werden mit dem
+        den Start nicht auf: er antwortet 202, und die Ausführung endet als `failed` mit `ai.configuration_changed`. Bis zur letzten
+        Prüfung im Ausführer, unmittelbar vor dem Aufruf des Anbieters, geschieht das vor dem Senden: der Anbieter sieht nichts, ein
+        Vorschlag entsteht nicht (benannte Grenze, TASK-155, F2). Eine Änderung, die erst nach dieser Prüfung bestätigt wird,
+        bricht im selben Prozess die laufende Anfrage ab; in einem anderen Prozess kann die Anfrage nach der alten Konfiguration
+        schon abgegangen sein, und das Ergebnis wird beim Speichern verworfen (`failed`, `ai.configuration_changed`), ein
+        Vorschlag nie ausgeliefert (TASK-158, F2.1). Titel, Beschreibung, Felder, Namen, Betreffe und Texte werden mit dem
         Leerraum von Java gekürzt (`String.strip`): U+00A0, U+2007, U+202F und U+FEFF bleiben, U+001C bis U+001F entfallen; ein
         in diesem Sinn leerer Wert lässt seine Zeile aus. Fallkatalog contracts/cases/assist-routes.json (`ticketSources`).
       requestBody:

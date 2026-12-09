@@ -1288,9 +1288,14 @@ class AiApiTest {
     }
 
     /**
-     * TASK-157, F2 (separate review H2): the configuration boundary of a start rests on the claim that every administrative change of
-     * the assignment, access, model or skill of a slot moves the configuration vector, and a read moves nothing. The test calls every
-     * route of the administration that changes one of them and compares the vector read exactly as a start reads it.
+     * TASK-157, F2 (separate review H2); TASK-158, F2.1: the configuration boundary of a start rests on the claim that every
+     * administrative change of the assignment, access, model or skill of a slot moves the configuration vector, and a read moves
+     * nothing. The test calls every route of the administration that changes one of them and compares the vector read exactly as a
+     * start reads it: editing and removing the access, editing and removing the model, both positions of the switch of the
+     * assignment, creating a draft, saving an existing draft again (its next revision), discarding it, activating and restoring the
+     * built in skill. Discarding a draft is the one change no counter carries: the number of the draft is never used again, so the
+     * highest number stays, and the vector moves because the state of the draft changed (the test asserts both). The reading of
+     * the vector by regular runs leaves the draft out on purpose (the draft changes nothing of what an execution uses).
      */
     @Test
     void everyAdministrationRouteThatChangesTheConfigurationMovesTheVectorAndNoReadDoes() {
@@ -1338,11 +1343,19 @@ class AiApiTest {
             assertEquals(200, saved.status(), saved.body());
             tag[0] = saved.etag();
         });
+        changes.accept("save the existing draft again", () -> {
+            Response saved = admin.send("PUT", "/api/v1/ai/admin/skills/ticket_summary/de/draft", Map.of("name", "Vektor", "content", "Kurz, noch kürzer."), tag[0]);
+            assertEquals(200, saved.status(), saved.body());
+            tag[0] = saved.etag();
+        });
+        Integer highest = jdbc.queryForObject("select max(number) from ai_skill_version where use_case = 'ticket_summary' and language = 'de'", Integer.class);
         changes.accept("discard draft", () -> {
             Response discarded = admin.send("DELETE", "/api/v1/ai/admin/skills/ticket_summary/de/draft", null, tag[0]);
             assertEquals(200, discarded.status(), discarded.body());
             tag[0] = discarded.etag();
         });
+        assertEquals(highest, jdbc.queryForObject("select max(number) from ai_skill_version where use_case = 'ticket_summary' and language = 'de'", Integer.class),
+            "discarding a draft raises no counter: the state carries the change");
         changes.accept("save second draft", () -> {
             Response saved = admin.send("PUT", "/api/v1/ai/admin/skills/ticket_summary/de/draft", Map.of("name", "Vektor 2", "content", "Kürzer."), tag[0]);
             assertEquals(200, saved.status(), saved.body());
@@ -1356,6 +1369,13 @@ class AiApiTest {
         changes.accept("remove model", () -> {
             JsonNode model = entry(admin.get("/api/v1/ai/admin/models").json(), setup.model());
             assertEquals(204, admin.send("DELETE", "/api/v1/ai/admin/models/" + setup.model(), null, "\"" + model.get("version").asString() + "\"").status());
+        });
+        // The access of a model that is assigned: removing it removes its models and clears the assignment (a second setup, the first
+        // one lost its model above).
+        Setup second = setup("ollama");
+        changes.accept("remove access", () -> {
+            JsonNode provider = entry(admin.get("/api/v1/ai/admin/providers").json(), second.provider());
+            assertEquals(204, admin.send("DELETE", "/api/v1/ai/admin/providers/" + second.provider(), null, "\"" + provider.get("version").asString() + "\"").status());
         });
         assertEquals(List.of(), unmoved, "every change moves the vector");
     }

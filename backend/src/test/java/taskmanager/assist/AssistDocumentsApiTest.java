@@ -995,8 +995,9 @@ class AssistDocumentsApiTest {
      * One snapshot for the whole decision of a path (TASK-153, F2): sources, rights, configuration, the record of the execution and
      * its suggestion come from the one transaction the connection reports as repeatable read; see {@link ReadsReport#decided}.
      */
-    private static void snapshot(String path, List<HeldStatements.Read> reads, boolean start, List<String> failures) {
+    private void snapshot(String path, List<HeldStatements.Read> reads, boolean start, List<String> failures) {
         failures.addAll(ReadsReport.decided(path, reads, DOCUMENT_SOURCES, start));
+        failures.addAll(ReadsReport.againstThePlanner(path, reads, jdbc));
     }
 
     /**
@@ -2149,6 +2150,8 @@ class AssistDocumentsApiTest {
                         case "account" -> sql -> sql.contains("from identity_account");
                         default -> sql -> sql.contains("from permissions_revision");
                     };
+                    // TASK-158, F2.2: what the call answers when nothing is withdrawn, the concrete content its late answer must equal.
+                    Response undisturbed = path.endsWith("start") ? null : call.get();
                     java.util.concurrent.ExecutorService other = java.util.concurrent.Executors.newSingleThreadExecutor();
                     try {
                         java.util.concurrent.atomic.AtomicReference<java.util.concurrent.Future<?>> started = new java.util.concurrent.atomic.AtomicReference<>();
@@ -2158,11 +2161,13 @@ class AssistDocumentsApiTest {
                             if (!done.compareAndSet(false, true)) {
                                 return;
                             }
-                            var future = other.submit(withdraw);
+                            // The backend of the withdrawal carries a label of its own, so the lock graph names exactly this action (TASK-158, F2.2).
+                            String label = "withdrawal-" + UUID.randomUUID();
+                            var future = other.submit(HeldStatements.labelled(transactions, jdbc, label, withdraw));
                             started.set(future);
                             try {
                                 // The lock graph of PostgreSQL decides, no time window (TASK-157, F2).
-                                blocked.set(HeldStatements.waitsForALockOrFinishes(future, jdbc));
+                                blocked.set(HeldStatements.waitsForALockOrFinishes(future, jdbc, label));
                             } catch (Exception failed) {
                                 throw new IllegalStateException(failed);
                             }
@@ -2217,14 +2222,16 @@ class AssistDocumentsApiTest {
                                 failures.add(name + ": the refusal names " + answer.code() + " instead of " + code);
                             }
                         }
-                        if (!early && !middle && answer.status() == 200 && (path.equals("review takeover") || path.equals("wiki result"))) {
-                            // TASK-157, F2: the late take over and the late result are the content of their one state, not only a status.
-                            String key = path.equals("wiki result") ? "revised" : "content";
-                            if (answer.json().get(key) == null || answer.json().get(key).isNull()) {
-                                failures.add(name + ": the content of its one state is missing: " + answer.body());
-                            }
-                            if (path.equals("review takeover") && !"title".equals(answer.json().get("field").asString())) {
-                                failures.add(name + ": the field of the take over is missing: " + answer.body());
+                        if (!early && !middle && answer.status() == 200 && !path.endsWith("start")) {
+                            // TASK-158, F2.2: the late check, take over and result are the concrete content of their one state, the very
+                            // content the same call gives when nothing is withdrawn (the proposed title, the revised section), not only something.
+                            try {
+                                String expectedContent = concrete(path, undisturbed.json());
+                                if (!expectedContent.equals(concrete(path, answer.json()))) {
+                                    failures.add(name + ": the content of its one state differs from the undisturbed answer: " + answer.body() + " against " + undisturbed.body());
+                                }
+                            } catch (IllegalStateException missing) {
+                                failures.add(name + ": " + missing.getMessage());
                             }
                         }
                         if (check && !middle && answer.status() == 200) {
@@ -2252,24 +2259,41 @@ class AssistDocumentsApiTest {
     }
 
     /**
-     * TASK-157, F2: the boundary of the configuration at the starts of the requirement review and the wiki revision, the same as at
-     * the ticket routes. The plan comes from the snapshot, and the record compares the configuration in a transaction of its own; a
-     * change that commits right after any read of that comparison refuses the start with 409 {@code ai.configuration_changed}, no
-     * execution is left and the model sees nothing. Only a change after the last read, the single statement over the whole
-     * configuration, lets the start through (202), and the execution then ends as failed with the same code before anything is sent.
+     * The content a path answers with, as one text: what a late answer must equal when nothing was withdrawn (TASK-158, F2.2).
+     * A part that is missing or null is no content and fails.
+     */
+    private static String concrete(String path, JsonNode body) {
+        List<String> keys = switch (path) {
+            case "review takeover" -> List.of("field", "content");
+            case "wiki result" -> List.of("original", "revised", "document");
+            default -> List.of("content");
+        };
+        StringBuilder text = new StringBuilder();
+        for (String key : keys) {
+            JsonNode part = body.get(key);
+            if (part == null || part.isNull()) {
+                throw new IllegalStateException(key + " is missing in " + body);
+            }
+            text.append(key).append('=').append(part).append('|');
+        }
+        return text.toString();
+    }
+
+    /**
+     * TASK-157, F2; TASK-158, F2.1: the boundary of the configuration at the starts of the requirement review and the wiki revision,
+     * the same matrix as at the ticket routes ({@link ConfigurationChanges}: five kinds of change at six positions, for both
+     * routes, so 60 cases). The plan comes from the snapshot, and the record compares the configuration in a transaction of its
+     * own; a change that commits right after any read of that comparison refuses the start with 409
+     * {@code ai.configuration_changed}, no execution is left (the count of the executions of the object does not grow beyond the
+     * record of the refusal), no suggestion exists and the model sees nothing. Only a change after the last read, the single
+     * statement over the whole configuration, lets the start through (202), and the execution then ends as failed with the same
+     * code before anything is sent, again without a suggestion. The span the claim covers is the one up to the check of the
+     * worker; what commits later is no case of this test.
      */
     @Test
     void aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary() throws Exception {
-        Map<String, java.util.function.Predicate<String>> positions = new java.util.LinkedHashMap<>();
-        positions.put("assignment", sql -> sql.contains("from ai_assignment") && !sql.contains("configuration vector"));
-        positions.put("model", sql -> sql.contains("from ai_model") && !sql.contains("configuration vector"));
-        positions.put("access", sql -> sql.contains("from ai_provider") && !sql.contains("configuration vector"));
-        positions.put("skill", sql -> sql.contains("from ai_skill_version") && !sql.contains("configuration vector"));
-        positions.put("selection", sql -> sql.contains("from ai_skill_selection") && !sql.contains("configuration vector"));
-        positions.put("vector", sql -> sql.contains("configuration vector"));
-        Map<String, String> changes = new java.util.LinkedHashMap<>();
-        changes.put("assignment turned off and on", "update ai_assignment set version = version + 1 where use_case = '%s'");
-        changes.put("model version", "update ai_model set version = version + 1 where id = (select model_id from ai_assignment where use_case = '%s')");
+        Map<String, java.util.function.Predicate<String>> positions = ConfigurationChanges.positions();
+        Map<String, String> changes = ConfigurationChanges.changes();
         for (String route : List.of("review", "wiki")) {
             String useCase = route.equals("review") ? "requirement_review" : "wiki_revision";
             for (var position : positions.entrySet()) {
@@ -2280,6 +2304,7 @@ class AssistDocumentsApiTest {
                     Page page = page(setup);
                     MODEL.answer = route.equals("review") ? REVIEW : answer("## Ablauf\n\nAnfrage öffnen und prüfen, siehe [[LINK-1]].\n\n[[IMAGE-1]]\n");
                     MODEL.seen.clear();
+                    UUID object = route.equals("review") ? UUID.fromString(requirement.json().get("id").asString()) : page.id();
                     String name = route + " after the read of " + position.getKey() + ": " + change.getKey();
                     java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
                     HeldStatements.disturbEveryIn("read committed", position.getValue(), () -> {
@@ -2292,19 +2317,27 @@ class AssistDocumentsApiTest {
                         answer = route.equals("review") ? review(setup.editor(), requirement, 1) : revise(setup.editor(), page, 2, 2, "shorter", null);
                     } finally {
                         HeldStatements.stopDisturbing();
+                        // The model is set up once per installation: what this case switched off must not leak into the other tests.
+                        jdbc.update("update ai_assignment set enabled = true where use_case = ?", useCase);
                     }
                     assertTrue(done.get(), "the change ran: " + name);
                     if (!last) {
                         assertEquals(409, answer.status(), name + " " + answer.body());
                         assertEquals("ai.configuration_changed", answer.code(), name + " " + answer.body());
                         assertTrue(MODEL.seen.isEmpty(), "the model saw nothing: " + name);
+                        assertEquals(0, jdbc.queryForObject("select count(*) from ai_run where object_id = ? and state <> 'refused'", Integer.class,
+                            object), "no execution: " + name);
                     } else {
                         assertEquals(202, answer.status(), name + " " + answer.body());
                         JsonNode result = finished(setup.editor(), runId(answer));
                         assertEquals("failed", result.get("state").asString(), name + " " + result);
                         assertEquals("ai.configuration_changed", result.get("code").asString(), name + " " + result);
                         assertTrue(MODEL.seen.isEmpty(), "the model saw nothing: " + name);
+                        assertEquals(1, jdbc.queryForObject("select count(*) from ai_run where object_id = ? and state <> 'refused'", Integer.class,
+                            object), "exactly the one failed execution: " + name);
                     }
+                    assertEquals(0, jdbc.queryForObject("select count(*) from ai_suggestion s join ai_run r on r.id = s.run_id where r.object_id = ?",
+                        Integer.class, object), "no suggestion: " + name);
                 }
             }
         }

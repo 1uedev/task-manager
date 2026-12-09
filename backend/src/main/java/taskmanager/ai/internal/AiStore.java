@@ -154,7 +154,9 @@ class AiStore {
      * Everything the stamp of an execution depends on, read by one statement and so from one state (TASK-157, F2): the assignment
      * (version, model, switch), the model and the access it names with their versions, the selection counter of the skill slot and
      * the versions that apply there, for a trial also the draft and the highest number. Every change of these rows raises a version or
-     * a counter, so two equal vectors prove that nothing changed between the two reads, however many reads lay between them.
+     * a counter, except discarding a draft: it changes the state of the row (the draft no longer appears in the vector of a trial) and
+     * no counter, because the number of a draft is never used again. So two equal vectors prove that nothing changed between the two
+     * reads that a run uses, however many reads lay between them (TASK-158, F2.1).
      */
     String configurationVector(UUID companyId, AiUseCase useCase, String language, boolean trial) {
         return jdbc.sql("""
