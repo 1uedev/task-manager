@@ -14,7 +14,7 @@ Vorgehen nach Holgers Vorgabe vom 8. Dezember 2026 (es soll diesmal halten):
 
 Alle Befunde und Hinweise sind behoben. Zwei Dinge sind keine Befunde des Berichts, sondern Funde dieser Gegenprüfung, deshalb stehen sie vorn:
 
-- **S1, eine Annahme des Berichts, die so nicht trägt (F3):** Der Bericht verlangt den technischen Fehler für ein `null` bei `version` einer aktuellen Prüfung „an beiden Routen“. An der Übernahme war der Zweig dafür zunächst nicht erreichbar, weil die Prüfung des Vorschlags (`stillValid`) im selben Schnappschuss davor läuft. Erreichbar ist er nur, wenn vorher schon ein anderer Grund den Vorschlag ungültig gemacht hat (Konfiguration geändert): Dann beantwortete der Abruf den Grund und die Übernahme den Fehler `assist.review_not_current`. Der Zweig ist dafür gedacht und mit eigenem Test belegt (siehe F3).
+- **S1, eine Annahme des Berichts, die so nicht trägt (F3):** Der Bericht verlangt den technischen Fehler für ein `null` bei `version` einer aktuellen Prüfung „an beiden Routen“. An der Übernahme war der Zweig dafür zunächst nicht erreichbar, weil die Prüfung des Vorschlags (`stillValid`) im selben Schnappschuss davor läuft. Erreichbar ist er nur, wenn vorher schon ein anderer Grund den Vorschlag ungültig gemacht hat, der vor dem Wächter entschieden wird (Konfiguration geändert, nach der getrennten Prüfung H1 auch verlorenes `ai.use`): Dann beantwortet der Abruf den Grund und die Übernahme den technischen Fehler. Der Zweig ist dafür gedacht und mit eigenem Test für beide Gründe belegt (siehe F3). Eine gespeicherte Revision über der aktuellen bleibt dagegen `ai.source_changed` am Abruf und 412 an der Übernahme: Das ist als benannte Grenze stehen geblieben (die Klasse „kaputte Bezüge sind technisch“ gilt dort nicht).
 - **S2, die Vektor-Lösung hat eine Voraussetzung (F2):** Die letzte Lesung der Konfiguration ist eine einzige Abfrage über Versionen und Zähler. Sie beweist „nichts geändert“ nur, wenn jede Änderung einen dieser Zähler erhöht. Das gilt für alle Wege des Moduls (Zuordnung, Modell, Zugang erhöhen `version`, die Auswahl der Skills zählt `selection`, jede Fassung hat `revision` und `state`); es ist im README genannt, und der Test ändert die Konfiguration auf alle fünf Arten.
 
 ## F2: Konfigurationsgrenze, Entzugsmatrix, Lesebericht
@@ -41,7 +41,7 @@ Rot auf main: der Ticket Test (202 nach der Lesung der Zuordnung statt 409). Der
 
 ### Lesebericht
 
-`ReadsReport` liest SQL jetzt als Text ohne Kommentare und Zeichenketten und findet: jede Tabelle hinter `FROM` samt Kommaliste, Aliassen, `ONLY`, `LATERAL`, Schemanamen, jede nach `JOIN`, Tabellen von Unterabfragen auf jeder Ebene, und nimmt Funktionsaufrufe und Namen aus `WITH` aus. Ein Schreibzugriff wird an jeder Stelle des Statements erkannt (`INSERT INTO`, `DELETE FROM`, `UPDATE x SET`, `MERGE`, `TRUNCATE`, `CALL`, `COPY`, Schemabefehle, `SELECT INTO`, `nextval`, `setval`, `pg_notify`), auch in einer schreibenden CTE; `FOR UPDATE` ist keiner. Die Authentifizierung ist nicht mehr nur an Tabellen und Anzahl erkannt: `HeldStatements.Read` trägt den Aufrufer (aus dem Stapel: unter `AuthenticationFilter` oder in der Route), und eine Transaktion vor dem Schnappschuss zählt nur dann als Authentifizierung, wenn sie unter dem Filter lief.
+`ReadsReport` liest SQL jetzt als Text ohne Kommentare und Zeichenketten und findet: jede Tabelle hinter `FROM` samt Kommaliste, Aliassen, `ONLY`, `LATERAL`, Schemanamen, jede nach `JOIN`, Tabellen von Unterabfragen auf jeder Ebene, und nimmt Funktionsaufrufe und Namen aus `WITH` aus. Ein Schreibzugriff wird an jeder Stelle des Statements erkannt (`INSERT INTO`, `DELETE FROM`, `UPDATE x SET`, `MERGE`, `TRUNCATE`, `CALL`, `COPY`, Schemabefehle, `SELECT INTO`, `nextval`, `setval`, `pg_notify`), auch in einer schreibenden CTE; `FOR UPDATE` ist keiner. Die Authentifizierung ist nicht mehr nur an Tabellen und Anzahl erkannt: `HeldStatements.Read` trägt den Aufrufer (`authentication` oder `route`, aus dem Stapel), und eine Transaktion vor dem Schnappschuss zählt nur dann als Authentifizierung, wenn sie vom Filter selbst oder vom Eintrag der Rechterevision im Controller (`RequestPermissionContexts`) stammt. Die erste Fassung dieser Zuordnung unterschied in echten Läufen nichts (der Filter ruft die Kette selbst auf, jede Abfrage lief „unter“ ihm); das fand die getrennte Prüfung (C1), die jetzige Fassung ist am echten Lauf bewiesen.
 
 | Form | Test |
 | --- | --- |
@@ -50,7 +50,7 @@ Rot auf main: der Ticket Test (202 nach der Lesung der Zuordnung statt 409). Der
 | Schreibzugriff in CTE, Unterabfrage, `MERGE`, `SELECT INTO`, Funktion; kein Schreiben bei `FOR UPDATE`, Text in Zeichenketten | `ReadsReportTest.aWriteIsFoundInACteASubqueryAndEveryOtherPlace` |
 | Transaktion der Route, die vor dem Schnappschuss nur Anmeldetabellen liest | `ReadsReportTest.aTransactionOfTheRouteThatReadsOnlyAuthenticationTablesBeforeTheSnapshotIsNoAuthentication` |
 
-Die echten Läufe (`everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction`, `everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement`) bleiben grün; die Authentifizierung dort ist wirklich unter dem Filter. Verbleibende Reichweite, benannt: Der Bericht prüft Text und Stapel der Statements, die der Treiber sieht, nicht das, was eine Funktion in der Datenbank selbst schreibt (ein Aufruf einer eigenen SQL Funktion, die schreibt, bliebe unerkannt; es gibt keine im Pfad).
+Die echten Läufe (`everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction`, `everyPathOfTheDocumentUseCasesReadsItsContentInOneStatement`) bleiben grün; der Ticket Lauf verlangt jetzt selbst, dass die Authentifizierung aufgezeichnet ist und jede Lesung des Schnappschusses zur Route gehört. Verbleibende Reichweite, benannt: Der Bericht prüft Text und Stapel der Statements, die der Treiber sieht, nicht das, was eine Funktion in der Datenbank selbst schreibt (ein Aufruf einer eigenen SQL Funktion, die schreibt, bliebe unerkannt; es gibt keine im Pfad).
 
 ## F3: `null` bei `version`
 
@@ -73,7 +73,7 @@ Rot auf main: der `version: null` Fall (200 statt 500). Der Zweig an der Überna
 | Abbruch eines alten wartenden Laufs schreibt kein Ende | `RunService.cancel` schließt die Zeile mit `ai.interrupted` und Start plus Dauer, wenn sie noch offen gespeichert ist | `AiApiTest.cancellingAnOldWaitingExecutionClosesItsRowAsInterrupted`; Gegenprobe `T157-F4-cancel-end`; ein Lesen schreibt nichts (derselbe Test und `anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp`) |
 | Aussage zur Statistik | README: sie zählt gespeicherte Zeilen; der Wechsel offen zu `failed` ändert keine Zahl | `anOldOpenExecutionReadsAsInterruptedBeforeAndAfterTheCleanUp` vergleicht die Statistik vor und nach Abbruch und Aufräumen |
 
-Alle Schreiber von `ai_run` sind wieder aufgezählt (Start, Übergang zu `running`, Ergebnis, Fehler, Abbruch, Aufräumen, Deaktivierung): jeder, der die Zeit braucht, nimmt die der Datenbank. Benannte Grenze: Die Startzeit einer Ausführung schreibt der Prozess, der sie anlegt, mit seiner Uhr; ein Prozess mit stark abweichender Uhr legt entsprechend verschobene Startzeiten an. Das Alter selbst ist für alle Leser und Schreiber einheitlich.
+Alle Schreiber von `ai_run` sind wieder aufgezählt (Start, Übergang zu `running`, Ergebnis, Fehler, Abbruch, Aufräumen, Deaktivierung): jeder, der die Zeit braucht, nimmt die der Datenbank. Nach der getrennten Prüfung (C2) gibt es dafür keine Grenze mehr: auch `started_at` und `finished_at` jeder Ausführung (Start, abgelehnter Start, Ergebnis, Fehler, Abbruch, Ergebnis nach Abbruch oder Konfigurationswechsel) und der Tagesbeginn kommen aus der Uhr der Datenbank. Nur die Ablaufzeit eines Vorschlags bleibt bei der Uhr des Prozesses, mit eigener Regel und 60 Sekunden Nachfrist.
 
 ## F6: Cursor, Grenzen, Zeichensätze, Zahlen
 
@@ -133,11 +133,23 @@ Nicht gelaufen: die Vollsuiten des Backends und der Browsertests (CI und Codex P
 
 ## Getrennte Prüfung
 
-Nach dem Ergebnis PR prüft ein getrennter Claude Faden den Stand gegen den Codex Bericht (docs/REVIEW_TASK-155_PR-393.md). Sein Bericht und die Behebung seiner Befunde werden hier und im PR nachgetragen, bevor Holger den Stand zur Abnahme bekommt.
+Die getrennte Claude Prüfung (Stand 014ea5b, docs/REVIEW_TASK-157_CLAUDE.md) empfahl nachbessern. Jeder Punkt ist nach demselben Verfahren (Test zuerst, Gegenprobe) behoben:
+
+| Punkt | Behebung | Beleg |
+| --- | --- | --- |
+| C1 Aufrufer im Lesebericht unterschied nichts | `HeldStatements.callerOf`: Authentifizierung ist der Filter selbst (ohne Dispatcher auf dem Stapel) oder der Eintrag der Rechterevision im Controller; der echte Lauf deckte dabei auf, dass dieser Eintrag eine eigene Transaktion vor dem Schnappschuss ist | `ReadsReportTest.theCallerIsTheFilterOnlyWhereTheDispatcherIsNotBelowIt`, im echten Lauf `AssistApiTest.everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction` (rot, solange die Zuordnung nur den Filter ansah); Gegenproben `T157-C1-*` |
+| C2 Startzeit von der Prozessuhr | alle Zeiten von `ai_run` und der Tagesbeginn aus `store.databaseNow()`; Vertrag und README ohne die frühere Einschränkung | `AiApiTest.noClockOfTheProcessEntersTheTimesOfAnExecution` (Uhr zehn Minuten vor und zurück: Erfolg, Fehler, wartender Abbruch, Abbruch nach Ergebnis, Konfigurationswechsel, abgelehnter Start); auf dem alten Stand rot (`ai.interrupted` sofort); Gegenproben `T157-C2-*` (acht Einträge, je Schreibstelle) |
+| C3 `lockLive` und Abbruch ohne Test mit verstellter Uhr | zwei Fälle mit der Prozessuhr zehn Minuten nach | `AiApiTest.aSlowClockOfTheProcessDoesNotKeepAnOldExecutionAliveAtTheResultOrTheCancel`; Gegenproben `T157-C3-*` |
+| H1 Nullzweig der Übernahme auch nach verlorenem `ai.use` | zweite Variante im Test, Aussage S1 erweitert, Revision über der aktuellen als Grenze benannt | `AssistDocumentsApiTest.storedReferencesOfADocumentThatCannotBeReadAreATechnicalError` |
+| H2 Zähler nur per SQL geändert | jeder Verwaltungsweg (Zugang, Modell ändern und entfernen, Zuordnung aus und an, Entwurf speichern und verwerfen, aktivieren, zurücksetzen) ruft den Vektor vor und nach dem Aufruf ab, Lesen ändert ihn nicht | `AiApiTest.everyAdministrationRouteThatChangesTheConfigurationMovesTheVectorAndNoReadDoes`; Gegenprobe `T157-H2-model-version` |
+| H3 Wartenachweis zählte jede wartende Sitzung | der Nachweis fragt nur nach Sitzungen, die auf den Halter (das Backend des gehaltenen Aufrufs) warten | `HeldStatementsLockTest`; Gegenprobe `T157-H3-waiting-anyone` |
+
+H4 der Prüfung (F6, H2, H3 des Codex Berichts nur gelesen) ist kein Befund; der Testersatz ist von diesen Punkten nicht berührt.
 
 ## Grenzen
 
 - Die Konfigurationsgrenze setzt voraus, dass jede Änderung einen der gelesenen Zähler erhöht (S2). Wer die Tabellen von Hand ändert, ohne einen Zähler zu erhöhen, wird von diesem Vergleich nicht gesehen, wohl aber von der Prüfung vor dem Senden.
-- Die Startzeit eines Laufs stammt von der Uhr des anlegenden Prozesses (F4, benannt).
+- Die Ablaufzeit eines Vorschlags kommt aus der Uhr des Prozesses (eigene Regel mit 60 Sekunden Nachfrist); alle Zeiten von `ai_run` kommen aus der Datenbank.
+- Eine gespeicherte Revision über der aktuellen bleibt `ai.source_changed` und 412 statt technisch (F3, benannt).
 - Der Lesebericht prüft Text und Stapel der Statements, nicht den Inhalt einer Datenbankfunktion (F2, benannt).
 - Der Testersatz bildet Jackson für Zahlen auf oberster Ebene des Körpers nach; verschachtelte Zahlen kommen in diesen Körpern nicht vor.

@@ -1218,7 +1218,8 @@ class AiApiTest {
             STUB.hold();
             UUID cancelled = runId(trial(setup.admin(), "storno"));
             STUB.awaitHeld();
-            assertEquals(200, setup.admin().send("DELETE", "/api/v1/ai/runs/" + cancelled, null, null).status());
+            // The flag alone, no interrupt of the worker: the result arrives at a run whose cancel was requested.
+            jdbc.update("update ai_run set cancel_requested = true where id = ?", cancelled);
             STUB.gate.countDown();
             assertEquals("cancelled:null", runState(cancelled));
             STUB.reset();
