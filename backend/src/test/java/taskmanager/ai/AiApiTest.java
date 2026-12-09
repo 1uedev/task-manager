@@ -1187,10 +1187,13 @@ class AiApiTest {
     void theUtcDayOfTheStatisticsAndTheLimitsIsTheDayOfTheDatabaseNotOfTheProcess() throws InterruptedException {
         Setup setup = setup("ollama");
         Response limits = setup.admin().get("/api/v1/ai/admin/limits");
+        List<UUID> moved = new ArrayList<>();
         try {
             UUID atMidnight = runId(trial(setup.admin(), "mitternacht"));
+            moved.add(atMidnight);
             assertEquals("succeeded", finished(setup.admin(), atMidnight).get("state").asString());
             UUID beforeMidnight = runId(trial(setup.admin(), "davor"));
+            moved.add(beforeMidnight);
             assertEquals("succeeded", finished(setup.admin(), beforeMidnight).get("state").asString());
             String dayStart = "(date_trunc('day', now() at time zone 'UTC') at time zone 'UTC')";
             for (long hours : new long[] { 23, -23 }) {
@@ -1241,6 +1244,11 @@ class AiApiTest {
             STUB.reset();
             setup.admin().send("PUT", "/api/v1/ai/admin/limits", Map.of("personDaily", 50, "companyDaily", 500),
                 setup.admin().get("/api/v1/ai/admin/limits").etag());
+            // The two executions placed at the change of the day go back to now: other tests of the class count all executions of the
+            // database as the executions of today, and one left in yesterday would break their count.
+            for (UUID run : moved) {
+                jdbc.update("update ai_run set started_at = clock_timestamp(), finished_at = clock_timestamp() where id = ?", run);
+            }
         }
     }
 
