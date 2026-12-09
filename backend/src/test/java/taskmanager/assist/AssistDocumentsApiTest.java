@@ -2551,6 +2551,19 @@ class AssistDocumentsApiTest {
             assertEquals("ai.configuration_changed", invalid.get("invalid").asString(), invalid.toString());
             Response taken = takeover(setup.editor(), current(setup.editor(), created), changed, "title");
             assertEquals(500, taken.status(), "take over of a null version at the current revision after a configuration change " + taken.body());
+            // The same holds for every other invalidation that is decided before the guard (review H1): a person who lost ai.use but
+            // still reads and edits the requirement gets the reason at the run route and the break at the take over.
+            Browser lost = member(setup);
+            grant(lost.id, setup.project(), "requirement.read", "requirement.edit", "READ:*", "WRITE:title");
+            UUID aiRight = grant(lost.id, setup.project(), "ai.use");
+            UUID lostRun = runId(review(lost, current(lost, created), 1));
+            assertEquals("succeeded", finished(lost, lostRun).get("state").asString());
+            jdbc.update("update ai_suggestion set sources = " + StoredReferencesSql.change("'{references,version}', 'null'") + " where run_id = ?", lostRun);
+            leave(lost.id, aiRight);
+            JsonNode withdrawn = lost.get("/api/v1/ai/runs/" + lostRun).json();
+            assertEquals("ai.rights_changed", withdrawn.get("invalid").asString(), withdrawn.toString());
+            Response brokenAfterRights = takeover(lost, current(lost, created), lostRun, "title");
+            assertEquals(500, brokenAfterRights.status(), "take over of a null version at the current revision after the right was withdrawn " + brokenAfterRights.body());
         } finally {
             MODEL.echo = false;
         }

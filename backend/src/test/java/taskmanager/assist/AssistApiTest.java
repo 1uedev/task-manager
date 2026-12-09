@@ -1787,6 +1787,11 @@ class AssistApiTest {
             assertEquals(200, read.status(), read.body());
             assertTrue(read.json().get("invalid").isNull(), route);
             rows.add(ReadsReport.row("Ticket, Prüfung des Vorschlags nach " + route, check, REPORTED));
+            // TASK-157, F2 (separate review C1): the caller of a recorded statement is told apart in a real run: the reads of the
+            // snapshot belong to the route, the authentication belongs to the filter, so the report's rule on them is not vacuous.
+            assertTrue(start.stream().anyMatch(one -> one.caller().equals("authentication")), route + ": the authentication is recorded below the filter");
+            assertEquals(List.of(), start.stream().filter(one -> one.isolation().equals("repeatable read") && !one.caller().equals("route"))
+                .map(HeldStatements.Read::sql).toList(), route + ": every read of the snapshot belongs to the route");
             failures.addAll(once(route + " start", start, summary));
             failures.addAll(once(route + " check", check, summary));
             failures.addAll(ReadsReport.decided("Ticket, Start " + route, start, SOURCES, true));

@@ -193,6 +193,7 @@ class AiApiTest {
     @Autowired CompanyContext companies;
     @Autowired PlatformTransactionManager transactions;
     @Autowired RunService runService;
+    @Autowired org.springframework.context.ApplicationContext context;
 
     @Autowired javax.sql.DataSource dataSource;
 
@@ -1168,6 +1169,200 @@ class AiApiTest {
             jdbc.update("delete from ai_suggestion where run_id = ?", run);
             jdbc.update("delete from ai_run where id = ?", run);
         }
+    }
+
+    /**
+     * TASK-157, F4 (separate review C2): no clock of the process enters a time of an execution. With the clock of the process ten
+     * minutes slow or fast, a new execution is neither interrupted at once nor kept open for ever, its start and end are the time
+     * of the database, and so is the record of a refused start.
+     */
+    @Test
+    void noClockOfTheProcessEntersTheTimesOfAnExecution() throws InterruptedException {
+        Setup setup = setup("ollama");
+        Response before = setup.admin().get("/api/v1/ai/admin/limits");
+        try {
+            for (long minutes : new long[] { -10, 10 }) {
+                CLOCK.reset();
+                CLOCK.advance(java.time.Duration.ofMinutes(minutes));
+                UUID run = runId(trial(setup.admin(), "zeit" + minutes));
+                JsonNode result = finished(setup.admin(), run);
+                assertEquals("succeeded", result.get("state").asString(), "clock " + minutes + " minutes: " + result);
+                assertEquals("succeeded:null", runState(run), "stored, clock " + minutes + " minutes");
+                assertTrue(jdbc.queryForObject("select abs(extract(epoch from (started_at - now()))) < 120 and finished_at >= started_at "
+                    + "and abs(extract(epoch from (finished_at - now()))) < 120 from ai_run where id = ?", Boolean.class, run),
+                    "start and end are the time of the database, clock " + minutes + " minutes");
+            }
+            // The end of a failed execution and of a cancelled waiting one is the time of the database too.
+            for (long minutes : new long[] { -10, 10 }) {
+                CLOCK.reset();
+                CLOCK.advance(java.time.Duration.ofMinutes(minutes));
+                STUB.reset();
+                STUB.status = 500;
+                UUID failed = runId(trial(setup.admin(), "fehler" + minutes));
+                assertEquals("ai.provider_failed", finished(setup.admin(), failed).get("code").asString());
+                STUB.reset();
+                UUID queued = runId(trial(setup.admin(), "wartend" + minutes));
+                assertEquals("succeeded", finished(setup.admin(), queued).get("state").asString());
+                jdbc.update("update ai_run set state = 'queued', code = null, finished_at = null where id = ?", queued);
+                assertEquals(200, setup.admin().send("DELETE", "/api/v1/ai/runs/" + queued, null, null).status());
+                for (UUID closed : List.of(failed, queued)) {
+                    assertTrue(jdbc.queryForObject("select finished_at >= started_at and abs(extract(epoch from (finished_at - now()))) < 120 from ai_run "
+                        + "where id = ?", Boolean.class, closed), "the end of " + closed + " is the time of the database, clock " + minutes + " minutes");
+                }
+                assertEquals("cancelled:null", runState(queued));
+            }
+            // A result that arrives after a cancel or after a change of the configuration ends the execution at database time too.
+            CLOCK.reset();
+            CLOCK.advance(java.time.Duration.ofMinutes(-10));
+            STUB.reset();
+            STUB.hold();
+            UUID cancelled = runId(trial(setup.admin(), "storno"));
+            STUB.awaitHeld();
+            assertEquals(200, setup.admin().send("DELETE", "/api/v1/ai/runs/" + cancelled, null, null).status());
+            STUB.gate.countDown();
+            assertEquals("cancelled:null", runState(cancelled));
+            STUB.reset();
+            STUB.hold();
+            UUID changed = runId(trial(setup.admin(), "wechsel"));
+            STUB.awaitHeld();
+            jdbc.update("update ai_assignment set version = version + 1 where use_case = 'ticket_summary'");
+            STUB.gate.countDown();
+            assertEquals("failed:ai.configuration_changed", runState(changed));
+            for (UUID closed : List.of(cancelled, changed)) {
+                assertTrue(jdbc.queryForObject("select finished_at >= started_at and abs(extract(epoch from (finished_at - now()))) < 120 from ai_run "
+                    + "where id = ?", Boolean.class, closed), "the end of " + closed + " is the time of the database");
+            }
+            CLOCK.reset();
+            CLOCK.advance(java.time.Duration.ofMinutes(-10));
+            long today = jdbc.queryForObject("select count(*) from ai_run where account_id = ? and state <> 'refused'", Long.class, setup.admin().id);
+            Response saved = setup.admin().send("PUT", "/api/v1/ai/admin/limits", Map.of("personDaily", today, "companyDaily", 100000), before.etag());
+            assertEquals(200, saved.status(), saved.body());
+            Response refused = trial(setup.admin(), "grenze");
+            assertEquals(429, refused.status(), refused.body());
+            assertTrue(jdbc.queryForObject("select abs(extract(epoch from (started_at - now()))) < 120 from ai_run where account_id = ? "
+                + "and state = 'refused' order by started_at desc limit 1", Boolean.class, setup.admin().id), "the refused start is recorded at database time");
+            assertEquals(200, setup.admin().send("PUT", "/api/v1/ai/admin/limits", Map.of("personDaily", 50, "companyDaily", 500), saved.etag()).status());
+        } finally {
+            CLOCK.reset();
+            STUB.reset();
+        }
+    }
+
+    /**
+     * TASK-157, F4 (separate review C3): the places that judge an open execution by its age read the database, not a slow process
+     * clock: a result that arrives for an execution already older than the longest time it may stay open is not kept, and cancelling
+     * a waiting old one closes it as interrupted, each with the clock of the process ten minutes slow.
+     */
+    @Test
+    void aSlowClockOfTheProcessDoesNotKeepAnOldExecutionAliveAtTheResultOrTheCancel() throws InterruptedException {
+        Setup setup = setup("ollama");
+        try {
+            STUB.reset();
+            STUB.hold();
+            UUID running = runId(trial(setup.admin(), "ergebnis"));
+            STUB.awaitHeld();
+            jdbc.update("update ai_run set started_at = now() - interval '6 minutes' where id = ?", running);
+            CLOCK.advance(java.time.Duration.ofMinutes(-10));
+            STUB.gate.countDown();
+            assertEquals("failed:ai.interrupted", runState(running), "a late result for an old execution is dropped, not kept");
+            assertEquals(0, jdbc.queryForObject("select count(*) from ai_suggestion where run_id = ?", Integer.class, running));
+
+            CLOCK.reset();
+            UUID waiting = runId(trial(setup.admin(), "abbruch"));
+            assertEquals("succeeded", finished(setup.admin(), waiting).get("state").asString());
+            jdbc.update("update ai_run set state = 'queued', code = null, finished_at = null, input_tokens = null, output_tokens = null, "
+                + "started_at = now() - interval '6 minutes' where id = ?", waiting);
+            jdbc.update("update ai_suggestion set expires_at = now() + interval '1 day' where run_id = ?", waiting);
+            CLOCK.advance(java.time.Duration.ofMinutes(-10));
+            assertEquals(200, setup.admin().send("DELETE", "/api/v1/ai/runs/" + waiting, null, null).status());
+            assertEquals("failed:ai.interrupted", jdbc.queryForObject("select state || ':' || code from ai_run where id = ?", String.class, waiting),
+                "cancelling an old waiting execution closes it as interrupted at database time");
+        } finally {
+            CLOCK.reset();
+            STUB.reset();
+        }
+    }
+
+    /**
+     * TASK-157, F2 (separate review H2): the configuration boundary of a start rests on the claim that every administrative change of
+     * the assignment, access, model or skill of a slot moves the configuration vector, and a read moves nothing. The test calls every
+     * route of the administration that changes one of them and compares the vector read exactly as a start reads it.
+     */
+    @Test
+    void everyAdministrationRouteThatChangesTheConfigurationMovesTheVectorAndNoReadDoes() {
+        Setup setup = setup("ollama");
+        Browser admin = setup.admin();
+        UUID company = companies.find().orElseThrow();
+        java.util.function.Supplier<String> trial = () -> taskmanager.ai.internal.ConfigurationVectorProbe.of(context, company,
+            taskmanager.ai.AiUseCase.TICKET_SUMMARY, "de", true);
+        java.util.function.Supplier<String> applied = () -> taskmanager.ai.internal.ConfigurationVectorProbe.of(context, company,
+            taskmanager.ai.AiUseCase.TICKET_SUMMARY, "de", false);
+        List<String> unmoved = new ArrayList<>();
+        java.util.function.BiConsumer<String, Runnable> changes = (what, action) -> {
+            String before = trial.get() + "#" + applied.get();
+            action.run();
+            if (before.equals(trial.get() + "#" + applied.get())) {
+                unmoved.add(what);
+            }
+        };
+
+        String before = trial.get() + "#" + applied.get();
+        for (String read : List.of("/api/v1/ai/admin/providers", "/api/v1/ai/admin/models", "/api/v1/ai/admin/assignments", "/api/v1/ai/admin/skills",
+                "/api/v1/ai/admin/skills/ticket_summary/de", "/api/v1/ai/admin/limits", "/api/v1/ai/admin/usage?days=7")) {
+            assertEquals(200, admin.get(read).status(), read);
+        }
+        assertEquals(before, trial.get() + "#" + applied.get(), "reading changes nothing");
+
+        changes.accept("update access", () -> {
+            JsonNode provider = entry(admin.get("/api/v1/ai/admin/providers").json(), setup.provider());
+            Map<String, Object> body = access("ollama", provider.get("name").asString() + " neu", provider.get("baseUrl").asString(), null, "local");
+            body.remove("apiKey");
+            assertEquals(200, admin.send("PUT", "/api/v1/ai/admin/providers/" + setup.provider(), body, "\"" + provider.get("version").asString() + "\"").status());
+        });
+        changes.accept("update model", () -> {
+            JsonNode model = entry(admin.get("/api/v1/ai/admin/models").json(), setup.model());
+            assertEquals(200, admin.send("PUT", "/api/v1/ai/admin/models/" + setup.model(), Map.of("providerId", setup.provider(),
+                "name", model.get("name").asString() + " neu", "modelKey", model.get("modelKey").asString(), "contextTokens", 31000, "outputTokens", 1900),
+                "\"" + model.get("version").asString() + "\"").status());
+        });
+        changes.accept("assignment off", () -> assign(admin, "ticket_summary", setup.model(), false));
+        changes.accept("assignment on", () -> assign(admin, "ticket_summary", setup.model(), true));
+        Response slot = admin.get("/api/v1/ai/admin/skills/ticket_summary/de");
+        String[] tag = { slot.etag() };
+        changes.accept("save draft", () -> {
+            Response saved = admin.send("PUT", "/api/v1/ai/admin/skills/ticket_summary/de/draft", Map.of("name", "Vektor", "content", "Kurz."), tag[0]);
+            assertEquals(200, saved.status(), saved.body());
+            tag[0] = saved.etag();
+        });
+        changes.accept("discard draft", () -> {
+            Response discarded = admin.send("DELETE", "/api/v1/ai/admin/skills/ticket_summary/de/draft", null, tag[0]);
+            assertEquals(200, discarded.status(), discarded.body());
+            tag[0] = discarded.etag();
+        });
+        changes.accept("save second draft", () -> {
+            Response saved = admin.send("PUT", "/api/v1/ai/admin/skills/ticket_summary/de/draft", Map.of("name", "Vektor 2", "content", "Kürzer."), tag[0]);
+            assertEquals(200, saved.status(), saved.body());
+            tag[0] = saved.etag();
+        });
+        changes.accept("activate skill", () -> {
+            Response activated = admin.send("POST", "/api/v1/ai/admin/skills/ticket_summary/de/activate", null, tag[0]);
+            assertEquals(200, activated.status(), activated.body());
+        });
+        changes.accept("restore built in skill", () -> assertEquals(200, admin.send("POST", "/api/v1/ai/admin/skills/ticket_summary/de/restore", null, null).status()));
+        changes.accept("remove model", () -> {
+            JsonNode model = entry(admin.get("/api/v1/ai/admin/models").json(), setup.model());
+            assertEquals(204, admin.send("DELETE", "/api/v1/ai/admin/models/" + setup.model(), null, "\"" + model.get("version").asString() + "\"").status());
+        });
+        assertEquals(List.of(), unmoved, "every change moves the vector");
+    }
+
+    private static JsonNode entry(JsonNode list, UUID id) {
+        for (JsonNode one : list) {
+            if (one.get("id").asString().equals(id.toString())) {
+                return one;
+            }
+        }
+        throw new AssertionError("not listed: " + id);
     }
 
     /** The entry of an execution in the record of the administration (newest first, paged on until it is found). */

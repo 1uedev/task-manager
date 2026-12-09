@@ -27,8 +27,8 @@ class ReadsReportTest {
 
     private static List<HeldStatements.Read> whole() {
         List<HeldStatements.Read> reads = new ArrayList<>();
-        reads.add(read("identity_session", "read committed", "1/1", "filter"));
-        reads.add(read("permissions_revision", "read committed", "2/1", "filter"));
+        reads.add(read("identity_session", "read committed", "1/1", "authentication"));
+        reads.add(read("permissions_revision", "read committed", "2/1", "authentication"));
         reads.add(read("permissions_revision", "repeatable read", "3/1"));
         reads.add(read("ai_assignment", "repeatable read", "3/1"));
         reads.add(read("ticket", "repeatable read", "3/1"));
@@ -53,8 +53,8 @@ class ReadsReportTest {
     @Test
     void aLateTransactionThatReadsOnlyTheAuthenticationTablesFails() {
         List<HeldStatements.Read> reads = whole();
-        // Below the filter, so that only the position after the snapshot (and not the caller) is what refuses it (TASK-157).
-        reads.add(read("identity_account", "read committed", "5/1", "filter"));
+        // As authentication, so that only the position after the snapshot (and not the caller) is what refuses it (TASK-157).
+        reads.add(read("identity_account", "read committed", "5/1", "authentication"));
         List<String> failures = ReadsReport.decided("late", reads, SOURCES, true);
         assertEquals(1, failures.size(), failures.toString());
         assertTrue(failures.getFirst().contains("after the snapshot"), failures.getFirst());
@@ -86,7 +86,7 @@ class ReadsReportTest {
         assertTrue(ReadsReport.decided("norights", reads, SOURCES, true).toString().contains("rights are not read"));
     }
 
-    /** TASK-157, F2: a transaction counts as authentication only when it ran below the authentication filter. */
+    /** TASK-157, F2: a transaction counts as authentication only when it ran in the authentication filter or the entry check of the route. */
     @Test
     void aTransactionOfTheRouteThatReadsOnlyAuthenticationTablesBeforeTheSnapshotIsNoAuthentication() {
         List<HeldStatements.Read> reads = whole();
@@ -95,9 +95,25 @@ class ReadsReportTest {
         assertEquals(1, failures.size(), failures.toString());
         assertTrue(failures.getFirst().contains("before the snapshot"), failures.getFirst());
         List<HeldStatements.Read> other = whole();
-        other.add(0, read("identity_account", "read committed", "0/1", "filter"));
-        other.add(0, read("identity_setting", "read committed", "0/2", "filter"));
-        assertTrue(ReadsReport.decided("three filter transactions", other, SOURCES, true).toString().contains("at most two"));
+        other.add(0, read("identity_account", "read committed", "0/1", "authentication"));
+        other.add(0, read("identity_setting", "read committed", "0/2", "authentication"));
+        assertTrue(ReadsReport.decided("three authentication transactions", other, SOURCES, true).toString().contains("at most two"));
+    }
+
+    /**
+     * TASK-157, F2 (separate review C1): the filter calls the chain from inside, so the filter on the stack alone is no caller; below
+     * the dispatcher servlet a statement belongs to the route.
+     */
+    @Test
+    void theCallerIsTheFilterOnlyWhereTheDispatcherIsNotBelowIt() {
+        String filter = "taskmanager.identity.web.AuthenticationFilter";
+        String dispatcher = "org.springframework.web.servlet.DispatcherServlet";
+        assertEquals("authentication", HeldStatements.callerOf(List.of("a.Dao", filter, "x.Chain")));
+        assertEquals("route", HeldStatements.callerOf(List.of("a.Dao", "b.Controller", dispatcher, filter, "x.Chain")));
+        assertEquals("route", HeldStatements.callerOf(List.of("a.Dao", "b.Controller", dispatcher, "x.Chain")));
+        assertEquals("route", HeldStatements.callerOf(List.of("a.Dao")));
+        // The entry check of the rights revision, called by the controller below the dispatcher, is authentication.
+        assertEquals("authentication", HeldStatements.callerOf(List.of("a.Dao", "taskmanager.RequestPermissionContexts", "b.Controller", dispatcher, filter)));
     }
 
     /** TASK-157, F2: the tables of a statement in every form that reads one. */

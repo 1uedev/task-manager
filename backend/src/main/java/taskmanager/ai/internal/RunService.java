@@ -279,7 +279,8 @@ public class RunService implements AiRuns {
     }
 
     private void recordRefused(UUID companyId, UUID accountId, String kind, AiRequest request, String reason) {
-        Instant now = clock.instant();
+        // TASK-157, F4 (C2): every time of a run row is the time of the database, so no process clock enters the age of a run.
+        Instant now = store.databaseNow();
         separate.executeWithoutResult(status -> store.insertRun(new Run(UUID.randomUUID(), companyId, accountId, kind, request.useCase(),
             request.language(), request.projectId(), request.objectKind(), request.objectId(), request.objectVersion(), null, null, null, null, null,
             null, "refused", reason, false, null, null, now, now, false)));
@@ -324,7 +325,7 @@ public class RunService implements AiRuns {
         AiRequest request = draft.request();
         store.lockLimits(companyId);
         Limits limits = store.limits(companyId);
-        Instant now = clock.instant();
+        Instant now = store.databaseNow();
         Instant day = LocalDate.ofInstant(now, ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();
         if (store.countSince(companyId, draft.accountId(), day) >= limits.personDaily()) {
             throw new Refused(companyId, ApiProblemException.of(429, "ai.daily_limit_person"), "ai.daily_limit_person");
@@ -531,18 +532,20 @@ public class RunService implements AiRuns {
      * TASK-129, F4). The run row is locked first, which orders this against the deactivation of the account (F5).
      */
     private void deliver(Plan plan, AiAdapters.Completion completion, ObjectNode content) {
+        // The suggestion lives by the clock of this process (its expiry is read with the same clock); the end of the run is the
+        // time of the database, like its start (TASK-157, F4).
         Instant now = clock.instant();
         Run run = lockLive(plan.runId());
         if (run == null) {
             return;
         }
         if (run.cancelRequested()) {
-            store.finish(run.id(), "cancelled", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), now);
+            store.finish(run.id(), "cancelled", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), store.databaseNow());
             return;
         }
         String changed = configurationChanged(run);
         if (changed != null) {
-            store.finish(run.id(), "failed", changed, run.truncated(), completion.inputTokens(), completion.outputTokens(), now);
+            store.finish(run.id(), "failed", changed, run.truncated(), completion.inputTokens(), completion.outputTokens(), store.databaseNow());
             return;
         }
         ObjectNode sources = JSON.createObjectNode();
@@ -550,7 +553,7 @@ public class RunService implements AiRuns {
         sources.set("references", JSON.readTree(plan.references()));
         store.insertSuggestion(run.id(), run.companyId(), run.accountId(), JSON.writeValueAsString(sources), JSON.writeValueAsString(content), now,
             now.plus(properties.keep()));
-        store.finish(run.id(), "succeeded", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), now);
+        store.finish(run.id(), "succeeded", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), store.databaseNow());
     }
 
     /**
@@ -582,7 +585,7 @@ public class RunService implements AiRuns {
             }
             String finalState = run.cancelRequested() && !"succeeded".equals(state) ? "cancelled" : state;
             store.finish(runId, finalState, "cancelled".equals(finalState) ? null : code, run.truncated(),
-                completion == null ? null : completion.inputTokens(), completion == null ? null : completion.outputTokens(), clock.instant());
+                completion == null ? null : completion.inputTokens(), completion == null ? null : completion.outputTokens(), store.databaseNow());
         });
     }
 
@@ -700,7 +703,7 @@ public class RunService implements AiRuns {
             if (run.open()) {
                 store.requestCancel(runId);
                 if ("queued".equals(run.state())) {
-                    store.finish(runId, "cancelled", null, run.truncated(), null, null, clock.instant());
+                    store.finish(runId, "cancelled", null, run.truncated(), null, null, store.databaseNow());
                 }
             } else if (recorded.open()) {
                 // TASK-157, F4: the row is still stored open, and the task dropped below leaves no worker that would close it; the
@@ -730,7 +733,7 @@ public class RunService implements AiRuns {
     @Transactional
     public List<Usage> usage(int days) {
         UUID companyId = access.requireManage();
-        Instant from = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC).minusDays(Math.max(0, Math.min(days, 90) - 1L))
+        Instant from = LocalDate.ofInstant(store.databaseNow(), ZoneOffset.UTC).minusDays(Math.max(0, Math.min(days, 90) - 1L))
             .atStartOfDay(ZoneOffset.UTC).toInstant();
         return store.usage(companyId, from);
     }
@@ -739,7 +742,7 @@ public class RunService implements AiRuns {
     @Transactional
     public long[] countToday(UUID accountId) {
         UUID companyId = access.company();
-        Instant day = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant day = LocalDate.ofInstant(store.databaseNow(), ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();
         return new long[] { store.countSince(companyId, accountId, day), store.countSince(companyId, null, day) };
     }
 

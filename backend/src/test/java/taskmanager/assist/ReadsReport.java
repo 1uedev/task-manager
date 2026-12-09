@@ -325,7 +325,7 @@ final class ReadsReport {
      * <li>exactly one transaction the connection reports as {@code repeatable read}, which reads the rights revision (and for a
      * start the assignment) and holds only statements of that isolation;</li>
      * <li>before it, at most two read committed transactions of the authentication of the request that read nothing but the four
-     * authentication tables and ran below the authentication filter (attributed by the stack of the statement, TASK-157, F2); none
+     * authentication tables and ran in the authentication filter or the entry check of the route (attributed by the stack of the statement, TASK-157, F2); none
      * of them after the snapshot began, so a later transaction that reads only those tables fails;</li>
      * <li>only for a start, after the snapshot, the transactions of the record that read nothing but the daily limits and the
      * configuration for the comparison, at most three (the record with the limits, the row of the execution, and the worker that checks the configuration before it begins).</li>
@@ -384,9 +384,9 @@ final class ReadsReport {
             String isolation = transaction.getFirst().isolation();
             if (isolation.equals("repeatable read")) {
                 failures.add(name + ": a second snapshot reads " + read);
-            } else if (i < snapshotIndex && AUTHENTICATION.containsAll(read) && transaction.stream().allMatch(one -> one.caller().equals("filter"))) {
+            } else if (i < snapshotIndex && AUTHENTICATION.containsAll(read) && transaction.stream().allMatch(one -> one.caller().equals("authentication"))) {
                 // TASK-157, F2: a transaction counts as the authentication of the request only when it ran below the authentication
-                // filter (the recording names the caller from the stack), not merely because it read the four tables before the snapshot.
+                // filter or the entry check (the recording names the caller from the stack), not merely because it read the four tables before the snapshot.
                 authentications++;
             } else if (start && i > snapshotIndex && RECORD_STEP.containsAll(read)) {
                 records++;

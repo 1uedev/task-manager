@@ -27,7 +27,7 @@ FINDINGS_153 = {f"{name} (TASK-153)" for name in ("F1", "F2", "F3", "F4", "F5", 
 # TASK-155: the same, with "T155-" in the id (F1 is a browser case, F5 and H3 are texts and catalogs with no replacement of code).
 FINDINGS_155 = {f"{name} (TASK-155)" for name in ("F2", "F3", "F4", "F6", "H2", "P1", "P2", "H1", "H3")}
 # TASK-157: the same, with "T157-" in the id (H2 is the layer text of an entry of TASK-155, H3 a text of the README: no entries of their own).
-FINDINGS_157 = {f"{name} (TASK-157)" for name in ("F2", "F3", "F4", "F6")}
+FINDINGS_157 = {f"{name} (TASK-157)" for name in ("F2", "F3", "F4", "F6", "C1", "C2", "C3", "H2", "H3")}
 
 
 class MutationListTest(unittest.TestCase):

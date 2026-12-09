@@ -2255,7 +2255,7 @@
    "finding": "F2 (TASK-157)",
    "layer": "Lesebericht: jede Transaktion vor dem Schnappschuss, die nur Anmeldetabellen liest, gilt als Authentifizierung",
    "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
-   "replace": " && transaction.stream().allMatch(one -> one.caller().equals(\"filter\"))) {",
+   "replace": " && transaction.stream().allMatch(one -> one.caller().equals(\"authentication\"))) {",
    "with": ") {",
    "runner": "backend",
    "tests": [
@@ -2521,6 +2521,222 @@
     }
    ],
    "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T157-C1-entry-check",
+   "finding": "C1 (TASK-157)",
+   "layer": "Lesebericht: der Eintrag der Rechterevision im Controller zählt nicht als Authentifizierung",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "classNames.contains(ENTRY) || classNames.contains(FILTER) && !classNames.contains(DISPATCHER)",
+   "with": "classNames.contains(FILTER) && !classNames.contains(DISPATCHER)",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction"
+    },
+    {
+     "class": "ReadsReportTest",
+     "name": "theCallerIsTheFilterOnlyWhereTheDispatcherIsNotBelowIt"
+    }
+   ],
+   "expect": "everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction"
+  },
+  {
+   "id": "T157-C1-filter-only",
+   "finding": "C1 (TASK-157)",
+   "layer": "Lesebericht: der Filter auf dem Stapel allein gilt als Authentifizierung (alles darunter ist Filter)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "classNames.contains(ENTRY) || classNames.contains(FILTER) && !classNames.contains(DISPATCHER)",
+   "with": "classNames.contains(ENTRY) || classNames.contains(FILTER)",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction"
+    },
+    {
+     "class": "ReadsReportTest",
+     "name": "theCallerIsTheFilterOnlyWhereTheDispatcherIsNotBelowIt"
+    }
+   ],
+   "expect": "everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction"
+  },
+  {
+   "id": "T157-C2-start-clock",
+   "finding": "C2 (TASK-157)",
+   "layer": "Start einer Ausführung: Startzeit und Tagesbeginn von der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "        Limits limits = store.limits(companyId);\n        Instant now = store.databaseNow();",
+   "with": "        Limits limits = store.limits(companyId);\n        Instant now = clock.instant();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+    }
+   ],
+   "expect": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+  },
+  {
+   "id": "T157-C2-refused-clock",
+   "finding": "C2 (TASK-157)",
+   "layer": "Abgelehnter Start: Zeit des Eintrags von der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "        Instant now = store.databaseNow();\n        separate.executeWithoutResult",
+   "with": "        Instant now = clock.instant();\n        separate.executeWithoutResult",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+    }
+   ],
+   "expect": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+  },
+  {
+   "id": "T157-C2-success-end",
+   "finding": "C2 (TASK-157)",
+   "layer": "Ergebnis: das Ende einer erfolgreichen Ausführung von der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "store.finish(run.id(), \"succeeded\", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), store.databaseNow());",
+   "with": "store.finish(run.id(), \"succeeded\", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), now);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+    }
+   ],
+   "expect": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+  },
+  {
+   "id": "T157-C2-cancel-late-end",
+   "finding": "C2 (TASK-157)",
+   "layer": "Ergebnis nach Abbruch: das Ende von der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "store.finish(run.id(), \"cancelled\", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), store.databaseNow());",
+   "with": "store.finish(run.id(), \"cancelled\", null, run.truncated(), completion.inputTokens(), completion.outputTokens(), now);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+    }
+   ],
+   "expect": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+  },
+  {
+   "id": "T157-C2-changed-end",
+   "finding": "C2 (TASK-157)",
+   "layer": "Ergebnis nach Konfigurationswechsel: das Ende von der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "store.finish(run.id(), \"failed\", changed, run.truncated(), completion.inputTokens(), completion.outputTokens(), store.databaseNow());",
+   "with": "store.finish(run.id(), \"failed\", changed, run.truncated(), completion.inputTokens(), completion.outputTokens(), now);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+    }
+   ],
+   "expect": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+  },
+  {
+   "id": "T157-C2-failure-end",
+   "finding": "C2 (TASK-157)",
+   "layer": "Fehler des Anbieters: das Ende von der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "completion == null ? null : completion.outputTokens(), store.databaseNow());",
+   "with": "completion == null ? null : completion.outputTokens(), clock.instant());",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+    }
+   ],
+   "expect": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+  },
+  {
+   "id": "T157-C2-queued-cancel-end",
+   "finding": "C2 (TASK-157)",
+   "layer": "Abbruch einer wartenden Ausführung: das Ende von der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "store.finish(runId, \"cancelled\", null, run.truncated(), null, null, store.databaseNow());",
+   "with": "store.finish(runId, \"cancelled\", null, run.truncated(), null, null, clock.instant());",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+    }
+   ],
+   "expect": "noClockOfTheProcessEntersTheTimesOfAnExecution"
+  },
+  {
+   "id": "T157-C3-lock-live-age",
+   "finding": "C3 (TASK-157)",
+   "layer": "Ergebnis, Fehler und Start einer wartenden: das Alter an der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "        Run read = effective(run, store.databaseNow());",
+   "with": "        Run read = effective(run, clock.instant());",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "aSlowClockOfTheProcessDoesNotKeepAnOldExecutionAliveAtTheResultOrTheCancel"
+    }
+   ],
+   "expect": "aSlowClockOfTheProcessDoesNotKeepAnOldExecutionAliveAtTheResultOrTheCancel"
+  },
+  {
+   "id": "T157-C3-cancel-age",
+   "finding": "C3 (TASK-157)",
+   "layer": "Abbruch: das Alter an der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "            Run run = effective(recorded, store.databaseNow());\n            // TASK-153, F4",
+   "with": "            Run run = effective(recorded, clock.instant());\n            // TASK-153, F4",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "aSlowClockOfTheProcessDoesNotKeepAnOldExecutionAliveAtTheResultOrTheCancel"
+    }
+   ],
+   "expect": "aSlowClockOfTheProcessDoesNotKeepAnOldExecutionAliveAtTheResultOrTheCancel"
+  },
+  {
+   "id": "T157-H3-waiting-anyone",
+   "finding": "H3 (TASK-157)",
+   "layer": "Wartenachweis: jede wartende Sitzung zählt, nicht nur eine, die auf den Halter wartet",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "and ? = any(pg_blocking_pids(pid))\"",
+   "with": "and cardinality(pg_blocking_pids(pid)) > 0 and ? > -1\"",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsLockTest",
+     "name": "onlyASessionThatWaitsForTheHolderCountsAsWaiting"
+    }
+   ],
+   "expect": "onlyASessionThatWaitsForTheHolderCountsAsWaiting"
+  },
+  {
+   "id": "T157-H2-model-version",
+   "finding": "H2 (TASK-157)",
+   "layer": "Verwaltung: das Ändern eines Modells erhöht den Zähler der Version nicht",
+   "file": "backend/src/main/java/taskmanager/ai/internal/ConfigService.java",
+   "replace": "current.providerId(), settings, current, current.version() + 1, current.createdAt(),\n            current.createdBy(), now, actor);\n        if (store.modelNameTaken",
+   "with": "current.providerId(), settings, current, current.version(), current.createdAt(),\n            current.createdBy(), now, actor);\n        if (store.modelNameTaken",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "everyAdministrationRouteThatChangesTheConfigurationMovesTheVectorAndNoReadDoes"
+    }
+   ],
+   "expect": "everyAdministrationRouteThatChangesTheConfigurationMovesTheVectorAndNoReadDoes"
   }
  ],
  "retired": [

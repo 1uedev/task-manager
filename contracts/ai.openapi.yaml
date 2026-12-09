@@ -81,7 +81,7 @@ paths:
         Verwaltung als `failed` mit `ai.interrupted` und dem Ende Start plus diese Dauer, unabhängig davon, ob das wiederkehrende
         Aufräumen schon lief; Ergebnis, Fehler des Anbieters oder Abbruch eines Prozesses, der noch eine Anfrage hält, ändern das
         nicht (TASK-155, F4). Die Dauer folgt aus der Konfiguration des antwortenden Prozesses, das Alter wird an der Uhr der
-        Datenbank gemessen und hängt von der Uhr keines Prozesses ab (TASK-157, F4). Der Abbruch einer solchen Ausführung schreibt
+        Datenbank gemessen, ebenso Start und Ende jeder Ausführung; sie hängt von der Uhr keines Prozesses ab (TASK-157, F4). Der Abbruch einer solchen Ausführung schreibt
         ihr Ende sofort; Lesen schreibt nichts.
       responses:
         '200':

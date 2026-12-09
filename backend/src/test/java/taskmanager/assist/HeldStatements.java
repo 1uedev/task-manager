@@ -106,7 +106,7 @@ public class HeldStatements implements BeanPostProcessor {
 
     /**
      * Whether the given action, started in another thread, is waiting for a lock: it answers {@code true} as soon as PostgreSQL
-     * shows a backend of this database that another one blocks (the lock graph, not a time window) and {@code false} as soon as
+     * shows a backend of this database that the call that holds the disturbance blocks (the lock graph, not a time window) and {@code false} as soon as
      * the action finished without ever being seen waiting. Fails when it does neither within twenty seconds (TASK-157, F2).
      */
     public static boolean waitsForALockOrFinishes(java.util.concurrent.Future<?> action, org.springframework.jdbc.core.JdbcTemplate jdbc)
@@ -117,8 +117,10 @@ public class HeldStatements implements BeanPostProcessor {
                 action.get();
                 return false;
             }
-            Integer waiting = jdbc.queryForObject(
-                "select count(*) from pg_stat_activity where datname = current_database() and cardinality(pg_blocking_pids(pid)) > 0", Integer.class);
+            // Only a backend that waits for the holder counts (TASK-157, review H3): another session that waits for some lock, such as a
+            // background execution or the clean up, says nothing about the action under test.
+            Integer waiting = jdbc.queryForObject("select count(*) from pg_stat_activity where datname = current_database() and ? = any(pg_blocking_pids(pid))",
+                Integer.class, HOLDER.get());
             if (waiting != null && waiting > 0) {
                 return true;
             }
@@ -151,9 +153,28 @@ public class HeldStatements implements BeanPostProcessor {
     /** The frame that makes a statement the authentication of the request: the filter that runs before the route (TASK-157, F2). */
     private static final String FILTER = "taskmanager.identity.web.AuthenticationFilter";
 
-    /** {@code filter} when the statement runs below the authentication filter of the request, else {@code route}. */
+    /**
+     * The frame of the check of the rights revision and the session end that every route makes first, in the entry of its controller
+     * ({@code AssistRequests.actor}); it reads in a transaction of its own before the snapshot and is part of the authentication.
+     */
+    private static final String ENTRY = "taskmanager.RequestPermissionContexts";
+
+    /** The frame of the servlet that calls the route; the filter calls the chain itself, so everything of the route runs below both. */
+    private static final String DISPATCHER = "org.springframework.web.servlet.DispatcherServlet";
+
+    /**
+     * {@code authentication} for a statement of the authentication filter itself or of the entry check of the rights revision,
+     * {@code route} for everything else (TASK-157, F2, review C1): the filter calls the rest of the chain from inside, so the
+     * filter on the stack alone says nothing; below the dispatcher servlet a statement belongs to the route unless it is that entry
+     * check.
+     */
+    static String callerOf(java.util.List<String> classNames) {
+        boolean authentication = classNames.contains(ENTRY) || classNames.contains(FILTER) && !classNames.contains(DISPATCHER);
+        return authentication ? "authentication" : "route";
+    }
+
     private static String caller() {
-        return StackWalker.getInstance().walk(frames -> frames.anyMatch(frame -> frame.getClassName().equals(FILTER))) ? "filter" : "route";
+        return callerOf(StackWalker.getInstance().walk(frames -> frames.map(StackWalker.StackFrame::getClassName).toList()));
     }
 
     private static final java.util.List<Read> READS = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -227,6 +248,23 @@ public class HeldStatements implements BeanPostProcessor {
         return result;
     }
 
+    /** The database backend of the call whose statement the disturbance ran in: the one the disturbing action must wait for. */
+    private static final java.util.concurrent.atomic.AtomicInteger HOLDER = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** Names the backend the action under test must wait for, for a test of {@link #waitsForALockOrFinishes} itself. */
+    static void holderIs(int pid) {
+        HOLDER.set(pid);
+    }
+
+    private static int backendPid(PreparedStatement statement) {
+        try (java.sql.Statement probe = statement.getConnection().createStatement(); java.sql.ResultSet row = probe.executeQuery("select pg_backend_pid()")) {
+            row.next();
+            return row.getInt(1);
+        } catch (java.sql.SQLException failed) {
+            throw new IllegalStateException(failed);
+        }
+    }
+
     private static void disturb(String sql, PreparedStatement statement) {
         Predicate<String> predicate = repeating;
         Runnable action = disturbance;
@@ -237,6 +275,7 @@ public class HeldStatements implements BeanPostProcessor {
         if (only != null && !observed(sql, statement).isolation().equals(only)) {
             return;
         }
+        HOLDER.set(backendPid(statement));
         INSIDE.set(true);
         try {
             DISTURBED.incrementAndGet();
