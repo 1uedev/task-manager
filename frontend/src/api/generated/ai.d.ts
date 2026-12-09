@@ -42,7 +42,12 @@ export interface paths {
          *     und die Ergebnisroute des Wikis antworten mit diesem Grund 409 (TASK-150, H3). Die Quellen prüft der zuständige Prüfer
          *     in einem Schnappschuss mit wiederholbarem Lesen (TASK-150, F2). Ein Sperrkonflikt dabei (55P03, 40P01, 40001) ist 503
          *     `ai.db_busy` mit `Retry-After`, jeder andere Fehler ein technischer Fehler (500); beides ist nie eine Entwertung, der
-         *     Vorschlag bleibt für das nächste Lesen gültig (TASK-150, F3).
+         *     Vorschlag bleibt für das nächste Lesen gültig (TASK-150, F3). Ein gespeicherter Bezug, den der Prüfer nicht lesen kann
+         *     (ein fehlender oder falsch geformter Schlüssel, `version: null` bei der aktuellen Revision, eine Revision über der
+         *     aktuellen), ist ebenfalls ein technischer Fehler (500), sobald die Prüfung der Quellen ihn erreicht. Eine Entwertung, die
+         *     vor dieser Prüfung entschieden wird (geänderte Konfiguration, verlorenes `ai.use`), geht vor und wird mit ihrem Grund
+         *     gemeldet, auch wenn der Bezug beschädigt ist; die Übernahmeroute der Anforderung liest ihn in diesem Fall dennoch streng
+         *     (siehe dort, TASK-158, F3).
          *     Eine offene Ausführung, die älter ist als die längste mögliche Dauer, liest sich hier, beim Abbrechen und in der Liste der
          *     Verwaltung als `failed` mit `ai.interrupted` und dem Ende Start plus diese Dauer, unabhängig davon, ob das wiederkehrende
          *     Aufräumen schon lief; Ergebnis, Fehler des Anbieters oder Abbruch eines Prozesses, der noch eine Anfrage hält, ändern das
@@ -1461,9 +1466,22 @@ export interface operations {
     listAiRuns: {
         parameters: {
             query?: {
-                /** @description Wert `next` der vorigen Seite. */
+                /**
+                 * @description Wert `next` der vorigen Seite: `<Zeitpunkt>_<Kennung>`, die Startzeit und die Kennung der letzten Zeile der Seite
+                 *     (TASK-158, F6). Geliefert werden die Ausführungen strikt davor in der Reihenfolge (Startzeit, Kennung), neueste zuerst.
+                 *     Der Zeitpunkt wird wie `Instant.parse` gelesen (bis zu neun Nachkommastellen, auch mit Versatz) und muss zwischen
+                 *     `-4712-01-01T00:00:00Z` und `+294276-12-31T23:59:59Z` liegen; sonst, ohne Unterstrich oder mit einer Kennung, die keine
+                 *     UUID ist, antwortet der Server 400 `request.invalid` mit `before.invalid`. Der Server gibt den Zeitpunkt mit
+                 *     Mikrosekunden an die Datenbank, auf die nächste Mikrosekunde gerundet (ab 500 Nanosekunden nach oben): eine Position,
+                 *     die höchstens 499 Nanosekunden nach einer Zeile liegt, schließt diese Zeile aus, eine ab 500 Nanosekunden danach lässt
+                 *     sie zu. Ein leerer oder aus Leerraum bestehender Wert zählt als keine Angabe.
+                 */
                 before?: string;
-                /** @description Standard 50, höchstens 200. Gibt es weitere Einträge, nennt `next` die Folgeseite, auch bei 200. */
+                /**
+                 * @description Größe der Seite, Standard 50. Eine ganze Zahl (Wertebereich von int) wird auf 1 bis 200 geklemmt: 0 und negative Werte
+                 *     ergeben 1, Werte über 200 ergeben 200 (TASK-158, F6). Eine Angabe, die keine ganze Zahl im Bereich von int ist, ist 400.
+                 *     Gibt es weitere Einträge, nennt `next` die Folgeseite, auch bei 200.
+                 */
                 limit?: number;
             };
             header?: never;

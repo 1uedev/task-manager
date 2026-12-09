@@ -1174,6 +1174,77 @@ class AiApiTest {
     }
 
     /**
+     * TASK-158, F4: the day of the statistics and of the daily limits is the UTC day of the database, whatever the clock of the
+     * process says. Two executions of the person are placed right at the change of the day (database time): one exactly at the
+     * start of the current UTC day (it counts today) and one a microsecond before it (it counts for yesterday, never today). With the
+     * clock of the process 23 hours ahead and 23 hours behind (the sessions last 24 hours), of which at least one puts its day on
+     * another UTC day at any time of the day, the
+     * display of the limits ({@code countToday}, the status route), the statistics ({@code usage} for one and for two days) and the
+     * limit itself at the start all draw the line at the database day: the first execution is counted, the second only appears in
+     * the statistics of two days under yesterday.
+     */
+    @Test
+    void theUtcDayOfTheStatisticsAndTheLimitsIsTheDayOfTheDatabaseNotOfTheProcess() throws InterruptedException {
+        Setup setup = setup("ollama");
+        Response limits = setup.admin().get("/api/v1/ai/admin/limits");
+        try {
+            UUID atMidnight = runId(trial(setup.admin(), "mitternacht"));
+            assertEquals("succeeded", finished(setup.admin(), atMidnight).get("state").asString());
+            UUID beforeMidnight = runId(trial(setup.admin(), "davor"));
+            assertEquals("succeeded", finished(setup.admin(), beforeMidnight).get("state").asString());
+            String dayStart = "(date_trunc('day', now() at time zone 'UTC') at time zone 'UTC')";
+            for (long hours : new long[] { 23, -23 }) {
+                CLOCK.reset();
+                CLOCK.advance(java.time.Duration.ofHours(hours));
+                jdbc.update("update ai_run set started_at = " + dayStart + ", finished_at = " + dayStart + " + interval '1 second' where id = ?", atMidnight);
+                jdbc.update("update ai_run set started_at = " + dayStart + " - interval '1 microsecond', finished_at = " + dayStart
+                    + " where id = ?", beforeMidnight);
+                String name = "clock " + hours + " hours";
+                long person = jdbc.queryForObject("select count(*) from ai_run where account_id = ? and state <> 'refused' and started_at >= " + dayStart,
+                    Long.class, setup.admin().id);
+                long company = jdbc.queryForObject("select count(*) from ai_run where state <> 'refused' and started_at >= " + dayStart, Long.class);
+                assertTrue(person >= 1, "the execution at the start of the day counts: " + name);
+                JsonNode today = setup.admin().get("/api/v1/ai/status").json().get("today");
+                assertEquals(person, today.get("person").asLong(), "executions of the person today, " + name);
+                assertEquals(company, today.get("company").asLong(), "executions of the company today, " + name);
+                String day = jdbc.queryForObject("select (now() at time zone 'UTC')::date::text", String.class);
+                String yesterday = jdbc.queryForObject("select ((now() at time zone 'UTC')::date - 1)::text", String.class);
+                JsonNode one = setup.admin().get("/api/v1/ai/admin/usage?days=1").json();
+                long runsToday = 0;
+                for (JsonNode entry : one) {
+                    assertEquals(day, entry.get("day").asString(), "one day of statistics holds only today, " + name + " " + one);
+                    runsToday += entry.get("runs").asLong();
+                }
+                assertEquals(company, runsToday, "the runs of today in the statistics, " + name);
+                long runsYesterday = 0;
+                for (JsonNode entry : setup.admin().get("/api/v1/ai/admin/usage?days=2").json()) {
+                    if (entry.get("day").asString().equals(yesterday)) {
+                        runsYesterday += entry.get("runs").asLong();
+                    }
+                }
+                assertTrue(runsYesterday >= 1, "the execution a microsecond before the day is yesterday's, " + name);
+                // The limit at the start draws the same line: with the limit at today's count the next start is refused, and it would
+                // not be if the execution before midnight were counted or the one at midnight were not.
+                Response set = setup.admin().send("PUT", "/api/v1/ai/admin/limits", Map.of("personDaily", person, "companyDaily", 100000),
+                    setup.admin().get("/api/v1/ai/admin/limits").etag());
+                assertEquals(200, set.status(), set.body());
+                assertEquals(429, trial(setup.admin(), "grenze" + hours).status(), "refused at the limit of today, " + name);
+                assertEquals(200, setup.admin().send("PUT", "/api/v1/ai/admin/limits", Map.of("personDaily", person + 1, "companyDaily", 100000),
+                    set.etag()).status());
+                UUID next = runId(trial(setup.admin(), "weiter" + hours));
+                assertEquals("succeeded", finished(setup.admin(), next).get("state").asString());
+                assertEquals(200, setup.admin().send("PUT", "/api/v1/ai/admin/limits", Map.of("personDaily", 50, "companyDaily", 500),
+                    setup.admin().get("/api/v1/ai/admin/limits").etag()).status());
+            }
+        } finally {
+            CLOCK.reset();
+            STUB.reset();
+            setup.admin().send("PUT", "/api/v1/ai/admin/limits", Map.of("personDaily", 50, "companyDaily", 500),
+                setup.admin().get("/api/v1/ai/admin/limits").etag());
+        }
+    }
+
+    /**
      * TASK-157, F4 (separate review C2): no clock of the process enters a time of an execution. With the clock of the process ten
      * minutes slow or fast, a new execution is neither interrupted at once nor kept open for ever, its start and end are the time
      * of the database, and so is the record of a refused start.
@@ -1253,9 +1324,12 @@ class AiApiTest {
     }
 
     /**
-     * TASK-157, F4 (separate review C3): the places that judge an open execution by its age read the database, not a slow process
-     * clock: a result that arrives for an execution already older than the longest time it may stay open is not kept, and cancelling
-     * a waiting old one closes it as interrupted, each with the clock of the process ten minutes slow.
+     * TASK-157, F4 (separate review C3); TASK-158, F4: the places that judge an open execution by its age read the database, not a
+     * slow process clock: a result that arrives for an execution already older than the longest time it may stay open is not kept,
+     * and cancelling a waiting old one closes it as interrupted, each with the clock of the process ten minutes slow. What this
+     * proves is the shared helper {@code lockLive} (the age is judged at database time) through its callers result and cancel; the
+     * other writing sites that use the helper (start of a queued execution, failure) are bound to it by their own counter probes
+     * (T155-H3-lock-live-*), not by this test, and the writers of a time outside the helper by the T157-C2-* probes.
      */
     @Test
     void aSlowClockOfTheProcessDoesNotKeepAnOldExecutionAliveAtTheResultOrTheCancel() throws InterruptedException {

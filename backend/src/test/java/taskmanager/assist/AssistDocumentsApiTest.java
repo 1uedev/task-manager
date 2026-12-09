@@ -2557,13 +2557,15 @@ class AssistDocumentsApiTest {
                     jdbc.update("update ai_suggestion set sources = " + StoredReferencesSql.change(change) + " where run_id = ?", run);
                     Response read = setup.editor().get("/api/v1/ai/runs/" + run);
                     assertEquals(500, read.status(), change + " " + read.body());
-                    // TASK-155, F3 and TASK-157, F3: the take over route of the review and the result route of the wiki read the
-                    // same record and answer a broken one as the run route does, whatever the break is. Only a revision that is a
-                    // whole number but does not exist is no broken record at the take over (it is another revision: 412).
-                    if (run.equals(reviewRun) && !change.contains("'999'")) {
+                    // TASK-155, F3; TASK-157, F3; TASK-158, F3: the take over route of the review and the result route of the wiki
+                    // read the same record and answer a broken one as the run route does, whatever the break is, also a revision that
+                    // is a whole number but does not exist: the guard of the run is reached before the classification of revision and
+                    // version, so it is the same technical error (500). A 412 for such a revision exists only where the guard is not
+                    // reached (see the combined cases below).
+                    if (run.equals(reviewRun)) {
                         Response taken = takeover(setup.editor(), current(setup.editor(), created), reviewRun, "title");
                         assertEquals(500, taken.status(), "take over " + change + " " + taken.body());
-                    } else if (!run.equals(reviewRun)) {
+                    } else {
                         Response result = setup.editor().get("/api/v1/wiki/pages/" + page.id() + "/ai/revision/" + run);
                         assertEquals(500, result.status(), "result " + change + " " + result.body());
                     }
@@ -2597,6 +2599,33 @@ class AssistDocumentsApiTest {
             assertEquals("ai.rights_changed", withdrawn.get("invalid").asString(), withdrawn.toString());
             Response brokenAfterRights = takeover(lost, current(lost, created), lostRun, "title");
             assertEquals(500, brokenAfterRights.status(), "take over of a null version at the current revision after the right was withdrawn " + brokenAfterRights.body());
+            // TASK-158, F3: a stored revision above the current one is no older revision (revisions only grow) and is named apart.
+            // Where the guard of the run is reached it is a broken record, 500 at the run route and at the take over (the loop above).
+            // Where an earlier invalidation skips the guard (configuration changed, ai.use lost) the run route answers 200 with that
+            // reason, and the take over classifies revision and version first: the stored version of a valid record does not match
+            // the requirement at a revision that does not exist, so 412 requirement.version_conflict.
+            MODEL.answer = REVIEW;
+            UUID high = runId(review(setup.editor(), current(setup.editor(), created), 1));
+            assertEquals("succeeded", finished(setup.editor(), high).get("state").asString());
+            jdbc.update("update ai_suggestion set sources = " + StoredReferencesSql.change("'{references,revision}', '999'") + " where run_id = ?", high);
+            assertEquals(500, setup.editor().get("/api/v1/ai/runs/" + high).status(), "run route, guard reached");
+            assertEquals(500, takeover(setup.editor(), current(setup.editor(), created), high, "title").status(), "take over, guard reached");
+            jdbc.update("update ai_assignment set version = version + 1 where use_case = 'requirement_review'");
+            JsonNode skipped = setup.editor().get("/api/v1/ai/runs/" + high).json();
+            assertEquals("ai.configuration_changed", skipped.get("invalid").asString(), "run route, guard skipped " + skipped);
+            Response classified = takeover(setup.editor(), current(setup.editor(), created), high, "title");
+            assertEquals(412, classified.status(), "take over, guard skipped " + classified.body());
+            assertEquals("requirement.version_conflict", classified.code(), classified.body());
+            UUID aiRightAgain = grant(lost.id, setup.project(), "ai.use");
+            UUID highLost = runId(review(lost, current(lost, created), 1));
+            assertEquals("succeeded", finished(lost, highLost).get("state").asString());
+            jdbc.update("update ai_suggestion set sources = " + StoredReferencesSql.change("'{references,revision}', '999'") + " where run_id = ?", highLost);
+            leave(lost.id, aiRightAgain);
+            JsonNode skippedByRights = lost.get("/api/v1/ai/runs/" + highLost).json();
+            assertEquals("ai.rights_changed", skippedByRights.get("invalid").asString(), "run route, ai.use lost " + skippedByRights);
+            Response classifiedByRights = takeover(lost, current(lost, created), highLost, "title");
+            assertEquals(412, classifiedByRights.status(), "take over, ai.use lost " + classifiedByRights.body());
+            assertEquals("requirement.version_conflict", classifiedByRights.code(), classifiedByRights.body());
         } finally {
             MODEL.echo = false;
         }

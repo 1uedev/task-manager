@@ -246,6 +246,16 @@ final class AssistCatalog {
             }
         }
 
+        /** Whether the first run of a JSON answer is the run with this identifier (TASK-158, F6); false without one. */
+        boolean firstIs(String id) {
+            try {
+                JsonNode json = JSON.readTree(body);
+                return id != null && json.has("runs") && json.get("runs").size() > 0 && json.get("runs").get(0).get("id").asString().equals(id);
+            } catch (RuntimeException e) {
+                return false;
+            }
+        }
+
         /** Whether a JSON answer with {@code runs} names a next page. */
         boolean more() {
             try {
@@ -294,6 +304,19 @@ final class AssistCatalog {
             }
             run++;
             String name = group + " raw " + expected.get("case").asString();
+            // TASK-158, F6: a path may name the cursor of the newest run plus some nanoseconds, {newestPlusNns}; the newest run is read
+            // through the same sender, so server and stand in compare a cursor with the row it was taken from.
+            String newest = null;
+            java.util.regex.Matcher cursor = java.util.regex.Pattern.compile("\\{newestPlus(\\d+)ns\\}").matcher(expected.get("path").asString());
+            if (cursor.find()) {
+                tools.jackson.databind.node.ObjectNode probe = JSON.createObjectNode();
+                probe.put("method", "GET");
+                probe.put("path", "/api/v1/ai/admin/runs?limit=1");
+                JsonNode first = JSON.readTree(sender.send(probe).body()).get("runs").get(0);
+                newest = first.get("id").asString();
+                expected = ((tools.jackson.databind.node.ObjectNode) expected.deepCopy()).put("path", expected.get("path").asString().replace(cursor.group(),
+                    java.time.Instant.parse(first.get("startedAt").asString()).plusNanos(Long.parseLong(cursor.group(1))) + "_" + newest));
+            }
             RawAnswer answer = sender.send(expected);
             String code = answer.status() >= 400 ? answer.code() : null;
             if (!expected.has("status")) {
@@ -306,6 +329,7 @@ final class AssistCatalog {
                 seen.put("runs", answer.runs());
                 seen.put("more", answer.more());
                 seen.put("nextIsLast", answer.nextIsLast());
+                seen.put("firstIsNewest", answer.firstIs(newest));
                 observed.put(expected.get("case").asString(), seen);
                 continue;
             }
@@ -316,14 +340,16 @@ final class AssistCatalog {
             boolean differs = expected.has("media") && !Objects.equals(answer.media(), expected.get("media").isNull() ? null : expected.get("media").asString())
                 || expected.has("runs") && answer.runs() != expected.get("runs").asInt()
                 || expected.has("more") && answer.more() != expected.get("more").asBoolean()
-                || expected.has("nextIsLast") && answer.nextIsLast() != expected.get("nextIsLast").asBoolean();
+                || expected.has("nextIsLast") && answer.nextIsLast() != expected.get("nextIsLast").asBoolean()
+                || expected.has("firstIsNewest") && answer.firstIs(newest) != expected.get("firstIsNewest").asBoolean();
             if (differs || answer.status() != expected.get("status").asInt() || !Objects.equals(code, wantedCode) || !wantedAllow.equals(answer.allow())
                 || answer.empty() != expected.get("empty").asBoolean()) {
                 failures.add(name + ": " + answer.status() + " " + code + " allow " + answer.allow() + " empty " + answer.empty() + " instead of "
                     + expected.get("status").asInt() + " " + wantedCode + " allow " + wantedAllow + " empty " + expected.get("empty").asBoolean()
                     + " media " + answer.media() + " (wanted " + (expected.has("media") ? expected.get("media") : "any") + ") runs " + answer.runs() + " (wanted "
                     + (expected.has("runs") ? expected.get("runs") : "any") + ") next is the last run " + answer.nextIsLast() + " (wanted "
-                    + (expected.has("nextIsLast") ? expected.get("nextIsLast") : "any") + ") more " + answer.more() + " (wanted " + (expected.has("more") ? expected.get("more") : "any")
+                    + (expected.has("nextIsLast") ? expected.get("nextIsLast") : "any") + ") first run is the newest " + answer.firstIs(newest) + " (wanted "
+                    + (expected.has("firstIsNewest") ? expected.get("firstIsNewest") : "any") + ") more " + answer.more() + " (wanted " + (expected.has("more") ? expected.get("more") : "any")
                     + ") (" + answer.body() + ")");
             }
         }

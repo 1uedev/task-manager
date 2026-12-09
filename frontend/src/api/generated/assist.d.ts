@@ -201,7 +201,18 @@ export interface paths {
          *     der Einordnung von Revision und Version (TASK-149, F3); Entzug von `requirement.edit` oder der
          *     Schreibregel des Felds 403 `auth.forbidden`; Entzug von `requirement.read` 404 `requirement.not_found`. Kommen mehrere
          *     zusammen, gilt die Reihenfolge oben. Die allgemeine Route `/ai/runs/{runId}` meldet jede dieser Entwertungen weiter
-         *     mit ihrem Grund. Übernehmen darf die Oberfläche nur, wenn sie genau `revision` und `version` der Antwort zeigt, die
+         *     mit ihrem Grund.
+         *
+         *     Beschädigte Bezüge und ihre Fehlerpriorität (TASK-158, F3): Ein gespeicherter Bezug, der nicht lesbar ist, ist ein
+         *     technischer Fehler (500) und nie eine Entwertung. Das gilt für jeden Schlüssel, auch für ein ausdrückliches
+         *     `version: null` bei der aktuellen Revision (`null` nennt nur eine ältere Revision) und für eine Revision über der aktuellen
+         *     (Revisionen wachsen nur). Wird die Prüfung der Quellen erreicht, antworten Laufabruf und Übernahme gleichermaßen 500.
+         *     Eine Entwertung, die vor dieser Prüfung entschieden wird, geht dem Laufabruf voran: ändert sich die Konfiguration oder
+         *     geht `ai.use` verloren, antwortet der Laufabruf 200 mit diesem Grund in `invalid`, auch wenn der Bezug beschädigt ist. Die
+         *     Übernahme liest die Bezüge dennoch zuerst: `version: null` bei der aktuellen Revision ist dort 500, eine Revision über der
+         *     aktuellen mit der gespeicherten Version 412 `requirement.version_conflict` (sie wird als geänderte Revision
+         *     eingeordnet, weil die Prüfung der Quellen nicht erreicht wird). Das ist die einzige Ausnahme von der Gleichheit beider
+         *     Routen; fehlende oder anders beschädigte Schlüssel sind überall 500. Übernehmen darf die Oberfläche nur, wenn sie genau `revision` und `version` der Antwort zeigt, die
          *     Eingaben des Klicks unverändert sind (F1) und der Befund genau eine Stelle im sichtbaren Text eines Felds hat, das
          *     eine seiner Quellen nennt (F4).
          */
