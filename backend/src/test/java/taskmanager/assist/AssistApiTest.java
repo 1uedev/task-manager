@@ -1558,16 +1558,31 @@ class AssistApiTest {
             finished(setup.agent(), runId(start(setup, number, "summary")));
         }
         assertTrue(setup.admin().get("/api/v1/ai/admin/runs?limit=200").json().get("runs").size() >= 3);
-        List<String> failures = AssistCatalog.rawFailures("ai", expected -> {
-            byte[] bytes = AssistCatalog.rawBody(expected);
-            if (bytes != null && expected.has("body")) {
-                bytes = AssistCatalog.fill(expected.get("body").asString(), values).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        // TASK-157, F6: more than one page of the largest size (200), so the upper bound of `limit` is observed and not only assumed;
+        // the stand in has the same number. The copies are removed again: other tests count the runs of the installation.
+        List<String> columns = jdbc.queryForList("select column_name from information_schema.columns where table_name = 'ai_run' "
+            + "and column_name not in ('id', 'started_at') order by ordinal_position", String.class);
+        String list = String.join(", ", columns);
+        UUID template = jdbc.queryForObject("select id from ai_run order by started_at desc limit 1", UUID.class);
+        List<UUID> copies = jdbc.queryForList("insert into ai_run (id, started_at, " + list + ") select gen_random_uuid(), now() - g * interval '1 second', "
+            + list + " from ai_run, generate_series(1, 205) g where id = ? returning id", UUID.class, template);
+        assertEquals(205, copies.size());
+        try {
+            List<String> failures = AssistCatalog.rawFailures("ai", expected -> {
+                byte[] bytes = AssistCatalog.rawBody(expected);
+                if (bytes != null && expected.has("body")) {
+                    bytes = AssistCatalog.fill(expected.get("body").asString(), values).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                }
+                // TASK-155, H2: a case that names `who: member` is sent as a person without the right to administer the AI.
+                Browser who = expected.has("who") && expected.get("who").asString().equals("member") ? setup.agent() : setup.admin();
+                return who.raw(expected.get("method").asString(), AssistCatalog.fill(expected.get("path").asString(), values), expected.get("headers"), bytes);
+            });
+            assertEquals(List.of(), failures);
+        } finally {
+            for (UUID copy : copies) {
+                jdbc.update("delete from ai_run where id = ?", copy);
             }
-            // TASK-155, H2: a case that names `who: member` is sent as a person without the right to administer the AI.
-            Browser who = expected.has("who") && expected.get("who").asString().equals("member") ? setup.agent() : setup.admin();
-            return who.raw(expected.get("method").asString(), AssistCatalog.fill(expected.get("path").asString(), values), expected.get("headers"), bytes);
-        });
-        assertEquals(List.of(), failures);
+        }
     }
 
     // ---------------------------------------------------------------- TASK-149, F6: the shared catalog for the ticket routes

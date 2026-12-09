@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createBackend } from './backend.mjs';
 import { withTicket } from './assistTicket.mjs';
+import { bindAssistRequest, javaInstant } from './springBinding.mjs';
 
 // TASK-148 (F3, F6): the shared case catalog contracts/cases/assist-routes.json against the stand in, with the same cases
 // AssistDocumentsApiTest runs against the server. Each case starts from a fresh stand in; a case this side does not know fails.
@@ -531,6 +532,12 @@ function runRaw(group, backend, support, values, member = null) {
     if ('media' in expected) { seen.media = answer.media ?? null; wanted.media = expected.media; }
     if ('runs' in expected) { seen.runs = Array.isArray(answer.body?.runs) ? answer.body.runs.length : -1; wanted.runs = expected.runs; }
     if ('more' in expected) { seen.more = answer.body?.next != null; wanted.more = expected.more; }
+    // TASK-157, F6: the cursor of the next page is the start time and the identifier of the last run of this page.
+    if ('nextIsLast' in expected) {
+      const last = answer.body?.runs?.[answer.body.runs.length - 1];
+      seen.nextIsLast = last !== undefined && answer.body.next === `${last.startedAt}_${last.id}`;
+      wanted.nextIsLast = expected.nextIsLast;
+    }
     if (JSON.stringify(seen) !== JSON.stringify(wanted)) failures.push(`${group} raw ${expected.case}: ${JSON.stringify(seen)} instead of ${JSON.stringify(wanted)}`);
   }
   assert.ok(ran > 0, `the input catalog has raw cases of the group ${group}`);
@@ -569,10 +576,13 @@ test('the status and administration routes of the AI answer every raw case of th
     dataPath: 'local', enabled: true, version: 1, updatedAt: '2026-12-01T08:00:00Z', updatedBy: backend.anna.id, removed: false });
   backend.state.ai.models.push({ id: LLAMA, providerId: OLLAMA, name: 'Lokal', modelKey: 'llama3.2', contextTokens: 120000, outputTokens: 2000, enabled: true,
     version: 1, updatedAt: '2026-12-01T08:00:00Z', removed: false });
-  // As the server test: at least three executions exist, because the cases of the run list name the size of the page.
-  for (let index = 0; index < 3; index += 1) {
-    backend.state.ai.runs.unshift({ id: `00000000-0000-4000-8000-0000000015a${index}`, kind: 'test', useCase: 'ticket_summary', language: 'de', state: 'succeeded', code: null,
-      truncated: false, projectId: null, objectKind: null, objectId: null, objectVersion: null, startedAt: `2026-12-0${index + 1}T08:00:00Z`, finishedAt: `2026-12-0${index + 1}T08:00:02Z`,
+  // As the server test: executions exist, because the cases of the run list name the size of the page.
+  // TASK-157, F6: and more than one page of the largest size (200), so the upper bound of `limit` is observed, as at the server.
+  const base = Date.parse('2026-12-01T08:00:00Z');
+  for (let index = 0; index < 205; index += 1) {
+    const started = new Date(base + index * 1000).toISOString().replace('.000Z', 'Z');
+    backend.state.ai.runs.unshift({ id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`, kind: 'test', useCase: 'ticket_summary', language: 'de', state: 'succeeded', code: null,
+      truncated: false, projectId: null, objectKind: null, objectId: null, objectVersion: null, startedAt: started, finishedAt: started,
       inputTokens: 1, outputTokens: 1, accountId: backend.anna.id });
   }
   assert.deepEqual(runRaw('ai', backend, backend.anna, { provider: OLLAMA, model: LLAMA }, backend.ben), []);
@@ -672,5 +682,40 @@ test('the inputs of the AI administration follow the shared catalog in the stand
         assert.equal(kept.caCertificate, expand(entry.storedCa), name);
       }
     }
+  }
+});
+
+// ------------------------------------------------------------------------------------------------ number tokens (TASK-157, F6)
+
+/** Binds a JSON body at the review route (an int, a long and a text) as the stand in does for a request that came over the wire. */
+function bindReview(text) {
+  const transport = { raw: Buffer.from(text, 'utf8'), headers: { 'content-type': 'application/json' }, rawQuery: '' };
+  return bindAssistRequest('POST', '/requirements/00000000-0000-4000-8000-000000000001/ai/review', new URLSearchParams(), undefined, transport);
+}
+
+test('a number token is bound by its text as Jackson binds it: exact integers, doubles by their value, any size for a truth value', () => {
+  // A long of 19 digits is read exactly, not through a double that would round it past the largest long.
+  assert.equal(bindReview('{"revision":1,"version":9223372036854775807,"language":"de"}').refused, undefined);
+  assert.ok(bindReview('{"revision":1,"version":9223372036854775808,"language":"de"}').refused);
+  assert.ok(bindReview('{"revision":1,"version":-9223372036854775809,"language":"de"}').refused);
+  assert.equal(bindReview('{"revision":1,"version":-9223372036854775808,"language":"de"}').refused, undefined);
+  // An int from a token with a fraction is range checked as the double it is, before the fraction is cut.
+  assert.equal(bindReview('{"revision":2147483647.0,"version":1,"language":"de"}').body.revision, 2147483647);
+  assert.ok(bindReview('{"revision":2147483647.9,"version":1,"language":"de"}').refused);
+  assert.ok(bindReview('{"revision":-2147483648.9,"version":1,"language":"de"}').refused);
+  assert.equal(bindReview('{"revision":1.9,"version":1,"language":"de"}').body.revision, 1);
+  assert.ok(bindReview('{"revision":1e999,"version":1,"language":"de"}').refused);
+  // A number given for a text is the text of its token, also where JavaScript writes it differently.
+  assert.equal(bindReview('{"revision":1,"version":1,"language":1.50}').body.language, '1.50');
+  assert.equal(bindReview('{"revision":1,"version":1,"language":' + '9'.repeat(310) + '}').body.language, '9'.repeat(310));
+});
+
+test('the instant of a position is read as Instant.parse of Java reads it, also at the year zero and the ends of the range', () => {
+  for (const refused of ['-0000-01-01T00:00:00Z', '-00000-01-01T00:00:00Z', '-0000000000-01-01T00:00:00Z', '2000-01-01T00:00Z', '+2000-01-01T00:00:00Z']) {
+    assert.equal(javaInstant(refused), null, refused);
+  }
+  for (const accepted of ['0000-01-01T00:00:00Z', '-0001-01-01T00:00:00Z', '-4712-01-01T00:00:00Z', '-4713-01-01T00:00:00Z', '+294276-12-31T23:59:59Z',
+    '+294276-12-31T23:59:59.999999Z', '+294277-01-01T00:00:00Z']) {
+    assert.notEqual(javaInstant(accepted), null, accepted);
   }
 });
