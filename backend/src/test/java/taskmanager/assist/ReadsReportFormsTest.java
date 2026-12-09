@@ -175,4 +175,29 @@ class ReadsReportFormsTest {
         assertTrue(checked > 300, "the forms ran: " + checked);
         assertEquals(List.of(), mismatches, mismatches.size() + " mismatches");
     }
+
+    /**
+     * The check of recorded statements against the planner ({@link ReadsReport#againstThePlanner}) is itself proved: a statement
+     * whose reading agrees with the plan passes, a statement the server cannot plan is a failure that names it, and a statement
+     * whose plan reads a table the text does not name (a view over another table, the one thing a reading of the text cannot know)
+     * is a failure too, never a silent pass.
+     */
+    @Test
+    void theCheckAgainstThePlannerFailsWhereTheReadingAndThePlanDiffer() throws Exception {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("create or replace view " + SCHEMA + ".v1 as select * from " + SCHEMA + ".t1");
+        }
+        org.springframework.jdbc.core.JdbcTemplate jdbc = new org.springframework.jdbc.core.JdbcTemplate(
+            new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true));
+        java.util.function.Function<String, List<HeldStatements.Read>> recorded = sql -> List.of(new HeldStatements.Read(sql, "repeatable read", "1"));
+        assertEquals(List.of(), ReadsReport.againstThePlanner("agreeing", recorded.apply("select * from " + SCHEMA + ".t1 a join " + SCHEMA + ".t2 b on a.id = b.id"), jdbc));
+        List<String> unplannable = ReadsReport.againstThePlanner("unplannable", recorded.apply("select * from " + SCHEMA + ".no_such_table"), jdbc);
+        assertEquals(1, unplannable.size(), unplannable.toString());
+        assertTrue(unplannable.getFirst().contains("cannot plan") && unplannable.getFirst().contains("no_such_table"), unplannable.getFirst());
+        List<String> hidden = ReadsReport.againstThePlanner("view", recorded.apply("select * from " + SCHEMA + ".v1"), jdbc);
+        assertEquals(1, hidden.size(), hidden.toString());
+        assertTrue(hidden.getFirst().contains("the plan reads [t1]"), hidden.getFirst());
+        List<String> writing = ReadsReport.againstThePlanner("write", recorded.apply("delete from " + SCHEMA + ".t1 where id = 1"), jdbc);
+        assertEquals(List.of(), writing, "a write the reading sees too passes");
+    }
 }

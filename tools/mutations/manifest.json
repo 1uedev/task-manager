@@ -2215,42 +2215,6 @@
    "expect": "aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary"
   },
   {
-   "id": "T157-F2-reads-write-cte",
-   "finding": "F2 (TASK-157)",
-   "layer": "Lesebericht: eine schreibende CTE im Schnappschuss wird nicht als Schreibzugriff erkannt",
-   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
-   "replace": "\"\\\\binsert\\\\s+into\\\\b\"), Pattern.compile(\"\\\\bdelete\\\\s+from\\\\b\")",
-   "with": "\"^insert\\\\s+into\\\\b\"), Pattern.compile(\"^delete\\\\s+from\\\\b\")",
-   "runner": "backend",
-   "tests": [
-    {
-     "class": "ReadsReportTest",
-     "name": "aWriteIsFoundInACteASubqueryAndEveryOtherPlace"
-    }
-   ],
-   "expect": "aWriteIsFoundInACteASubqueryAndEveryOtherPlace"
-  },
-  {
-   "id": "T157-F2-reads-comma-list",
-   "finding": "F2 (TASK-157)",
-   "layer": "Lesebericht: eine zweite Tabelle in einer Liste hinter FROM wird nicht gesehen",
-   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
-   "replace": "} while (list && comma(text, at));",
-   "with": "} while (false);",
-   "runner": "backend",
-   "tests": [
-    {
-     "class": "ReadsReportTest",
-     "name": "aTableInACommaListAJoinOrASubqueryIsReportedAsUndeclared"
-    },
-    {
-     "class": "ReadsReportTest",
-     "name": "theTablesOfAStatementAreFoundInEveryFormThatReadsOne"
-    }
-   ],
-   "expect": "aTableInACommaListAJoinOrASubqueryIsReportedAsUndeclared"
-  },
-  {
    "id": "T157-F2-reads-caller",
    "finding": "F2 (TASK-157)",
    "layer": "Lesebericht: jede Transaktion vor dem Schnappschuss, die nur Anmeldetabellen liest, gilt als Authentifizierung",
@@ -2707,22 +2671,6 @@
    "expect": "aSlowClockOfTheProcessDoesNotKeepAnOldExecutionAliveAtTheResultOrTheCancel"
   },
   {
-   "id": "T157-H3-waiting-anyone",
-   "finding": "H3 (TASK-157)",
-   "layer": "Wartenachweis: jede wartende Sitzung zählt, nicht nur eine, die auf den Halter wartet",
-   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
-   "replace": "and ? = any(pg_blocking_pids(pid))\"",
-   "with": "and cardinality(pg_blocking_pids(pid)) > 0 and ? > -1\"",
-   "runner": "backend",
-   "tests": [
-    {
-     "class": "HeldStatementsLockTest",
-     "name": "onlyASessionThatWaitsForTheHolderCountsAsWaiting"
-    }
-   ],
-   "expect": "onlyASessionThatWaitsForTheHolderCountsAsWaiting"
-  },
-  {
    "id": "T157-H2-model-version",
    "finding": "H2 (TASK-157)",
    "layer": "Verwaltung: das Ändern eines Modells erhöht den Zähler der Version nicht",
@@ -2737,6 +2685,502 @@
     }
    ],
    "expect": "everyAdministrationRouteThatChangesTheConfigurationMovesTheVectorAndNoReadDoes"
+  },
+  {
+   "id": "T158-F2.1-vector-access-docs",
+   "finding": "F2.1 (TASK-158)",
+   "layer": "Abfrage der Konfiguration: die Version des Zugangs fehlt; ein Zugang, der nach seiner Einzellesung geändert wird, bleibt bei Anforderungsprüfung und Wiki Überarbeitung unbemerkt",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiStore.java",
+   "replace": "m.id::text || ':' || m.version::text || ':' || p.id::text || ':' || p.version::text",
+   "with": "m.id::text || ':' || m.version::text || ':' || p.id::text",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary"
+    }
+   ],
+   "expect": "aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary"
+  },
+  {
+   "id": "T158-F2.1-vector-model-docs",
+   "finding": "F2.1 (TASK-158)",
+   "layer": "Abfrage der Konfiguration: die Version des Modells fehlt (Dokumentwege)",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiStore.java",
+   "replace": "select m.id::text || ':' || m.version::text || ':' || p.id::text",
+   "with": "select m.id::text || ':' || p.id::text",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary"
+    }
+   ],
+   "expect": "aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary"
+  },
+  {
+   "id": "T158-F2.1-vector-assignment-docs",
+   "finding": "F2.1 (TASK-158)",
+   "layer": "Abfrage der Konfiguration: die Version der Zuordnung fehlt (Dokumentwege)",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiStore.java",
+   "replace": "select a.version::text || ':' || coalesce(a.model_id::text, '-') || ':' || a.enabled::text",
+   "with": "select coalesce(a.model_id::text, '-') || ':' || a.enabled::text",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary"
+    }
+   ],
+   "expect": "aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary"
+  },
+  {
+   "id": "T158-F2.1-vector-selection-docs",
+   "finding": "F2.1 (TASK-158)",
+   "layer": "Abfrage der Konfiguration: der Auswahlzähler der Skills fehlt (Dokumentwege)",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiStore.java",
+   "replace": "coalesce((select s.selection::text from ai_skill_selection s",
+   "with": "coalesce((select '0' from ai_skill_selection s",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary"
+    }
+   ],
+   "expect": "aConfigurationChangeDuringTheRecordRefusesADocumentStartAtItsBoundary"
+  },
+  {
+   "id": "T158-F2.1-vector-access-tickets",
+   "finding": "F2.1 (TASK-158)",
+   "layer": "Abfrage der Konfiguration: die Version des Zugangs fehlt (Ticketwege)",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiStore.java",
+   "replace": "m.id::text || ':' || m.version::text || ':' || p.id::text || ':' || p.version::text",
+   "with": "m.id::text || ':' || m.version::text || ':' || p.id::text",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary"
+    }
+   ],
+   "expect": "aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary"
+  },
+  {
+   "id": "T158-F2.1-remove-access",
+   "finding": "F2.1 (TASK-158)",
+   "layer": "Verwaltung: das Entfernen eines Zugangs erhöht keine Version und entfernt seine Modelle nicht, der Vektor bewegt sich nicht",
+   "file": "backend/src/main/java/taskmanager/ai/internal/ConfigService.java",
+   "replace": "        store.removeProvider(id, current.version() + 1, now, actor);\n        store.audit(companyId, \"provider\", id.toString(), \"provider.removed\", null, actor, now);\n        List<UUID> models = store.removeModelsOfProvider(id, now, actor);",
+   "with": "        store.removeProvider(id, current.version(), now, actor);\n        store.audit(companyId, \"provider\", id.toString(), \"provider.removed\", null, actor, now);\n        List<UUID> models = List.of();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "everyAdministrationRouteThatChangesTheConfigurationMovesTheVectorAndNoReadDoes"
+    }
+   ],
+   "expect": "everyAdministrationRouteThatChangesTheConfigurationMovesTheVectorAndNoReadDoes"
+  },
+  {
+   "id": "T158-F2.1-draft-save-again",
+   "finding": "F2.1 (TASK-158)",
+   "layer": "Verwaltung: das erneute Speichern eines bestehenden Entwurfs erhöht seine Revision nicht, der Vektor bewegt sich nicht",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiStore.java",
+   "replace": "set name = ?, content = ?, revision = revision + 1, updated_at = ?",
+   "with": "set name = ?, content = ?, revision = revision, updated_at = ?",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "everyAdministrationRouteThatChangesTheConfigurationMovesTheVectorAndNoReadDoes"
+    }
+   ],
+   "expect": "everyAdministrationRouteThatChangesTheConfigurationMovesTheVectorAndNoReadDoes"
+  },
+  {
+   "id": "T158-F2.2-pid-binding",
+   "finding": "F2.2 (TASK-158)",
+   "layer": "Sperrgraph: jedes Backend, das auf den Halter wartet, zählt, nicht nur das der geprüften Aktion",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "where p.datname = current_database() and p.application_name = ?",
+   "with": "where p.datname = current_database() and ? is not null",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsLockTest",
+     "name": "onlyTheLabelledBackendOfTheActionCountsAsWaiting"
+    }
+   ],
+   "expect": "onlyTheLabelledBackendOfTheActionCountsAsWaiting"
+  },
+  {
+   "id": "T158-F2.2-chain",
+   "finding": "F2.2 (TASK-158)",
+   "layer": "Sperrgraph: die Kette der Wartenden einer Zeile wird nicht verfolgt, nur die unmittelbare Wartekante am Halter",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "\" union select b from chain c cross join lateral unnest(pg_blocking_pids(c.pid)) as b)\"",
+   "with": "\" union select null::int from chain c where false)\"",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsLockTest",
+     "name": "onlyTheLabelledBackendOfTheActionCountsAsWaiting"
+    }
+   ],
+   "expect": "onlyTheLabelledBackendOfTheActionCountsAsWaiting"
+  },
+  {
+   "id": "T158-F2.2-takeover-wrong-content",
+   "finding": "F2.2 (TASK-158)",
+   "layer": "Übernahme der Anforderungsprüfung: der späte Durchgang liefert vorhandenen, aber falschen Inhalt",
+   "file": "backend/src/main/java/taskmanager/assist/internal/RequirementAssist.java",
+   "replace": "return new Takeover(references.revision(), editing.version(), field, suggestion.content());",
+   "with": "return new Takeover(references.revision(), editing.version(), field, tools.jackson.databind.json.JsonMapper.builder().build().createObjectNode());",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+    }
+   ],
+   "expect": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+  },
+  {
+   "id": "T158-F2.2-wiki-wrong-content",
+   "finding": "F2.2 (TASK-158)",
+   "layer": "Ergebnis der Wiki Überarbeitung: Vorher und Nachher vertauscht, vorhanden, aber falsch",
+   "file": "backend/src/main/java/taskmanager/assist/internal/WikiAssist.java",
+   "replace": "revised.original(), revised.revised(),",
+   "with": "revised.revised(), revised.original(),",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+    }
+   ],
+   "expect": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+  },
+  {
+   "id": "T158-F2.3-quoted-names",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "SQL Leser: quotierte Bezeichner sind keine Namen",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "return type == Type.WORD || type == Type.QUOTED;",
+   "with": "return type == Type.WORD;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportFormsTest",
+     "name": "everyFormInEverySpellingReadsTheTablesThePlannerReads"
+    }
+   ],
+   "expect": "everyFormInEverySpellingReadsTheTablesThePlannerReads"
+  },
+  {
+   "id": "T158-F2.3-comma-after-join-on",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "SQL Leser: die Bedingung eines Joins endet nicht am Komma, die Kommaliste dahinter wird nicht gelesen",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "if (k.symbol(\",\") || k.symbol(\";\")) {",
+   "with": "if (k.symbol(\";\")) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportFormsTest",
+     "name": "everyFormInEverySpellingReadsTheTablesThePlannerReads"
+    }
+   ],
+   "expect": "everyFormInEverySpellingReadsTheTablesThePlannerReads"
+  },
+  {
+   "id": "T158-F2.3-cte-hides-base",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "SQL Leser: ein CTE Name verdeckt auch eine gleichnamige schemagebundene Basistabelle",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "if (parts.size() == 1 && scope.defines(parts.getFirst())) {",
+   "with": "if (scope.defines(parts.getLast())) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportFormsTest",
+     "name": "everyFormInEverySpellingReadsTheTablesThePlannerReads"
+    }
+   ],
+   "expect": "everyFormInEverySpellingReadsTheTablesThePlannerReads"
+  },
+  {
+   "id": "T158-F2.3-select-into",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "SQL Leser: SELECT INTO (auch hinter WITH) ist kein Schreibzugriff",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "case \"into\" -> i = selectInto(i + 1, e);",
+   "with": "case \"into\" -> i = i + 1;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportFormsTest",
+     "name": "everyFormInEverySpellingReadsTheTablesThePlannerReads"
+    }
+   ],
+   "expect": "everyFormInEverySpellingReadsTheTablesThePlannerReads"
+  },
+  {
+   "id": "T158-F2.3-update-target",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "SQL Leser: das Ziel eines UPDATE (auch quotiert) wird nicht gelesen",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "? target(i + 1, e) : i + 1;",
+   "with": "? i + 1 : i + 1;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportFormsTest",
+     "name": "everyFormInEverySpellingReadsTheTablesThePlannerReads"
+    }
+   ],
+   "expect": "everyFormInEverySpellingReadsTheTablesThePlannerReads"
+  },
+  {
+   "id": "T158-F2.3-unknown-form",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "Lesebericht: eine nicht erkannte SQL Form ist kein Fehler des Berichts",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "            if (unknown != null) {\n                failures.add(name + \": a statement of a form the reading does not know",
+   "with": "            if (false) {\n                failures.add(name + \": a statement of a form the reading does not know",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportTest",
+     "name": "aFormTheReadingDoesNotKnowIsAFailureAndNeverSilentlyEmpty"
+    }
+   ],
+   "expect": "aFormTheReadingDoesNotKnowIsAFailureAndNeverSilentlyEmpty"
+  },
+  {
+   "id": "T158-F2.3-planner-missing",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "Gegenprobe am Planner: eine Tabelle des Plans, die der Text nicht nennt, fällt nicht auf",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "missing.removeAll(analysis.tables());",
+   "with": "missing.clear();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportFormsTest",
+     "name": "theCheckAgainstThePlannerFailsWhereTheReadingAndThePlanDiffer"
+    }
+   ],
+   "expect": "theCheckAgainstThePlannerFailsWhereTheReadingAndThePlanDiffer"
+  },
+  {
+   "id": "T158-F2.3-planner-unplannable",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "Gegenprobe am Planner: eine Anweisung, die der Server nicht planen kann, wird nicht gemeldet",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "failures.add(name + \": the server cannot plan the statement, so the reading is not checked (\" + planned.failure() + \"): \" + sql);",
+   "with": "// not reported",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportFormsTest",
+     "name": "theCheckAgainstThePlannerFailsWhereTheReadingAndThePlanDiffer"
+    }
+   ],
+   "expect": "theCheckAgainstThePlannerFailsWhereTheReadingAndThePlanDiffer"
+  },
+  {
+   "id": "T158-F2.3-statement-recording",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "Aufzeichnung: eine direkte Statement Ausführung wird nicht aufgezeichnet",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "return proxy(Statement.class, statement, plain(statement));",
+   "with": "return result;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "aPlainStatementIsRecordedForEveryWayToRunIt"
+    }
+   ],
+   "expect": "aPlainStatementIsRecordedForEveryWayToRunIt"
+  },
+  {
+   "id": "T158-F2.3-batch-recording",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "Aufzeichnung: ein Batch eines direkten Statements wird nicht aufgezeichnet",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "run.forEach(one -> seen(one, statement));",
+   "with": "run.forEach(one -> { });",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "aBatchIsRecordedWithEveryStatementItRuns"
+    }
+   ],
+   "expect": "aBatchIsRecordedWithEveryStatementItRuns"
+  },
+  {
+   "id": "T158-F2.3-prepared-batch",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "Aufzeichnung: ein Batch eines vorbereiteten Statements wird nicht aufgezeichnet",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "int count = added.getAndSet(0);",
+   "with": "int count = 0 * added.getAndSet(0);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "aBatchIsRecordedWithEveryStatementItRuns"
+    }
+   ],
+   "expect": "aBatchIsRecordedWithEveryStatementItRuns"
+  },
+  {
+   "id": "T158-F3-above-current-takeover",
+   "finding": "F3 (TASK-158)",
+   "layer": "Übernahme: eine Revision über der aktuellen wird nicht als geänderte Revision (412) eingeordnet, wo der Wächter nicht erreicht wird",
+   "file": "backend/src/main/java/taskmanager/assist/internal/RequirementAssist.java",
+   "replace": "if (references.version() != editing.version() || references.revision() != editing.currentRevision()) {",
+   "with": "if (references.version() != editing.version()) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+    }
+   ],
+   "expect": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+  },
+  {
+   "id": "T158-F3-above-current-fetch",
+   "finding": "F3 (TASK-158)",
+   "layer": "Wächter der Anforderungsprüfung: die fehlende Revision gilt als erwartete Ablehnung und entwertet, statt ein technischer Fehler zu sein",
+   "file": "backend/src/main/java/taskmanager/assist/internal/StoredReferences.java",
+   "replace": "Set.of(\"auth.forbidden\", \"project.not_found\", \"requirement.not_found\");",
+   "with": "Set.of(\"auth.forbidden\", \"project.not_found\", \"requirement.not_found\", \"requirement.revision_not_found\");",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+    }
+   ],
+   "expect": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+  },
+  {
+   "id": "T158-F4-usage-day-clock",
+   "finding": "F4 (TASK-158)",
+   "layer": "Statistik: der Tag der Auswertung folgt der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "Instant from = LocalDate.ofInstant(store.databaseNow(), ZoneOffset.UTC).minusDays(",
+   "with": "Instant from = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC).minusDays(",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "theUtcDayOfTheStatisticsAndTheLimitsIsTheDayOfTheDatabaseNotOfTheProcess"
+    }
+   ],
+   "expect": "theUtcDayOfTheStatisticsAndTheLimitsIsTheDayOfTheDatabaseNotOfTheProcess"
+  },
+  {
+   "id": "T158-F4-count-today-clock",
+   "finding": "F4 (TASK-158)",
+   "layer": "Anzeige der Grenzen: der Tag der Zählung folgt der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "Instant day = LocalDate.ofInstant(store.databaseNow(), ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();\n        return new long[]",
+   "with": "Instant day = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();\n        return new long[]",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "theUtcDayOfTheStatisticsAndTheLimitsIsTheDayOfTheDatabaseNotOfTheProcess"
+    }
+   ],
+   "expect": "theUtcDayOfTheStatisticsAndTheLimitsIsTheDayOfTheDatabaseNotOfTheProcess"
+  },
+  {
+   "id": "T158-F4-admit-day-clock",
+   "finding": "F4 (TASK-158)",
+   "layer": "Tagesgrenze beim Start: der Tag folgt der Uhr des Prozesses",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "Instant day = LocalDate.ofInstant(now, ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();",
+   "with": "Instant day = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AiApiTest",
+     "name": "theUtcDayOfTheStatisticsAndTheLimitsIsTheDayOfTheDatabaseNotOfTheProcess"
+    }
+   ],
+   "expect": "theUtcDayOfTheStatisticsAndTheLimitsIsTheDayOfTheDatabaseNotOfTheProcess"
+  },
+  {
+   "id": "T158-F6-before-rounding-stand-in",
+   "finding": "F6 (TASK-158)",
+   "layer": "Testersatz: die Position `before` wird nicht auf Mikrosekunden gerundet, sondern nanosekundengenau verglichen",
+   "file": "frontend/tests/browser/backend.mjs",
+   "replace": "position = { at: floored * 1000n, id };",
+   "with": "position = { at, id };",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T158-F6-before-truncate-server",
+   "finding": "F6 (TASK-158)",
+   "layer": "Server: die Position `before` wird auf Mikrosekunden abgeschnitten statt gerundet",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiStore.java",
+   "replace": ".params(companyId, ts(beforeAt), beforeId, limit)",
+   "with": ".params(companyId, ts(beforeAt.truncatedTo(java.time.temporal.ChronoUnit.MICROS)), beforeId, limit)",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog"
+    }
+   ],
+   "expect": "theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog"
+  },
+  {
+   "id": "T158-F6-long-handover",
+   "finding": "F6 (TASK-158)",
+   "layer": "Binder: eine long jenseits von 2^53 wird über ein double an die Route übergeben",
+   "file": "frontend/tests/browser/springBinding.mjs",
+   "replace": "(read.value >= -MAX_SAFE && read.value <= MAX_SAFE ? Number(read.value) : read.value)",
+   "with": "Number(read.value)",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "a number token is bound by its text"
+    }
+   ],
+   "expect": "a number token is bound by its text"
+  },
+  {
+   "id": "T158-F6-long-compare",
+   "finding": "F6 (TASK-158)",
+   "layer": "Testersatz: die Version des Starts wird als double verglichen",
+   "file": "frontend/tests/browser/backend.mjs",
+   "replace": "BigInt(body.version) !== BigInt(item.version)",
+   "with": "body.version !== item.version",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "a version beyond what a double holds"
+    }
+   ],
+   "expect": "a version beyond what a double holds"
   }
  ],
  "retired": [
@@ -2750,7 +3194,10 @@
   "T150-F3-ticket-catch",
   "T150-F3-wiki-catch",
   "H2-wiki-newest-draft",
-  "H2-requirement-split-pairing"
+  "H2-requirement-split-pairing",
+  "T157-F2-reads-comma-list",
+  "T157-F2-reads-write-cte",
+  "T157-H3-waiting-anyone"
  ],
- "retired_note": "TASK-150: the two passes of TASK-149 (TicketAssist.stable, Retryable) are gone with the snapshot; their entries are replaced by the T150-F2 and T150-F3 entries, the auto insertion by T150-F1. TASK-153: the three compile failing catch entries of TASK-150 are replaced (the requirement one by T153-F3-requirement-catch, the others stand in the helper entries T153-F3-helper-*, because no route lets a port answer an unexpected 4xx at ticket and wiki), and the two isolation pairs H2-wiki-newest-draft and H2-requirement-split-pairing are retired: under one snapshot the separate reads see the same state by design, the protection is the snapshot itself (T150-F2-snapshot, T153-F2-join, T153-F2-weaker) and the count tests (H2-wiki-split-select, H2-requirement-split-select)."
+ "retired_note": "TASK-150: the two passes of TASK-149 (TicketAssist.stable, Retryable) are gone with the snapshot; their entries are replaced by the T150-F2 and T150-F3 entries, the auto insertion by T150-F1. TASK-153: the three compile failing catch entries of TASK-150 are replaced (the requirement one by T153-F3-requirement-catch, the others stand in the helper entries T153-F3-helper-*, because no route lets a port answer an unexpected 4xx at ticket and wiki), and the two isolation pairs H2-wiki-newest-draft and H2-requirement-split-pairing are retired: under one snapshot the separate reads see the same state by design, the protection is the snapshot itself (T150-F2-snapshot, T153-F2-join, T153-F2-weaker) and the count tests (H2-wiki-split-select, H2-requirement-split-select). TASK-158: the text reading of the reads report (T157-F2-reads-write-cte, T157-F2-reads-comma-list) and the wait proof of the sessions that wait for a holder (T157-H3-waiting-anyone) are replaced by the SQL reader and the proof bound to the labelled backend of the action: the T158-F2.3 and T158-F2.2 entries."
 }
