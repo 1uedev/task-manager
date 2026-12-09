@@ -1,6 +1,7 @@
 """The checks of a release without publishing anything (TASK-136, findings F7 and F12 of the review of TASK-132)."""
 
 from pathlib import Path
+import json
 import os
 import re
 import shutil
@@ -200,14 +201,14 @@ class CheckTagTest(unittest.TestCase):
                 self.assertEqual(0, result.returncode, result.stderr)
 
     def test_another_workflow_that_may_publish_or_a_read_error_refuses_the_tag(self):
-        base = "name: x\non: push\njobs: {}\n"
+        base = "name: x\non: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n"
         for case, files, gitlinks, reason in (
                 ("packages write", {"other.yml": base + "permissions:\n  packages: write\n"}, (), "may write packages"),
                 ("contents write flow", {"other.yml": base + "permissions: {contents: write}\n"}, (), "may write packages"),
                 ("quoted write", {"other.yml": base + "permissions:\n  'packages': 'write'\n"}, (), "may write"),
                 ("write all", {"other.yml": base + "permissions: write-all\n"}, (), "may write"),
-                ("job level write", {"other.yml": base + "permissions: {}\njobs:\n  a:\n    permissions:\n"
-                                     "      contents: write\n"}, (), "may write"),
+                ("job level write", {"other.yml": base + "    permissions:\n      contents: write\npermissions: {}\n"},
+                 (), "may write"),
                 ("default permissions", {"other.yml": base}, (), "leaves its permissions"),
                 ("no release workflow", {"release.yml": None}, (), "has no release workflow"),
                 ("unreadable release workflow", {"release.yml": None}, ("release.yml",), "has no release workflow"),
@@ -220,6 +221,103 @@ class CheckTagTest(unittest.TestCase):
                 self.assertEqual("", result.stdout)
         commit = self.state({"other.yml": base + "permissions:\n  contents: read\n  packages: read\n"})
         self.assertEqual(0, self.check("v1.3.1", commit, reference=commit).returncode)
+
+    def test_permissions_are_read_from_the_decoded_yaml_tree(self):
+        # TASK-156, F3 of the follow up review of TASK-146: the rights of the other workflows are read as YAML, with keys
+        # and values decoded, at workflow and job level. Every spelling that GitHub decodes to a write right on packages
+        # or contents, and every doubt (escapes the check cannot decode, anchors, tags, duplicate keys, unknown scopes or
+        # values, a read error), refuses the tag.
+        head = "name: x\non: push\n"
+        job = "jobs:\n  a:\n    runs-on: ubuntu-24.04\n"
+        refused = {
+            "escaped key": head + 'permissions:\n  "cont\\x65nts": write\n' + job,
+            "escaped value": head + 'permissions:\n  contents: "wr\\x69te"\n' + job,
+            "unicode escaped key": head + 'permissions:\n  "\\u0070ackages": write\n' + job,
+            "long unicode escape": head + 'permissions:\n  packages: "\\U00000077rite"\n' + job,
+            "escaped write all": head + 'permissions: "write\\x2dall"\n' + job,
+            "escaped key of the workflow": head + '"perm\\x69ssions": "write-all"\n' + job,
+            "escaped job level": head + "permissions: {}\njobs:\n  a:\n    permissions:\n      'contents': \"\\x77rite\"\n",
+            "folded quoted value": head + 'permissions:\n  contents: "wr\\\n    ite"\n' + job,
+            "block scalar value": head + "permissions:\n  contents: |-\n    write\n" + job,
+            "anchor and alias": head + "x: &w write\npermissions:\n  contents: *w\n" + job,
+            "explicit tag": head + "permissions:\n  contents: !!str write\n" + job,
+            "duplicate permissions": head + "permissions: {}\npermissions: 'write-all'\n" + job,
+            "duplicate scope": head + "permissions:\n  contents: read\n  contents: write\n" + job,
+            # A key given twice where the later value is harmless: which one counts is a doubt, never the later one.
+            "duplicate scope write first": head + "permissions:\n  contents: write\n  contents: read\n" + job,
+            "duplicate permissions write first": head + "permissions: write-all\npermissions: {}\n" + job,
+            "duplicate job write first": head + "permissions: {}\njobs:\n  a:\n    permissions: write-all\n  a:\n"
+                                                "    runs-on: x\n",
+            "duplicate in flow": head + "permissions: {contents: write, contents: read}\n" + job,
+            "unknown escape": head + 'permissions:\n  contents: "rea\\d"\n' + job,
+            "duplicate job": head + "permissions: {}\njobs:\n  a:\n    runs-on: x\n  a:\n    permissions: write-all\n",
+            "job without rights beside the workflow default": head + "jobs:\n  a:\n    permissions: {}\n  b:\n"
+                                                                     "    runs-on: x\n",
+            "unknown scope": head + "permissions:\n  Contents: write\n" + job,
+            "unknown value": head + "permissions:\n  contents: writ\n" + job,
+            "empty permissions": head + "permissions:\n" + job,
+            "merge key": head + "base: &b {contents: write}\npermissions:\n  <<: *b\n" + job,
+            "complex key": head + "permissions:\n  ? contents\n  : write\n" + job,
+            "second document": head + "permissions: {}\n" + job + "---\npermissions: write-all\n",
+            "value on the next line": head + "permissions:\n  contents:\n    write\n" + job,
+            "flow over lines": head + "permissions: {contents:\n  write}\n" + job,
+            "no jobs": head + "permissions: {}\n",
+        }
+        for case, content in refused.items():
+            with self.subTest(case=case):
+                commit = self.state({"other.yml": content})
+                result = self.check("v1.4.0", commit, reference=commit)
+                self.assertEqual(1, result.returncode, case)
+                self.assertIn("do not pass the check", result.stderr)
+                self.assertEqual("", result.stdout)
+        accepted = {
+            "rights per job": head + "jobs:\n  a:\n    permissions:\n      contents: read\n  b:\n"
+                                     "    permissions: read-all\n",
+            "write elsewhere": head + "permissions:\n  contents: read\nenv:\n  contents: write\n" + job
+                              + "    steps:\n      - run: \"echo 'packages: write'\"\n        with:\n          contents: write\n",
+            "other scopes write": head + "permissions:\n  issues: write\n  pull-requests: write\n  contents: none\n" + job,
+            "quoted and escaped read": head + 'permissions:\n  "con\\x74ents": "r\\u0065ad"\n' + job,
+            "job narrows the workflow": head + "permissions: read-all\njobs:\n  a:\n    permissions: {}\n",
+        }
+        for case, content in accepted.items():
+            with self.subTest(case=case):
+                commit = self.state({"other.yml": content})
+                result = self.check("v1.4.1", commit, reference=commit)
+                self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_a_character_another_yaml_parser_reads_as_a_line_break_or_hides_refuses_the_tag(self):
+        # TASK-156, K1 of the separate Claude review: YAML 1.1 parsers (PyYAML, go-yaml, the libyaml family) break lines
+        # also at U+0085, U+2028 and U+2029; a comment would hide a second line from the reader. Every control and format
+        # character except the line feed and the CR of a CRLF, the tab, every space other than U+0020 and every private
+        # or unassigned code point refuses the tag, in every workflow.
+        characters = ["\x85", "\u2028", "\u2029", "\x0b", "\x0c", "\x1b", "\x7f", "\x00", "\x9b", "\ufeff",
+                      "\u200b", "\u200e", "\u202e", "\u2066", "\u00ad", "\t", "\r", "\u00a0", "\u3000", "\u2007",
+                      "\ue000", "\U000e0001", "\u0378"]
+        head = "name: x\non: push\npermissions: read-all\njobs:\n  a:\n    runs-on: x\n"
+        for character in characters:
+            hidden = {
+                "rights": {"other.yml": head + f"    # harmless{character}    permissions: write-all\n"},
+                "events": {"release.yml": "on:\n  workflow_dispatch:\n" + f"  # note{character}  push:{character}"
+                           "    tags: ['v*']\njobs:\n  release:\n    runs-on: x\n"},
+                "value": {"other.yml": head.replace("read-all", f"read{character}-all")},
+            }
+            for case, files in hidden.items():
+                with self.subTest(character=hex(ord(character)), case=case):
+                    commit = self.state(files)
+                    result = self.check("v1.5.0", commit, reference=commit)
+                    self.assertEqual(1, result.returncode, result.stdout)
+                    self.assertIn("do not pass the check", result.stderr)
+                    self.assertEqual("", result.stdout)
+
+    def test_letters_in_comments_and_line_ends_with_a_carriage_return_still_pass(self):
+        # The counter case of K1: umlauts and other letters in comments and CRLF line ends are no doubtful characters.
+        head = "name: x\non: push\npermissions: read-all\njobs:\n  a:\n    runs-on: x\n"
+        for files in ({"other.yml": head + "    # Prüfung für Größen, Zeichen é ß\n"},
+                      {"other.yml": head.replace("\n", "\r\n")}):
+            with self.subTest(files=files):
+                commit = self.state(files)
+                result = self.check("v1.5.0", commit, reference=commit)
+                self.assertEqual(0, result.returncode, result.stderr)
 
     def test_this_repository_passes_its_own_check(self):
         # The workflows of the current state and of the earliest releasable state pass the structural check of
@@ -365,16 +463,43 @@ case "$1" in
 esac
 '''
 
+# The stand in of gh keeps the release of this run in $STATE and answers the lists of releases and of package versions
+# as GitHub does: pages of 100 JSON objects, only the first without --paginate, with --jq applied to each page. 100 older
+# releases come first, so the release of this run is on the second page. $FAIL_DELETE makes the deletion of a draft fail.
 RELEASE_GH = r'''#!/usr/bin/env bash
 echo "gh $*" >> "$LOG"
 [ "gh $*" != "$MOVE_AT" ] || { git -C "$WORK" tag -f "$TAG" "$OTHER" > /dev/null && git -C "$WORK" push -q -f origin "refs/tags/$TAG"; }
+paginate=; filter=.; path=
+for argument in "$@"; do
+  case "$previous" in --jq) filter=$argument ;; esac
+  case "$argument" in --paginate) paginate=1 ;; repos/*|orgs/*|users/*) path=$argument ;; esac
+  previous=$argument
+done
+pages() {
+  local page
+  for page in "$@"; do
+    jq -r "$filter" <<< "$page" || exit 1
+    [ -n "$paginate" ] || break
+  done
+}
 case "$1 $2" in
   "release create") echo draft > "$STATE" ;;
-  "release delete") rm -f "$STATE" ;;
+  "release delete") [ -z "${FAIL_DELETE:-}" ] || exit 1; rm -f "$STATE" ;;
   "release edit") echo published > "$STATE" ;;
-  "api repos/1uedev/task-manager/releases/tags/"*) echo "$IMMUTABLE" ;;
-  "api repos/1uedev/task-manager/releases?per_page=100")
-    [ ! -e "$STATE" ] || echo "draft=$([ "$(cat "$STATE")" = draft ] && echo true || echo false) immutable=$IMMUTABLE" ;;
+  "api "*)
+    case "$path" in
+      repos/1uedev/task-manager/releases/tags/*) echo "$IMMUTABLE" ;;
+      "repos/1uedev/task-manager/releases?per_page=100")
+        older=$(jq -nc '[range(100) | {id: (1000 + .), tag_name: "v0.0.\(.)", draft: false, immutable: true}]')
+        mine='[]'
+        [ ! -e "$STATE" ] || mine=$(jq -nc --arg draft "$(cat "$STATE")" --arg immutable "$IMMUTABLE" \
+          '[{id: 4242, tag_name: "v1.0.0", draft: ($draft == "draft"), immutable: ($immutable == "true")}]')
+        pages "$older" "$mine" ;;
+      users/1uedev/packages/container/*/versions*)
+        older=$(jq -nc '[range(100) | {id: (2000 + .), name: ("sha256:" + ("0" * 63) + "\(. % 10)"), metadata: {container: {tags: ["0.0.\(.)"]}}}]')
+        pages "$older" "$(cat "$VERSIONS" 2> /dev/null || echo '[]')" ;;
+      *) echo "unexpected gh $*" >&2; exit 9 ;;
+    esac ;;
 esac
 '''
 
@@ -448,6 +573,27 @@ class PrePushBlockTest(unittest.TestCase):
                 self.assertEqual("", git(self.clone, "tag", "--list", tag))
 
 
+    def test_a_checker_that_cannot_be_read_or_did_not_check_never_pushes(self):
+        # TASK-156, F3 of the follow up review of TASK-146: the push follows only a checker read successfully from main
+        # that confirmed exactly this version and commit; a read error, an empty or a silent checker refuses the tag.
+        checker = self.clone / "tools" / "release" / "check-tag.sh"
+        for case, change in (("missing on main", lambda: checker.unlink()),
+                             ("empty on main", lambda: checker.write_text("", encoding="utf-8")),
+                             ("silent on main", lambda: checker.write_text("exit 0\n", encoding="utf-8")),
+                             ("another answer", lambda: checker.write_text("echo 9.9.9 x\n", encoding="utf-8"))):
+            with self.subTest(case=case):
+                git(self.clone, "checkout", "-q", "-f", "main")
+                git(self.clone, "reset", "-q", "--hard", self.push_trigger)
+                change()
+                git(self.clone, "add", "-A")
+                git(self.clone, "commit", "-q", "-m", case)
+                git(self.clone, "push", "-q", "-f", "origin", "main")
+                result = self.run_block("v1.3.0", self.on_main)
+                self.assertNotEqual(0, result.returncode, result.stdout)
+                self.assertEqual("", self.remote_tags())
+                self.assertEqual("", git(self.clone, "tag", "--list", "v1.3.0"))
+
+
 class ReleaseFlowTest(unittest.TestCase):
     """The steps of the job "release" from the push of the images on, run as GitHub runs them with stand ins for docker
     and gh and a real remote repository (TASK-146, finding F4 of the review of TASK-140)."""
@@ -477,11 +623,13 @@ class ReleaseFlowTest(unittest.TestCase):
         self.temp = self.directory / "runner"
         self.temp.mkdir()
 
-    def release(self, move_at="", fail_push="", immutable="true"):
+    def release(self, move_at="", fail_push="", immutable="true", fail_delete="", versions=None):
+        if versions is not None:
+            (self.directory / "versions.json").write_text(json.dumps(versions))
         environment = dict(
             os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", LOG=str(self.directory / "log"),
             STATE=str(self.directory / "release-state"), WORK=str(self.work), OTHER=self.other, MOVE_AT=move_at,
-            FAIL_PUSH=fail_push, IMMUTABLE=immutable, RUNNER_TEMP=str(self.temp), GITHUB_REPOSITORY="1uedev/task-manager",
+            FAIL_PUSH=fail_push, IMMUTABLE=immutable, FAIL_DELETE=fail_delete, VERSIONS=str(self.directory / "versions.json"), RUNNER_TEMP=str(self.temp), GITHUB_REPOSITORY="1uedev/task-manager",
             GITHUB_ACTOR="holger", GITHUB_OUTPUT=str(self.directory / "output"), APP_IMAGE="ghcr.io/1uedev/task-manager",
             BACKUP_IMAGE="ghcr.io/1uedev/task-manager-backup", VERSION="1.0.0", TAG="v1.0.0", CHECKED=self.built,
             REGISTRY_TOKEN="synthetic", GH_TOKEN="synthetic", GIT_CONFIG_GLOBAL=os.devnull)
@@ -520,21 +668,64 @@ class ReleaseFlowTest(unittest.TestCase):
         self.assertNotIn("were pushed to ghcr.io", output)
         self.assertNotIn("release v1.0.0 exists", output)
 
+    def test_a_tag_moved_at_the_login_or_between_the_pushes_pushes_nothing_more(self):
+        # TASK-156, F4 of the follow up review of TASK-146: the tag is compared after the login right before each push.
+        failed, output, log = self.release(move_at="docker login ghcr.io --username holger --password-stdin")
+        self.assertEqual("Publish both images", failed, output)
+        self.assertFalse([line for line in log if line.startswith(("docker push", "gh release"))], log)
+        self.assertNotIn("were pushed to ghcr.io", output)
+        for leftover in (self.directory / "log", self.temp / "pushed"):
+            leftover.unlink()
+        git(self.work, "tag", "-f", "v1.0.0", self.built)
+        git(self.work, "push", "-q", "-f", "origin", "refs/tags/v1.0.0")
+        failed, output, log = self.release(move_at="docker push ghcr.io/1uedev/task-manager:1.0.0",
+                                           versions=[self.version(7001, "f" * 64, "1.0.0")])
+        self.assertEqual("Publish both images", failed, output)
+        self.assertEqual(["docker push ghcr.io/1uedev/task-manager:1.0.0"],
+                         [line for line in log if line.startswith("docker push")])
+        self.assertIn("ghcr.io/1uedev/task-manager@sha256:" + "f" * 64, output)
+        self.assertNotIn("task-manager-backup:1.0.0", output)
+
+    @staticmethod
+    def version(identifier, digest, *tags):
+        return {"id": identifier, "name": "sha256:" + digest, "metadata": {"container": {"tags": list(tags)}}}
+
+    def test_the_way_back_names_a_left_draft_and_a_version_pushed_without_digest_by_their_ids(self):
+        # A draft the run could not delete stands on the second page of the releases; GitHub finds drafts only in the
+        # list. A push that broke off left no digest on the runner; the registry version is found by its tag.
+        failed, output, log = self.release(move_at="gh release create v1.0.0 --repo 1uedev/task-manager --verify-tag "
+                                           "--draft --title Task Manager 1.0.0 --notes-file " + str(self.temp / "notes.md")
+                                           + " release/digests-1.0.0.env", fail_delete="1")
+        self.assertEqual("Create the release", failed, output)
+        self.assertIn("release v1.0.0 exists (id=4242 draft=true", output)
+        for leftover in (self.directory / "log", self.temp / "pushed", self.directory / "release-state"):
+            if leftover.exists():
+                leftover.unlink()
+        git(self.work, "tag", "-f", "v1.0.0", self.built)
+        git(self.work, "push", "-q", "-f", "origin", "refs/tags/v1.0.0")
+        failed, output, log = self.release(fail_push="ghcr.io/1uedev/task-manager:1.0.0",
+                                           versions=[self.version(7002, "a" * 64, "1.0.0")])
+        self.assertEqual("Publish both images", failed, output)
+        self.assertIn("ghcr.io/1uedev/task-manager:1.0.0 is package version 7002 (sha256:" + "a" * 64 + ")", output)
+        # Not in the registry: said so, never silently left out.
+        for leftover in (self.directory / "log", self.temp / "pushed"):
+            leftover.unlink()
+        failed, output, log = self.release(fail_push="ghcr.io/1uedev/task-manager:1.0.0", versions=[])
+        self.assertIn("ghcr.io/1uedev/task-manager:1.0.0 has no package version in the registry", output)
+
     def test_every_failure_after_a_push_names_the_pushed_images_and_the_release(self):
         app = "ghcr.io/1uedev/task-manager@sha256:" + "f" * 64
         backup = "ghcr.io/1uedev/task-manager-backup@sha256:" + "f" * 64
         for case, arguments, step, names, release in (
-                ("tag moved at the login", {"move_at": "docker login ghcr.io --username holger --password-stdin"},
-                 "Create the release", (app, backup), None),
                 ("tag moved after the pushes", {"move_at": "docker logout ghcr.io"}, "Create the release",
                  (app, backup), None),
                 ("tag moved while the draft was made", {"move_at": "gh release create v1.0.0 --repo 1uedev/task-manager "
                  "--verify-tag --draft --title Task Manager 1.0.0 --notes-file " + str(self.temp / "notes.md") + " release/"
                  "digests-1.0.0.env"}, "Create the release", (app, backup), None),
                 ("tag moved during the publication", {"move_at": "gh release edit v1.0.0 --repo 1uedev/task-manager "
-                 "--draft=false"}, "Create the release", (app, backup), "draft=false immutable=true"),
+                 "--draft=false"}, "Create the release", (app, backup), "id=4242 draft=false immutable=true"),
                 ("published without immutability", {"immutable": "false"}, "Create the release", (app, backup),
-                 "draft=false immutable=false"),
+                 "id=4242 draft=false immutable=false"),
                 ("second push failed", {"fail_push": "ghcr.io/1uedev/task-manager-backup:1.0.0"}, "Publish both images",
                  (app, "ghcr.io/1uedev/task-manager-backup:1.0.0"), None)):
             with self.subTest(case=case):

@@ -67,13 +67,25 @@ exit 0
 '''
 
 # The name of a new attempt: the next second after the one in $CLOCK, which the stand in keeps; $FROZEN keeps it.
+# $FAIL_DATE makes the clock fail before an attempt has a name.
 DATE = r'''#!/usr/bin/env bash
 if [ "$*" = "-u +%Y%m%dT%H%M%SZ" ]; then
+  [ -z "${FAIL_DATE:-}" ] || { echo "date: clock unavailable" >&2; exit 1; }
   second=$(cat "$CLOCK")
   [ -n "${FROZEN:-}" ] || { second=$((second + 1)); echo "$second" > "$CLOCK"; }
   exec /bin/date -u -d "@$second" +%Y%m%dT%H%M%SZ
 fi
 exec /bin/date "$@"
+'''
+
+
+# mkdir that fails before the directory exists ($FAIL_MKDIR=before) or after it made it ($FAIL_MKDIR=after).
+MKDIR = r'''#!/usr/bin/env bash
+case "${FAIL_MKDIR:-}" in
+  before) echo "mkdir: No space left on device" >&2; exit 1 ;;
+  after) /bin/mkdir "$@"; echo "mkdir: I/O error" >&2; exit 1 ;;
+esac
+exec /bin/mkdir "$@"
 '''
 
 
@@ -94,7 +106,7 @@ class ReturnBlocksTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.directory)
         self.bin = self.directory / "bin"
         self.bin.mkdir()
-        for name, text in (("docker", DOCKER), ("date", DATE)):
+        for name, text in (("docker", DOCKER), ("date", DATE), ("mkdir", MKDIR)):
             (self.bin / name).write_text(text)
             (self.bin / name).chmod(0o755)
         self.here = self.directory / "here"
@@ -263,12 +275,9 @@ class ReturnBlocksTest(unittest.TestCase):
         }
         for case, spoil in cases.items():
             with self.subTest(case=case):
-                for path in self.here.iterdir():
-                    shutil.rmtree(path)
+                self.reset()
                 for path in (self.directory / "created").iterdir():
                     path.unlink()
-                if self.log.exists():
-                    self.log.unlink()
                 self.assertEqual(0, self.archive().returncode)
                 [attempt] = self.attempts()
                 spoil(attempt)
@@ -301,16 +310,149 @@ class ReturnBlocksTest(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
         self.assertEqual([], self.calls("change volume rm"))
 
+    # TASK-156, finding F1 of the follow up review of TASK-146: the newest attempt is the one that ran last, whatever its
+    # name, its clock or the place where it failed. A complete older attempt never releases a delete after it.
+    FAILURES = {
+        "clock fails": {"FAIL_DATE": "1"},
+        "mkdir fails before the directory": {"FAIL_MKDIR": "before"},
+        "mkdir fails after the directory": {"FAIL_MKDIR": "after"},
+        "first archive fails": {"FAIL_ARCHIVE": "task-manager_db-data"},
+        "first archive damaged": {"DAMAGE_ARCHIVE": "task-manager_db-data"},
+        "second archive fails": {"FAIL_ARCHIVE": "task-manager_files-data"},
+        "second archive damaged": {"DAMAGE_ARCHIVE": "task-manager_files-data"},
+    }
+    CLOCKS = ("next second", "same second", "set back")
+
+    def reset(self):
+        for path in self.here.iterdir():
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+        if self.log.exists():
+            self.log.unlink()
+        (self.directory / "clock").write_text("1795507200")
+
+    def test_a_failed_newest_attempt_never_releases_an_older_complete_one(self):
+        for clock in self.CLOCKS:
+            for failure, settings in self.FAILURES.items():
+                with self.subTest(clock=clock, failure=failure):
+                    self.reset()
+                    for _ in range(2):
+                        self.assertEqual(0, self.archive().returncode)
+                    complete = self.attempts()
+                    if clock == "same second":
+                        settings = {**settings, "FROZEN": "1"}
+                    elif clock == "set back":
+                        (self.directory / "clock").write_text("1700000000")
+                    failed = self.archive(**settings)
+                    self.assertNotEqual(0, failed.returncode, failed.stdout)
+                    self.assertNotIn("beide Archive vollständig", failed.stdout)
+                    # The complete older attempts are untouched and still complete.
+                    for attempt in complete:
+                        self.assertTrue((self.here / attempt / "satz").exists(), attempt)
+                    result = self.delete()
+                    self.assertNotEqual(0, result.returncode, result.stdout)
+                    self.assertIn("ist nicht vollständig", result.stderr)
+                    self.assertEqual([], self.calls("change volume rm"))
+                    # Only a further complete attempt releases the delete again, also with the clock set back.
+                    again = self.archive(FROZEN="1") if clock == "same second" else self.archive()
+                    self.assertEqual(0, again.returncode, again.stderr)
+                    self.assertEqual(0, self.delete().returncode)
+                    self.assertEqual(1, len(self.calls("change volume rm")))
+
+    def test_a_complete_attempt_with_the_clock_set_back_releases_the_delete(self):
+        # The order of the runs counts, not the order of the names: the newest complete attempt has the older name.
+        self.assertNotEqual(0, self.archive(FAIL_ARCHIVE="task-manager_db-data").returncode)
+        (self.directory / "clock").write_text("1700000000")
+        result = self.archive()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(0, self.delete().returncode)
+        self.assertEqual(1, len(self.calls("change volume rm")))
+
+    def test_the_delete_block_takes_no_attempt_it_did_not_register(self):
+        # A copied or renamed directory with a complete set is no attempt of this directory.
+        self.assertEqual(0, self.archive().returncode)
+        [attempt] = self.attempts()
+        shutil.copytree(self.here / attempt, self.here / "gescheitert-29991231T235959Z")
+        shutil.rmtree(self.here / attempt)
+        result = self.delete()
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual([], self.calls("change volume rm"))
+
+    def test_a_refused_project_keeps_the_registration_and_every_later_refusal_revokes_it(self):
+        # TASK-156, K3 of the separate Claude review: the registration is revoked right after the check of the project.
+        # Another project stops before it, because its directory may hold the registration of another installation; a
+        # refusal at the volumes or at a container that still uses one is a new attempt and revokes the older release.
+        self.assertEqual(0, self.archive().returncode)
+        self.assertNotEqual(0, self.archive(PROJECT="andere").returncode)
+        self.assertNotEqual(0, self.archive(NO_COMPOSE="1").returncode)
+        self.assertTrue((self.here / "sicherung-neueste").exists())
+        self.assertEqual(0, self.delete().returncode)
+        for case, settings in {"another installation": {"LABEL_PROJECT": "andere"}, "volume missing":
+                               {"VOLUMES": "task-manager_db-data"}, "volume in use": {"IN_USE": "task-manager_db-data"}}.items():
+            with self.subTest(case=case):
+                self.reset()
+                self.assertEqual(0, self.archive().returncode)
+                self.assertNotEqual(0, self.archive(**settings).returncode)
+                self.assertFalse((self.here / "sicherung-neueste").exists())
+                self.assertNotEqual(0, self.delete().returncode)
+                self.assertEqual([], self.calls("change volume rm"))
+
     def test_an_attempt_in_the_same_second_touches_no_earlier_attempt(self):
         self.assertEqual(0, self.archive().returncode)
         [attempt] = self.attempts()
         before = {path.name: path.read_bytes() for path in (self.here / attempt).iterdir()}
-        (self.directory / "clock").write_text(str(int((self.directory / "clock").read_text()) - 0))
+        result = self.archive(FROZEN="1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        [second] = [name for name in self.attempts() if name != attempt]
+        self.assertEqual(attempt.split("-")[1], second.split("-")[1])
+        self.assertEqual(before, {path.name: path.read_bytes() for path in (self.here / attempt).iterdir()})
+        self.assertEqual(f"task-manager {second}\n", (self.here / "sicherung-neueste").read_text())
+
+    def test_an_existing_directory_never_becomes_the_new_attempt(self):
+        # The name of a new attempt meets an existing directory (the same second and the same random part): mkdir
+        # refuses it, the attempt stops unregistered, and the delete block refuses.
+        self.assertEqual(0, self.archive().returncode)
+        [attempt] = self.attempts()
+        (self.bin / "od").write_text(f"#!/bin/sh\necho ' {' '.join(attempt[-8:][i:i + 2] for i in range(0, 8, 2))}'\n")
+        (self.bin / "od").chmod(0o755)
         result = self.archive(FROZEN="1")
         self.assertNotEqual(0, result.returncode)
         self.assertEqual([attempt], self.attempts())
-        self.assertEqual(before, {path.name: path.read_bytes() for path in (self.here / attempt).iterdir()})
+        self.assertFalse((self.here / "sicherung-neueste").exists())
+        self.assertNotEqual(0, self.delete().returncode)
+        self.assertEqual([], self.calls("change volume rm"))
 
+    def test_no_random_part_stops_the_attempt_before_it_registers(self):
+        # od fails or prints nothing: the pipe to tr hides the status, so the length of the part decides.
+        self.assertEqual(0, self.archive().returncode)
+        for case, text in {"fails": "#!/bin/sh\nexit 1\n", "silent": "#!/bin/sh\nexit 0\n",
+                           "short": "#!/bin/sh\necho ' 0a 0b'\n"}.items():
+            with self.subTest(case=case):
+                (self.bin / "od").write_text(text)
+                (self.bin / "od").chmod(0o755)
+                result = self.archive()
+                self.assertNotEqual(0, result.returncode, result.stdout)
+                self.assertIn("kein Name für den Versuch", result.stderr)
+                self.assertFalse((self.here / "sicherung-neueste").exists())
+                self.assertEqual(1, len(self.attempts()))
+                self.assertNotEqual(0, self.delete().returncode)
+        self.assertEqual([], self.calls("change volume rm"))
+
+    def test_a_damaged_registration_never_deletes(self):
+        self.assertEqual(0, self.archive().returncode)
+        [attempt] = self.attempts()
+        registration = self.here / "sicherung-neueste"
+        for case, text in {"another project": f"andere {attempt}\n", "two lines": f"task-manager {attempt}\nx\n",
+                           "extra word": f"task-manager {attempt} x\n", "path": f"task-manager ../here/{attempt}\n",
+                           "other name": "task-manager satz\n", "empty": "", "bare prefix": "task-manager gescheitert-\n"
+                           }.items():
+            with self.subTest(case=case):
+                registration.write_text(text)
+                result = self.delete()
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("ist nicht vollständig", result.stderr)
+        self.assertEqual([], self.calls("change volume rm"))
+        registration.write_text(f"task-manager {attempt}\n")
+        self.assertEqual(0, self.delete().returncode)
 
 if __name__ == "__main__":
     unittest.main()

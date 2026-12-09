@@ -157,14 +157,15 @@ class SchemaGuard implements FlywayMigrationStrategy, ApplicationListener<Contex
         "connect-retries-interval", "lock-retry-count", "loggers");
 
     /**
-     * Getters whose names start with {@code getCached} return what Flyway filled in while it was used (TASK-146, finding F5
-     * of the review of TASK-140): resolved environments and data sources, derived from settings that are compared on their
-     * own (url, user and password as connection, schemas, JDBC properties, init SQL and the rest as values). Their content
-     * depends on whether Flyway was already loaded or used, never on a setting, so they are no setting and are not
-     * compared; this holds for every such getter, also one a later Flyway adds. Every other value stays compared, and
-     * {@code SchemaGuardSettingsTest} checks after loading and using a configuration that no other value changed by use.
+     * The two getters that return what Flyway filled in while it was used (TASK-146, finding F5 of the review of TASK-140):
+     * resolved environments and data sources, derived from settings that are compared on their own (url, user and password
+     * as connection, schemas, JDBC properties, init SQL and the rest as values). Their content depends on whether Flyway
+     * was already loaded or used, never on a setting, so they are not compared. Since TASK-156 (hint on F5 of the follow
+     * up review of TASK-146) exactly these two methods are left out, by their names: a further getter of a later Flyway
+     * that starts with getCached or isCached stays compared like every other value, and {@code SchemaGuardSettingsTest}
+     * fails as soon as the Flyway in use has one, so that it is judged before it could be left out.
      */
-    static final String CACHE_PREFIX = "cached-";
+    static final Set<String> CACHE_GETTERS = Set.of("getCachedDataSources", "getCachedResolvedEnvironments");
 
     /**
      * Values that are not compared as values but bound to the image (TASK-140, finding N3 of the review of TASK-139): the
@@ -179,8 +180,8 @@ class SchemaGuard implements FlywayMigrationStrategy, ApplicationListener<Contex
     /**
      * Compares the Flyway configuration Spring bound with the one the image fixes, value by value and with its type (N2):
      * every value {@link Configuration} offers, except the ones in {@link #CONNECTION_ONLY} (TASK-139, F5; since TASK-140, N3,
-     * without JDBC properties, Kerberos file, class loader and plugins; since TASK-146, F5, without the caches named by
-     * {@link #CACHE_PREFIX}), with class loader and plugins bound to the image ({@link #BOUND_TO_IMAGE}): locations in
+     * without JDBC properties, Kerberos file, class loader and plugins; since TASK-146, F5, without the two caches named in
+     * {@link #CACHE_GETTERS}), with class loader and plugins bound to the image ({@link #BOUND_TO_IMAGE}): locations in
      * exactly the spelling {@code classpath:db/migration}, history table, schemas and their creation, target, naming,
      * placeholders with their values, prefix and suffix, callbacks with the default callbacks, resolvers, Java migrations,
      * baseline, order and ignore patterns. A programmatic change is refused like the Spring setting of the same name;
@@ -194,7 +195,7 @@ class SchemaGuard implements FlywayMigrationStrategy, ApplicationListener<Contex
         Set<String> refused = new TreeSet<>();
         for (java.lang.reflect.Method getter : Configuration.class.getMethods()) {
             String name = settingName(getter);
-            if (name == null || CONNECTION_ONLY.contains(name) || name.startsWith(CACHE_PREFIX)) {
+            if (name == null || CONNECTION_ONLY.contains(name) || leftOutAsCache(getter)) {
                 continue;
             }
             if (BOUND_TO_IMAGE.contains(name)) {
@@ -301,6 +302,11 @@ class SchemaGuard implements FlywayMigrationStrategy, ApplicationListener<Contex
                 + "tables only in '" + SCHEMA + "'. Remove JDBC properties such as currentSchema or options and any changed "
                 + "search_path of the role or the database.");
         }
+    }
+
+    /** True exactly for the two cache getters by their names, never for another name with the same prefix. */
+    static boolean leftOutAsCache(java.lang.reflect.Method method) {
+        return method.getParameterCount() == 0 && CACHE_GETTERS.contains(method.getName());
     }
 
     /** "isBaselineOnMigrate" gives "baseline-on-migrate"; null for a method that is not a plain getter. */
