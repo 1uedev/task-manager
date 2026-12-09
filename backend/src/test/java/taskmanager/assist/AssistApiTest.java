@@ -1313,9 +1313,10 @@ class AssistApiTest {
 
     /**
      * Runs one call (a start or the check of an earlier execution) and commits the withdrawal of the given kind in another
-     * transaction at the given point, {@code early} before the decision takes its first lock (right after the authentication of
-     * the request, which reads the rights revision in a transaction of its own) or {@code late} right after the lock the
-     * withdrawal needs is taken inside the snapshot of the decision. The withdrawal gets 700 ms to finish before the call goes on.
+     * transaction at the given point, {@code early} before the decision takes its first lock (the halt sits in the read of the
+     * rights revision that the authentication of the request makes in a transaction of its own, so it is not a halt inside the decision;
+     * the check of the reads attributes that transaction to the authentication filter) or {@code late} right after the lock the
+     * withdrawal needs is taken inside the snapshot of the decision. The withdrawal then either finishes or is seen waiting for a lock in the lock graph of PostgreSQL before the call goes on.
      */
     private Withdrawn withdrawn(String kind, String phase, boolean check, String route) throws Exception {
         Setup setup = setup();
@@ -1334,9 +1335,8 @@ class AssistApiTest {
                 var future = other.submit(withdrawal(kind, setup));
                 started.set(future);
                 try {
-                    future.get(700, java.util.concurrent.TimeUnit.MILLISECONDS);
-                } catch (java.util.concurrent.TimeoutException waiting) {
-                    blocked.set(true);
+                    // The lock graph of PostgreSQL decides, no time window (TASK-157, F2): waiting for a lock of the call, or finished.
+                    blocked.set(HeldStatements.waitsForALockOrFinishes(future, jdbc));
                 } catch (Exception failed) {
                     throw new IllegalStateException(failed);
                 }
@@ -1371,8 +1371,8 @@ class AssistApiTest {
      * of the person ends, the account is deactivated or the group with the rights is left, committed by another transaction
      * (the SQL of the administration, with the increase of the rights revision for the group):
      * <ul>
-     * <li>{@code early}: the withdrawal is committed after the authentication of the request and before the decision takes its
-     * lock. It must not wait for the call, and the call is refused with the one status of that kind;</li>
+     * <li>{@code early}: the withdrawal is committed at the rights revision read of the authentication of the request (the halt is
+     * in the authentication, not in the decision, and no lock of the decision is held yet). It must not wait for the call, and the call is refused with the one status of that kind;</li>
      * <li>{@code late}: the withdrawal is started right after the decision took the lock it needs inside its REPEATABLE READ
      * snapshot. It must wait for the end of the call (that is the proof that the lock is held), the call answers from the one
      * state it began with, and the next call is refused.</li>

@@ -104,6 +104,31 @@ public class HeldStatements implements BeanPostProcessor {
         return DISTURBED.get();
     }
 
+    /**
+     * Whether the given action, started in another thread, is waiting for a lock: it answers {@code true} as soon as PostgreSQL
+     * shows a backend of this database that another one blocks (the lock graph, not a time window) and {@code false} as soon as
+     * the action finished without ever being seen waiting. Fails when it does neither within twenty seconds (TASK-157, F2).
+     */
+    public static boolean waitsForALockOrFinishes(java.util.concurrent.Future<?> action, org.springframework.jdbc.core.JdbcTemplate jdbc)
+            throws Exception {
+        long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20);
+        while (true) {
+            if (action.isDone()) {
+                action.get();
+                return false;
+            }
+            Integer waiting = jdbc.queryForObject(
+                "select count(*) from pg_stat_activity where datname = current_database() and cardinality(pg_blocking_pids(pid)) > 0", Integer.class);
+            if (waiting != null && waiting > 0) {
+                return true;
+            }
+            if (System.nanoTime() > until) {
+                throw new AssertionError("the action neither finished nor waits for a lock");
+            }
+            Thread.sleep(5);
+        }
+    }
+
     /** Records the SQL of every executed query and update from now on. */
     public static void record() {
         RECORDED.clear();

@@ -2161,9 +2161,8 @@ class AssistDocumentsApiTest {
                             var future = other.submit(withdraw);
                             started.set(future);
                             try {
-                                future.get(700, TimeUnit.MILLISECONDS);
-                            } catch (java.util.concurrent.TimeoutException waiting) {
-                                blocked.set(true);
+                                // The lock graph of PostgreSQL decides, no time window (TASK-157, F2).
+                                blocked.set(HeldStatements.waitsForALockOrFinishes(future, jdbc));
                             } catch (Exception failed) {
                                 throw new IllegalStateException(failed);
                             }
@@ -2176,6 +2175,8 @@ class AssistDocumentsApiTest {
                         } else {
                             HeldStatements.disturbEveryIn("repeatable read", lock, change);
                         }
+                        UUID object = path.startsWith("review") ? UUID.fromString(requirement.json().get("id").asString()) : page.id();
+                        int runsBefore = jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class, object);
                         Response answer;
                         try {
                             answer = call.get();
@@ -2184,6 +2185,12 @@ class AssistDocumentsApiTest {
                         }
                         if (started.get() != null) {
                             started.get().get(30, TimeUnit.SECONDS);
+                        }
+                        // TASK-157, F2: a refused start leaves no execution, an answered one exactly one; the other paths never start one.
+                        int runsAfter = jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class, object);
+                        int newRuns = path.endsWith("start") && answer.status() == 202 ? 1 : 0;
+                        if (runsAfter - runsBefore != newRuns) {
+                            failures.add(name + ": " + (runsAfter - runsBefore) + " new executions, expected " + newRuns + " after " + answer.status());
                         }
                         String seen = name + ": " + answer.status() + " " + (answer.status() >= 400 ? answer.code() : "") + " blocked=" + blocked.get() + " ran=" + done.get();
                         if (!done.get()) {
@@ -2208,6 +2215,16 @@ class AssistDocumentsApiTest {
                             String code = path.startsWith("wiki") ? "wiki.page_not_found" : "requirement.not_found";
                             if (answer.status() == 404 && !code.equals(answer.code())) {
                                 failures.add(name + ": the refusal names " + answer.code() + " instead of " + code);
+                            }
+                        }
+                        if (!early && !middle && answer.status() == 200 && (path.equals("review takeover") || path.equals("wiki result"))) {
+                            // TASK-157, F2: the late take over and the late result are the content of their one state, not only a status.
+                            String key = path.equals("wiki result") ? "revised" : "content";
+                            if (answer.json().get(key) == null || answer.json().get(key).isNull()) {
+                                failures.add(name + ": the content of its one state is missing: " + answer.body());
+                            }
+                            if (path.equals("review takeover") && !"title".equals(answer.json().get("field").asString())) {
+                                failures.add(name + ": the field of the take over is missing: " + answer.body());
                             }
                         }
                         if (check && !middle && answer.status() == 200) {
