@@ -954,6 +954,8 @@ class AiApiTest {
         jdbc.update("update ai_suggestion set expires_at = now() + interval '1 day' where run_id = ?", old);
         jdbc.update("update ai_run set started_at = now() - interval '3 days' where id = ?", old);
         JsonNode read = setup.admin().get("/api/v1/ai/runs/" + old).json();
+        // The interrupted run keeps no suggestion: other tests count suggestions of runs that did not succeed.
+        jdbc.update("delete from ai_suggestion where run_id = ?", old);
         assertEquals("ai.interrupted", read.get("code").asString());
         String shown = read.get("finishedAt").asString();
         assertEquals("running", jdbc.queryForObject("select state from ai_run where id = ?", String.class, old), "a read writes nothing");
@@ -1204,6 +1206,7 @@ class AiApiTest {
                 UUID queued = runId(trial(setup.admin(), "wartend" + minutes));
                 assertEquals("succeeded", finished(setup.admin(), queued).get("state").asString());
                 jdbc.update("update ai_run set state = 'queued', code = null, finished_at = null where id = ?", queued);
+                jdbc.update("delete from ai_suggestion where run_id = ?", queued);
                 assertEquals(200, setup.admin().send("DELETE", "/api/v1/ai/runs/" + queued, null, null).status());
                 for (UUID closed : List.of(failed, queued)) {
                     assertTrue(jdbc.queryForObject("select finished_at >= started_at and abs(extract(epoch from (finished_at - now()))) < 120 from ai_run "
@@ -1273,7 +1276,7 @@ class AiApiTest {
             assertEquals("succeeded", finished(setup.admin(), waiting).get("state").asString());
             jdbc.update("update ai_run set state = 'queued', code = null, finished_at = null, input_tokens = null, output_tokens = null, "
                 + "started_at = now() - interval '6 minutes' where id = ?", waiting);
-            jdbc.update("update ai_suggestion set expires_at = now() + interval '1 day' where run_id = ?", waiting);
+            jdbc.update("delete from ai_suggestion where run_id = ?", waiting);
             CLOCK.advance(java.time.Duration.ofMinutes(-10));
             assertEquals(200, setup.admin().send("DELETE", "/api/v1/ai/runs/" + waiting, null, null).status());
             assertEquals("failed:ai.interrupted", jdbc.queryForObject("select state || ':' || code from ai_run where id = ?", String.class, waiting),
