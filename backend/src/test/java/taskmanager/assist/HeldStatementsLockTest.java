@@ -18,20 +18,20 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
  * A session that waits for some other lock, as a background execution or the clean up may, says nothing about the action.
  */
 class HeldStatementsLockTest {
-    private static String url() {
-        return System.getProperty("taskmanager.test.jdbc-url", "jdbc:postgresql://localhost:5432/taskmanager");
+    private static String url() throws java.sql.SQLException {
+        return taskmanager.TestDatabase.createEmptyDatabase();
     }
 
     private static String user() {
-        return System.getProperty("taskmanager.test.username", "taskmanager");
+        return taskmanager.TestDatabase.username();
     }
 
     private static String password() {
-        return System.getProperty("taskmanager.test.password", "taskmanager");
+        return taskmanager.TestDatabase.password();
     }
 
-    private static Connection open() throws Exception {
-        Connection connection = DriverManager.getConnection(url(), user(), password());
+    private static Connection open(String url) throws Exception {
+        Connection connection = DriverManager.getConnection(url, user(), password());
         connection.setAutoCommit(false);
         return connection;
     }
@@ -51,12 +51,13 @@ class HeldStatementsLockTest {
 
     @Test
     void onlyASessionThatWaitsForTheHolderCountsAsWaiting() throws Exception {
-        JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(url(), user(), password()));
+        String url = url();
+        JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(url, user(), password()));
         jdbc.execute("create table if not exists held_statements_lock_probe (id int primary key)");
         jdbc.update("delete from held_statements_lock_probe");
         jdbc.update("insert into held_statements_lock_probe values (1), (2)");
         ExecutorService threads = Executors.newFixedThreadPool(3);
-        try (Connection holder = open(); Connection stranger = open(); Connection strangerWaiting = open(); Connection action = open()) {
+        try (Connection holder = open(url); Connection stranger = open(url); Connection strangerWaiting = open(url); Connection action = open(url)) {
             lock(holder, 1);
             lock(stranger, 2);
             // An unrelated session waits for an unrelated lock for the whole test.
