@@ -119,7 +119,8 @@ paths:
         vor einem Entzug verwendet er nie. Der Plan der Ausführung (Rechte, Zuordnung, Zugang, Modell, Skill) stammt aus demselben
         Stand. Vor dem Eintrag der Ausführung vergleicht der Server die Konfiguration (Zuordnung, Zugang, Modell, Skill) ein
         letztes Mal im bestätigten Stand; war eine Änderung bis dahin bestätigt, antwortet er 409 `ai.configuration_changed`
-        (TASK-153, F2). Eine Änderung, die erst nach dem Lesen dieses Vergleichs bestätigt wird, auch noch vor dem Eintrag, hält
+        (TASK-153, F2). Dieses letzte Lesen ist eine einzige Abfrage über die ganze Konfiguration (TASK-157, F2); jede Änderung, die bis
+        zu ihr bestätigt war, ergibt 409. Eine Änderung, die erst nach ihr bestätigt wird, auch noch vor dem Eintrag, hält
         den Start nicht auf: er antwortet 202, und die Ausführung endet vor dem Senden als `failed` mit
         `ai.configuration_changed`, wie bei jeder Änderung nach dem Start; der Anbieter sieht nichts, ein Vorschlag entsteht nicht
         (benannte Grenze, TASK-155, F2). Titel, Beschreibung, Felder, Namen, Betreffe und Texte werden mit dem
