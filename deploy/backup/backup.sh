@@ -57,7 +57,7 @@ take_over_names() {
   if [ -e "$names_file" ] && [ -e "$last_name_file" ]; then
     return 0
   fi
-  local listed listing ids_listed ids_read line value epoch last=0 file
+  local listed listing records ids_listed ids_read line value epoch last=0 file
   : > "$state/names.err" || return 1
   listed=$(restic --quiet list snapshots 2>> "$state/names.err") \
     || { sed -n '1,20p' "$state/names.err" >&2; fail "the snapshots of the target cannot be listed; no name is given"; return 1; }
@@ -72,11 +72,10 @@ take_over_names() {
     [ -z "$line" ] || [[ $line =~ ^[0-9a-f]{64}$ ]] \
       || { fail "the list of snapshot files holds an unexpected line; no name is given"; return 1; }
   done <<< "$listed"
-  listing=$(printf '%s' "$listing" | tr -d '\n\r')
-  [[ $listing =~ ^[[:space:]]*\[.*\][[:space:]]*$ ]] \
-    || { fail "the snapshots of the target are no complete list; no name is given"; return 1; }
+  records=$(snapshot_records <<< "$listing") \
+    || { fail "the snapshots of the target are no complete list of valid snapshots in JSON; no name is given"; return 1; }
   ids_listed=$(grep -E '^[0-9a-f]{64}$' <<< "$listed" | sort || true)
-  ids_read=$(json_ids id <<< "$listing" | sort)
+  ids_read=$({ cut -d ' ' -f 1 <<< "$records" | grep . || true; } | sort)
   if [ "$ids_listed" != "$ids_read" ]; then
     fail "the target keeps $(grep -c . <<< "$ids_listed" || true) snapshot(s), restic read $(grep -c . <<< "$ids_read" || true) of them; the set is incomplete, no name is given"
     return 1
@@ -85,7 +84,7 @@ take_over_names() {
   while IFS= read -r value; do
     epoch=$(name_epoch "$value") || { fail "the target keeps the tag of a name that is no valid second ($value); no name is given"; return 1; }
     [ "$epoch" -le "$last" ] || last=$epoch
-  done < <(grep -oE '"(base|point|candidate)=[^"]*"' <<< "$listing" | sed -E 's/^"[a-z]+=(.*)"$/\1/' || true)
+  done < <(tr ' ' '\n' <<< "$records" | sed -n -E 's/^(base|point|candidate)=(.*)$/\2/p')
   if [ -e "$last_name_file" ]; then
     value=$(cat "$last_name_file") || { fail "the name counter $last_name_file cannot be read"; return 1; }
     [[ $value =~ ^[0-9]{1,12}$ ]] || { fail "the name counter $last_name_file holds no second"; return 1; }
@@ -162,7 +161,7 @@ store_snapshot() {
   local kind=$1 name=$2 output code=0 id
   shift 2
   output=$(restic backup --tag candidate --tag "$kind=$name" --json "$@" 2> "$state/restic.err") || code=$?
-  id=$(printf '%s\n' "$output" | json_ids snapshot_id | tail -n 1)
+  id=$(printf '%s\n' "$output" | backup_snapshot_id) || id=
   if [ "$code" -ne 0 ] || [ -z "$id" ]; then
     sed -n '1,20p' "$state/restic.err" >&2
     # Status 3 means restic stored a snapshot although it could not read everything; it is no point.
@@ -183,8 +182,16 @@ store_snapshot() {
 
 # Snapshots that stayed candidates (a run that ended in the middle) are never offered; they are forgotten here.
 forget_candidates() {
-  local ids
-  ids=$(restic --quiet snapshots --tag candidate --json | json_ids id) || return 1
+  local listing records ids
+  listing=$(restic --quiet snapshots --tag candidate --json) || return 1
+  records=$(snapshot_records <<< "$listing") \
+    || { fail "the candidates on the target are no complete and valid JSON list; nothing is forgotten"; return 1; }
+  # Only a snapshot that carries the tag "candidate" itself is ever forgotten.
+  if [ -n "$records" ] && grep -qvE '^[0-9a-f]{64}( [^ ]+)* candidate( [^ ]+)*$' <<< "$records"; then
+    fail "the list of candidates names a snapshot without the tag candidate; nothing is forgotten"
+    return 1
+  fi
+  ids=$(cut -d ' ' -f 1 <<< "$records")
   [ -z "$ids" ] && return 0
   # shellcheck disable=SC2086
   restic_quiet forget $ids > /dev/null

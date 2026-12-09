@@ -193,7 +193,46 @@ class SchemaGuardSettingsTest {
         }
         assertEquals(java.util.Set.of("getCachedDataSources", "getCachedResolvedEnvironments"), caches,
             "Flyway changed its caches; check that every new one only repeats compared settings");
-        assertTrue(SchemaGuard.CONNECTION_ONLY.stream().noneMatch(name -> name.startsWith(SchemaGuard.CACHE_PREFIX)));
+        assertTrue(SchemaGuard.CONNECTION_ONLY.stream().noneMatch(name -> name.startsWith("cached-")));
+    }
+
+    /** A later Flyway with further getters whose names only look like caches (TASK-156, hint on F5). */
+    interface LaterFlyway {
+        boolean isCachedLookup();
+
+        Object getCachedTarget();
+
+        Object getCachedDataSourcesOfOthers();
+
+        Object getCachedDataSources();
+
+        Object getCachedResolvedEnvironments();
+    }
+
+    /**
+     * TASK-156, hint on F5 of the follow up review of TASK-146: only exactly the two named getters are left out, never a
+     * further getter that starts with isCached or getCached; such a getter stays compared and refuses a changed value.
+     */
+    @Test
+    void onlyTheTwoNamedCacheGettersAreLeftOutNeverAnotherWithTheSamePrefix() throws Exception {
+        var leftOut = SchemaGuard.class.getDeclaredMethod("leftOutAsCache", java.lang.reflect.Method.class);
+        leftOut.setAccessible(true);
+        for (String name : java.util.List.of("isCachedLookup", "getCachedTarget", "getCachedDataSourcesOfOthers")) {
+            assertEquals(false, leftOut.invoke(null, LaterFlyway.class.getMethod(name)), name);
+        }
+        for (String name : java.util.List.of("getCachedDataSources", "getCachedResolvedEnvironments")) {
+            assertEquals(true, leftOut.invoke(null, LaterFlyway.class.getMethod(name)), name);
+            assertEquals(true, leftOut.invoke(null, org.flywaydb.core.api.configuration.Configuration.class.getMethod(name)),
+                name);
+        }
+        // Every getter of the Flyway in use whose name looks like a cache is one of the two; a new one fails here.
+        var looking = new java.util.TreeSet<String>();
+        for (var method : org.flywaydb.core.api.configuration.Configuration.class.getMethods()) {
+            if (method.getName().startsWith("getCached") || method.getName().startsWith("isCached")) {
+                looking.add(method.getName());
+            }
+        }
+        assertEquals(java.util.Set.of("getCachedDataSources", "getCachedResolvedEnvironments"), looking);
     }
 
     private static java.util.Map<String, String> values(org.flywaydb.core.api.configuration.Configuration configuration)

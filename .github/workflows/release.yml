@@ -162,11 +162,18 @@ jobs:
         run: |
           . "$RUNNER_TEMP/tag.sh"
           # The images need the registry for their digests, so they are pushed before the release exists; the tag is
-          # compared first, so a tag moved meanwhile pushes nothing (TASK-146, F4). From the first push on, a failure of
-          # any later step names every pushed image (step "Way back after a failure").
+          # compared first, so a tag moved meanwhile pushes nothing (TASK-146, F4), and again after the login right
+          # before each push, so a tag moved at the login or between the pushes pushes nothing more (TASK-156, F4 of the
+          # follow up review of TASK-146). From the first push on, a failure of any later step names every pushed image
+          # (step "Way back after a failure").
           same || { echo "::error::the tag no longer names the checked commit; nothing is pushed or published"; exit 1; }
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           for image in "$APP_IMAGE" "$BACKUP_IMAGE"; do
+            if ! same; then
+              docker logout ghcr.io || true
+              echo "::error::the tag no longer names the checked commit; $image is not pushed, nothing is published"
+              exit 1
+            fi
             pushed "$image:$VERSION"
             docker push "$image:$VERSION"
             digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image:$VERSION")
@@ -242,14 +249,40 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # Every failure after the first push (TASK-146, F4): the images are reachable in ghcr.io although no release
-          # is published, or a release exists that must be withdrawn. Lists both and points to the way back.
+          # is published, or a release exists that must be withdrawn. Lists both with the ids the way back deletes
+          # (TASK-156, F4 of the follow up review of TASK-146): each image by its digest, or by the tag it was pushed
+          # with when the push broke off before a digest was known, and the release, also a draft, from all pages of
+          # the list of releases (GitHub finds a draft only there, never by its tag).
+          owner=${GITHUB_REPOSITORY%%/*}
+          # The repository belongs to a personal account; the path of an organization is only the second try.
+          versions() {
+            gh api --paginate "users/$owner/packages/container/$1/versions?per_page=100" --jq "$2" 2> /dev/null \
+              || gh api --paginate "orgs/$owner/packages/container/$1/versions?per_page=100" --jq "$2"
+          }
           if [ -s "$RUNNER_TEMP/pushed" ]; then
             echo "::error::these images were pushed to ghcr.io and stay reachable until they are deleted: $(sort -u "$RUNNER_TEMP/pushed" | paste -sd' ' -). Delete these versions as described in docs/INSTALL.md, section 'Veröffentlichen einer Version', way back."
+            while IFS= read -r image; do
+              case "$image" in
+                ghcr.io/"$owner"/*@sha256:*)
+                  package=${image#ghcr.io/"$owner"/}; package=${package%@*}
+                  select=".[] | select(.name == \"${image#*@}\") | .id" ;;
+                ghcr.io/"$owner"/*:*)
+                  package=${image#ghcr.io/"$owner"/}; package=${package%:*}
+                  select=".[] | select(.metadata.container.tags | index([\"${image##*:}\"])) | \"\\(.id) (\\(.name))\"" ;;
+                *) echo "::error::$image is no image of ghcr.io/$owner; check by hand"; continue ;;
+              esac
+              if ! found=$(versions "$package" "$select"); then
+                echo "::error::the versions of $package could not be read; find $image by hand"
+              elif [ -z "$found" ]; then
+                echo "::error::$image has no package version in the registry (the push may have stored nothing); check by hand"
+              else
+                echo "::error::$image is package version $(paste -sd' ' - <<< "$found")"
+              fi
+            done < <(sort -u "$RUNNER_TEMP/pushed")
           fi
-          # Drafts are found only in the list of releases, not by their tag.
-          if ! state=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              --jq ".[] | select(.tag_name == \"$TAG\") | \"draft=\(.draft) immutable=\(.immutable)\""); then
-            echo "::error::the releases could not be read; check by hand whether a release $TAG exists"
+          if ! state=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq ".[] | select(.tag_name == \"$TAG\") | \"id=\\(.id) draft=\\(.draft) immutable=\\(.immutable)\""); then
+            echo "::error::the releases could not be read; check by hand whether a release $TAG exists, also as a draft"
           elif [ -n "$state" ]; then
-            echo "::error::release $TAG exists ($state); withdraw it as described in docs/INSTALL.md, section 'Veröffentlichen einer Version', way back."
+            echo "::error::release $TAG exists ($(paste -sd' ' - <<< "$state")); withdraw it by this id as described in docs/INSTALL.md, section 'Veröffentlichen einer Version', way back."
           fi

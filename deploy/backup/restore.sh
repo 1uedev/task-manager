@@ -33,21 +33,38 @@ TEXT
 }
 
 # The complete points on the target, newest first, as "point snapshot". Only snapshots with the tag "point" count; a
-# candidate whose backup did not finish never has it.
+# candidate whose backup did not finish never has it. The answer of restic is read as JSON and validated per snapshot
+# (snapshot_records, TASK-156); a damaged answer, or a point with no or more than one name, lists nothing and fails.
 points() {
-  # The summary of a snapshot is an object of its own and is dropped first, so that every snapshot stays one line and
-  # keeps its tag next to its identifier; both fields are read for themselves, because their order belongs to restic.
-  restic --quiet snapshots --tag point --json \
-    | sed 's/"summary":{[^{}]*}//g' \
-    | tr '{' '\n' \
-    | awk 'match($0, /"point=[0-9TZ]+"/) {
-             p = substr($0, RSTART + 7, RLENGTH - 8)
-             if (match($0, /"short_id":"[0-9a-f]+"/)) { print p " " substr($0, RSTART + 12, RLENGTH - 13) }
-           }' \
-    | sort -r
+  local listing records names
+  listing=$(restic --quiet snapshots --tag point --json) || return 1
+  records=$(snapshot_records <<< "$listing") || { fail "the points on the target are no complete and valid JSON list"; return 1; }
+  [ -n "$records" ] || return 0
+  names=$(awk '{
+         names = 0; point = 0
+         for (i = 2; i <= NF; i++) {
+           if ($i == "point") point = 1
+           else if ($i ~ /^point=/) { names++; name = substr($i, 7) }
+         }
+         if (!point || names != 1 || name !~ /^[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z$/) { bad = 1; exit }
+         print name " " $1
+       }
+       END { if (bad) exit 1 }' <<< "$records") || { fail "a point on the target has no single valid name"; return 1; }
+  sort -r <<< "$names"
 }
 
-field() { sed -n "s/.*\"$1\":\"\\([^\"]*\\)\".*/\\1/p" "$2"; }
+manifest_valid() {
+  local answer
+  answer=$(cat) || return 1
+  unique_keys <<< "$answer" || return 1
+  jq -n -e --arg point "$1" '
+    [inputs] as $values
+    | ($values | length) == 1 and ($values[0] | type) == "object"
+      and ($values[0] | .point == $point
+        and (.base | type == "string" and test("^[0-9]{8}T[0-9]{6}Z$"))
+        and .restorePoint == "tm-" + $point
+        and (.contents | type == "number" and . >= 0 and . == floor))' <<< "$answer" > /dev/null 2>&1
+}
 
 # Restores and proves one point. Runs as a process of its own with errexit, so any failing step ends it; every step is
 # also checked for itself to name the reason.
@@ -61,10 +78,12 @@ try_point() {
   manifest=$(find "$target/raw" -name manifest.json -type f | head -n 1)
   [ -n "$manifest" ] || { log "point $point holds no manifest"; exit 1; }
   cp "$manifest" "$target/manifest.json" || exit 1
-  base=$(field base "$target/manifest.json")
-  restore_point=$(field restorePoint "$target/manifest.json")
-  contents=$(sed -n 's/.*"contents":\([0-9]*\).*/\1/p' "$target/manifest.json")
-  [ -n "$base" ] && [ -n "$restore_point" ] && [ -n "$contents" ] || { log "the manifest of $point is incomplete"; exit 1; }
+  # The manifest is read as JSON as well (TASK-156): one object, no key twice, the name of exactly this point, text
+  # values on one line and a whole number of contents.
+  manifest_valid "$point" < "$target/manifest.json" || { log "the manifest of $point is incomplete or damaged"; exit 1; }
+  base=$(jq -r .base "$target/manifest.json") || exit 1
+  restore_point=$(jq -r .restorePoint "$target/manifest.json") || exit 1
+  contents=$(jq -r .contents "$target/manifest.json") || exit 1
 
   data=$(find "$target/raw" -type d -name content | head -n 1)
   [ -n "$data" ] || { log "point $point holds no file store"; exit 1; }
@@ -73,7 +92,7 @@ try_point() {
   [ -n "$data" ] || { log "point $point holds no write ahead log archive"; exit 1; }
   mv "$data" "$target/archive" || { log "the archive of $point could not be moved"; exit 1; }
 
-  base_id=$(restic --quiet snapshots --tag "base,base=$base" --json | json_ids id | head -n 1)
+  base_id=$(restic --quiet snapshots --tag "base,base=$base" --json | snapshot_records | head -n 1 | cut -d ' ' -f 1) || base_id=
   [ -n "$base_id" ] || { log "the base backup $base of point $point is not on the target"; exit 1; }
   restic --quiet restore "$base_id" --target "$target/base" > /dev/null \
     || { log "the base backup $base of point $point cannot be read"; exit 1; }

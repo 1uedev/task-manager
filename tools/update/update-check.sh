@@ -606,6 +606,8 @@ mkdir -p "$return_dir"
     = "Kontrollieren|Anhalten:|Vorherige Version eintragen:|Punkt zurückspielen und beweisen:|Container entfernen:|Sichern, wenn der Stand des gescheiterten Updates zur Analyse bleiben soll:|Löschen|An ihren Platz legen:|Freigeben:|Starten:|" ] \
   || fail "the section 'Rückkehr' of the guide no longer has the ten blocks this check runs"
 inject_archive_failure=
+inject_clock_back=
+inject_no_template=
 guide_block() {
   local number=$1 expected=$2 log=$3
   python3 -I tools/update/guide_blocks.py docs/INSTALL.md Rückkehr "$number" > "$work/block.sh" \
@@ -620,7 +622,12 @@ guide_block() {
     cd "$return_dir"
     # shellcheck disable=SC2329
     docker() {
-      if [ "$1" = compose ]; then
+      if [ "$1" = compose ] && [ -n "$inject_no_template" ]; then
+        # A directory without the template, as an operator may stand in it: plain docker compose finds no file.
+        shift
+        # env runs the docker program itself, never the function of this block ("command" is a builtin env cannot run).
+        (cd "$work/no-template" && env -u COMPOSE_FILE -u COMPOSE_PROJECT_NAME docker compose "$@")
+      elif [ "$1" = compose ]; then
         shift
         case "$*" in
           pull) echo "pull left out: the images of this check are local"; return 0 ;;
@@ -634,6 +641,10 @@ guide_block() {
         command docker "$@"
       fi
     }
+    if [ -n "$inject_clock_back" ]; then
+      # shellcheck disable=SC2329
+      date() { command date -u -d 2020-01-01T00:00:00Z +%Y%m%dT%H%M%SZ; }
+    fi
     # shellcheck source=/dev/null
     . "$work/block.sh"
   ) < /dev/null > "$log" 2>&1
@@ -663,6 +674,26 @@ diff "$work/installation-vorher" "$work/installation-nachher" > /dev/null \
   || { diff "$work/installation-vorher" "$work/installation-nachher" || true; fail "a block under a wrong name changed the installation"; }
 [ -z "$(ls -A "$return_dir")" ] || fail "a block under a wrong name made an attempt directory"
 echo "F2: all $blocks blocks of 'Rückkehr' stop under a wrong name before they change anything; containers and volumes unchanged"
+
+# F2 without the template (TASK-156, F2 of the follow up review of TASK-146): every block run in a directory without
+# compose.yaml stops before it changes anything, with the right name of the installation filled in.
+mkdir -p "$work/no-template"
+[ -z "$(ls -A "$work/no-template")" ] || fail "the directory without template is not empty"
+inject_no_template=1
+for number in $(seq 1 "$blocks"); do
+  guide_block "$number" "$check_project" "$results/return-no-template-$number.log"
+  if [ "$block_status" = 0 ]; then
+    cat "$results/return-no-template-$number.log"; fail "block $number of 'Rückkehr' ran without the template"
+  fi
+  grep -q "no configuration file provided" "$results/return-no-template-$number.log" \
+    || { cat "$results/return-no-template-$number.log"; fail "block $number of 'Rückkehr' did not stop at the missing template"; }
+done
+inject_no_template=
+state_of_installation ohne-vorlage
+diff "$work/installation-vorher" "$work/installation-ohne-vorlage" > /dev/null \
+  || { diff "$work/installation-vorher" "$work/installation-ohne-vorlage" || true; fail "a block without the template changed the installation"; }
+[ -z "$(ls -A "$return_dir")" ] || fail "a block without the template left a file or an attempt directory"
+echo "F2: all $blocks blocks of 'Rückkehr' stop without the template before they change anything; containers and volumes unchanged"
 
 guide_block 1 "$check_project" "$results/return-check.log"
 [ "$block_status" = 0 ] || { cat "$results/return-check.log"; fail "the check of the way back failed"; }
@@ -698,24 +729,31 @@ echo "Rückkehr step 4: point $point listed, restored and proven"
 
 guide_block 5 "$check_project" "$results/return-down.log"
 [ "$block_status" = 0 ] || { cat "$results/return-down.log"; fail "the containers were not removed"; }
-# F1: two complete attempts, then a third whose first archive fails. The delete block takes only the newest attempt and
-# refuses it; the complete older ones never release a delete. A fourth complete attempt releases it.
+# F1: two complete attempts, then a third whose first archive fails under a clock set back, so that its name sorts before
+# the complete ones. The delete block takes only the registered newest attempt and refuses it; the complete older ones
+# never release a delete (TASK-156, F1 of the follow up review of TASK-146). A fourth complete attempt releases it.
 for attempt in 1 2; do
-  [ "$attempt" = 1 ] || sleep 1
   guide_block 6 "$check_project" "$results/archive-$attempt.log"
   [ "$block_status" = 0 ] || { cat "$results/archive-$attempt.log"; fail "archive attempt $attempt failed"; }
   grep -q "beide Archive vollständig in gescheitert-" "$results/archive-$attempt.log" || fail "archive attempt $attempt reported no success"
 done
-sleep 1
 inject_archive_failure=1
+inject_clock_back=1
 guide_block 6 "$check_project" "$results/archive-failed.log"
 if [ "$block_status" = 0 ]; then
   cat "$results/archive-failed.log"; fail "the archive block of the guide ended with success after a failed first archive"
 fi
 inject_archive_failure=
+inject_clock_back=
 grep -q "beide Archive vollständig" "$results/archive-failed.log" && fail "the archive block reported success after a failure"
 [ "$(find "$return_dir" -mindepth 1 -maxdepth 1 -name 'gescheitert-*' | wc -l)" = 3 ] || fail "the attempts did not get a directory each"
-newest=$(find "$return_dir" -mindepth 1 -maxdepth 1 -name 'gescheitert-*' -printf '%f\n' | sort | tail -n 1)
+read -r _ newest < "$return_dir/sicherung-neueste" || fail "the failed attempt was not registered"
+case "$newest" in
+  gescheitert-20200101T000000Z-*) ;;
+  *) fail "the registered newest attempt $newest is not the failed one with the clock set back" ;;
+esac
+[ "$(find "$return_dir" -mindepth 1 -maxdepth 1 -name 'gescheitert-*' -printf '%f\n' | sort | head -n 1)" = "$newest" ] \
+  || fail "the failed attempt under the clock set back does not have the oldest name"
 [ ! -e "$return_dir/$newest/satz" ] && [ ! -e "$return_dir/$newest/files-data.tar.gz" ] \
   || fail "the failed attempt $newest went on after its first archive"
 guide_block 7 "$check_project" "$results/delete-no-archive.log"
@@ -727,11 +765,10 @@ grep -q "der neueste Sicherungsversuch $newest ist nicht vollständig" "$results
 for volume in db-data files-data; do
   docker volume inspect "${check_project}_$volume" > /dev/null 2>&1 || fail "the refused delete block removed ${check_project}_$volume"
 done
-echo "F1: two complete attempts and a failed newest one: the delete block refuses, both volumes stay"
-sleep 1
+echo "F1: two complete attempts and a failed newest one with the clock set back: the delete block refuses, both volumes stay"
 guide_block 6 "$check_project" "$results/archive.log"
 [ "$block_status" = 0 ] || { cat "$results/archive.log"; fail "the archive block of the guide failed"; }
-complete=$(sed -n 's/.*beide Archive vollständig in \(gescheitert-[0-9TZ]*\)$/\1/p' "$results/archive.log")
+complete=$(sed -n 's/.*beide Archive vollständig in \(gescheitert-[0-9TZ]*-[0-9a-f]*\)$/\1/p' "$results/archive.log")
 [ -n "$complete" ] || { cat "$results/archive.log"; fail "the archive block reported no success"; }
 # The listing goes to a file first: grep -q ends early, and with pipefail the cut off tar would count as a failure.
 tar -tzf "$return_dir/$complete/db-data.tar.gz" > "$work/archive-list.txt" || fail "the archive of db-data cannot be read"
