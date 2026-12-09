@@ -2995,7 +2995,7 @@
    "finding": "F2.3 (TASK-158)",
    "layer": "Aufzeichnung: eine direkte Statement Ausführung wird nicht aufgezeichnet",
    "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
-   "replace": "return proxy(Statement.class, statement, plain(statement));",
+   "replace": "return statementOf(Statement.class, statement, null);",
    "with": "return result;",
    "runner": "backend",
    "tests": [
@@ -3011,7 +3011,7 @@
    "finding": "F2.3 (TASK-158)",
    "layer": "Aufzeichnung: ein Batch eines direkten Statements wird nicht aufgezeichnet",
    "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
-   "replace": "run.forEach(one -> seen(one, statement));",
+   "replace": "run.forEach(one -> seen(one, real));",
    "with": "run.forEach(one -> { });",
    "runner": "backend",
    "tests": [
@@ -3181,6 +3181,278 @@
     }
    ],
    "expect": "a version beyond what a double holds"
+  },
+  {
+   "id": "T158-F3-wiki-result-order",
+   "finding": "F3 (TASK-158)",
+   "layer": "Wiki Ergebnis: die gespeicherten Bezüge werden erst nach der Inhaltsprüfung gelesen, ein Bruch nach vorgezogener Entwertung ist 409 statt 500 (C1)",
+   "file": "backend/src/main/java/taskmanager/assist/internal/WikiAssist.java",
+   "replace": "        References references = references(suggestion.references());\n        wiki.drafting(actor, pageId, version);\n        if (suggestion.content() == null) {\n            throw ApiProblemException.of(409, suggestion.invalid() != null ? suggestion.invalid() : \"ai.suggestion_expired\");\n        }\n",
+   "with": "        wiki.drafting(actor, pageId, version);\n        if (suggestion.content() == null) {\n            throw ApiProblemException.of(409, suggestion.invalid() != null ? suggestion.invalid() : \"ai.suggestion_expired\");\n        }\n        References references = references(suggestion.references());\n",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+    }
+   ],
+   "expect": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+  },
+  {
+   "id": "T158-F3-takeover-order",
+   "finding": "F3 (TASK-158)",
+   "layer": "Übernahme der Anforderung: die gespeicherten Bezüge werden erst nach der Inhaltsprüfung gelesen, ein Bruch nach vorgezogener Entwertung ist 409 statt 500 (C1)",
+   "file": "backend/src/main/java/taskmanager/assist/internal/RequirementAssist.java",
+   "replace": "        References references = references(suggestion.references());\n        if (references != null) {\n            if (references.version() == null) {\n                // TASK-157, F3",
+   "with": "        if (suggestion.content() == null) {\n            throw ApiProblemException.of(409, suggestion.invalid() != null ? suggestion.invalid() : \"ai.suggestion_expired\");\n        }\n        References references = references(suggestion.references());\n        if (references != null) {\n            if (references.version() == null) {\n                // TASK-157, F3",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+    }
+   ],
+   "expect": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+  },
+  {
+   "id": "T158-F2.3-from-function",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "Leser: eine Funktion mit Nebenwirkung als Eintrag der FROM Liste gilt nicht als Schreiben (C2)",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "writes || sideEffect, setLocal",
+   "with": "writes, setLocal",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportFormsTest",
+     "name": "everyFormInEverySpellingReadsTheTablesThePlannerReads"
+    }
+   ],
+   "expect": "everyFormInEverySpellingReadsTheTablesThePlannerReads"
+  },
+  {
+   "id": "T158-F2.3-large-objects",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "Leser: die Funktionen der großen Objekte gelten nicht als Schreiben (C2)",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": ", \"lo_create\", \"lo_creat\", \"lo_import\", \"lo_unlink\",\n        \"lowrite\", \"lo_put\", \"lo_from_bytea\", \"lo_truncate\", \"lo_truncate64\");",
+   "with": ");",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportFormsTest",
+     "name": "everyFormInEverySpellingReadsTheTablesThePlannerReads"
+    }
+   ],
+   "expect": "everyFormInEverySpellingReadsTheTablesThePlannerReads"
+  },
+  {
+   "id": "T158-F2.3-volatile-function",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "Gegenprobe am Plan: eine aufgerufene volatile Funktion der Anwendung wird nicht gemeldet (C2)",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "if (!applicationFunctions.isEmpty()) {",
+   "with": "if (applicationFunctions.size() > 99) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportFormsTest",
+     "name": "aCallOfAVolatileFunctionOfTheApplicationIsNamedByTheCheckAgainstThePlanner"
+    }
+   ],
+   "expect": "aCallOfAVolatileFunctionOfTheApplicationIsNamedByTheCheckAgainstThePlanner"
+  },
+  {
+   "id": "T158-F2.3-calls-scan",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "Leser: aufgerufene Namen vor einer Klammer werden nicht gesammelt (C2)",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "if (t.get(i).name() && t.get(i + 1).symbol(\"(\")) {\n                    calls.add",
+   "with": "if (t.get(i).name() && t.get(i + 1).symbol(\"[\")) {\n                    calls.add",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportFormsTest",
+     "name": "aCallOfAVolatileFunctionOfTheApplicationIsNamedByTheCheckAgainstThePlanner"
+    }
+   ],
+   "expect": "aCallOfAVolatileFunctionOfTheApplicationIsNamedByTheCheckAgainstThePlanner"
+  },
+  {
+   "id": "T158-F2.3-unwrap-allowed",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "Aufzeichnung: unwrap auf das echte Objekt ist während der Aufzeichnung erlaubt (C3)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "if (recording && \"unwrap\".equals(method.getName())) {",
+   "with": "if (false && recording && \"unwrap\".equals(method.getName())) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "theWaysAroundTheRecordingFailWhileRecording"
+    }
+   ],
+   "expect": "theWaysAroundTheRecordingFailWhileRecording"
+  },
+  {
+   "id": "T158-F2.3-result-set-statement",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "Aufzeichnung: getStatement einer Ergebnismenge nennt das echte Statement (C3)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "                if (owner != null) {\n                    return owner;\n                }",
+   "with": "                if (false) {\n                    return owner;\n                }",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "everyWayFromAResultSetOrTheMetadataBackToAStatementIsObserved"
+    }
+   ],
+   "expect": "everyWayFromAResultSetOrTheMetadataBackToAStatementIsObserved"
+  },
+  {
+   "id": "T158-F2.3-metadata-observed",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "Aufzeichnung: die Metadaten einer Verbindung sind nicht beobachtet (C3)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "if (result instanceof java.sql.DatabaseMetaData metadata) {",
+   "with": "if (false && result instanceof java.sql.DatabaseMetaData metadata) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "everyWayFromAResultSetOrTheMetadataBackToAStatementIsObserved"
+    }
+   ],
+   "expect": "everyWayFromAResultSetOrTheMetadataBackToAStatementIsObserved"
+  },
+  {
+   "id": "T158-F2.3-record-after-call",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "Aufzeichnung: eine Ausführung wird erst nach dem echten Aufruf aufgezeichnet, eine fehlgeschlagene fehlt (C3)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "            hook.before(self, method, args);\n            Object result;\n            try {\n                result = method.invoke(real, args);\n            } catch (InvocationTargetException failure) {\n                throw failure.getCause();\n            }\n",
+   "with": "            Object result;\n            try {\n                result = method.invoke(real, args);\n            } catch (InvocationTargetException failure) {\n                throw failure.getCause();\n            }\n            hook.before(self, method, args);\n",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "aStatementTheServerRefusesIsRecordedToo"
+    }
+   ],
+   "expect": "aStatementTheServerRefusesIsRecordedToo"
+  },
+  {
+   "id": "T158-F2.3-builder-observed",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "Aufzeichnung: eine Verbindung aus einem Connection Builder ist nicht beobachtet (C3)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "built == builder ? self : handedOut(built))",
+   "with": "built == builder ? self : built)",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "aConnectionFromAConnectionBuilderIsObserved"
+    }
+   ],
+   "expect": "aConnectionFromAConnectionBuilderIsObserved"
+  },
+  {
+   "id": "T158-F2.3-metadata-result-set-refused",
+   "finding": "F2.3 (TASK-158)",
+   "layer": "Aufzeichnung: die Ergebnismenge der Metadaten nennt ihr Statement, obwohl es niemand beobachtet (C3)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "if (recording && result != null) {",
+   "with": "if (false && recording && result != null) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "whatCannotBeObservedFailsWhileRecording"
+    }
+   ],
+   "expect": "whatCannotBeObservedFailsWhileRecording"
+  },
+  {
+   "id": "T158-F2.2-check-empty-tickets",
+   "finding": "F2.2 (TASK-158)",
+   "layer": "Laufabruf: der Inhalt der Zusammenfassung und der Entwürfe ist leer, in der Ticketmatrix gleich der ungestörten Antwort (C4)",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "return new Loaded(new View(run, JSON.readTree(suggestion.get().content()), null), stored);",
+   "with": "return new Loaded(new View(run, JSON.readTree(\"{}\"), null), stored);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+    }
+   ],
+   "expect": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+  },
+  {
+   "id": "T158-F2.2-check-empty-documents",
+   "finding": "F2.2 (TASK-158)",
+   "layer": "Laufabruf: der Inhalt der Prüfung und der Überarbeitung ist leer, in der Dokumentmatrix gleich der ungestörten Antwort (C4)",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "return new Loaded(new View(run, JSON.readTree(suggestion.get().content()), null), stored);",
+   "with": "return new Loaded(new View(run, JSON.readTree(\"{}\"), null), stored);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+    }
+   ],
+   "expect": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+  },
+  {
+   "id": "T158-F2.2-check-swapped-tickets",
+   "finding": "F2.2 (TASK-158)",
+   "layer": "Laufabruf: jeder Textwert des Inhalts ist verändert, in der Ticketmatrix gleich der ungestörten Antwort (C4)",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "return new Loaded(new View(run, JSON.readTree(suggestion.get().content()), null), stored);",
+   "with": "return new Loaded(new View(run, JSON.readTree(suggestion.get().content().replace(\"\\\": \\\"\", \"\\\": \\\"X\")), null), stored);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+    }
+   ],
+   "expect": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+  },
+  {
+   "id": "T158-F2.2-check-swapped-documents",
+   "finding": "F2.2 (TASK-158)",
+   "layer": "Laufabruf: jeder Textwert des Inhalts ist verändert, in der Dokumentmatrix gleich der ungestörten Antwort (C4)",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "return new Loaded(new View(run, JSON.readTree(suggestion.get().content()), null), stored);",
+   "with": "return new Loaded(new View(run, JSON.readTree(suggestion.get().content().replace(\"\\\": \\\"\", \"\\\": \\\"X\")), null), stored);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+    }
+   ],
+   "expect": "aWithdrawalBeforeTheLockRefusesTheCallAndAWithdrawalBehindTheLockWaitsForIt"
+  },
+  {
+   "id": "T158-F6-before-equal-instant-stand-in",
+   "finding": "F6 (TASK-158)",
+   "layer": "Testersatz: eine Zeile genau am Zeitpunkt der Position zählt nie als davor, auch nicht bei kleinerer Kennung (H6)",
+   "file": "frontend/tests/browser/backend.mjs",
+   "replace": "(nanos(run) === position.at && run.id < position.id)",
+   "with": "(nanos(run) === position.at && false)",
+   "runner": "browser",
+   "tests": [
+    {
+     "file": "assist-cases.test.mjs",
+     "pattern": "the status and administration routes of the AI"
+    }
+   ],
+   "expect": "the status and administration routes of the AI"
   }
  ],
  "retired": [

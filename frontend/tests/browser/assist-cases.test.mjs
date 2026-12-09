@@ -514,6 +514,9 @@ function runInputs(group, backend, support, values) {
  * TASK-150 (F6): the raw requests of the catalog through the Playwright adapter of the stand in (backend.exchange): method, path
  * with its raw query, header lines and the bytes of the body, answered with status, code, Allow and the presence of a body.
  */
+/** The highest identifier a cursor can carry (TASK-158, H6 of the separate review). */
+const HIGHEST_ID = 'ffffffff-ffff-4fff-bfff-ffffffffffff';
+
 /** An instant as text plus some nanoseconds, with all nine digits of the fraction (TASK-158, F6). */
 function instantPlusNanos(text, nanos) {
   const total = javaInstant(text) + nanos;
@@ -531,14 +534,16 @@ function runRaw(group, backend, support, values, member = null) {
     ran += 1;
     const bytes = 'bodyBase64' in expected ? Buffer.from(expected.bodyBase64, 'base64') : 'body' in expected ? Buffer.from(fill(expected.body, values), 'utf8') : null;
     // TASK-158, F6: {newestPlusNns} is the cursor of the newest run plus N nanoseconds, read through the same exchange as the case
-    // itself, so a cursor is compared with the row it was taken from, as the server test does.
+    // itself, so a cursor is compared with the row it was taken from, as the server test does. H6 of the separate review:
+    // {newestMinusNns} is the instant minus N nanoseconds with the highest identifier.
     let target = fill(expected.path, values);
     let newest = null;
-    const cursor = /\{newestPlus(\d+)ns\}/.exec(target);
+    const cursor = /\{newest(Plus|Minus)(\d+)ns\}/.exec(target);
     if (cursor !== null) {
       const first = backend.exchange(support, 'GET', '/api/v1/ai/admin/runs?limit=1', {}, null).body.runs[0];
       newest = first.id;
-      target = target.replace(cursor[0], `${instantPlusNanos(first.startedAt, BigInt(cursor[1]))}_${first.id}`);
+      const nanos = cursor[1] === 'Minus' ? -BigInt(cursor[2]) : BigInt(cursor[2]);
+      target = target.replace(cursor[0], `${instantPlusNanos(first.startedAt, nanos)}_${cursor[1] === 'Minus' ? HIGHEST_ID : first.id}`);
     }
     const answer = backend.exchange(expected.who === 'member' ? member : support, expected.method, target, expected.headers ?? {}, bytes);
     const code = answer.status >= 400 && !answer.empty && !answer.raw ? answer.body?.code ?? null : null;

@@ -121,6 +121,170 @@ class HeldStatementsRecordingTest {
         }
     }
 
+    /**
+     * TASK-158, F2.3 (separate review C3): the objects a result set, a statement and the metadata hand out lead to the observed
+     * objects, never to the real connection or statement: a statement run through any of them is recorded.
+     */
+    @Test
+    void everyWayFromAResultSetOrTheMetadataBackToAStatementIsObserved() throws Exception {
+        List<String> sql = ran(connection -> {
+            try (Statement statement = connection.createStatement()) {
+                try (java.sql.ResultSet rows = statement.executeQuery("select 'rows'")) {
+                    org.junit.jupiter.api.Assertions.assertSame(statement, rows.getStatement(), "the statement of a result set is the observed one");
+                    rows.getStatement().getConnection().createStatement().execute("select 'via result set'");
+                }
+                statement.execute("select 'result'");
+                statement.getResultSet().getStatement().getConnection().createStatement().execute("select 'via getResultSet'");
+                statement.executeUpdate("insert into rec_probe values (5, 5)", Statement.RETURN_GENERATED_KEYS);
+                statement.getGeneratedKeys().getStatement().getConnection().prepareStatement("select 'via generated keys'").execute();
+            }
+            try (PreparedStatement prepared = connection.prepareStatement("select 'prepared'")) {
+                try (java.sql.ResultSet rows = prepared.executeQuery()) {
+                    org.junit.jupiter.api.Assertions.assertSame(prepared, rows.getStatement());
+                    rows.getStatement().getConnection().createStatement().execute("select 'via prepared result set'");
+                }
+            }
+            connection.getMetaData().getConnection().createStatement().execute("select 'via metadata'");
+            connection.getMetaData().getConnection().getMetaData().getConnection().prepareStatement("select 'via metadata twice'").execute();
+        });
+        for (String expected : List.of("select 'rows'", "select 'via result set'", "select 'result'", "select 'via getResultSet'",
+                "insert into rec_probe values (5, 5)", "select 'via generated keys'", "select 'prepared'", "select 'via prepared result set'",
+                "select 'via metadata'", "select 'via metadata twice'")) {
+            assertTrue(sql.contains(expected), expected + " is not recorded in " + sql);
+        }
+    }
+
+    /** The objects that cannot be observed fail while recording instead of letting a statement run unseen. */
+    @Test
+    void whatCannotBeObservedFailsWhileRecording() throws Exception {
+        HeldStatements.record();
+        try (Connection connection = observed.getConnection(); Statement statement = connection.createStatement()) {
+            try (java.sql.ResultSet rows = statement.executeQuery("select 1")) {
+                assertThrows(IllegalStateException.class, () -> rows.unwrap(java.sql.ResultSet.class));
+            }
+            assertThrows(IllegalStateException.class, () -> connection.getMetaData().unwrap(java.sql.DatabaseMetaData.class));
+            // The result sets of the metadata come from a statement of the driver nobody observes.
+            try (java.sql.ResultSet tables = connection.getMetaData().getTables(null, null, "rec_probe", null)) {
+                assertThrows(IllegalStateException.class, tables::getStatement);
+            }
+        } finally {
+            HeldStatements.recordedReads();
+        }
+    }
+
+    /** A statement the server refuses is in the report like one that ran: a refused write is what a report of reads must show. */
+    @Test
+    void aStatementTheServerRefusesIsRecordedToo() throws Exception {
+        List<String> sql = ran(connection -> {
+            try (Statement statement = connection.createStatement()) {
+                assertThrows(java.sql.SQLException.class, () -> statement.executeQuery("select 1/0"));
+            }
+            try (Connection other = observed.getConnection(); Statement statement = other.createStatement()) {
+                assertThrows(java.sql.SQLException.class, () -> statement.execute("insert into no_such_table values (1)"));
+                assertThrows(java.sql.SQLException.class, () -> statement.executeUpdate("update no_such_table set x = 1"));
+                statement.addBatch("delete from no_such_table");
+                assertThrows(java.sql.SQLException.class, statement::executeBatch);
+            }
+            try (Connection other = observed.getConnection(); PreparedStatement prepared = other.prepareStatement("select 2/0")) {
+                assertThrows(java.sql.SQLException.class, prepared::executeQuery);
+            }
+            try (Connection other = observed.getConnection(); PreparedStatement prepared = other.prepareStatement("insert into rec_probe values (?, ?)")) {
+                prepared.setInt(1, 1);
+                prepared.setString(2, "no number");
+                assertThrows(java.sql.SQLException.class, prepared::execute);
+            }
+        });
+        assertEquals(List.of("select 1/0", "insert into no_such_table values (1)", "update no_such_table set x = 1", "delete from no_such_table",
+            "select 2/0", "insert into rec_probe values (?, ?)"), sql);
+    }
+
+    /** A connection from the connection builder of the data source is observed like one from the data source. */
+    @Test
+    void aConnectionFromAConnectionBuilderIsObserved() throws Exception {
+        DataSource builderSource = new DataSource() {
+            @Override
+            public Connection getConnection() throws java.sql.SQLException {
+                return real.getConnection();
+            }
+
+            @Override
+            public Connection getConnection(String user, String password) throws java.sql.SQLException {
+                return real.getConnection(user, password);
+            }
+
+            @Override
+            public java.sql.ConnectionBuilder createConnectionBuilder() {
+                return new java.sql.ConnectionBuilder() {
+                    @Override
+                    public java.sql.ConnectionBuilder user(String username) {
+                        return this;
+                    }
+
+                    @Override
+                    public java.sql.ConnectionBuilder password(String password) {
+                        return this;
+                    }
+
+                    @Override
+                    public java.sql.ConnectionBuilder shardingKey(java.sql.ShardingKey key) {
+                        return this;
+                    }
+
+                    @Override
+                    public java.sql.ConnectionBuilder superShardingKey(java.sql.ShardingKey key) {
+                        return this;
+                    }
+
+                    @Override
+                    public Connection build() throws java.sql.SQLException {
+                        return real.getConnection();
+                    }
+                };
+            }
+
+            @Override
+            public java.io.PrintWriter getLogWriter() {
+                return null;
+            }
+
+            @Override
+            public void setLogWriter(java.io.PrintWriter out) {
+            }
+
+            @Override
+            public void setLoginTimeout(int seconds) {
+            }
+
+            @Override
+            public int getLoginTimeout() {
+                return 0;
+            }
+
+            @Override
+            public java.util.logging.Logger getParentLogger() {
+                return null;
+            }
+
+            @Override
+            public <T> T unwrap(Class<T> type) {
+                return null;
+            }
+
+            @Override
+            public boolean isWrapperFor(Class<?> type) {
+                return false;
+            }
+        };
+        DataSource observedBuilder = (DataSource) new HeldStatements().postProcessAfterInitialization(builderSource, "dataSource");
+        HeldStatements.record();
+        try (Connection connection = observedBuilder.createConnectionBuilder().user("x").password("y").build();
+             Statement statement = connection.createStatement()) {
+            statement.execute("select 'via builder'");
+        }
+        List<String> sql = HeldStatements.recordedReads().stream().map(HeldStatements.Read::sql).toList();
+        assertEquals(List.of("select 'via builder'"), sql);
+    }
+
     @Test
     void nothingIsRecordedWhenNotRecording() throws Exception {
         HeldStatements.record();

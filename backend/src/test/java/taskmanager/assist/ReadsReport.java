@@ -89,11 +89,41 @@ final class ReadsReport {
                 if (planned.plan().modifies() && !analysis.writes()) {
                     failures.add(name + ": the plan changes rows, the reading sees no write: " + sql);
                 }
+                // TASK-158, F2.3 (separate review C2): the plan of a call never shows what a function writes inside the database, so
+                // the check names every function of the application the text can call: a volatile one outside the system schemas
+                // may write, and what it writes is beyond the reading. A stable or immutable function cannot write (the server refuses).
+                List<String> applicationFunctions = applicationFunctions(planner, analysis.calls());
+                if (!applicationFunctions.isEmpty()) {
+                    failures.add(name + ": the statement calls the volatile function " + applicationFunctions
+                        + " of the application, whose content the report cannot read: " + sql);
+                }
             }
         } catch (java.sql.SQLException failed) {
             failures.add(name + ": the planner connection failed: " + failed.getMessage());
         }
         return failures;
+    }
+
+    /**
+     * The volatile functions outside the system schemas ({@code pg_catalog}, {@code information_schema}) among the words that stand
+     * before a parenthesis: the ones that can write inside the database without the plan or the text showing it.
+     */
+    static List<String> applicationFunctions(java.sql.Connection connection, Set<String> calls) throws java.sql.SQLException {
+        if (calls.isEmpty()) {
+            return List.of();
+        }
+        try (java.sql.PreparedStatement statement = connection.prepareStatement("select distinct n.nspname || '.' || p.proname from pg_proc p "
+                + "join pg_namespace n on n.oid = p.pronamespace where p.proname = any(?) and p.provolatile = 'v' "
+                + "and n.nspname not in ('pg_catalog', 'information_schema') order by 1")) {
+            statement.setArray(1, connection.createArrayOf("text", calls.toArray()));
+            List<String> found = new ArrayList<>();
+            try (java.sql.ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    found.add(rows.getString(1));
+                }
+            }
+            return found;
+        }
     }
 
     /** The number of SELECT statements that read each table of interest. */

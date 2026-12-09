@@ -35,9 +35,13 @@ final class ReadsSql {
     /**
      * What a statement does. {@code reads} are the tables read in any part of it, {@code targets} the tables an insert, update,
      * delete or merge changes, {@code created} the table a {@code select into} makes; {@code writes} says that the statement
-     * changes something anywhere in its text. {@code unknown} is set (and nothing else) by {@link #safely} for a form not known.
+     * changes something anywhere in its text. {@code calls} are the names (folded to lower case) written right before a parenthesis
+     * anywhere in the statement: every function the text can call, plus words that only look like one ({@code in (}, {@code values (}),
+     * so a check that looks them up finds at most too many, never too few. {@code unknown} is set (and nothing else) by
+     * {@link #safely} for a form not known.
      */
-    record Analysis(Kind kind, Set<String> reads, Set<String> targets, Set<String> created, boolean writes, boolean setLocal, String unknown) {
+    record Analysis(Kind kind, Set<String> reads, Set<String> targets, Set<String> created, Set<String> calls, boolean writes, boolean setLocal,
+            String unknown) {
         /** Every existing table the statement names, read or changed: the relations of the plan of the server. */
         Set<String> tables() {
             Set<String> all = new TreeSet<>(reads);
@@ -57,7 +61,7 @@ final class ReadsSql {
         try {
             return analyze(sql);
         } catch (UnknownForm unknown) {
-            Analysis failed = new Analysis(Kind.UTILITY, Set.of(), Set.of(), Set.of(), true, false, unknown.getMessage());
+            Analysis failed = new Analysis(Kind.UTILITY, Set.of(), Set.of(), Set.of(), Set.of(), true, false, unknown.getMessage());
             CACHE.put(sql, failed);
             return failed;
         }
@@ -288,7 +292,8 @@ final class ReadsSql {
         "limit", "offset", "fetch", "for", "returning");
 
     /** Functions that write although they are called in a read. */
-    private static final Set<String> SIDE_EFFECTS = Set.of("nextval", "setval", "pg_notify");
+    private static final Set<String> SIDE_EFFECTS = Set.of("nextval", "setval", "pg_notify", "lo_create", "lo_creat", "lo_import", "lo_unlink",
+        "lowrite", "lo_put", "lo_from_bytea", "lo_truncate", "lo_truncate64");
 
     private static final class Reader {
         private final List<Token> t;
@@ -324,7 +329,16 @@ final class ReadsSql {
             if (first == null) {
                 throw new UnknownForm("an empty statement");
             }
-            return new Analysis(first, Set.copyOf(reads), Set.copyOf(targets), Set.copyOf(created), writes, setLocal, null);
+            Set<String> calls = new TreeSet<>();
+            for (int i = 0; i + 1 < t.size(); i++) {
+                if (t.get(i).name() && t.get(i + 1).symbol("(")) {
+                    calls.add(t.get(i).text());
+                }
+            }
+            // TASK-158, F2.3 (separate review C2): a function with a side effect writes wherever the text puts it, also as an entry of
+            // the from list (`from nextval('s')`), which no plan shows as a change of rows.
+            boolean sideEffect = !java.util.Collections.disjoint(calls, SIDE_EFFECTS);
+            return new Analysis(first, Set.copyOf(reads), Set.copyOf(targets), Set.copyOf(created), Set.copyOf(calls), writes || sideEffect, setLocal, null);
         }
 
         private Kind statement(int s, int e) {

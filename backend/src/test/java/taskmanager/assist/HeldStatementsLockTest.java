@@ -115,4 +115,37 @@ class HeldStatementsLockTest {
             jdbc.execute("drop table if exists held_statements_lock_probe");
         }
     }
+
+    /**
+     * TASK-158, H5 of the separate review: the label the matrices really use. {@link HeldStatements#labelled} names the backend of
+     * an action with {@code set_config(..., true)}, which holds for the transaction only, while the test above sets the session
+     * name. Here the action itself is wrapped by {@code labelled}: PostgreSQL shows its backend under the label while it waits for
+     * the holder, and the label is gone with the transaction.
+     */
+    @Test
+    void theLabelOfTheWrapperNamesTheBackendOfTheActionForTheWholeTransaction() throws Exception {
+        String url = url();
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(url, user(), password());
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        jdbc.execute("create table if not exists held_statements_lock_probe (id int primary key)");
+        jdbc.update("delete from held_statements_lock_probe");
+        jdbc.update("insert into held_statements_lock_probe values (1)");
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try (Connection holder = open(url)) {
+            lock(holder, 1);
+            HeldStatements.holderIs(pid(holder));
+            Runnable action = HeldStatements.labelled(new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource), jdbc,
+                "labelled-withdrawal", () -> jdbc.queryForList("select * from held_statements_lock_probe where id = 1 for update"));
+            Future<?> waits = threads.submit(action);
+            assertEquals(true, HeldStatements.waitsForALockOrFinishes(waits, jdbc, "labelled-withdrawal"),
+                "the labelled action is seen waiting for the holder under its own label");
+            holder.rollback();
+            waits.get();
+            assertEquals(0, jdbc.queryForObject("select count(*) from pg_stat_activity where application_name = 'labelled-withdrawal'", Integer.class),
+                "the label ends with the transaction of the action");
+        } finally {
+            threads.shutdownNow();
+            jdbc.execute("drop table if exists held_statements_lock_probe");
+        }
+    }
 }

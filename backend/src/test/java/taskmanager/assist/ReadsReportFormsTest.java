@@ -32,8 +32,14 @@ class ReadsReportFormsTest {
         try (Statement statement = connection.createStatement()) {
             statement.execute("create schema " + SCHEMA);
             for (int i = 1; i <= 4; i++) {
-                statement.execute("create table " + SCHEMA + ".t" + i + " (id int, x int, s text)");
+                statement.execute("create table " + SCHEMA + ".t" + i + " (id int primary key, x int, s text)");
             }
+            statement.execute("create sequence " + SCHEMA + ".sq");
+            // Functions of the application: one that writes, one that cannot (stable and immutable functions cannot write).
+            statement.execute("create function " + SCHEMA + ".app_write() returns int language sql volatile as $$ insert into " + SCHEMA
+                + ".t1 values (1, 1, 'x') returning 1 $$");
+            statement.execute("create function " + SCHEMA + ".app_pure(int) returns int language sql immutable as 'select $1'");
+            statement.execute("create function " + SCHEMA + ".app_stable() returns int language sql stable as 'select 1'");
             statement.execute("set search_path to " + SCHEMA);
         }
     }
@@ -116,7 +122,33 @@ class ReadsReportFormsTest {
             read("union all with order", "select a.id from {1} a union all select b.id from {2} b order by 1"),
             read("join lateral then comma", "select * from {1} a join lateral (select * from {2} b where b.id = a.id limit 1) l on true, {3} c where c.id = a.id"),
             read("array subquery", "select * from {1} a where a.s = any (array(select s from {2}))"),
-            read("locking read of one", "select * from {1} a, {2} b where a.id = b.id for share of b"));
+            read("locking read of one", "select * from {1} a, {2} b where a.id = b.id for share of b"),
+            // TASK-158, F2.3 (separate review C2): a function with a side effect writes wherever the text puts it, also as an entry of
+            // the from list, where the plan shows no change of rows.
+            write("side effect in the select list", "select nextval('" + SCHEMA + ".sq')"),
+            write("side effect as the only from entry", "select * from nextval('" + SCHEMA + ".sq')"),
+            write("side effect as a from entry after a table", "select * from {1} a, setval('" + SCHEMA + ".sq', 5) v"),
+            write("side effect as a lateral from entry", "select * from {1} a, lateral nextval('" + SCHEMA + ".sq') v"),
+            write("side effect as a from entry with column aliases", "select * from nextval('" + SCHEMA + ".sq') as v(n)"),
+            write("side effect in a where clause", "select * from {1} where id = nextval('" + SCHEMA + ".sq')"),
+            write("side effect in a join condition", "select * from {1} a join {2} b on a.id = b.id and nextval('" + SCHEMA + ".sq') > 0, {3} c"),
+            write("side effect qualified with the schema", "select * from pg_catalog.nextval('" + SCHEMA + ".sq')"),
+            write("side effect quoted", "select * from \"nextval\"('" + SCHEMA + ".sq')"),
+            write("notification", "select pg_notify('c', 'p')"),
+            write("notification as a from entry", "select * from pg_notify('c', 'p')"),
+            write("large object", "select lo_create(0)"),
+            // TASK-158 (separate review H1): forms the reading understands, kept in the catalog so a later change of the reader
+            // cannot lose them.
+            write("on conflict do update with a subquery", "insert into {1} (id, x) values (1, 1) on conflict (id) do update set x = (select max(x) from {2})"),
+            write("insert returning a subquery", "insert into {1} (id) values (1) returning (select max(x) from {2})"),
+            write("merge with update and insert", "merge into {1} t using {2} s on t.id = s.id when matched then update set x = s.x when not matched then insert (id) values (s.id)"),
+            read("window clause", "select count(*) over w from {1} window w as (partition by id order by x)"),
+            read("is distinct from in a join before a comma list", "select * from {1} a join {2} b on a.x is distinct from b.x, {3} c where c.id = a.id"),
+            read("exists with table command", "select * from {1} where exists (table {2})"),
+            read("locking read for no key update", "select * from {1} for no key update"),
+            read("escaped string with a quote", "select E'it\\'s from t4' as a from {1}"),
+            read("full join using", "select * from {1} a full join {2} b using (id)"),
+            read("chain of joins with conditions", "select * from {1} a join {2} b on a.id = b.id join {3} c on c.id = b.id join {4} d on d.id = c.id"));
     }
 
     private static final int VARIANTS = 6;
@@ -174,6 +206,29 @@ class ReadsReportFormsTest {
         }
         assertTrue(checked > 300, "the forms ran: " + checked);
         assertEquals(List.of(), mismatches, mismatches.size() + " mismatches");
+    }
+
+    /**
+     * TASK-158, F2.3 (separate review C2): what a function of the application writes inside the database is beyond the text and
+     * beyond the plan, so the check against the planner names every volatile function of the application a statement can call,
+     * in the select list and as an entry of the from list alike; a function that cannot write (stable or immutable) and the
+     * functions of the system schemas are no finding.
+     */
+    @Test
+    void aCallOfAVolatileFunctionOfTheApplicationIsNamedByTheCheckAgainstThePlanner() throws Exception {
+        org.springframework.jdbc.core.JdbcTemplate jdbc = new org.springframework.jdbc.core.JdbcTemplate(
+            new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true));
+        java.util.function.Function<String, List<HeldStatements.Read>> recorded = sql -> List.of(new HeldStatements.Read(sql, "repeatable read", "1"));
+        for (String sql : List.of("select " + SCHEMA + ".app_write()", "select * from " + SCHEMA + ".app_write() as w(n)",
+                "select * from " + SCHEMA + ".t2 where id = " + SCHEMA + ".app_write()", "select " + SCHEMA + ".\"app_write\"()")) {
+            List<String> failures = ReadsReport.againstThePlanner("function", recorded.apply(sql), jdbc);
+            assertEquals(1, failures.size(), sql + " " + failures);
+            assertTrue(failures.getFirst().contains(SCHEMA + ".app_write") && failures.getFirst().contains("volatile function"), failures.getFirst());
+        }
+        for (String sql : List.of("select " + SCHEMA + ".app_pure(1)", "select " + SCHEMA + ".app_stable()", "select random(), now(), count(*) from " + SCHEMA + ".t1",
+                "select coalesce(max(x), 0) from " + SCHEMA + ".t1 where id in (1, 2)")) {
+            assertEquals(List.of(), ReadsReport.againstThePlanner("function", recorded.apply(sql), jdbc), sql);
+        }
     }
 
     /**

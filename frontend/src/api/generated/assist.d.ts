@@ -209,10 +209,12 @@ export interface paths {
          *     (Revisionen wachsen nur). Wird die Prüfung der Quellen erreicht, antworten Laufabruf und Übernahme gleichermaßen 500.
          *     Eine Entwertung, die vor dieser Prüfung entschieden wird, geht dem Laufabruf voran: ändert sich die Konfiguration oder
          *     geht `ai.use` verloren, antwortet der Laufabruf 200 mit diesem Grund in `invalid`, auch wenn der Bezug beschädigt ist. Die
-         *     Übernahme liest die Bezüge dennoch zuerst: `version: null` bei der aktuellen Revision ist dort 500, eine Revision über der
-         *     aktuellen mit der gespeicherten Version 412 `requirement.version_conflict` (sie wird als geänderte Revision
-         *     eingeordnet, weil die Prüfung der Quellen nicht erreicht wird). Das ist die einzige Ausnahme von der Gleichheit beider
-         *     Routen; fehlende oder anders beschädigte Schlüssel sind überall 500. Übernehmen darf die Oberfläche nur, wenn sie genau `revision` und `version` der Antwort zeigt, die
+         *     Übernahme (wie das Ergebnis der Wiki Überarbeitung) liest die Bezüge dennoch zuerst und streng: jede Art von Bruch ist dort
+         *     500, auch `version: null` bei der aktuellen Revision. Die einzige Ausnahme an der Übernahme ist eine wohlgeformte
+         *     Revision über der aktuellen: sie wird als geänderte Revision eingeordnet (412 `requirement.version_conflict`), weil die
+         *     Prüfung der Quellen, die sie als Bruch abweist, nicht erreicht wird. Beide Routen weichen damit bei vorgezogener
+         *     Entwertung vom Laufabruf ab: am Laufabruf ist ein Bruch 500, sobald die Prüfung der Quellen erreicht wird, an der Übernahme
+         *     und am Wiki Ergebnis immer 500 (außer der genannten Revision). Übernehmen darf die Oberfläche nur, wenn sie genau `revision` und `version` der Antwort zeigt, die
          *     Eingaben des Klicks unverändert sind (F1) und der Befund genau eine Stelle im sichtbaren Text eines Felds hat, das
          *     eine seiner Quellen nennt (F4).
          */
@@ -309,7 +311,9 @@ export interface paths {
          *     Sprachfassung als `language` (ohne Angabe die Ausgangssprache) 404 `ai.run_not_found`, in jedem Zustand der
          *     Ausführung. Dann der Zustand: läuft sie noch, 409 `assist.not_ready`; fehlgeschlagen oder abgebrochen 409 mit ihrem
          *     Code. Dann, gelesen nach der Ausführung, ohne `wiki.edit` 403 `auth.forbidden` und an einer archivierten Seite 409
-         *     `wiki.page_archived`. Erst danach eine sonstige Entwertung 409 mit ihrem Grund. Code je Art der Änderung
+         *     `wiki.page_archived`. Erst danach eine sonstige Entwertung 409 mit ihrem Grund. Die gespeicherten Bezüge der Ausführung
+         *     liest die Route vor allem Weiteren streng (TASK-158, C1): jeder Bruch ist dort 500, auch wenn der Laufabruf wegen einer
+         *     vorgezogenen Entwertung (geänderte Konfiguration, verlorenes `ai.use`) 200 mit diesem Grund antwortet. Code je Art der Änderung
          *     (Fallkatalog contracts/cases/assist-routes.json): Speichern des Entwurfs in diesem Abschnitt oder eine neue
          *     Überschrift davor 409 `ai.source_changed`; Speichern eines anderen Abschnitts und Veröffentlichen 200; Entzug von
          *     `ai.use` 409 `ai.rights_changed`; Ablauf 409 `ai.suggestion_expired`; Entzug von `wiki.edit` 403 `auth.forbidden`;

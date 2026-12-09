@@ -289,6 +289,9 @@ final class AssistCatalog {
         return java.util.Arrays.stream(header.split(",")).map(String::strip).filter(m -> !m.isEmpty()).sorted().toList();
     }
 
+    /** The highest identifier a cursor can carry, so that a row at the very instant of the cursor lies before it. */
+    private static final String HIGHEST_ID = "ffffffff-ffff-4fff-bfff-ffffffffffff";
+
     /**
      * TASK-150 (F6): runs every raw case of one group ({@code raw} of contracts/cases/assist-inputs.json) and returns where the answer
      * differs from the catalog in status, code, Allow header or the presence of a body. A case without an expectation records what
@@ -305,17 +308,21 @@ final class AssistCatalog {
             run++;
             String name = group + " raw " + expected.get("case").asString();
             // TASK-158, F6: a path may name the cursor of the newest run plus some nanoseconds, {newestPlusNns}; the newest run is read
-            // through the same sender, so server and stand in compare a cursor with the row it was taken from.
+            // through the same sender, so server and stand in compare a cursor with the row it was taken from. H6 of the separate
+            // review: {newestMinusNns} is the instant of the newest run minus N nanoseconds with the highest identifier, so the newest
+            // row itself lies before the cursor exactly when the instant rounds to its own microsecond or later.
             String newest = null;
-            java.util.regex.Matcher cursor = java.util.regex.Pattern.compile("\\{newestPlus(\\d+)ns\\}").matcher(expected.get("path").asString());
+            java.util.regex.Matcher cursor = java.util.regex.Pattern.compile("\\{newest(Plus|Minus)(\\d+)ns\\}").matcher(expected.get("path").asString());
             if (cursor.find()) {
                 tools.jackson.databind.node.ObjectNode probe = JSON.createObjectNode();
                 probe.put("method", "GET");
                 probe.put("path", "/api/v1/ai/admin/runs?limit=1");
                 JsonNode first = JSON.readTree(sender.send(probe).body()).get("runs").get(0);
                 newest = first.get("id").asString();
+                boolean minus = cursor.group(1).equals("Minus");
+                long nanos = Long.parseLong(cursor.group(2));
                 expected = ((tools.jackson.databind.node.ObjectNode) expected.deepCopy()).put("path", expected.get("path").asString().replace(cursor.group(),
-                    java.time.Instant.parse(first.get("startedAt").asString()).plusNanos(Long.parseLong(cursor.group(1))) + "_" + newest));
+                    java.time.Instant.parse(first.get("startedAt").asString()).plusNanos(minus ? -nanos : nanos) + "_" + (minus ? HIGHEST_ID : newest)));
             }
             RawAnswer answer = sender.send(expected);
             String code = answer.status() >= 400 ? answer.code() : null;

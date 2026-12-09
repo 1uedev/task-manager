@@ -2265,9 +2265,10 @@ class AssistDocumentsApiTest {
     }
 
     /**
-     * What the answer of the model of this test says, as the late take over and the late result must show it (TASK-158, F2.2):
-     * the proposed title of the review (field and text of the suggestion), the original and the revised section of the wiki, with the
-     * original and the revised text on their own sides. The result is null when the content is the expected one, else the difference.
+     * What the answer of the model of this test says, as every late answer that carries content must show it (TASK-158, F2.2; separate
+     * review C4): the finding of the review as the check of the run and the take over show it (kind and proposed text, field
+     * {@code title}), the revised text and note of the wiki as the check shows them, the original and the revised section of the wiki
+     * result on their own sides. The result is null when the content is the expected one, else the difference.
      */
     private static String knownContent(String path, JsonNode body) {
         if (path.equals("review takeover")) {
@@ -2277,6 +2278,22 @@ class AssistDocumentsApiTest {
             }
             if (!findings.isArray() || findings.size() != 1 || !"innerhalb von 5 Minuten".equals(findings.get(0).path("suggestion").asString())) {
                 return "findings " + findings;
+            }
+            return null;
+        }
+        if (path.equals("review check")) {
+            // The check of the run shows the answer of the model as it was stored: one finding with the proposed text.
+            JsonNode findings = body.path("content").path("findings");
+            if (!findings.isArray() || findings.size() != 1 || !"innerhalb von 5 Minuten".equals(findings.get(0).path("suggestion").asString())
+                    || !"not_measurable".equals(findings.get(0).path("kind").asString())) {
+                return "findings " + findings;
+            }
+            return null;
+        }
+        if (path.equals("wiki check")) {
+            JsonNode content = body.path("content");
+            if (!content.path("text").asString().contains("Anfrage öffnen und prüfen") || !"gekürzt".equals(content.path("notes").path(0).asString())) {
+                return "content " + content;
             }
             return null;
         }
@@ -2343,6 +2360,7 @@ class AssistDocumentsApiTest {
                     UUID object = route.equals("review") ? UUID.fromString(requirement.json().get("id").asString()) : page.id();
                     String name = route + " after the read of " + position.getKey() + ": " + change.getKey();
                     java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
+                    int runsBefore = jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class, object);
                     HeldStatements.disturbEveryIn("read committed", position.getValue(), () -> {
                         if (done.compareAndSet(false, true)) {
                             assertTrue(jdbc.update(change.getValue().formatted(useCase)) > 0, name);
@@ -2363,6 +2381,9 @@ class AssistDocumentsApiTest {
                         assertTrue(MODEL.seen.isEmpty(), "the model saw nothing: " + name);
                         assertEquals(0, jdbc.queryForObject("select count(*) from ai_run where object_id = ? and state <> 'refused'", Integer.class,
                             object), "no execution: " + name);
+                        // TASK-158, H4 of the separate review: the refusal leaves exactly one record, counted over all rows of the object.
+                        assertEquals(runsBefore + 1, jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class, object),
+                            "exactly one record of the refusal: " + name);
                     } else {
                         assertEquals(202, answer.status(), name + " " + answer.body());
                         JsonNode result = finished(setup.editor(), runId(answer));
@@ -2371,6 +2392,8 @@ class AssistDocumentsApiTest {
                         assertTrue(MODEL.seen.isEmpty(), "the model saw nothing: " + name);
                         assertEquals(1, jdbc.queryForObject("select count(*) from ai_run where object_id = ? and state <> 'refused'", Integer.class,
                             object), "exactly the one failed execution: " + name);
+                        assertEquals(runsBefore + 1, jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class, object),
+                            "one record in all: " + name);
                     }
                     assertEquals(0, jdbc.queryForObject("select count(*) from ai_suggestion s join ai_run r on r.id = s.run_id where r.object_id = ?",
                         Integer.class, object), "no suggestion: " + name);
@@ -2609,6 +2632,33 @@ class AssistDocumentsApiTest {
                     assertTrue(setup.editor().get("/api/v1/ai/runs/" + run).json().get("invalid").isNull(), change + ": whole again");
                 }
             }
+            // TASK-158, C1 (separate review): the same breaks with an invalidation decided before the guard of the run. The run route
+            // answers 200 with that reason for every break, and the second route reads the record strictly: the take over of the
+            // review and the result of the wiki answer 500 for every break, except a well formed stored revision above the current one at
+            // the take over: the guard that makes it 500 at the run route is skipped here, so the take over classifies it (412). The
+            // loop covers the wiki (whole version and section) and the review, for a changed configuration and a lost ai.use alike.
+            jdbc.update("update ai_assignment set version = version + 1 where use_case in ('requirement_review', 'wiki_revision')");
+            for (var entry : broken.entrySet()) {
+                brokenAfterEarlierInvalidation(setup.editor(), created, page, entry.getKey(), entry.getKey().equals(reviewRun), entry.getValue(),
+                    "ai.configuration_changed");
+            }
+            Browser without = member(setup);
+            grant(without.id, setup.project(), "requirement.read", "requirement.edit", "wiki.read", "wiki.edit", "READ:*", "WRITE:title");
+            UUID useRight = grant(without.id, setup.project(), "ai.use");
+            MODEL.echo = false;
+            MODEL.answer = REVIEW;
+            UUID withoutReview = runId(review(without, current(without, created), 1));
+            assertEquals("succeeded", finished(without, withoutReview).get("state").asString());
+            MODEL.echo = true;
+            UUID withoutSection = runId(revise(without, page, 2, 1, "shorter", null));
+            assertEquals("succeeded", finished(without, withoutSection).get("state").asString());
+            UUID withoutWhole = runId(revise(without, page, 2, null, "shorter", null));
+            assertEquals("succeeded", finished(without, withoutWhole).get("state").asString());
+            MODEL.echo = false;
+            leave(without.id, useRight);
+            brokenAfterEarlierInvalidation(without, created, page, withoutWhole, false, broken.get(wholeRun), "ai.rights_changed");
+            brokenAfterEarlierInvalidation(without, created, page, withoutReview, true, broken.get(reviewRun), "ai.rights_changed");
+            brokenAfterEarlierInvalidation(without, created, page, withoutSection, false, broken.get(revisionRun), "ai.rights_changed");
             // TASK-157, F3: the take over reads the record strictly whatever else made the suggestion invalid first. A review whose
             // version is an explicit null at the current revision AND whose configuration changed meanwhile is a broken record at
             // the take over (500), not an older revision (409): the run route answers its invalid reason, the take over the break.
@@ -2664,6 +2714,31 @@ class AssistDocumentsApiTest {
             assertEquals("requirement.version_conflict", classifiedByRights.code(), classifiedByRights.body());
         } finally {
             MODEL.echo = false;
+        }
+    }
+
+    /**
+     * TASK-158, C1: every break of the stored references of a run whose suggestion an earlier invalidation (changed configuration, lost
+     * {@code ai.use}) already marked invalid. The run route skips its guard and answers 200 with that reason; the take over of the
+     * review and the result of the wiki read the record strictly and answer 500, only a well formed revision above the current
+     * one is a 412 at the take over, because the guard that refuses it as a broken record is skipped. The suggestion is the same as before once the record is whole again.
+     */
+    private void brokenAfterEarlierInvalidation(Browser who, Response created, Page page, UUID run, boolean review, List<String> changes, String reason) {
+        String whole = jdbc.queryForObject("select sources::text from ai_suggestion where run_id = ?", String.class, run);
+        for (String change : changes) {
+            jdbc.update("update ai_suggestion set sources = " + StoredReferencesSql.change(change) + " where run_id = ?", run);
+            Response read = who.get("/api/v1/ai/runs/" + run);
+            assertEquals(200, read.status(), reason + " run route " + change + " " + read.body());
+            assertEquals(reason, read.json().get("invalid").asString(), reason + " run route " + change + " " + read.body());
+            Response second = review ? takeover(who, current(who, created), run, "title")
+                : who.get("/api/v1/wiki/pages/" + page.id() + "/ai/revision/" + run);
+            boolean above = review && change.equals("'{references,revision}', '999'");
+            assertEquals(above ? 412 : 500, second.status(), reason + " second route " + change + " " + second.body());
+            if (above) {
+                assertEquals("requirement.version_conflict", second.code(), second.body());
+            }
+            jdbc.update("update ai_suggestion set sources = ?::jsonb where run_id = ?", whole, run);
+            assertEquals(reason, who.get("/api/v1/ai/runs/" + run).json().get("invalid").asString(), reason + " " + change + ": whole again");
         }
     }
 

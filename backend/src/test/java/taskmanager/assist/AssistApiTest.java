@@ -1305,6 +1305,29 @@ class AssistApiTest {
     }
 
     /**
+     * The content of the answer of the model of this test as a check of the run shows it (TASK-158, F2.2; separate review C4): what a
+     * late check must show is the very content the model returned, compared with the text written here and not only with the
+     * answer of the same code when nothing is withdrawn (which a wrong content equals). Null when it is the expected one.
+     */
+    private static String knownContent(String route, JsonNode content) {
+        if (route.equals("summary")) {
+            JsonNode state = content.path("state");
+            JsonNode open = content.path("open");
+            if (!state.isArray() || state.size() != 1 || !"Export bricht ab".equals(state.get(0).path("text").asString())
+                    || !open.isArray() || open.size() != 1 || !"Version fehlt".equals(open.get(0).path("text").asString())) {
+                return "summary " + content;
+            }
+            return null;
+        }
+        if (!"Vielen Dank, wir prüfen den Export.".equals(content.path("body").asString())
+                || !"Welche Version?".equals(content.path("questions").path(0).asString())
+                || !"Ursache unklar".equals(content.path("notes").path(0).asString())) {
+            return "draft " + content;
+        }
+        return null;
+    }
+
+    /**
      * What one withdrawal at one point of one path did: the status of the call that ran, whether the withdrawal had to wait for a
      * lock of that call, and the status of the call right after it.
      */
@@ -1364,7 +1387,8 @@ class AssistApiTest {
             boolean refusedRecord = check && next.status() == 200 && !next.json().get("invalid").isNull() && next.json().get("content").isNull();
             int executions = jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class, ticketId(setup, number));
             String shown = !check || answer.status() != 200 ? "" : answer.json().get("invalid").isNull()
-                ? answer.json().get("content").equals(undisturbed) ? "content" : "content:" + answer.json().get("content") + " is not " + undisturbed
+                ? answer.json().get("content").equals(undisturbed) && knownContent(route, answer.json().get("content")) == null ? "content"
+                    : "content:" + answer.json().get("content") + " is not " + undisturbed + " or not " + knownContent(route, answer.json().get("content"))
                 : answer.json().get("content").isNull() ? "refused:" + answer.json().get("invalid").asString() : "BOTH";
             return new Withdrawn(answer.status(), answer.status() >= 400 ? answer.code() : "", shown, blocked.get(), ran.get(), next.status(), refusedRecord, executions);
         } finally {
@@ -1462,6 +1486,7 @@ class AssistApiTest {
                     MODEL.answer = route.equals("summary") ? SUMMARY : DRAFT;
                     MODEL.seen.clear();
                     String name = route + " after the read of " + position.getKey() + ": " + change.getKey();
+                    int runsBefore = jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class, ticketId(setup, number));
                     var ran = disturbOnceIn("read committed", position.getValue(), () -> assertTrue(jdbc.update(change.getValue().formatted(useCase)) > 0, name));
                     Response answer;
                     try {
@@ -1478,12 +1503,17 @@ class AssistApiTest {
                         assertTrue(MODEL.seen.isEmpty(), "the model saw nothing: " + name);
                         assertEquals(0, jdbc.queryForObject("select count(*) from ai_run where object_id = ? and state <> 'refused'", Integer.class,
                             ticketId(setup, number)), "no execution: " + name);
+                        // TASK-158, H4 of the separate review: the refusal leaves exactly one record, counted over all rows of the object.
+                        assertEquals(runsBefore + 1, jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class,
+                            ticketId(setup, number)), "exactly one record of the refusal: " + name);
                     } else {
                         assertEquals(202, answer.status(), name + " " + answer.body());
                         JsonNode result = finished(setup.agent(), runId(answer));
                         assertEquals("failed", result.get("state").asString(), name + " " + result);
                         assertEquals("ai.configuration_changed", result.get("code").asString(), name + " " + result);
                         assertTrue(MODEL.seen.isEmpty(), "the model saw nothing: " + name);
+                        assertEquals(runsBefore + 1, jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class,
+                            ticketId(setup, number)), "one record in all: " + name);
                     }
                     assertEquals(0, jdbc.queryForObject("select count(*) from ai_suggestion s join ai_run r on r.id = s.run_id where r.object_id = ?",
                         Integer.class, ticketId(setup, number)), "no suggestion: " + name);

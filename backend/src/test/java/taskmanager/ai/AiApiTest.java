@@ -1420,15 +1420,21 @@ class AiApiTest {
         changes.accept("assignment on", () -> assign(admin, "ticket_summary", setup.model(), true));
         Response slot = admin.get("/api/v1/ai/admin/skills/ticket_summary/de");
         String[] tag = { slot.etag() };
+        int[] draftAt = new int[2];
         changes.accept("save draft", () -> {
             Response saved = admin.send("PUT", "/api/v1/ai/admin/skills/ticket_summary/de/draft", Map.of("name", "Vektor", "content", "Kurz."), tag[0]);
             assertEquals(200, saved.status(), saved.body());
             tag[0] = saved.etag();
+            draftAt[0] = saved.json().get("draft").get("number").asInt();
+            draftAt[1] = saved.json().get("draft").get("revision").asInt();
         });
         changes.accept("save the existing draft again", () -> {
             Response saved = admin.send("PUT", "/api/v1/ai/admin/skills/ticket_summary/de/draft", Map.of("name", "Vektor", "content", "Kurz, noch kürzer."), tag[0]);
             assertEquals(200, saved.status(), saved.body());
             tag[0] = saved.etag();
+            // TASK-158, H3 of the separate review: the same draft (same number, no new draft) in its next revision.
+            assertEquals(draftAt[0], saved.json().get("draft").get("number").asInt(), "saving again keeps the draft");
+            assertEquals(draftAt[1] + 1, saved.json().get("draft").get("revision").asInt(), "saving again raises the revision of the draft");
         });
         Integer highest = jdbc.queryForObject("select max(number) from ai_skill_version where use_case = 'ticket_summary' and language = 'de'", Integer.class);
         changes.accept("discard draft", () -> {
