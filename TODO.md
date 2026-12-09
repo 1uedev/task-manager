@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 23 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-158](#task-158-befunde-der-codex-prüfung-von-task-157-beheben) | Befunde der Codex Prüfung von TASK-157 beheben | claude-20261209-aifix-16 | 2026-12-09 |
 
 ### Blockiert – BLOCKIERT
 
@@ -455,6 +457,32 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte gegen den fertigen Stand (docs/REVIEW_TASK-153_SELF.md); ihre Befunde sind behoben, und der Bericht liegt dem PR bei.
 
 **Nächster Schritt:** Prüfung durch Codex nach dem Prüfauftrag (/mnt/project-files/a16/codex-pruefauftrag-task-153.md) und Abnahme durch Holger. Übergabe: Alle Befunde und Hinweise sind nach den Regeln 1 bis 8 behoben, die eigene Gegenprüfung steht in docs/REVIEW_TASK-153_SELF.md mit den Varianten je Befund, den benannten Grenzen und dem Stand gelaufen und nicht gelaufen; die Vollsuiten, alle Browserdateien und die Gegenproben laufen in der CI und in der Codex Prüfung.
+
+## TASK-158 Befunde der Codex Prüfung von TASK-157 beheben
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261209-aifix-16 · **Aktualisiert:** 2026-12-09
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-189; docs/REVIEW_TASK-157_PR-397.md; docs/REVIEW_TASK-157_SELF.md; docs/REVIEW_TASK-157_CLAUDE.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Abhängigkeiten:** TASK-157 auf main (PR #397). **Arbeitsstand:** Die Codex Prüfung von TASK-157 (docs/REVIEW_TASK-157_PR-397.md) empfiehlt am 9. Dezember 2026 nachbessern. F4, F7 und H3 sind erledigt. F2 hat drei offene Teile: der Nachweis der Konfigurationsgrenze ist enger als beschrieben (die Dokumentklasse prüft zwei statt fünf Änderungsarten ohne Zeilenzahl und Vorschlag, der Test der Verwaltungsrouten lässt das Entfernen des Zugangs und das Speichern einer bestehenden Entwurfsrevision aus, der Vertragswortlaut reicht über die belegte Zeitspanne hinaus), der Sperrgraph ordnet die blockierte PID nicht der geprüften Aktion zu und die späten Inhalte werden nur auf Vorhandensein geprüft, und `ReadsReport` übersieht sichtbare SQL Formen (Quoted Identifiers, Kommalisten nach `JOIN … ON`, CTE Namen, die Basistabellen verdecken, `WITH … SELECT … INTO`, `UPDATE` auf quotierten Namen, direkte Statement und Batch Ausführungen). F3 verlangt die ausdrückliche Fehlerpriorität bei kombinierter Entwertung und die getrennte Benennung der Fälle 500 und 412 bei einer Revision über der aktuellen. F4 lässt den Tageswechsel in `usage` und `countToday` ohne Test und die Aussage zu `lockLive` zu weit. F6 betrifft die Mikrosekundenparität von `before` im Testersatz, den Vertragstext zu `before` und `limit` und die exakte Übergabe großer `long` im Binder. H2 verlangt die Ergebnisliste der Gegenproben mit IDs und die richtige Zählung. Holger beauftragt die Behebung am 9. Dezember 2026 mit „mache weiter“ und verlangt wie zuvor, dass sie diesmal hält. Branch claude/project-thread-1shuz2, Sitzung claude-20261209-aifix-16, ohne Migration; die Arbeit beginnt erst, wenn dieser Claim auf main steht.
+
+**Umfang:** Behebung aller offenen Befunde und Hinweise aus docs/REVIEW_TASK-157_PR-397.md an den Anwendungsfällen der KI Unterstützung: Modul `ai` (Konfigurationsvektor, Statistik, Zeitgrundlage), Modul `assist` (gespeicherte Bezüge, Fehlerpriorität der Anforderungsübernahme), Testwerkzeuge (Lesebericht, Sperrgraph, Entzugsmatrix, Testersatz und Binder, Rohfälle), Vertrag, README und Gegenproben. Keine neuen Anwendungsfälle, keine Freigabe oder Veröffentlichung durch KI, keine Migration; H1 der Prüfung von TASK-153 bleibt bei TASK-151.
+
+**Fachliche Regeln** (Vorschlag mit dem Auftrag bestätigt):
+1. Arbeitsweise dieser Aufgabe (Holgers Vorgabe vom 8. und 9. Dezember 2026): Jeder Befund und jede im Bericht beschriebene Lücke wird zuerst als automatisierter Test umgesetzt, der auf dem Stand von main nachweislich rot ist; wo main nur deshalb grün ist, weil der Test fehlte oder zu schwach war, belegt eine ausgeführte Gegenprobe den Unterschied (der rote Lauf steht in der Übergabe). Je Befund wird die ganze Klasse aufgezählt und je Variante belegt. Lokal laufen die geänderten Klassen als Ganzes, die berührten Browserdateien, die Gegenproben der berührten Bereiche und die Repository Prüfungen; die Vollsuiten laufen in CI und in der Codex Prüfung. Vor dem Ergebnis PR stehen eine eigene Gegenprüfung (docs/REVIEW_TASK-158_SELF.md) und eine getrennte Claude Prüfung gegen den Codex Bericht.
+2. F2.1, Konfiguration: Die Dokumentklasse prüft an jeder Haltestelle alle fünf Änderungsarten der Ticketklasse einschließlich Zeilenzahl, Vorschlag und Anbieteraufruf; der Test der Verwaltungsrouten deckt das Entfernen des Zugangs und das Speichern einer bestehenden Entwurfsrevision mit Vergleich der Vektoren ab; der Vertragswortlaut von `assist.openapi.yaml` nennt die Grenze bis zur Prüfung im Worker und nicht „jede Änderung nach dem Start“; README, Autorbericht und Testkommentar sagen, dass das Verwerfen eines Entwurfs über den Zustand und nicht über einen Zähler getragen wird.
+3. F2.2, Entzug: Der Sperrgraph ordnet die blockierte PID der Verbindung der geprüften Aktion zu (nicht nur dem Halter), sodass eine fremde Wartekante am selben Halter nichts belegt; bei der späten Übernahme und dem späten Wiki Ergebnis wird der konkrete Inhalt (Titelvorschlag, erwartete Fassung) verglichen und nicht nur sein Vorhandensein.
+4. F2.3, Lesebericht: `ReadsReport` und der Aufzeichner erfassen die im Bericht genannten SQL Formen (quotierte Bezeichner, Kommalisten nach `JOIN … ON`, CTE Namen ohne Verdecken schemagebundener Basistabellen, `WITH … SELECT … INTO`, `UPDATE` auf quotierten Namen, direkte `Statement` und Batch Ausführungen) oder machen jede nicht erkannte Form im Bericht als Fehler sichtbar; je Form ein Negativ und ein Positivfall und eine ausgeführte Gegenprobe.
+5. F3: Die Fehlerpriorität bei kombinierter Entwertung (Konfigurationswechsel oder verlorenes `ai.use` bei weiter lesbarer aktueller Revision mit `version: null`: Laufabruf 200 mit Grund, Übernahme 500) steht in Vertrag und Regel; die Fälle einer Revision über der aktuellen sind getrennt benannt (500 am Laufabruf über `REQUIREMENT_REFUSALS`, 412 nur bei übersprungenem Wächter und strukturell gültigem, nicht passendem Bezug) in README, Selbstprüfung und Übergabe.
+6. F4: Ein Test mit verstellter Prozessuhr belegt den UTC Tageswechsel in `usage` und `countToday` aus der Datenbankzeit; die Aussage zu `lockLive` wird als Nachweis des gemeinsamen Helfers formuliert, nicht als Nachweis jedes Schreibortes.
+7. F6: Der Testersatz schneidet `before` wie der Server auf Mikrosekunden und der Katalog enthält den Zeilenvergleich bei einer Nanosekunde nach der Zeile; `ai.openapi.yaml` beschreibt `before` und die Klemmung von `limit` wie das README; der Binder gibt große `long` exakt an die Route weiter und der Binder Test vergleicht den resultierenden Wert, oder die README Aussage wird auf die Bereichsprüfung begrenzt.
+8. H2: Die Übergabe enthält die Ergebnisliste der Gegenproben mit IDs; die Zählungen (65 ältere Einträge, sieben `T157-C2-*`) stimmen mit dem Manifest überein.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Jeder Befund ist nach seiner Regel behoben; zu jedem steht in der Übergabe der Lauf, der vorher rot war (oder die ausgeführte Gegenprobe, wo main grün war), und der Lauf, der jetzt grün ist.
+2. Die Tests der geänderten Klassen und Browserdateien und die Repository Prüfungen laufen, dazu die ausgeführten Gegenproben der betroffenen Bereiche; die Vollsuiten laufen in der CI und in der Codex Prüfung.
+3. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Wege der Klasse mit dem Beleg je Variante.
+4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung (docs/REVIEW_TASK-158_SELF.md) und die Prüfung durch eine getrennte Claude Prüfung gegen den Codex Bericht; deren Befunde sind behoben.
+
+**Nächster Schritt:** Claim PR durch Holger mergen; danach Behebung nach den Regeln 1 bis 8 mit roten Tests zuerst.
 
 ## TASK-157 Befunde der Codex Prüfung von TASK-155 beheben
 
