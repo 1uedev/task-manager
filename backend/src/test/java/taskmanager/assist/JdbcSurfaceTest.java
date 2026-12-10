@@ -5,10 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.io.StringReader;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
 import java.sql.Array;
 import java.sql.Blob;
 import java.sql.CallableStatement;
@@ -24,8 +27,11 @@ import java.sql.ResultSetMetaData;
 import java.sql.RowId;
 import java.sql.SQLXML;
 import java.sql.Statement;
+import java.sql.JDBCType;
 import java.sql.Struct;
+import java.sql.Types;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -35,6 +41,8 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import javax.sql.rowset.serial.SerialBlob;
+import javax.sql.rowset.serial.SerialClob;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -42,23 +50,39 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import taskmanager.TestDatabase;
 
 /**
- * TASK-159, F2 (Codex report on TASK-158): the recording stand in lets no JDBC method run SQL unseen and hands out no driver
- * object unobserved. This is proven for the whole class, not for the cases the report named: <strong>every public method of every
- * JDBC interface the observed data source can hand out</strong> (derived by reflection, so a method added to an interface is swept
- * without a change here) is called through the observed objects with three argument sets, while recording, and the backend that
- * served the call tells what it ran ({@code pg_stat_activity.query} of that backend against a marker query it ran just before).
- * The invariant of every single call:
+ * TASK-159, F2 (Codex report on TASK-158, separate review C1 and C2): the recording stand in lets no JDBC method run SQL unseen and
+ * hands out no driver object unobserved. This is proven for the whole class, not for the cases the report named: <strong>every
+ * public method of every JDBC interface the observed data source can hand out</strong> (derived by reflection, so a method added to
+ * an interface is swept without a change here) is called through the observed objects with three argument sets while recording.
+ * The arguments carry real values where the type carries data (streams, readers, large objects of another maker, arrays, numbers,
+ * dates), because with {@code null} the driver takes the way of {@code setNull} and never reads the value. The statements of a
+ * connection in the automatic commit mode and in a transaction are both swept (the driver refuses large objects in the first).
+ *
+ * <p>What the driver did is read from the wire ({@link WireTap}), not from {@code pg_stat_activity}, which shows only the last
+ * statement of the backend and nothing of a function call: every simple query, every parse message (the first of several
+ * statements included), every execution of a statement parsed earlier under a name and every function call that the driver sent
+ * between the start and the end of the call. The invariant of every single call:
  * <ol>
- *   <li>when the backend ran something, that was an execution the recording holds (the SQL the call was given or the statement
- *       prepared) or one of the named housekeeping texts of the driver ({@link #HOUSEKEEPING}), nothing else;</li>
+ *   <li>each message on the wire is accounted for: an execution the recording holds (the SQL the call was given or the statement
+ *       prepared), one of the named housekeeping texts of the driver ({@link #HOUSEKEEPING}), transaction control, the describe of
+ *       a prepared statement, or a type lookup in the sense of {@link TypeLookup}; a function call (fastpath) is never accounted
+ *       for;</li>
  *   <li>every JDBC object the call handed out, and every object reachable from it by the navigation methods, is an observed one
  *       (a proxy of the stand in) or its navigation fails while recording.</li>
  * </ol>
  * The named scenarios of the report follow as their own tests: a metadata call that runs a query is refused before the driver is
  * called, the arrays of the driver lead to no unobserved statement, and the write and fetch paths of a result set are refused.
+ * {@link JdbcSurfaceParametersTest} measures the parameter setters with a grid over every constant of {@code java.sql.Types} and
+ * every kind of value, {@link WireTapTest} measures the instrument.
+ *
+ * <p><strong>Limits, by name:</strong> the sweep reaches the states of the objects it builds (fresh and used objects of each
+ * interface, built-in and application defined types, updatable and read only result sets, a connection in both commit modes) and
+ * three argument sets per method; a driver that runs SQL only for an argument or a state outside that is found by the grid of the
+ * setters, where it exists, and otherwise not. The type lookup is the one class of driver SQL that is neither recorded nor refused.
  */
 class JdbcSurfaceTest {
     private static DataSource real;
+    private static WireTap tap;
     private static DataSource observed;
     private static Connection observer;
     private static final AtomicInteger MARKERS = new AtomicInteger();
@@ -75,6 +99,7 @@ class JdbcSurfaceTest {
     private static final Map<String, Pattern> HOUSEKEEPING = new LinkedHashMap<>();
 
     static {
+        HOUSEKEEPING.put("DataSource.getConnection", Pattern.compile("(?i)SET application_name = '[^']*'"));
         HOUSEKEEPING.put("Connection.commit", Pattern.compile("COMMIT"));
         HOUSEKEEPING.put("Connection.rollback", Pattern.compile("ROLLBACK( TO SAVEPOINT .*)?"));
         HOUSEKEEPING.put("Connection.setAutoCommit", Pattern.compile("COMMIT"));
@@ -88,17 +113,20 @@ class JdbcSurfaceTest {
 
     /**
      * The one class of driver SQL that is neither recorded nor refused: the lookup of a type by its OID or name in the type cache of
-     * the connection, a read of {@code pg_catalog.pg_type} (and {@code pg_namespace}) as the first source. The driver runs it on the
-     * first use of a type it does not know (an enum, a domain, a composite or an array of them) during <em>ordinary</em> work, for
-     * instance when a column of such a type is read, so refusing it would break the application itself. It reads no table of the
-     * application and calls no function of it. A query that starts with another source, such as the field metadata of a table
-     * ({@code pg_class}), does not match and fails the sweep.
+     * the connection ({@link TypeLookup}).
      */
-    private static final Pattern TYPE_LOOKUP = Pattern.compile("(?is)^select (?:(?!\\bfrom\\b).)*\\bfrom pg_catalog\\.pg_type\\b.*");
+    private static boolean isTypeLookup(String text) {
+        return TypeLookup.is(observer, text);
+    }
+
+    /** Transaction control the driver sends with the first statement of a transaction or around a savepoint (no table, function or data). */
+    private static final Pattern TRANSACTION_CONTROL = Pattern.compile("(?is)(begin|commit|end|abort|rollback( to( savepoint)? \\S+)?|savepoint \\S+|release( savepoint)? \\S+)( .*)?");
 
     @BeforeAll
     static void setUp() throws Exception {
-        real = new DriverManagerDataSource(TestDatabase.createEmptyDatabase(), TestDatabase.username(), TestDatabase.password());
+        // Every byte the driver sends passes the tap, which notes the SQL of each message and each function call (separate review, C2).
+        tap = WireTap.to(TestDatabase.createEmptyDatabase());
+        real = new DriverManagerDataSource(tap.url(), TestDatabase.username(), TestDatabase.password());
         try (Connection connection = real.getConnection(); Statement statement = connection.createStatement()) {
             statement.execute("create table surf_probe (id int primary key, x int)");
             statement.execute("create type surf_mood as enum ('ok', 'bad')");
@@ -114,6 +142,7 @@ class JdbcSurfaceTest {
             connection.close();
         }
         observer.close();
+        tap.close();
     }
 
     // ------------------------------------------------------------------------------------------------------------------------
@@ -205,19 +234,27 @@ class JdbcSurfaceTest {
     private static final String PREPARED = "select ?::int, ?::text";
 
     private static Maker statements(Class<?> kind) {
+        return statements(kind, false);
+    }
+
+    /**
+     * The statements of a connection in a transaction too (separate review C1): the driver refuses large objects in the automatic
+     * commit mode, so only a statement of a connection in a transaction reaches the function calls of the large object interface.
+     */
+    private static Maker statements(Class<?> kind, boolean inTransaction) {
         return () -> {
-            String key = "statements-" + kind.getSimpleName();
-            Connection connection = connectionFor(key, false);
+            String key = "statements-" + kind.getSimpleName() + (inTransaction ? "-transaction" : "");
+            Connection connection = connectionFor(key, inTransaction);
             if (kind == Statement.class) {
-                return on(key, connection, false, connection.createStatement(), null);
+                return on(key, connection, inTransaction, connection.createStatement(), null);
             }
             if (kind == CallableStatement.class) {
-                return on(key, connection, false, connection.prepareCall("select 1"), "select 1");
+                return on(key, connection, inTransaction, connection.prepareCall("select 1"), "select 1");
             }
             PreparedStatement prepared = connection.prepareStatement(PREPARED);
             prepared.setInt(1, 1);
             prepared.setString(2, "x");
-            return on(key, connection, false, prepared, PREPARED);
+            return on(key, connection, inTransaction, prepared, PREPARED);
         };
     }
 
@@ -346,7 +383,95 @@ class JdbcSurfaceTest {
         if (type == Class.class) {
             return new Class<?>[] { Object.class, String.class, ResultSet.class }[set];
         }
+        return set == 0 ? null : realValue(type);
+    }
+
+    /**
+     * A real value for the parameter types that carry data (separate review, C2): a stream, a reader, a binary or character large
+     * object that is no object of the driver, an array, a number, a date, a calendar, an address, a type. With {@code null} for
+     * these the driver takes the way of {@code setNull}, and the branch that reads or copies the value, where it may run SQL of its
+     * own, is never reached.
+     */
+    private static Object realValue(Class<?> type) {
+        try {
+            if (type == java.io.InputStream.class) {
+                return new ByteArrayInputStream(new byte[] { 1, 2, 3 });
+            }
+            if (type == java.io.Reader.class) {
+                return new StringReader("abc");
+            }
+            if (type == Blob.class) {
+                return new SerialBlob(new byte[] { 1, 2, 3 });
+            }
+            if (type == Clob.class) {
+                return new SerialClob("abc".toCharArray());
+            }
+            if (type == java.sql.NClob.class) {
+                SerialClob clob = new SerialClob("abc".toCharArray());
+                return Proxy.newProxyInstance(JdbcSurfaceTest.class.getClassLoader(), new Class<?>[] { java.sql.NClob.class }, (self, method, arguments) -> {
+                    try {
+                        return method.invoke(clob, arguments);
+                    } catch (InvocationTargetException failure) {
+                        throw failure.getCause();
+                    }
+                });
+            }
+            if (type == Array.class) {
+                return textArray();
+            }
+            if (type == byte[].class) {
+                return new byte[] { 1, 2, 3 };
+            }
+            if (type == BigDecimal.class) {
+                return BigDecimal.ONE;
+            }
+            if (type == java.sql.Date.class) {
+                return java.sql.Date.valueOf("2020-01-02");
+            }
+            if (type == java.sql.Time.class) {
+                return java.sql.Time.valueOf("01:02:03");
+            }
+            if (type == java.sql.Timestamp.class) {
+                return java.sql.Timestamp.valueOf("2020-01-02 01:02:03");
+            }
+            if (type == Calendar.class) {
+                return Calendar.getInstance();
+            }
+            if (type == java.net.URL.class) {
+                return java.net.URI.create("http://example.invalid/").toURL();
+            }
+            if (type == java.sql.SQLType.class) {
+                return JDBCType.INTEGER;
+            }
+            if (type == java.sql.RowIdLifetime.class) {
+                return java.sql.RowIdLifetime.ROWID_UNSUPPORTED;
+            }
+        } catch (java.io.IOException | java.sql.SQLException impossible) {
+            throw new IllegalStateException(impossible);
+        }
         return null;
+    }
+
+    /** An array that is no object of the driver: the driver reads its type name and its elements and builds its own text from them. */
+    static Array textArray() {
+        return (Array) Proxy.newProxyInstance(JdbcSurfaceTest.class.getClassLoader(), new Class<?>[] { Array.class }, (self, method, arguments) -> {
+            switch (method.getName()) {
+                case "getBaseTypeName":
+                    return "text";
+                case "getBaseType":
+                    return Types.VARCHAR;
+                case "getArray":
+                    return new String[] { "a", "b" };
+                case "toString":
+                    return "textArray";
+                case "hashCode":
+                    return 1;
+                case "equals":
+                    return self == arguments[0];
+                default:
+                    throw new java.sql.SQLFeatureNotSupportedException(method.getName());
+            }
+        });
     }
 
     private static Object[] arguments(Method method, int set) {
@@ -460,24 +585,89 @@ class JdbcSurfaceTest {
         final Set<String> seen = new LinkedHashSet<>();
     }
 
+    /** What the driver sent for one call, sorted into what is accounted for (counts) and what is not (violations). */
+    private record Accounted(List<String> violations, int recorded, int housekeeping, int typeLookups, int describes) {
+    }
+
+    /** Whether the text is one statement of what the call was given: the same text, or the text with the {@code RETURNING} the driver appends. */
+    private static boolean isHeld(String text, List<String> held) {
+        for (String part : held) {
+            if (text.equals(part) || text.regionMatches(true, 0, part, 0, part.length())
+                && text.substring(part.length()).strip().toLowerCase(java.util.Locale.ROOT).startsWith("returning")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Every message the driver sent for one call must be accounted for: an execution the recording holds, transaction control, the
+     * named housekeeping of that method, the describe of a prepared statement, or a type lookup in the sense of
+     * {@link #isTypeLookup}. A function call (fastpath) is never accounted for. Several statements in one call are each checked.
+     */
+    private static Accounted account(List<WireTap.Message> wire, List<String> recordedSql, String key, String preparedSql, boolean describes) {
+        List<String> violations = new ArrayList<>();
+        int recorded = 0;
+        int housekeeping = 0;
+        int lookups = 0;
+        int described = 0;
+        List<String> held = new ArrayList<>();
+        for (String sql : recordedSql) {
+            for (String part : numbered(sql).split(";")) {
+                if (!part.isBlank()) {
+                    held.add(part.strip());
+                }
+            }
+        }
+        Pattern special = HOUSEKEEPING.get(key);
+        for (WireTap.Message message : wire) {
+            if (message.type() == 'F') {
+                violations.add("a fastpath function call (OID " + message.function() + ") that no recording holds");
+                continue;
+            }
+            // A simple query may carry several statements: each one is accounted for on its own.
+            for (String part : message.text().split(";")) {
+                String text = part.strip();
+                if (text.isEmpty()) {
+                    // an empty statement ({@code execute("")}, the validity check) names no table, function or data and runs nothing
+                    continue;
+                } else if (text.startsWith(OBSERVATION)) {
+                    continue;
+                } else if (isHeld(text, held)) {
+                    recorded++;
+                } else if (TRANSACTION_CONTROL.matcher(text).matches() || special != null && special.matcher(text).matches()) {
+                    housekeeping++;
+                } else if (describes && preparedSql != null && text.equals(numbered(preparedSql).strip())) {
+                    // describes the statement it carries without executing it: nothing is read or written
+                    described++;
+                } else if (isTypeLookup(message.type() != 'Q' ? message.text().strip() : text)) {
+                    lookups++;
+                } else {
+                    violations.add("the SQL " + message.type() + " " + text);
+                }
+            }
+        }
+        return new Accounted(violations, recorded, housekeeping, lookups, described);
+    }
+
     private static void sweep(Sweep sweep, String family, Maker maker, Class<?> type) throws Exception {
         for (Method method : methodsOf(type)) {
             for (int set = 0; set < 3; set++) {
                 Subject subject = maker.make();
                 Object[] arguments = arguments(method, set);
-                String marker = marker(subject);
                 String label = family + "." + method.getName() + java.util.Arrays.deepToString(arguments);
+                int from = tap.mark();
                 HeldStatements.record();
                 Object result = null;
                 Throwable thrown = null;
-                String last;
+                int to;
                 try {
                     try {
                         result = method.invoke(subject.target(), arguments);
                     } catch (InvocationTargetException failure) {
                         thrown = failure.getCause();
                     }
-                    last = lastQuery(subject.pid(), marker);
+                    to = tap.mark();
                     navigate(result, label, sweep.violations, 0, new LinkedHashSet<>());
                 } finally {
                     sweep.calls++;
@@ -495,29 +685,16 @@ class JdbcSurfaceTest {
                     && (refusal.getMessage().contains("refused") || refusal.getMessage().contains("not observed"))) {
                     sweep.refused++;
                 }
-                if (last.equals(marker) || last.startsWith(OBSERVATION)) {
-                    continue;
+                boolean describes = (family.startsWith("PreparedStatement") || family.startsWith("CallableStatement"))
+                    && (method.getName().equals("getMetaData") || method.getName().equals("getParameterMetaData"));
+                Accounted accounted = account(tap.between(from, to), recorded, family.replaceAll("\\(.*\\)", "") + "." + method.getName(),
+                    subject.preparedSql(), describes);
+                sweep.recordedExecutions += accounted.recorded() > 0 ? 1 : 0;
+                sweep.housekeeping += accounted.housekeeping() > 0 ? 1 : 0;
+                sweep.typeLookups += accounted.typeLookups();
+                for (String violation : accounted.violations()) {
+                    sweep.violations.add(label + " sent " + violation + (thrown != null ? " (threw " + thrown + ")" : ""));
                 }
-                if (recorded.stream().anyMatch(sql -> last.equals(numbered(sql)) || !sql.isEmpty() && last.startsWith(numbered(sql)))) {
-                    sweep.recordedExecutions++;
-                    continue;
-                }
-                if (TYPE_LOOKUP.matcher(last).matches()) {
-                    sweep.typeLookups++;
-                    continue;
-                }
-                Pattern housekeeping = HOUSEKEEPING.get(family.replaceAll("\\(.*\\)", "") + "." + method.getName());
-                if (housekeeping != null && housekeeping.matcher(last).matches()) {
-                    sweep.housekeeping++;
-                    continue;
-                }
-                if (subject.preparedSql() != null && (family.equals("PreparedStatement") || family.equals("CallableStatement"))
-                    && (method.getName().equals("getMetaData") || method.getName().equals("getParameterMetaData"))
-                    && last.equals(numbered(subject.preparedSql()))) {
-                    // describes the statement it carries without executing it: nothing is read or written
-                    continue;
-                }
-                sweep.violations.add(label + " ran SQL the recording does not hold: " + last + (thrown != null ? " (threw " + thrown + ")" : ""));
             }
         }
     }
@@ -532,6 +709,9 @@ class JdbcSurfaceTest {
         sweep(sweep, "Statement", statements(Statement.class), Statement.class);
         sweep(sweep, "PreparedStatement", statements(PreparedStatement.class), PreparedStatement.class);
         sweep(sweep, "CallableStatement", statements(CallableStatement.class), CallableStatement.class);
+        sweep(sweep, "Statement(transaction)", statements(Statement.class, true), Statement.class);
+        sweep(sweep, "PreparedStatement(transaction)", statements(PreparedStatement.class, true), PreparedStatement.class);
+        sweep(sweep, "CallableStatement(transaction)", statements(CallableStatement.class, true), CallableStatement.class);
         sweep(sweep, "ResultSet(read)", results("select id, x from surf_probe order by id", false, "none", false), ResultSet.class);
         sweep(sweep, "ResultSet(updatable, fresh)", results("select id, x from surf_probe order by id", true, "none", false), ResultSet.class);
         sweep(sweep, "ResultSet(pending update)", results("select id, x from surf_probe order by id", true, "update", false), ResultSet.class);

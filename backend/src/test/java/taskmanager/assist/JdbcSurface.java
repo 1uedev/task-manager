@@ -20,9 +20,12 @@ import java.util.Map;
  * the driver is called</strong> and name the reason, instead of running unseen.
  *
  * <p>What is not listed is allowed because it was measured: {@code JdbcSurfaceTest} calls every public method of every JDBC
- * interface the data source can hand out, with three argument sets, and reads from the backend what ran. A method that runs SQL
- * and is neither recorded nor listed here, or whose result is an unobserved driver object, fails that test. So a method that a new
- * driver or JDBC version adds, or that starts to run SQL, is found there and not by a later review.
+ * interface the data source can hand out, with three argument sets of real values and for the statements of a connection in both
+ * commit modes, and reads from the wire ({@link WireTap}) every statement and every function call the driver sent while the call
+ * ran. A method that runs SQL or a function call and is neither recorded nor listed here, or whose result is an unobserved driver
+ * object, fails that test; {@code JdbcSurfaceParametersTest} does the same for the parameter setters over every constant of
+ * {@code java.sql.Types} and every kind of value. So a method that a new driver or JDBC version adds, or that starts to run SQL,
+ * is found there and not by a later review.
  *
  * <p>Allowed although the driver runs fixed text of its own (the housekeeping of a transaction, named with its exact texts in the
  * test): {@code commit}, {@code rollback}, {@code setAutoCommit}, {@code setSavepoint}, {@code releaseSavepoint},
@@ -34,11 +37,12 @@ import java.util.Map;
  *
  * <p><strong>Not covered, by name:</strong> the lookup of a type by OID or name in the type cache of the connection (a read of
  * {@code pg_catalog.pg_type} and {@code pg_namespace}, run on the first use of a type the driver does not know, for instance when a
- * column of an enum type is read). It happens during ordinary work and cannot be refused without breaking it; it reads no table of
- * the application and calls no function of it. {@code JdbcSurfaceTest} lets exactly this class of text pass and nothing else. The
- * measurement also reaches only the states of the objects it builds (fresh and used objects of each interface, built-in and
- * application defined types, updatable and read only result sets); a driver that runs SQL in a state the test does not build is not
- * found by it.
+ * column of an enum type is read). It happens during ordinary work and cannot be refused without breaking it. The measurement lets
+ * a text pass as that lookup when {@link TypeLookup} reads it as a read only query whose only relations are those two tables and
+ * which calls no function of the application; any other text is a violation. The measurement also reaches only the states of the
+ * objects it builds (fresh and used objects of each interface, built-in and application defined types, updatable and read only
+ * result sets, both commit modes) and the argument sets it passes; a driver that runs SQL in a state or for an argument the test
+ * does not build is not found by it.
  */
 final class JdbcSurface {
     private JdbcSurface() {
@@ -79,6 +83,10 @@ final class JdbcSurface {
         refuse(DatabaseMetaData.class, QUERY, METADATA_QUERIES);
         // setNull with a type name looks the type up in the catalog; setNull with two arguments (what the JDBC template uses) does not.
         refuse(PreparedStatement.class, QUERY, "setNull/3");
+        // setBlob, setClob and setNClob (every overload, also setObject with such a value or with the target type BLOB or CLOB, see
+        // refusal(type, method, args)) copy a stream or a foreign Blob into a new large object through the function call interface of
+        // the driver: lo_creat, lo_open, lowrite. That writes pg_largeobject and is neither recorded nor visible in pg_stat_activity.
+        refuse(PreparedStatement.class, LARGE_OBJECT, "setBlob", "setClob", "setNClob");
         refuse(CallableStatement.class, CURSOR, "getObject", "getArray", "getBlob", "getClob", "getNClob", "getRef", "getRowId", "getSQLXML");
         // An updatable result set looks up the primary key of its table on first use and writes through statements the driver builds:
         // every update method (derived from the interface, so a new one is covered), the row operations and the insert row.
@@ -121,6 +129,32 @@ final class JdbcSurface {
             }
             if (reason != null) {
                 return reason;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The reason for a call with its arguments. What the table cannot say by the name of the method: {@code setObject} with a
+     * {@code Blob}, {@code Clob} or {@code NClob} as the value, or with the target type {@code BLOB}, {@code CLOB} or {@code NCLOB}
+     * (as an {@code int} or as a {@code SQLType}), which the driver turns into a large object like {@code setBlob} (TASK-159, C1 of
+     * the separate review).
+     */
+    static String refusal(Class<?> type, Method method, Object[] args) {
+        String reason = refusal(type, method);
+        if (reason != null || args == null || !PreparedStatement.class.isAssignableFrom(type) || !"setObject".equals(method.getName())) {
+            return reason;
+        }
+        for (Object argument : args) {
+            if (argument instanceof Blob || argument instanceof Clob) {
+                return LARGE_OBJECT;
+            }
+        }
+        if (args.length >= 3) {
+            Object target = args[2];
+            int number = target instanceof Integer value ? value : target instanceof java.sql.SQLType sql && sql.getVendorTypeNumber() != null ? sql.getVendorTypeNumber() : -1;
+            if (number == java.sql.Types.BLOB || number == java.sql.Types.CLOB || number == java.sql.Types.NCLOB) {
+                return LARGE_OBJECT;
             }
         }
         return null;

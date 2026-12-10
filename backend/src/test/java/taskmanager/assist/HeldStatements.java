@@ -567,7 +567,7 @@ public class HeldStatements implements BeanPostProcessor {
         @Override
         public Object invoke(Object self, java.lang.reflect.Method method, Object[] args) throws Throwable {
             if (recording) {
-                String reason = JdbcSurface.refusal(type, method);
+                String reason = JdbcSurface.refusal(type, method, args);
                 if (reason != null) {
                     throw new IllegalStateException(type.getSimpleName() + "." + method.getName() + " is refused while the statements are recorded: " + reason);
                 }
