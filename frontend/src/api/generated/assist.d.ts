@@ -210,8 +210,13 @@ export interface paths {
          *     Eine Entwertung, die vor dieser Prüfung entschieden wird, geht dem Laufabruf voran: ändert sich die Konfiguration oder
          *     geht `ai.use` verloren, antwortet der Laufabruf 200 mit diesem Grund in `invalid`, auch wenn der Bezug beschädigt ist. Die
          *     Übernahme (wie das Ergebnis der Wiki Überarbeitung) liest die Bezüge dennoch zuerst und streng: jede Art von Bruch ist dort
-         *     500, auch `version: null` bei der aktuellen Revision. Die einzige Ausnahme an der Übernahme ist eine wohlgeformte
-         *     Revision über der aktuellen: sie wird als geänderte Revision eingeordnet (412 `requirement.version_conflict`), weil die
+         *     500, auch `version: null` bei der aktuellen Revision. Auch der ganze Zustand des Bezugsobjekts gehört dazu (TASK-159, F1):
+         *     Fehlt der Schlüssel `references` im gespeicherten Datensatz, ist er JSON null, hat er einen anderen Typ als ein Objekt
+         *     (Wahrheitswert, Zahl, Zeichenkette, Liste) oder ist der gespeicherte Datensatz selbst kein Objekt, ist das an der
+         *     Übernahme der Anforderung und am Wiki Ergebnis in jedem Zustand 500, auch nach geänderter Konfiguration oder verlorenem
+         *     `ai.use` und auch bei einem sonst gültigen Lauf. Nur eine fehlende oder abgelaufene Vorschlagszeile antwortet 409
+         *     `ai.suggestion_expired`, und zwar unabhängig vom Zustand der Bezüge. Die einzige Ausnahme von dieser Regel an der
+         *     Übernahme ist eine wohlgeformte Revision über der aktuellen: sie wird als geänderte Revision eingeordnet (412 `requirement.version_conflict`), weil die
          *     Prüfung der Quellen, die sie als Bruch abweist, nicht erreicht wird. Beide Routen weichen damit bei vorgezogener
          *     Entwertung vom Laufabruf ab: am Laufabruf ist ein Bruch 500, sobald die Prüfung der Quellen erreicht wird, an der Übernahme
          *     und am Wiki Ergebnis immer 500 (außer der genannten Revision). Übernehmen darf die Oberfläche nur, wenn sie genau `revision` und `version` der Antwort zeigt, die
