@@ -1305,6 +1305,29 @@ class AssistApiTest {
     }
 
     /**
+     * The content of the answer of the model of this test as a check of the run shows it (TASK-158, F2.2; separate review C4): what a
+     * late check must show is the very content the model returned, compared with the text written here and not only with the
+     * answer of the same code when nothing is withdrawn (which a wrong content equals). Null when it is the expected one.
+     */
+    private static String knownContent(String route, JsonNode content) {
+        if (route.equals("summary")) {
+            JsonNode state = content.path("state");
+            JsonNode open = content.path("open");
+            if (!state.isArray() || state.size() != 1 || !"Export bricht ab".equals(state.get(0).path("text").asString())
+                    || !open.isArray() || open.size() != 1 || !"Version fehlt".equals(open.get(0).path("text").asString())) {
+                return "summary " + content;
+            }
+            return null;
+        }
+        if (!"Vielen Dank, wir prüfen den Export.".equals(content.path("body").asString())
+                || !"Welche Version?".equals(content.path("questions").path(0).asString())
+                || !"Ursache unklar".equals(content.path("notes").path(0).asString())) {
+            return "draft " + content;
+        }
+        return null;
+    }
+
+    /**
      * What one withdrawal at one point of one path did: the status of the call that ran, whether the withdrawal had to wait for a
      * lock of that call, and the status of the call right after it.
      */
@@ -1327,16 +1350,21 @@ class AssistApiTest {
         if (check) {
             finished(setup.agent(), earlier);
         }
+        // TASK-158, F2.2: the content a late check shows is the content of its one state, compared with what the same check shows
+        // when nothing is withdrawn, not only present.
+        JsonNode undisturbed = check ? setup.agent().get("/api/v1/ai/runs/" + earlier).json().get("content") : null;
         java.util.concurrent.ExecutorService other = java.util.concurrent.Executors.newSingleThreadExecutor();
         try {
             java.util.concurrent.atomic.AtomicReference<java.util.concurrent.Future<?>> started = new java.util.concurrent.atomic.AtomicReference<>();
             java.util.concurrent.atomic.AtomicBoolean blocked = new java.util.concurrent.atomic.AtomicBoolean();
             Runnable change = () -> {
-                var future = other.submit(withdrawal(kind, setup));
+                // The backend of the withdrawal carries a label of its own, so the lock graph names exactly this action (TASK-158, F2.2).
+                String label = "withdrawal-" + UUID.randomUUID();
+                var future = other.submit(HeldStatements.labelled(transactions, jdbc, label, withdrawal(kind, setup)));
                 started.set(future);
                 try {
-                    // The lock graph of PostgreSQL decides, no time window (TASK-157, F2): waiting for a lock of the call, or finished.
-                    blocked.set(HeldStatements.waitsForALockOrFinishes(future, jdbc));
+                    // The lock graph of PostgreSQL decides, no time window (TASK-157, F2): the backend of the withdrawal waits for a lock of the call, or it finished.
+                    blocked.set(HeldStatements.waitsForALockOrFinishes(future, jdbc, label));
                 } catch (Exception failed) {
                     throw new IllegalStateException(failed);
                 }
@@ -1358,7 +1386,9 @@ class AssistApiTest {
             Response next = setup.agent().get(check ? "/api/v1/ai/runs/" + earlier : base(setup, number));
             boolean refusedRecord = check && next.status() == 200 && !next.json().get("invalid").isNull() && next.json().get("content").isNull();
             int executions = jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class, ticketId(setup, number));
-            String shown = !check || answer.status() != 200 ? "" : answer.json().get("invalid").isNull() ? "content"
+            String shown = !check || answer.status() != 200 ? "" : answer.json().get("invalid").isNull()
+                ? answer.json().get("content").equals(undisturbed) && knownContent(route, answer.json().get("content")) == null ? "content"
+                    : "content:" + answer.json().get("content") + " is not " + undisturbed + " or not " + knownContent(route, answer.json().get("content"))
                 : answer.json().get("content").isNull() ? "refused:" + answer.json().get("invalid").asString() : "BOTH";
             return new Withdrawn(answer.status(), answer.status() >= 400 ? answer.code() : "", shown, blocked.get(), ran.get(), next.status(), refusedRecord, executions);
         } finally {
@@ -1437,29 +1467,15 @@ class AssistApiTest {
      * <li>committed right after the first read of the assignment, before the comparison: 409 {@code ai.configuration_changed},
      * the model sees nothing and no execution is left, only the record of the refusal;</li>
      * <li>committed right after the last read of the comparison, before the record is inserted: the start answers 202, and the execution
-     * ends as failed with {@code ai.configuration_changed} before anything is sent, as for every change after the start, with no
-     * suggestion. That is the one named limit of the start; the contract and backend/README.md name it exactly.</li>
+     * ends as failed with {@code ai.configuration_changed} before anything is sent, with no suggestion. That is the one named limit
+     * of the start; the contract and backend/README.md name it exactly. The catalog of changes and positions is
+     * {@link ConfigurationChanges}, the same as for the documents.</li>
      * </ul>
      */
     @Test
     void aConfigurationChangeBetweenTheSnapshotAndTheRecordRefusesTheStartAtItsBoundary() throws Exception {
-        Map<String, String> changes = new java.util.LinkedHashMap<>();
-        changes.put("assignment turned off and on", "update ai_assignment set version = version + 1 where use_case = '%s'");
-        changes.put("assignment switched off", "update ai_assignment set enabled = false, version = version + 1 where use_case = '%s'");
-        changes.put("model version", "update ai_model set version = version + 1 where id = (select model_id from ai_assignment where use_case = '%s')");
-        changes.put("access version", "update ai_provider set version = version + 1 where id = (select provider_id from ai_model where id = (select model_id from ai_assignment where use_case = '%s'))");
-        changes.put("skill selection", "insert into ai_skill_selection (company_id, use_case, language, selection) "
-            + "select company_id, use_case, l.language, 5 from ai_assignment a cross join (values ('de'), ('en')) as l(language) where a.use_case = '%s' "
-            + "on conflict (company_id, use_case, language) do update set selection = ai_skill_selection.selection + 1");
-        // Every read of the comparison in the transaction of the record (read committed): the change commits right after it. The last
-        // read is the single statement over the whole configuration, marked in its text; everything committed up to it is refused.
-        Map<String, java.util.function.Predicate<String>> positions = new java.util.LinkedHashMap<>();
-        positions.put("assignment", sql -> sql.contains("from ai_assignment") && !sql.contains("configuration vector"));
-        positions.put("model", sql -> sql.contains("from ai_model") && !sql.contains("configuration vector"));
-        positions.put("access", sql -> sql.contains("from ai_provider") && !sql.contains("configuration vector"));
-        positions.put("skill", sql -> sql.contains("from ai_skill_version") && !sql.contains("configuration vector"));
-        positions.put("selection", sql -> sql.contains("from ai_skill_selection") && !sql.contains("configuration vector"));
-        positions.put("vector", sql -> sql.contains("configuration vector"));
+        Map<String, String> changes = ConfigurationChanges.changes();
+        Map<String, java.util.function.Predicate<String>> positions = ConfigurationChanges.positions();
         for (String route : List.of("summary", "reply-draft:mail", "reply-draft:portal")) {
             String useCase = route.equals("summary") ? "ticket_summary" : "reply_draft";
             for (var position : positions.entrySet()) {
@@ -1470,6 +1486,7 @@ class AssistApiTest {
                     MODEL.answer = route.equals("summary") ? SUMMARY : DRAFT;
                     MODEL.seen.clear();
                     String name = route + " after the read of " + position.getKey() + ": " + change.getKey();
+                    int runsBefore = jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class, ticketId(setup, number));
                     var ran = disturbOnceIn("read committed", position.getValue(), () -> assertTrue(jdbc.update(change.getValue().formatted(useCase)) > 0, name));
                     Response answer;
                     try {
@@ -1486,12 +1503,17 @@ class AssistApiTest {
                         assertTrue(MODEL.seen.isEmpty(), "the model saw nothing: " + name);
                         assertEquals(0, jdbc.queryForObject("select count(*) from ai_run where object_id = ? and state <> 'refused'", Integer.class,
                             ticketId(setup, number)), "no execution: " + name);
+                        // TASK-158, H4 of the separate review: the refusal leaves exactly one record, counted over all rows of the object.
+                        assertEquals(runsBefore + 1, jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class,
+                            ticketId(setup, number)), "exactly one record of the refusal: " + name);
                     } else {
                         assertEquals(202, answer.status(), name + " " + answer.body());
                         JsonNode result = finished(setup.agent(), runId(answer));
                         assertEquals("failed", result.get("state").asString(), name + " " + result);
                         assertEquals("ai.configuration_changed", result.get("code").asString(), name + " " + result);
                         assertTrue(MODEL.seen.isEmpty(), "the model saw nothing: " + name);
+                        assertEquals(runsBefore + 1, jdbc.queryForObject("select count(*) from ai_run where object_id = ?", Integer.class,
+                            ticketId(setup, number)), "one record in all: " + name);
                     }
                     assertEquals(0, jdbc.queryForObject("select count(*) from ai_suggestion s join ai_run r on r.id = s.run_id where r.object_id = ?",
                         Integer.class, ticketId(setup, number)), "no suggestion: " + name);
@@ -1796,6 +1818,8 @@ class AssistApiTest {
             failures.addAll(once(route + " check", check, summary));
             failures.addAll(ReadsReport.decided("Ticket, Start " + route, start, SOURCES, true));
             failures.addAll(ReadsReport.decided("Ticket, Prüfung nach " + route, check, SOURCES, false));
+            failures.addAll(ReadsReport.againstThePlanner("Ticket, Start " + route, start, jdbc));
+            failures.addAll(ReadsReport.againstThePlanner("Ticket, Prüfung nach " + route, check, jdbc));
         }
         ReadsReport.write("assist-reads-tickets.md", rows);
         assertEquals(List.of(), failures);

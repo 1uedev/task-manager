@@ -3,8 +3,10 @@ package taskmanager.assist;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.sql.CallableStatement;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.Statement;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
@@ -105,22 +107,40 @@ public class HeldStatements implements BeanPostProcessor {
     }
 
     /**
-     * Whether the given action, started in another thread, is waiting for a lock: it answers {@code true} as soon as PostgreSQL
-     * shows a backend of this database that the call that holds the disturbance blocks (the lock graph, not a time window) and {@code false} as soon as
-     * the action finished without ever being seen waiting. Fails when it does neither within twenty seconds (TASK-157, F2).
+     * TASK-158, F2.2: wraps an action so that it runs in one transaction whose backend carries {@code label} as its application
+     * name. The lock graph then names the backend of exactly this action ({@link #waitsForALockOrFinishes}), not just any backend
+     * that waits for the same holder.
      */
-    public static boolean waitsForALockOrFinishes(java.util.concurrent.Future<?> action, org.springframework.jdbc.core.JdbcTemplate jdbc)
-            throws Exception {
+    public static Runnable labelled(org.springframework.transaction.PlatformTransactionManager transactions,
+            org.springframework.jdbc.core.JdbcTemplate jdbc, String label, Runnable action) {
+        return () -> new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> {
+            jdbc.queryForObject("select set_config('application_name', ?, true)", String.class, label);
+            action.run();
+        });
+    }
+
+    /**
+     * Whether the given action, started in another thread and wrapped by {@link #labelled} with {@code label}, is waiting for a
+     * lock: it answers {@code true} as soon as PostgreSQL shows the backend of that action (the one that carries the label) blocked, directly or
+     * through other waiters, by the call that holds the disturbance, and {@code false} as soon as the action finished without ever being seen waiting. A backend of
+     * another operation that waits for the same holder says nothing about the action. Fails when it does neither within twenty seconds
+     * (TASK-157, F2; TASK-158, F2.2).
+     */
+    public static boolean waitsForALockOrFinishes(java.util.concurrent.Future<?> action, org.springframework.jdbc.core.JdbcTemplate jdbc,
+            String label) throws Exception {
         long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20);
         while (true) {
             if (action.isDone()) {
                 action.get();
                 return false;
             }
-            // Only a backend that waits for the holder counts (TASK-157, review H3): another session that waits for some lock, such as a
-            // background execution or the clean up, says nothing about the action under test.
-            Integer waiting = jdbc.queryForObject("select count(*) from pg_stat_activity where datname = current_database() and ? = any(pg_blocking_pids(pid))",
-                Integer.class, HOLDER.get());
+            // The backend of the action is blocked by the holder directly or behind another waiter of the same row, which the holder
+            // blocks in turn (a row lock queues its waiters), so the chain of blockers is followed.
+            Integer waiting = jdbc.queryForObject("with recursive chain(pid) as ("
+                + " select b from pg_stat_activity p cross join lateral unnest(pg_blocking_pids(p.pid)) as b"
+                + " where p.datname = current_database() and p.application_name = ?"
+                + " union select b from chain c cross join lateral unnest(pg_blocking_pids(c.pid)) as b)"
+                + " select count(*) from chain where pid = ?", Integer.class, label, HOLDER.get());
             if (waiting != null && waiting > 0) {
                 return true;
             }
@@ -186,7 +206,7 @@ public class HeldStatements implements BeanPostProcessor {
     }
 
     /** The isolation level and the virtual transaction of the connection, read through a plain statement nobody records. */
-    private static Read observed(String sql, PreparedStatement statement) {
+    private static Read observed(String sql, Statement statement) {
         try (java.sql.Statement probe = statement.getConnection().createStatement();
              java.sql.ResultSet row = probe.executeQuery("select current_setting('transaction_isolation'), (select virtualtransaction "
                  + "from pg_locks where locktype = 'virtualxid' and pid = pg_backend_pid() and granted limit 1)")) {
@@ -220,32 +240,159 @@ public class HeldStatements implements BeanPostProcessor {
     @Override
     public Object postProcessAfterInitialization(Object bean, String beanName) {
         if (bean instanceof DataSource real) {
-            return proxy(DataSource.class, real, (method, args, result) -> result instanceof Connection connection
-                ? proxy(Connection.class, connection, HeldStatements::statement) : result);
+            return proxy(DataSource.class, real, null, (self, method, args, result) -> {
+                refuseUnwrap(method);
+                return handedOut(result);
+            });
         }
         return bean;
     }
 
-    private static Object statement(java.lang.reflect.Method method, Object[] args, Object result) {
-        if (result instanceof PreparedStatement statement && "prepareStatement".equals(method.getName()) && args != null
-                && args.length > 0 && args[0] instanceof String sql) {
-            return proxy(PreparedStatement.class, statement, (m, a, r) -> {
-                if (("executeQuery".equals(m.getName()) || "executeUpdate".equals(m.getName()) || "execute".equals(m.getName()))
-                        && (a == null || a.length == 0)) {
-                    if (recording) {
-                        RECORDED.add(sql);
-                        READS.add(observed(sql, statement));
-                    }
-                    if ("executeQuery".equals(m.getName())) {
-                        failIfDue(sql);
-                        disturb(sql, statement);
-                        hold(sql);
-                    }
-                }
-                return r;
-            });
+    private static void refuseUnwrap(java.lang.reflect.Method method) {
+        if (recording && "unwrap".equals(method.getName())) {
+            throw new IllegalStateException("unwrap is refused while the statements are recorded: the real object would run statements unseen");
+        }
+    }
+
+    /**
+     * TASK-158, F2.3 (separate review C3): every JDBC object that can lead to the execution of a statement is handed out as an
+     * observed one, whatever way it was reached: a connection from the data source or from a connection builder or from the
+     * metadata or from a statement, a statement of any kind, a result set (whose {@code getStatement} names the observed statement
+     * it came from) and the metadata of a connection. What cannot be observed fails while recording: {@code unwrap} of any of them,
+     * and the statement of a result set that no observed statement made (the result sets of the metadata).
+     */
+    private static Object handedOut(Object result) {
+        if (result instanceof Connection connection) {
+            return proxy(Connection.class, connection, null, HeldStatements::connection);
+        }
+        if (result instanceof java.sql.ConnectionBuilder builder) {
+            return proxy(java.sql.ConnectionBuilder.class, builder, null, (self, method, args, built) -> built == builder ? self : handedOut(built));
         }
         return result;
+    }
+
+    /**
+     * What a connection hands out: statements, callable statements, the metadata. The SQL of a prepared or callable statement is given
+     * when it is prepared; a plain statement gets its SQL at the call.
+     */
+    private static Object connection(Object self, java.lang.reflect.Method method, Object[] args, Object result) {
+        String name = method.getName();
+        refuseUnwrap(method);
+        String sql = args != null && args.length > 0 && args[0] instanceof String text ? text : null;
+        if (result instanceof CallableStatement call && "prepareCall".equals(name) && sql != null) {
+            return statementOf(CallableStatement.class, call, sql);
+        }
+        if (result instanceof PreparedStatement statement && "prepareStatement".equals(name) && sql != null) {
+            return statementOf(PreparedStatement.class, statement, sql);
+        }
+        if (result instanceof Statement statement && "createStatement".equals(name)) {
+            return statementOf(Statement.class, statement, null);
+        }
+        if (result instanceof java.sql.DatabaseMetaData metadata) {
+            return proxy(java.sql.DatabaseMetaData.class, metadata, null, (me, m, a, r) -> {
+                refuseUnwrap(m);
+                if (r instanceof java.sql.ResultSet rows) {
+                    return resultSet(rows, null);
+                }
+                return handedOut(r);
+            });
+        }
+        if (recording && result instanceof Statement) {
+            throw new IllegalStateException("a statement made by " + name + " is not observed");
+        }
+        return result;
+    }
+
+    /** A result set whose statement is the observed one that made it ({@code owner}), or refused while recording when there is none. */
+    private static java.sql.ResultSet resultSet(java.sql.ResultSet rows, Statement owner) {
+        return proxy(java.sql.ResultSet.class, rows, null, (self, method, args, result) -> {
+            refuseUnwrap(method);
+            if ("getStatement".equals(method.getName())) {
+                if (owner != null) {
+                    return owner;
+                }
+                if (recording && result != null) {
+                    throw new IllegalStateException("the statement of this result set is not observed");
+                }
+            }
+            return result;
+        });
+    }
+
+    private static final java.util.Set<String> EXECUTIONS = java.util.Set.of("executeQuery", "executeUpdate", "execute", "executeLargeUpdate");
+
+    private static final java.util.Set<String> BATCHES = java.util.Set.of("executeBatch", "executeLargeBatch");
+
+    /**
+     * The observation of a statement of any kind. A prepared or callable statement has its SQL ({@code sql}); a plain one gets it at
+     * the call, and a batch records what was added when it runs. The execution is recorded <em>before</em> the real call, so a
+     * statement the server refuses is in the report like one that ran (a refused write is exactly what the report must show).
+     */
+    private static <T extends Statement> T statementOf(Class<T> type, T real, String sql) {
+        java.util.concurrent.atomic.AtomicInteger added = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.List<String> batch = new java.util.ArrayList<>();
+        Hook hook = new Hook() {
+            @Override
+            public void before(Object self, java.lang.reflect.Method method, Object[] args) {
+                String name = method.getName();
+                boolean noArguments = args == null || args.length == 0;
+                String given = sql != null ? (noArguments ? sql : null) : (args != null && args.length > 0 && args[0] instanceof String text ? text : null);
+                if (sql != null) {
+                    if (noArguments && "addBatch".equals(name)) {
+                        added.incrementAndGet();
+                    } else if (noArguments && "clearBatch".equals(name)) {
+                        added.set(0);
+                    } else if (noArguments && BATCHES.contains(name)) {
+                        int count = added.getAndSet(0);
+                        for (int i = 0; i < count; i++) {
+                            seen(sql, real);
+                        }
+                    } else if (noArguments && EXECUTIONS.contains(name)) {
+                        seen(sql, real);
+                    }
+                    return;
+                }
+                if (given != null && "addBatch".equals(name)) {
+                    batch.add(given);
+                } else if ("clearBatch".equals(name)) {
+                    batch.clear();
+                } else if (BATCHES.contains(name)) {
+                    java.util.List<String> run = java.util.List.copyOf(batch);
+                    batch.clear();
+                    run.forEach(one -> seen(one, real));
+                } else if (given != null && EXECUTIONS.contains(name)) {
+                    seen(given, real);
+                }
+            }
+
+            @Override
+            public Object after(Object self, java.lang.reflect.Method method, Object[] args, Object result) throws Exception {
+                String name = method.getName();
+                refuseUnwrap(method);
+                boolean noArguments = args == null || args.length == 0;
+                String given = sql != null ? (noArguments ? sql : null) : (args != null && args.length > 0 && args[0] instanceof String text ? text : null);
+                if ("executeQuery".equals(name) && given != null) {
+                    failIfDue(given);
+                    disturb(given, real);
+                    hold(given);
+                }
+                if (result instanceof java.sql.ResultSet rows) {
+                    return resultSet(rows, (Statement) self);
+                }
+                if ("getConnection".equals(name) && result instanceof Connection connection) {
+                    return handedOut(connection);
+                }
+                return result;
+            }
+        };
+        return proxy(type, real, hook, null);
+    }
+
+    private static void seen(String sql, Statement statement) {
+        if (recording) {
+            RECORDED.add(sql);
+            READS.add(observed(sql, statement));
+        }
     }
 
     /** The database backend of the call whose statement the disturbance ran in: the one the disturbing action must wait for. */
@@ -256,7 +403,7 @@ public class HeldStatements implements BeanPostProcessor {
         HOLDER.set(pid);
     }
 
-    private static int backendPid(PreparedStatement statement) {
+    private static int backendPid(Statement statement) {
         try (java.sql.Statement probe = statement.getConnection().createStatement(); java.sql.ResultSet row = probe.executeQuery("select pg_backend_pid()")) {
             row.next();
             return row.getInt(1);
@@ -265,7 +412,7 @@ public class HeldStatements implements BeanPostProcessor {
         }
     }
 
-    private static void disturb(String sql, PreparedStatement statement) {
+    private static void disturb(String sql, Statement statement) {
         Predicate<String> predicate = repeating;
         Runnable action = disturbance;
         if (predicate == null || action == null || INSIDE.get() || !predicate.test(sql)) {
@@ -329,20 +476,33 @@ public class HeldStatements implements BeanPostProcessor {
         }
     }
 
+    /** What a proxy does around the call of the real object: {@code before} sees the call, {@code after} the result. */
+    private interface Hook {
+        default void before(Object self, java.lang.reflect.Method method, Object[] args) {
+        }
+
+        Object after(Object self, java.lang.reflect.Method method, Object[] args, Object result) throws Exception;
+    }
+
     private interface After {
-        Object apply(java.lang.reflect.Method method, Object[] args, Object result) throws Exception;
+        Object apply(Object self, java.lang.reflect.Method method, Object[] args, Object result) throws Exception;
+    }
+
+    private static <T> T proxy(Class<T> type, T real, Hook hook, After after) {
+        return proxyOf(type, real, hook != null ? hook : after::apply);
     }
 
     @SuppressWarnings("unchecked")
-    private static <T> T proxy(Class<T> type, T real, After after) {
+    private static <T> T proxyOf(Class<T> type, T real, Hook hook) {
         InvocationHandler handler = (self, method, args) -> {
+            hook.before(self, method, args);
             Object result;
             try {
                 result = method.invoke(real, args);
             } catch (InvocationTargetException failure) {
                 throw failure.getCause();
             }
-            return after.apply(method, args, result);
+            return hook.after(self, method, args, result);
         };
         return (T) Proxy.newProxyInstance(HeldStatements.class.getClassLoader(), new Class<?>[] { type }, handler);
     }

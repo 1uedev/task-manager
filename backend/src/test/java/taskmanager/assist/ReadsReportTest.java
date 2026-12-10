@@ -1,6 +1,7 @@
 package taskmanager.assist;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -191,5 +192,63 @@ class ReadsReportTest {
             assertEquals(1, failures.size(), statement + " " + failures);
             assertTrue(failures.getFirst().contains("a snapshot writes"), failures.getFirst());
         }
+    }
+
+    /**
+     * TASK-158, F2.3 (Codex report on TASK-157): the forms the report named, each with its table set. The full matrix against the
+     * plans of PostgreSQL is {@link ReadsReportFormsTest}; these are the cases that need no database and stay readable.
+     */
+    @Test
+    void theFormsOfTheReportAreReadCompletely() {
+        record Case(String sql, Set<String> tables, boolean writes) {
+        }
+        List<Case> cases = List.of(
+            new Case("select * from \"ticket\"", Set.of("ticket"), false),
+            new Case("select * from \"public\".\"ticket\" t, \"wiki_page\" w", Set.of("ticket", "wiki_page"), false),
+            new Case("select * from ticket t join wiki_page w on w.id = t.id, project p where p.id = t.id", Set.of("ticket", "wiki_page", "project"), false),
+            new Case("select * from ticket t left join wiki_page w on left(w.x, 1) = t.x, project p", Set.of("ticket", "wiki_page", "project"), false),
+            new Case("with ticket as (select * from ticket) select * from ticket", Set.of("ticket"), false),
+            new Case("with ticket as (select 1) select * from public.ticket", Set.of("ticket"), false),
+            new Case("with c as (select * from ticket) select * into scratch from c", Set.of("ticket"), true),
+            new Case("update \"ai_run\" set state = 'x'", Set.of("ai_run"), true),
+            new Case("update public.\"ai_run\" r set state = 'x' from \"ticket\" t where t.id = r.id", Set.of("ai_run", "ticket"), true),
+            new Case("delete from \"ai_run\" using ticket", Set.of("ai_run", "ticket"), true),
+            new Case("table ticket", Set.of("ticket"), false),
+            new Case("select * from (table ticket) q", Set.of("ticket"), false),
+            new Case("select extract(epoch from now()), substring(x from 2) from ticket", Set.of("ticket"), false),
+            new Case("select * from ticket where x = $q$ from wiki_page $q$ and y = E'it\\'s from project'", Set.of("ticket"), false),
+            new Case("set local lock_timeout = 1000", Set.of(), false));
+        for (Case one : cases) {
+            assertEquals(one.tables(), ReadsReport.tablesOf(one.sql()), one.sql());
+            assertEquals(one.writes(), ReadsReport.writes(one.sql()), one.sql());
+        }
+    }
+
+    /**
+     * TASK-158, F2.3: what the reading cannot classify completely is a failure that names the statement, never a read that is left
+     * out of the report. Truncated statements, forms of statements it does not know and text that does not close.
+     */
+    @Test
+    void aFormTheReadingDoesNotKnowIsAFailureAndNeverSilentlyEmpty() {
+        for (String sql : List.of("select * from", "select * from (", "select * from t1 join", "select * from t1 join t2 on a, ", "explain select 1",
+                "{call something()}", "select 'open", "select /* open", "select $$ open", "select * from \"open", "select * from 1x", "foo bar",
+                ";", "", "select * from t1 where a in (select * from)", "with c as select 1 select * from c", "with (select 1) select 1")) {
+            assertThrows(ReadsSql.UnknownForm.class, () -> ReadsReport.tablesOf(sql), sql);
+            List<HeldStatements.Read> reads = whole();
+            reads.add(3, new HeldStatements.Read(sql, "repeatable read", "3/1"));
+            String failure = String.join("|", ReadsReport.decided("unknown", reads, SOURCES, true));
+            assertTrue(failure.contains("a form the reading does not know"), sql + " -> " + failure);
+        }
+    }
+
+    /** TASK-158, F2.3: a statement that ran through a plain statement or a batch is as much part of the report as a prepared one. */
+    @Test
+    void aStatementThatWritesIsFoundWhicheverWayItWasRecorded() {
+        List<HeldStatements.Read> reads = whole();
+        reads.add(3, new HeldStatements.Read("with c as (update \"ai_run\" set state = 'x' returning id) select id from c", "repeatable read", "3/1"));
+        assertTrue(ReadsReport.decided("quoted", reads, SOURCES, true).toString().contains("a snapshot writes"));
+        List<HeldStatements.Read> batch = whole();
+        batch.add(3, new HeldStatements.Read("with c as (select * from ai_run) select * into scratch from c", "repeatable read", "3/1"));
+        assertTrue(ReadsReport.decided("select into", batch, SOURCES, true).toString().contains("a snapshot writes"));
     }
 }

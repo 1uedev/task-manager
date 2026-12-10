@@ -3979,7 +3979,11 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         const id = split < 0 ? null : javaUuid(before.slice(split + 1));
         // Outside the years -4712 to 294276 no instant is a value of the database: no position (the server refuses it like a misspelled one).
         if (at === null || id === null || at < YEAR_MIN || at > YEAR_MAX) return problem(400, 'request.invalid', { violations: ['before.invalid'] });
-        position = { at, id };
+        // As the server: the driver hands the instant to PostgreSQL with microsecond precision, rounded half up (500 nanoseconds and
+        // more go up), and the strict comparison below is made with that value (TASK-158, F6).
+        const half = at + 500n;
+        const floored = half / 1000n - (half % 1000n < 0n ? 1n : 0n);
+        position = { at: floored * 1000n, id };
       }
       const nanos = (run) => javaInstant(run.startedAt);
       const ordered = [...ai.runs].sort((a, b) => (nanos(b) > nanos(a) ? 1 : nanos(b) < nanos(a) ? -1 : b.id < a.id ? -1 : b.id > a.id ? 1 : 0));
@@ -4273,7 +4277,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       if (tail === '/review' && method === 'POST') {
         const violations = [];
         if (!Number.isInteger(body?.revision) || body.revision < 1) violations.push('revision.invalid');
-        if (body?.version != null && (!Number.isInteger(body.version) || body.version < 0)) violations.push('version.invalid');
+        // A long beyond 2^53 arrives as the exact BigInt (TASK-158, F6): a whole number, negative or not.
+        if (body?.version != null && (typeof body.version === 'bigint' ? body.version < 0n : !Number.isInteger(body.version) || body.version < 0)) violations.push('version.invalid');
         if (body?.language != null && !['de', 'en'].includes(body.language)) violations.push('language.invalid');
         if (violations.length > 0) return problem(400, 'request.invalid', { violations });
         if (hidden) return problem(404, 'requirement.not_found');
@@ -4281,7 +4286,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         if (context.refused) return context.refused;
         // As the server: the current revision needs the version of the shown requirement (TASK-147, F2).
         if (context.current && body.version == null) return problem(428, 'requirement.precondition_required');
-        if (context.current && body.version !== item.version) return problem(412, 'requirement.version_conflict');
+        if (context.current && BigInt(body.version) !== BigInt(item.version)) return problem(412, 'requirement.version_conflict');
         const version = context.current ? item.version : null;
         return assistDocumentStart(account, item.projectId, 'requirement_review', 'requirement', item.id, body.revision, context.language, context.sources, null,
           ai.reviewAnswer, { kind: 'requirement', revision: body.revision, version, language: context.language, fingerprint: context.fingerprint },

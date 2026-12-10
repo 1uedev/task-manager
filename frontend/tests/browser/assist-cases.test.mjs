@@ -514,6 +514,17 @@ function runInputs(group, backend, support, values) {
  * TASK-150 (F6): the raw requests of the catalog through the Playwright adapter of the stand in (backend.exchange): method, path
  * with its raw query, header lines and the bytes of the body, answered with status, code, Allow and the presence of a body.
  */
+/** The highest identifier a cursor can carry (TASK-158, H6 of the separate review). */
+const HIGHEST_ID = 'ffffffff-ffff-4fff-bfff-ffffffffffff';
+
+/** An instant as text plus some nanoseconds, with all nine digits of the fraction (TASK-158, F6). */
+function instantPlusNanos(text, nanos) {
+  const total = javaInstant(text) + nanos;
+  const seconds = total / 1000000000n;
+  const fraction = (total % 1000000000n).toString().padStart(9, '0');
+  return `${new Date(Number(seconds) * 1000).toISOString().slice(0, 19)}.${fraction}Z`;
+}
+
 function runRaw(group, backend, support, values, member = null) {
   backend.state.ai.limits.personDaily = 100000;
   backend.state.ai.limits.companyDaily = 100000;
@@ -522,7 +533,19 @@ function runRaw(group, backend, support, values, member = null) {
   for (const expected of inputs.raw.filter((entry) => entry.group === group)) {
     ran += 1;
     const bytes = 'bodyBase64' in expected ? Buffer.from(expected.bodyBase64, 'base64') : 'body' in expected ? Buffer.from(fill(expected.body, values), 'utf8') : null;
-    const answer = backend.exchange(expected.who === 'member' ? member : support, expected.method, fill(expected.path, values), expected.headers ?? {}, bytes);
+    // TASK-158, F6: {newestPlusNns} is the cursor of the newest run plus N nanoseconds, read through the same exchange as the case
+    // itself, so a cursor is compared with the row it was taken from, as the server test does. H6 of the separate review:
+    // {newestMinusNns} is the instant minus N nanoseconds with the highest identifier.
+    let target = fill(expected.path, values);
+    let newest = null;
+    const cursor = /\{newest(Plus|Minus)(\d+)ns\}/.exec(target);
+    if (cursor !== null) {
+      const first = backend.exchange(support, 'GET', '/api/v1/ai/admin/runs?limit=1', {}, null).body.runs[0];
+      newest = first.id;
+      const nanos = cursor[1] === 'Minus' ? -BigInt(cursor[2]) : BigInt(cursor[2]);
+      target = target.replace(cursor[0], `${instantPlusNanos(first.startedAt, nanos)}_${cursor[1] === 'Minus' ? HIGHEST_ID : first.id}`);
+    }
+    const answer = backend.exchange(expected.who === 'member' ? member : support, expected.method, target, expected.headers ?? {}, bytes);
     const code = answer.status >= 400 && !answer.empty && !answer.raw ? answer.body?.code ?? null : null;
     const allow = (answer.headers?.Allow ?? '').split(',').filter(Boolean).sort();
     const empty = answer.empty === true || answer.status === 204;
@@ -537,6 +560,11 @@ function runRaw(group, backend, support, values, member = null) {
       const last = answer.body?.runs?.[answer.body.runs.length - 1];
       seen.nextIsLast = last !== undefined && answer.body.next === `${last.startedAt}_${last.id}`;
       wanted.nextIsLast = expected.nextIsLast;
+    }
+    // TASK-158, F6: whether the first run of the page is the newest one (a cursor one nanosecond after the newest row excludes it).
+    if ('firstIsNewest' in expected) {
+      seen.firstIsNewest = newest !== null && answer.body?.runs?.[0]?.id === newest;
+      wanted.firstIsNewest = expected.firstIsNewest;
     }
     if (JSON.stringify(seen) !== JSON.stringify(wanted)) failures.push(`${group} raw ${expected.case}: ${JSON.stringify(seen)} instead of ${JSON.stringify(wanted)}`);
   }
@@ -699,6 +727,17 @@ test('a number token is bound by its text as Jackson binds it: exact integers, d
   assert.ok(bindReview('{"revision":1,"version":9223372036854775808,"language":"de"}').refused);
   assert.ok(bindReview('{"revision":1,"version":-9223372036854775809,"language":"de"}').refused);
   assert.equal(bindReview('{"revision":1,"version":-9223372036854775808,"language":"de"}').refused, undefined);
+  // TASK-158, F6: the long is also handed over exactly: two longs a double cannot tell apart stay two values, a number a double holds
+  // stays a number, and the ends of the range are the exact values.
+  const handed = (token) => bindReview(`{"revision":1,"version":${token},"language":"de"}`).body.version;
+  assert.equal(handed('9007199254740991'), 9007199254740991);
+  assert.equal(handed('9007199254740992'), 9007199254740992n);
+  assert.equal(handed('9007199254740993'), 9007199254740993n);
+  assert.notEqual(handed('9007199254740992'), handed('9007199254740993'));
+  assert.equal(handed('9223372036854775807'), 9223372036854775807n);
+  assert.equal(handed('-9223372036854775808'), -9223372036854775808n);
+  assert.equal(handed('-9007199254740991'), -9007199254740991);
+  assert.equal(handed('1'), 1);
   // An int from a token with a fraction is range checked as the double it is, before the fraction is cut.
   assert.equal(bindReview('{"revision":2147483647.0,"version":1,"language":"de"}').body.revision, 2147483647);
   assert.ok(bindReview('{"revision":2147483647.9,"version":1,"language":"de"}').refused);
@@ -708,6 +747,20 @@ test('a number token is bound by its text as Jackson binds it: exact integers, d
   // A number given for a text is the text of its token, also where JavaScript writes it differently.
   assert.equal(bindReview('{"revision":1,"version":1,"language":1.50}').body.language, '1.50');
   assert.equal(bindReview('{"revision":1,"version":1,"language":' + '9'.repeat(310) + '}').body.language, '9'.repeat(310));
+});
+
+test('a version beyond what a double holds is compared exactly at the review start, as the server compares a long', () => {
+  const { backend, item } = requirementSetting();
+  const start = (version) => backend.exchange(backend.anna, 'POST', `/api/v1/requirements/${item.id}/ai/review`, { 'Content-Type': 'application/json' },
+    Buffer.from(`{"revision":1,"version":${version},"language":"de"}`, 'utf8'));
+  // A stored version at the limit of a double: the neighbour a double cannot tell apart is another version (412), the same one is the same.
+  item.version = 9007199254740992;
+  assert.equal(start('9007199254740993').status, 412);
+  assert.equal(start('9007199254740991').status, 412);
+  assert.equal(start('9007199254740992').status, 202);
+  // A long beyond the range of a double is a whole number like any other: a negative one is refused, a positive one conflicts.
+  assert.equal(start('-9223372036854775808').status, 400);
+  assert.equal(start('9223372036854775807').status, 412);
 });
 
 test('the instant of a position is read as Instant.parse of Java reads it, also at the year zero and the ends of the range', () => {

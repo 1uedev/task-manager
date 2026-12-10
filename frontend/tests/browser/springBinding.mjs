@@ -306,6 +306,7 @@ function jacksonUuid(value) {
 
 const INT = 'int';
 const LONG = 'long';
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 const TEXT = 'text';
 const BOOL = 'bool';
 const UUIDV = 'uuidv';
@@ -481,7 +482,9 @@ export function bindAssistRequest(method, path, query, body, transport = null) {
       const read = kind === TEXT ? jacksonText(value, sources.get(name) ?? null) : kind === BOOL ? jacksonBool(value, sources.get(name) ?? null) : kind === UUIDV ? jacksonUuid(value)
         : jacksonWhole(value, kind === LONG ? 64 : 32, sources.get(name) ?? null);
       if (!read.ok) return invalid();
-      record[name] = typeof read.value === 'bigint' ? Number(read.value) : read.value;
+      // A whole number a double holds exactly (up to 2^53 - 1) is handed over as a number; a larger long stays the exact BigInt, so
+      // two longs a double cannot tell apart stay two values at the route, as at the server (TASK-158, F6).
+      record[name] = typeof read.value === 'bigint' ? (read.value >= -MAX_SAFE && read.value <= MAX_SAFE ? Number(read.value) : read.value) : read.value;
     }
   }
   return { path: found.path(converted, ...segments.slice(found.variables.length)), method: mapped, query: bound, body: record };

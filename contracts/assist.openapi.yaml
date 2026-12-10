@@ -121,9 +121,12 @@ paths:
         letztes Mal im bestätigten Stand; war eine Änderung bis dahin bestätigt, antwortet er 409 `ai.configuration_changed`
         (TASK-153, F2). Dieses letzte Lesen ist eine einzige Abfrage über die ganze Konfiguration (TASK-157, F2); jede Änderung, die bis
         zu ihr bestätigt war, ergibt 409. Eine Änderung, die erst nach ihr bestätigt wird, auch noch vor dem Eintrag, hält
-        den Start nicht auf: er antwortet 202, und die Ausführung endet vor dem Senden als `failed` mit
-        `ai.configuration_changed`, wie bei jeder Änderung nach dem Start; der Anbieter sieht nichts, ein Vorschlag entsteht nicht
-        (benannte Grenze, TASK-155, F2). Titel, Beschreibung, Felder, Namen, Betreffe und Texte werden mit dem
+        den Start nicht auf: er antwortet 202, und die Ausführung endet als `failed` mit `ai.configuration_changed`. Bis zur letzten
+        Prüfung im Ausführer, unmittelbar vor dem Aufruf des Anbieters, geschieht das vor dem Senden: der Anbieter sieht nichts, ein
+        Vorschlag entsteht nicht (benannte Grenze, TASK-155, F2). Eine Änderung, die erst nach dieser Prüfung bestätigt wird,
+        bricht im selben Prozess die laufende Anfrage ab; in einem anderen Prozess kann die Anfrage nach der alten Konfiguration
+        schon abgegangen sein, und das Ergebnis wird beim Speichern verworfen (`failed`, `ai.configuration_changed`), ein
+        Vorschlag nie ausgeliefert (TASK-158, F2.1). Titel, Beschreibung, Felder, Namen, Betreffe und Texte werden mit dem
         Leerraum von Java gekürzt (`String.strip`): U+00A0, U+2007, U+202F und U+FEFF bleiben, U+001C bis U+001F entfallen; ein
         in diesem Sinn leerer Wert lässt seine Zeile aus. Fallkatalog contracts/cases/assist-routes.json (`ticketSources`).
       requestBody:
@@ -304,7 +307,20 @@ paths:
         der Einordnung von Revision und Version (TASK-149, F3); Entzug von `requirement.edit` oder der
         Schreibregel des Felds 403 `auth.forbidden`; Entzug von `requirement.read` 404 `requirement.not_found`. Kommen mehrere
         zusammen, gilt die Reihenfolge oben. Die allgemeine Route `/ai/runs/{runId}` meldet jede dieser Entwertungen weiter
-        mit ihrem Grund. Übernehmen darf die Oberfläche nur, wenn sie genau `revision` und `version` der Antwort zeigt, die
+        mit ihrem Grund.
+
+        Beschädigte Bezüge und ihre Fehlerpriorität (TASK-158, F3): Ein gespeicherter Bezug, der nicht lesbar ist, ist ein
+        technischer Fehler (500) und nie eine Entwertung. Das gilt für jeden Schlüssel, auch für ein ausdrückliches
+        `version: null` bei der aktuellen Revision (`null` nennt nur eine ältere Revision) und für eine Revision über der aktuellen
+        (Revisionen wachsen nur). Wird die Prüfung der Quellen erreicht, antworten Laufabruf und Übernahme gleichermaßen 500.
+        Eine Entwertung, die vor dieser Prüfung entschieden wird, geht dem Laufabruf voran: ändert sich die Konfiguration oder
+        geht `ai.use` verloren, antwortet der Laufabruf 200 mit diesem Grund in `invalid`, auch wenn der Bezug beschädigt ist. Die
+        Übernahme (wie das Ergebnis der Wiki Überarbeitung) liest die Bezüge dennoch zuerst und streng: jede Art von Bruch ist dort
+        500, auch `version: null` bei der aktuellen Revision. Die einzige Ausnahme an der Übernahme ist eine wohlgeformte
+        Revision über der aktuellen: sie wird als geänderte Revision eingeordnet (412 `requirement.version_conflict`), weil die
+        Prüfung der Quellen, die sie als Bruch abweist, nicht erreicht wird. Beide Routen weichen damit bei vorgezogener
+        Entwertung vom Laufabruf ab: am Laufabruf ist ein Bruch 500, sobald die Prüfung der Quellen erreicht wird, an der Übernahme
+        und am Wiki Ergebnis immer 500 (außer der genannten Revision). Übernehmen darf die Oberfläche nur, wenn sie genau `revision` und `version` der Antwort zeigt, die
         Eingaben des Klicks unverändert sind (F1) und der Befund genau eine Stelle im sichtbaren Text eines Felds hat, das
         eine seiner Quellen nennt (F4).
       parameters:
@@ -414,7 +430,9 @@ paths:
         Sprachfassung als `language` (ohne Angabe die Ausgangssprache) 404 `ai.run_not_found`, in jedem Zustand der
         Ausführung. Dann der Zustand: läuft sie noch, 409 `assist.not_ready`; fehlgeschlagen oder abgebrochen 409 mit ihrem
         Code. Dann, gelesen nach der Ausführung, ohne `wiki.edit` 403 `auth.forbidden` und an einer archivierten Seite 409
-        `wiki.page_archived`. Erst danach eine sonstige Entwertung 409 mit ihrem Grund. Code je Art der Änderung
+        `wiki.page_archived`. Erst danach eine sonstige Entwertung 409 mit ihrem Grund. Die gespeicherten Bezüge der Ausführung
+        liest die Route vor allem Weiteren streng (TASK-158, C1): jeder Bruch ist dort 500, auch wenn der Laufabruf wegen einer
+        vorgezogenen Entwertung (geänderte Konfiguration, verlorenes `ai.use`) 200 mit diesem Grund antwortet. Code je Art der Änderung
         (Fallkatalog contracts/cases/assist-routes.json): Speichern des Entwurfs in diesem Abschnitt oder eine neue
         Überschrift davor 409 `ai.source_changed`; Speichern eines anderen Abschnitts und Veröffentlichen 200; Entzug von
         `ai.use` 409 `ai.rights_changed`; Ablauf 409 `ai.suggestion_expired`; Entzug von `wiki.edit` 403 `auth.forbidden`;

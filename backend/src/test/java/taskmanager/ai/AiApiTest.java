@@ -1174,6 +1174,85 @@ class AiApiTest {
     }
 
     /**
+     * TASK-158, F4: the day of the statistics and of the daily limits is the UTC day of the database, whatever the clock of the
+     * process says. Two executions of the person are placed right at the change of the day (database time): one exactly at the
+     * start of the current UTC day (it counts today) and one a microsecond before it (it counts for yesterday, never today). With the
+     * clock of the process 23 hours ahead and 23 hours behind (the sessions last 24 hours), of which at least one puts its day on
+     * another UTC day at any time of the day, the
+     * display of the limits ({@code countToday}, the status route), the statistics ({@code usage} for one and for two days) and the
+     * limit itself at the start all draw the line at the database day: the first execution is counted, the second only appears in
+     * the statistics of two days under yesterday.
+     */
+    @Test
+    void theUtcDayOfTheStatisticsAndTheLimitsIsTheDayOfTheDatabaseNotOfTheProcess() throws InterruptedException {
+        Setup setup = setup("ollama");
+        Response limits = setup.admin().get("/api/v1/ai/admin/limits");
+        List<UUID> moved = new ArrayList<>();
+        try {
+            UUID atMidnight = runId(trial(setup.admin(), "mitternacht"));
+            moved.add(atMidnight);
+            assertEquals("succeeded", finished(setup.admin(), atMidnight).get("state").asString());
+            UUID beforeMidnight = runId(trial(setup.admin(), "davor"));
+            moved.add(beforeMidnight);
+            assertEquals("succeeded", finished(setup.admin(), beforeMidnight).get("state").asString());
+            String dayStart = "(date_trunc('day', now() at time zone 'UTC') at time zone 'UTC')";
+            for (long hours : new long[] { 23, -23 }) {
+                CLOCK.reset();
+                CLOCK.advance(java.time.Duration.ofHours(hours));
+                jdbc.update("update ai_run set started_at = " + dayStart + ", finished_at = " + dayStart + " + interval '1 second' where id = ?", atMidnight);
+                jdbc.update("update ai_run set started_at = " + dayStart + " - interval '1 microsecond', finished_at = " + dayStart
+                    + " where id = ?", beforeMidnight);
+                String name = "clock " + hours + " hours";
+                long person = jdbc.queryForObject("select count(*) from ai_run where account_id = ? and state <> 'refused' and started_at >= " + dayStart,
+                    Long.class, setup.admin().id);
+                long company = jdbc.queryForObject("select count(*) from ai_run where state <> 'refused' and started_at >= " + dayStart, Long.class);
+                assertTrue(person >= 1, "the execution at the start of the day counts: " + name);
+                JsonNode today = setup.admin().get("/api/v1/ai/status").json().get("today");
+                assertEquals(person, today.get("person").asLong(), "executions of the person today, " + name);
+                assertEquals(company, today.get("company").asLong(), "executions of the company today, " + name);
+                String day = jdbc.queryForObject("select (now() at time zone 'UTC')::date::text", String.class);
+                String yesterday = jdbc.queryForObject("select ((now() at time zone 'UTC')::date - 1)::text", String.class);
+                JsonNode one = setup.admin().get("/api/v1/ai/admin/usage?days=1").json();
+                long runsToday = 0;
+                for (JsonNode entry : one) {
+                    assertEquals(day, entry.get("day").asString(), "one day of statistics holds only today, " + name + " " + one);
+                    runsToday += entry.get("runs").asLong();
+                }
+                assertEquals(company, runsToday, "the runs of today in the statistics, " + name);
+                long runsYesterday = 0;
+                for (JsonNode entry : setup.admin().get("/api/v1/ai/admin/usage?days=2").json()) {
+                    if (entry.get("day").asString().equals(yesterday)) {
+                        runsYesterday += entry.get("runs").asLong();
+                    }
+                }
+                assertTrue(runsYesterday >= 1, "the execution a microsecond before the day is yesterday's, " + name);
+                // The limit at the start draws the same line: with the limit at today's count the next start is refused, and it would
+                // not be if the execution before midnight were counted or the one at midnight were not.
+                Response set = setup.admin().send("PUT", "/api/v1/ai/admin/limits", Map.of("personDaily", person, "companyDaily", 100000),
+                    setup.admin().get("/api/v1/ai/admin/limits").etag());
+                assertEquals(200, set.status(), set.body());
+                assertEquals(429, trial(setup.admin(), "grenze" + hours).status(), "refused at the limit of today, " + name);
+                assertEquals(200, setup.admin().send("PUT", "/api/v1/ai/admin/limits", Map.of("personDaily", person + 1, "companyDaily", 100000),
+                    set.etag()).status());
+                UUID next = runId(trial(setup.admin(), "weiter" + hours));
+                assertEquals("succeeded", finished(setup.admin(), next).get("state").asString());
+                assertEquals(200, setup.admin().send("PUT", "/api/v1/ai/admin/limits", Map.of("personDaily", 50, "companyDaily", 500),
+                    setup.admin().get("/api/v1/ai/admin/limits").etag()).status());
+            }
+        } finally {
+            CLOCK.reset();
+            STUB.reset();
+            setup.admin().send("PUT", "/api/v1/ai/admin/limits", Map.of("personDaily", 50, "companyDaily", 500),
+                setup.admin().get("/api/v1/ai/admin/limits").etag());
+            // The two executions placed at the change of the day go back to now: other tests of the class count all executions of the
+            // database as the executions of today, and one left in yesterday would break their count.
+            for (UUID run : moved) {
+                jdbc.update("update ai_run set started_at = clock_timestamp(), finished_at = clock_timestamp() where id = ?", run);
+            }
+        }
+    }
+
+    /**
      * TASK-157, F4 (separate review C2): no clock of the process enters a time of an execution. With the clock of the process ten
      * minutes slow or fast, a new execution is neither interrupted at once nor kept open for ever, its start and end are the time
      * of the database, and so is the record of a refused start.
@@ -1253,9 +1332,12 @@ class AiApiTest {
     }
 
     /**
-     * TASK-157, F4 (separate review C3): the places that judge an open execution by its age read the database, not a slow process
-     * clock: a result that arrives for an execution already older than the longest time it may stay open is not kept, and cancelling
-     * a waiting old one closes it as interrupted, each with the clock of the process ten minutes slow.
+     * TASK-157, F4 (separate review C3); TASK-158, F4: the places that judge an open execution by its age read the database, not a
+     * slow process clock: a result that arrives for an execution already older than the longest time it may stay open is not kept,
+     * and cancelling a waiting old one closes it as interrupted, each with the clock of the process ten minutes slow. What this
+     * proves is the shared helper {@code lockLive} (the age is judged at database time) through its callers result and cancel; the
+     * other writing sites that use the helper (start of a queued execution, failure) are bound to it by their own counter probes
+     * (T155-H3-lock-live-*), not by this test, and the writers of a time outside the helper by the T157-C2-* probes.
      */
     @Test
     void aSlowClockOfTheProcessDoesNotKeepAnOldExecutionAliveAtTheResultOrTheCancel() throws InterruptedException {
@@ -1288,9 +1370,14 @@ class AiApiTest {
     }
 
     /**
-     * TASK-157, F2 (separate review H2): the configuration boundary of a start rests on the claim that every administrative change of
-     * the assignment, access, model or skill of a slot moves the configuration vector, and a read moves nothing. The test calls every
-     * route of the administration that changes one of them and compares the vector read exactly as a start reads it.
+     * TASK-157, F2 (separate review H2); TASK-158, F2.1: the configuration boundary of a start rests on the claim that every
+     * administrative change of the assignment, access, model or skill of a slot moves the configuration vector, and a read moves
+     * nothing. The test calls every route of the administration that changes one of them and compares the vector read exactly as a
+     * start reads it: editing and removing the access, editing and removing the model, both positions of the switch of the
+     * assignment, creating a draft, saving an existing draft again (its next revision), discarding it, activating and restoring the
+     * built in skill. Discarding a draft is the one change no counter carries: the number of the draft is never used again, so the
+     * highest number stays, and the vector moves because the state of the draft changed (the test asserts both). The reading of
+     * the vector by regular runs leaves the draft out on purpose (the draft changes nothing of what an execution uses).
      */
     @Test
     void everyAdministrationRouteThatChangesTheConfigurationMovesTheVectorAndNoReadDoes() {
@@ -1333,16 +1420,30 @@ class AiApiTest {
         changes.accept("assignment on", () -> assign(admin, "ticket_summary", setup.model(), true));
         Response slot = admin.get("/api/v1/ai/admin/skills/ticket_summary/de");
         String[] tag = { slot.etag() };
+        int[] draftAt = new int[2];
         changes.accept("save draft", () -> {
             Response saved = admin.send("PUT", "/api/v1/ai/admin/skills/ticket_summary/de/draft", Map.of("name", "Vektor", "content", "Kurz."), tag[0]);
             assertEquals(200, saved.status(), saved.body());
             tag[0] = saved.etag();
+            draftAt[0] = saved.json().get("draft").get("number").asInt();
+            draftAt[1] = saved.json().get("draft").get("revision").asInt();
         });
+        changes.accept("save the existing draft again", () -> {
+            Response saved = admin.send("PUT", "/api/v1/ai/admin/skills/ticket_summary/de/draft", Map.of("name", "Vektor", "content", "Kurz, noch kürzer."), tag[0]);
+            assertEquals(200, saved.status(), saved.body());
+            tag[0] = saved.etag();
+            // TASK-158, H3 of the separate review: the same draft (same number, no new draft) in its next revision.
+            assertEquals(draftAt[0], saved.json().get("draft").get("number").asInt(), "saving again keeps the draft");
+            assertEquals(draftAt[1] + 1, saved.json().get("draft").get("revision").asInt(), "saving again raises the revision of the draft");
+        });
+        Integer highest = jdbc.queryForObject("select max(number) from ai_skill_version where use_case = 'ticket_summary' and language = 'de'", Integer.class);
         changes.accept("discard draft", () -> {
             Response discarded = admin.send("DELETE", "/api/v1/ai/admin/skills/ticket_summary/de/draft", null, tag[0]);
             assertEquals(200, discarded.status(), discarded.body());
             tag[0] = discarded.etag();
         });
+        assertEquals(highest, jdbc.queryForObject("select max(number) from ai_skill_version where use_case = 'ticket_summary' and language = 'de'", Integer.class),
+            "discarding a draft raises no counter: the state carries the change");
         changes.accept("save second draft", () -> {
             Response saved = admin.send("PUT", "/api/v1/ai/admin/skills/ticket_summary/de/draft", Map.of("name", "Vektor 2", "content", "Kürzer."), tag[0]);
             assertEquals(200, saved.status(), saved.body());
@@ -1356,6 +1457,13 @@ class AiApiTest {
         changes.accept("remove model", () -> {
             JsonNode model = entry(admin.get("/api/v1/ai/admin/models").json(), setup.model());
             assertEquals(204, admin.send("DELETE", "/api/v1/ai/admin/models/" + setup.model(), null, "\"" + model.get("version").asString() + "\"").status());
+        });
+        // The access of a model that is assigned: removing it removes its models and clears the assignment (a second setup, the first
+        // one lost its model above).
+        Setup second = setup("ollama");
+        changes.accept("remove access", () -> {
+            JsonNode provider = entry(admin.get("/api/v1/ai/admin/providers").json(), second.provider());
+            assertEquals(204, admin.send("DELETE", "/api/v1/ai/admin/providers/" + second.provider(), null, "\"" + provider.get("version").asString() + "\"").status());
         });
         assertEquals(List.of(), unmoved, "every change moves the vector");
     }
