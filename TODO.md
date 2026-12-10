@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 24 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-159](#task-159-befunde-der-codex-prüfung-von-task-158-beheben) | Befunde der Codex Prüfung von TASK-158 beheben | claude-20261210-aifix-17 | 2026-12-10 |
 
 ### Blockiert – BLOCKIERT
 
@@ -456,6 +458,31 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte gegen den fertigen Stand (docs/REVIEW_TASK-153_SELF.md); ihre Befunde sind behoben, und der Bericht liegt dem PR bei.
 
 **Nächster Schritt:** Prüfung durch Codex nach dem Prüfauftrag (/mnt/project-files/a16/codex-pruefauftrag-task-153.md) und Abnahme durch Holger. Übergabe: Alle Befunde und Hinweise sind nach den Regeln 1 bis 8 behoben, die eigene Gegenprüfung steht in docs/REVIEW_TASK-153_SELF.md mit den Varianten je Befund, den benannten Grenzen und dem Stand gelaufen und nicht gelaufen; die Vollsuiten, alle Browserdateien und die Gegenproben laufen in der CI und in der Codex Prüfung.
+
+## TASK-159 Befunde der Codex Prüfung von TASK-158 beheben
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261210-aifix-17 · **Aktualisiert:** 2026-12-10
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-190; docs/REVIEW_TASK-158_PR-399.md; docs/REVIEW_TASK-158_SELF.md; docs/REVIEW_TASK-158_CLAUDE.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Abhängigkeiten:** TASK-158 auf main (PR #399). **Arbeitsstand:** Die Codex Prüfung von TASK-158 (docs/REVIEW_TASK-158_PR-399.md) empfiehlt am 10. Dezember 2026 nachbessern. F1: die Matrix der Fehlerpriorität bricht einzelne Felder von `sources.references`, lässt aber den Schlüssel `references` selbst und `"references": null` aus; bei diesen Zuständen liefern Übernahme und Wiki Ergebnis neben einer vorgezogenen Entwertung 409 mit dem Grund statt des zugesagten technischen Fehlers, weil die Leser für den fehlenden Knoten `null` zurückgeben. F2: der Metadaten Proxy des Aufzeichners führt den Aufruf aus und umhüllt erst danach sein Ergebnis, `getTables` läuft also unbeobachtet auf der Treiberverbindung, und `Connection.createArrayOf` gibt das echte Array zurück, dessen Ergebnismenge ein echtes Statement liefert; `recordedReads()` bleibt leer. F3: der Lesebericht sammelt den Text vor `(` und sucht ihn in `pg_proc.proname`; ein Unicode quotierter Funktionsname wie `U&"app\005fwrite"()` bleibt unaufgelöst, `writes=false` und keine unbekannte Form. H1 bis H3: Regeltexte 7 und 8 von TASK-158, Richtung der roten Cursorfälle und UUID Annahme im Vertrag, veraltete Zählungen der Selbstprüfung. Holger beauftragt die Behebung am 10. Dezember 2026 mit „es muss schon wieder nachgebessert werden, warum kannst du nicht sauber aufgaben umsetzen“. Branch claude/project-thread-1shuz2, Sitzung claude-20261210-aifix-17, ohne Migration; die Arbeit beginnt erst, wenn dieser Claim auf main steht.
+
+**Umfang:** Behebung aller Befunde und Hinweise aus docs/REVIEW_TASK-158_PR-399.md an den Anwendungsfällen der KI Unterstützung: Modul `assist` (gespeicherte Bezüge von Anforderungsübernahme und Wiki Ergebnis), Modul `ai` (Laufabruf), Testwerkzeuge (Aufzeichner `HeldStatements`, Lesebericht `ReadsSql` und `ReadsReport`, Planleser), Vertrag, README, Aufgabenboard und Selbstprüfung von TASK-158. Keine neuen Anwendungsfälle, keine Freigabe oder Veröffentlichung durch KI, keine Migration; H1 der Prüfung von TASK-153 bleibt bei TASK-151.
+
+**Fachliche Regeln** (Vorschlag mit dem Auftrag bestätigt):
+1. Arbeitsweise dieser Aufgabe (Holgers Vorgabe vom 8. bis 10. Dezember 2026): Jeder Befund wird zuerst als automatisierter Test umgesetzt, der auf dem Stand von main nachweislich rot ist; der rote Lauf steht in der Übergabe. Vor jeder Aussage der Form „alle“, „nur“, „jeder“ oder „einzige“ in Vertrag, README, Regeln oder Bericht wird die Klasse aufgezählt und belegt: bei gespeicherten Daten über alle Zustände je Schlüssel (fehlt, JSON null, falscher Typ, leer, beschädigtes Feld), bei Lesern durch die Suche nach allen Aufrufern, bei JDBC durch die Ableitung aus der Schnittstelle (alle Methoden, die SQL ausführen oder Treiberobjekte herausgeben), bei Schreibweisen durch alle Formen des Parsers. Lokal laufen nur gezielte Tests der berührten Klassen und der neuen Gegenproben (Präfix `T159`), die Repository Prüfungen und `git diff --check`; Vollsuiten und der volle Lauf der Gegenproben laufen in der CI und in der Codex Prüfung. Vor dem Ergebnis PR stehen eine eigene Gegenprüfung (docs/REVIEW_TASK-159_SELF.md), eine getrennte Claude Prüfung gegen den Codex Bericht und je Befund eine Liste der abgedeckten Varianten im PR.
+2. F1, gespeicherte Bezüge: Fehlt der Schlüssel `references` in einer vorhandenen Vorschlagszeile, ist er JSON null oder hat er nicht den Typ eines Objekts, liefern Übernahme der Anforderung, Wiki Ergebnis des Abschnitts und Wiki Ergebnis der ganzen Fassung den technischen Fehler (500) in jedem Zustand, auch neben einer Änderung der Konfiguration oder einem verlorenen `ai.use` bei weiter lesbarem Objekt; der Laufabruf liefert 500, sobald die Prüfung der Quellen erreicht wird, und 200 mit dem Grund bei vorgezogener Entwertung. Die Matrix der drei Läufe nimmt diese Zustände neben den Feldbrüchen auf. Ein abgelaufener Vorschlag ohne Zeile antwortet wie bisher ohne technischen Fehler und ist getrennt belegt. Vertrag, README und Regel sagen genau das, was die Matrix belegt.
+3. F2, Aufzeichner: Jede JDBC Methode der Datenquelle, die SQL auf der Treiberverbindung ausführt oder ein an die Treiberverbindung gebundenes Objekt herausgibt, scheitert während der Aufzeichnung vor dem Treiberaufruf oder landet mit ihrem SQL in derselben Aufzeichnung; das gilt für `DatabaseMetaData`, `Connection.createArrayOf`, `Array` und seine Ergebnismengen und die weiteren JDBC Schnittstellen. Die Zuordnung wird aus der Schnittstelle und dem gebundenen Treiber abgeleitet und von einem Test auf Vollständigkeit geprüft, nicht von Hand aufgezählt; die fehlenden Nachweise stehen am Aufruf von `getTables` selbst und am Rückweg über das Array, je mit Gegenprobe.
+4. F3, Funktionsnamen: Der Lesebericht löst Unicode quotierte Funktionsnamen (`U&"..."` mit Standardfluchtzeichen, `UESCAPE`, vier und sechs stellige Folgen und dem doppelten Fluchtzeichen) wie der Server auf oder lehnt sie sichtbar als nicht unterstützte Form ab; für Tabellennamen gilt dieselbe Regel. Eine Plan Gegenprobe vergleicht die volatilen Anwendungsfunktionen im Plan (im Ausdruck und als `FROM` Eintrag) mit denen des Lesers. Die Reichweite ist ausdrücklich beschrieben: syntaktisch erkannte Aufrufe mit allen Schreibweisen des Namens gegenüber Funktionen, die nur über Operatoren, Typumwandlungen, Vorgaben, Trigger oder Sichten laufen.
+5. H1: Die Regeln 7 und 8 von TASK-158 sagen, was geprüft wurde (Rundung von `before` auf Mikrosekunden, 167 ältere aktive Einträge des Manifests mit 116 in der Laufliste der berührten Bereiche, sieben `T157-C2-*`).
+6. H2: Die Selbstprüfung von TASK-158 beschreibt die roten Cursorfälle `+1 ns` und `+499 ns` in der richtigen Richtung; `ai.openapi.yaml` setzt für das Beispiel bis 499 Nanosekunden dieselbe UUID ausdrücklich voraus und nennt den Fall einer größeren Cursor UUID bei gleich gerundeter Zeit.
+7. H3: Die Selbstprüfung von TASK-158 nennt 82 Formen mit je sechs Schreibweisen (492 Kombinationen), neun Aufzeichnungstests und die erneut umhüllte Verbindung von `getConnection()`.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Jeder Befund ist nach seiner Regel behoben; zu jedem steht in der Übergabe der Lauf, der vorher rot war, und der Lauf, der jetzt grün ist.
+2. Die Tests der berührten Klassen laufen lokal, die Vollsuiten, Browserdateien und der volle Lauf der Gegenproben laufen in der CI und in der Codex Prüfung; die neuen Gegenproben `T159` sind ausgeführt.
+3. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Zustände, Schreibweisen und Einstiegspunkte der Klasse mit dem Beleg je Variante, und jede Aussage mit „alle“, „nur“ oder „jeder“ ist durch Aufzählung belegt.
+4. Vor dem Ergebnis PR stehen eine eigene Gegenprüfung (docs/REVIEW_TASK-159_SELF.md) und die Prüfung durch eine getrennte Claude Prüfung gegen den Codex Bericht; deren Befunde sind behoben.
+
+**Nächster Schritt:** Claim PR durch Holger mergen; danach Behebung nach den Regeln 1 bis 7 mit roten Tests zuerst.
 
 ## TASK-158 Befunde der Codex Prüfung von TASK-157 beheben
 
