@@ -6,7 +6,7 @@ Vorgehen nach Holgers Vorgabe vom 8. bis 10. Dezember 2026 (es soll diesmal halt
 
 1. Jeder Befund wurde zuerst als Test geschrieben und gegen den vorigen Stand rot gesehen (Abschnitt „Rot auf dem vorigen Stand“).
 2. Je Befund ist die ganze Klasse aufgezählt, mit einem Beleg je Variante (Abschnitte F1, F2, F3).
-3. Die neuen Gegenproben `T159-*` (`tools/mutations`) sind wirklich gelaufen, in sauberen Worktrees des Commits: 46 Einträge, 18 der ersten Fassung und 28 nach der getrennten Prüfung (Abschnitt „Gegenproben“). Eine überlebte beim ersten Lauf und führte zu einem zusätzlichen Test.
+3. Die neuen Gegenproben `T159-*` (`tools/mutations`) sind wirklich gelaufen, in sauberen Worktrees des Commits: 45 Einträge, 18 der ersten Fassung und 27 nach der getrennten Prüfung (Abschnitt „Gegenproben“). Eine überlebte beim ersten Lauf und führte zu einem zusätzlichen Test.
 4. Die ganzen Klassen der berührten Bereiche sind einmal als Ganzes gelaufen (Abschnitt „Läufe“). Ältere Gegenproben und Browserdateien blieben unberührt und laufen in der CI und in der Codex Prüfung.
 5. Danach prüft ein getrennter Claude Faden den Stand gegen den Codex Bericht (Abschnitt „Getrennte Prüfung“).
 
@@ -32,7 +32,7 @@ Alle Befunde und Hinweise sind behoben. Was diese Gegenprüfung selbst gefunden 
 | Die Klasse: jeder Zustand des ganzen Datensatzes | 12 Zustände von `references` (fehlt, null, wahr, falsch, 0, 1, 1,5, leere und nicht leere Zeichenkette, leere und nicht leere Liste, leeres Objekt) und 7 Zustände von `sources` (null, wahr, 0, Zeichenkette, Liste, leeres Objekt, Objekt ohne den Schlüssel) | `StoredReferencesSqlTest` (3 Tests: jeder JSON Typ ist vertreten, jeder Zustand wird zu genau einer Anweisung der richtigen Art); `StoredReferencesTest.onlyAMissingSuggestionRowIsNothingStoredAndAnEmptyRecordIsBroken` |
 | Ein Vorschlag, der nicht mehr da ist, bleibt 409 `ai.suggestion_expired`, egal was sonst am Datensatz falsch ist | gelöschte Zeile, abgelaufen mit leerem Datensatz, abgelaufen mit `sources` null; je mit und ohne geänderte Konfiguration; für alle drei Läufe | `AssistDocumentsApiTest.aSuggestionThatIsGoneAnswersExpiredWhateverElseIsWrongWithItsRecord` (18 Kombinationen, Laufabruf 200 mit Grund und zweite Route 409) |
 | Ticketklasse | dieselben Zustände an der Ticketzusammenfassung und dem Antwortentwurf | `AssistApiTest` (Matrix der gebrochenen Bezüge um `WHOLE_STATES` erweitert) |
-| Die Stelle des 500 in der Reihenfolge der Routen (H4 der getrennten Prüfung) | Nach der Sicht auf das Objekt und dem Lauf der Person, nach dem 409 eines nicht erfolgreichen Laufs (immer sein eigener Grund) und vor Revision, Version, Entwertung, Rechten, Archiv und Feldrecht; wo der Wächter erreicht wird, schon beim Lesen des Laufs (vor dem Abgleich, 500 auch bei einem Lauf eines anderen Objekts), wo eine Entwertung ihn überspringt, in der Route nach dem Abgleich (404) | `AssistDocumentsApiTest`: `aBrokenRecordStandsAtItsPositionInTheChecksOfBothRoutes` (jeder Fall des Katalogs in beiden Reihenfolgen, 31 und 29 Fälle an der Stelle, 13 und 15 davor, 40 abgelaufen), `aRunThatDidNotSucceedAnswersItsOwnReasonBeforeABrokenRecord`, `anExpiredSuggestionAnswersExpiredAlsoWhenAiUseWasLost`; Gegenproben `T159-F1-requirement-record-after-right`, `-wiki-record-after-drafting`, `-requirement-record-before-state`, `-wiki-record-before-state` |
+| Die Stelle des 500 in der Reihenfolge der Routen (H4 der getrennten Prüfung) | Nach der Sicht auf das Objekt und dem Lauf der Person, nach dem 409 eines nicht erfolgreichen Laufs (immer sein eigener Grund) und vor Revision, Version, Entwertung, Rechten, Archiv und Feldrecht; wo der Wächter erreicht wird, schon beim Lesen des Laufs (vor dem Abgleich, 500 auch bei einem Lauf eines anderen Objekts), wo eine Entwertung ihn überspringt, in der Route nach dem Abgleich (404) | `AssistDocumentsApiTest`: `aBrokenRecordStandsAtItsPositionInTheChecksOfBothRoutes` (jeder Fall des Katalogs in beiden Reihenfolgen, 31 und 29 Fälle an der Stelle, 13 und 15 davor, 40 abgelaufen), `aRunThatDidNotSucceedAnswersItsOwnReasonBeforeABrokenRecord`, `anExpiredSuggestionAnswersExpiredAlsoWhenAiUseWasLost`; Gegenproben `T159-F1-requirement-record-after-right`, `-wiki-record-after-drafting` (das Recht oder der Archivzustand vor dem Lesen der Bezüge) und `T159-F1-guard-for-unfinished-run` (eine nicht erfolgreiche Ausführung läuft durch den Wächter). Zwei weitere Entwürfe (die Bezüge in der Route vor dem Zustand des Laufs lesen) waren äquivalente Mutanten und sind in `retired` vermerkt: eine nicht erfolgreiche Ausführung trägt in `RunService.load` keine Bezüge, die Antwort mit dem eigenen Grund ruht auf zwei Schichten (frühe Rückgabe im Laden und Reihenfolge in der Route), die einzeln nicht zu sehen sind; der Test belegt beide zusammen, die Gegenprobe schwächt die Schicht, die allein sichtbar ist |
 | Aussage „einzige Ausnahme“ in Vertrag und README | `assist.openapi.yaml` und `backend/README.md` nennen den ganzen Zustand des Bezugsobjekts ausdrücklich; die einzigen Leser von `suggestion.references()` sind `RequirementAssist.takeoverIn` und `WikiAssist.resultIn` (per Suche belegt) | Text von Vertrag und README |
 
 ## F2: JDBC Aufzeichnung
@@ -110,19 +110,50 @@ Die Gegenproben liefen in einem sauberen Worktree des Commits mit dem Werkzeug `
 | `T159-F3-u-string` | F3 | caught | ReadsReportNamesTest ▸ aUnicodeStringThatEndsInABackslashDoesNotSwallowTheText |
 | `T159-F3-plan-functions` | F3 | caught | ReadsReportNamesTest ▸ aVolatileFunctionTheTextDoesNotNameButThePlanCallsIsAFailure |
 | `T159-F3-unknown-skip` | F3 | caught | ReadsReportNamesTest ▸ aSpellingTheServerRefusesIsRefusedVisiblyByTheReading |
+| `T159-F2-blob-setter-unrefused` | F2 | caught | JdbcSurfaceParametersTest ▸ everyWayToCreateALargeObjectIsRefusedWhileRecordingAndReallyCreatesOneOtherwise |
+| `T159-F2-clob-setters-unrefused` | F2 | caught | JdbcSurfaceParametersTest ▸ everyWayToCreateALargeObjectIsRefusedWhileRecordingAndReallyCreatesOneOtherwise |
+| `T159-F2-setobject-value-unrefused` | F2 | caught | JdbcSurfaceParametersTest ▸ everyWayToCreateALargeObjectIsRefusedWhileRecordingAndReallyCreatesOneOtherwise |
+| `T159-F2-setobject-nclob-type-unrefused` | F2 | caught | JdbcSurfaceParametersTest ▸ everyWayToCreateALargeObjectIsRefusedWhileRecordingAndReallyCreatesOneOtherwise |
+| `T159-F2-setobject-sqltype-unrefused` | F2 | caught | JdbcSurfaceParametersTest ▸ everyWayToCreateALargeObjectIsRefusedWhileRecordingAndReallyCreatesOneOtherwise |
+| `T159-F2-wire-fastpath-unnoted` | F2 | caught | WireTapTest ▸ theFunctionCallsOfALargeObjectAreSeenWhichNoStatementShows |
+| `T159-F2-wire-bind-unnoted` | F2 | caught | WireTapTest ▸ theExecutionOfAStatementParsedEarlierUnderANameIsSeenWithItsText |
+| `T159-F2-wire-name-unkept` | F2 | caught | WireTapTest ▸ theExecutionOfAStatementParsedEarlierUnderANameIsSeenWithItsText |
+| `T159-F2-lookup-any-table` | F2 | caught | TypeLookupTest ▸ aTextThatReadsAnythingElseOrCallsAFunctionOfTheApplicationIsNotOne |
+| `T159-F2-lookup-functions` | F2 | caught | TypeLookupTest ▸ aTextThatReadsAnythingElseOrCallsAFunctionOfTheApplicationIsNotOne |
+| `T159-F2-lookup-locking` | F2 | caught | TypeLookupTest ▸ aTextThatReadsAnythingElseOrCallsAFunctionOfTheApplicationIsNotOne |
+| `T159-F2-lookup-writes` | F2 | caught | TypeLookupTest ▸ aTextThatReadsAnythingElseOrCallsAFunctionOfTheApplicationIsNotOne |
+| `T159-F2-accounting-fastpath` | F2 | caught | JdbcSurfaceTest ▸ theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds |
+| `T159-F2-accounting-split` | F2 | caught | JdbcSurfaceTest ▸ theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds |
+| `T159-F2-accounting-housekeeping-key` | F2 | caught | JdbcSurfaceTest ▸ theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds |
+| `T159-F2-sweep-values-null` | F2 | caught | JdbcSurfaceTest ▸ theArgumentsOfTheSweepCarryRealValuesForEveryTypeThatCarriesData |
+| `T159-F2-sweep-no-transaction` | F2 | caught | JdbcSurfaceTest ▸ theSubjectsOfTheTransactionFamiliesReallyRunInATransaction |
+| `T159-F2-sweep-family-dropped` | F2 | caught | JdbcSurfaceTest ▸ noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject |
+| `T159-F3-surrogate-six-digit` | F3 | caught | ReadsReportNamesTest ▸ aSurrogatePairInEveryMixOfTheTwoEscapeFormsIsOneCharacter |
+| `T159-F3-digit-java` | F3 | caught | ReadsReportNamesTest ▸ aNameThatStartsWithACharacterJavaCallsADigitOrWhiteSpaceIsOneName |
+| `T159-F3-space-java` | F3 | caught | ReadsReportNamesTest ▸ aNameThatStartsWithACharacterJavaCallsADigitOrWhiteSpaceIsOneName |
+| `T159-F3-identifier-ascii-only` | F3 | caught | ReadsReportNamesTest ▸ aNameThatStartsWithACharacterJavaCallsADigitOrWhiteSpaceIsOneName |
+| `T159-F1-requirement-record-after-right` | F1 | caught | AssistDocumentsApiTest ▸ aBrokenRecordStandsAtItsPositionInTheChecksOfBothRoutes |
+| `T159-F1-wiki-record-after-drafting` | F1 | caught | AssistDocumentsApiTest ▸ aBrokenRecordStandsAtItsPositionInTheChecksOfBothRoutes |
+| `T159-H2-before-inclusive-server` | H2 | caught | AssistApiTest ▸ theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog |
+| `T159-H2-before-smallest-id-server` | H2 | caught | AssistApiTest ▸ theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog |
+| `T159-F1-guard-for-unfinished-run` | F1 | caught | AssistDocumentsApiTest ▸ aRunThatDidNotSucceedAnswersItsOwnReasonBeforeABrokenRecord |
 
-Ergebnis: caught 18 von 18.
+Ergebnis: caught 45 von 45.
 
-Zählungen des Manifests nach dieser Aufgabe: 232 aktive Einträge (18 `T159-*`, 47 `T158-*`, 167 ältere, davon sieben `T157-C2-*`), 15 Einträge in `retired`. `T158-F2.3-unwrap-allowed` ist ersetzt durch `T159-F2-unwrap-allowed` (die Verweigerung von `unwrap` wanderte vom Proxy in `JdbcSurface`); `T158-F2.3-statement-recording` und `T158-F2.3-result-set-statement` behalten ID und Test, ihre ersetzte Stelle folgt der Umschreibung. Die älteren Einträge wurden in dieser Aufgabe nicht erneut ausgeführt, ihre Tests liegen in den hier gelaufenen Klassen (alle grün); der volle Lauf aller Gegenproben ist Sache der CI und der Codex Prüfung, `run.py --check` bestätigt, dass jeder ersetzte Text genau einmal vorkommt.
+Beim Lauf der neuen Einträge überlebten zwei (`record-before-state` für Anforderung und Wiki: die Bezüge vor dem Zustand des Laufs in der Route lesen). Sie waren äquivalente Mutanten und sind aus der Liste genommen und in `retired` vermerkt: Eine nicht erfolgreiche Ausführung trägt in `RunService.load` keine Bezüge (Java `null`), also ändert das frühere Lesen in der Route nichts. An ihre Stelle trat `T159-F1-guard-for-unfinished-run`, die die Schicht schwächt, die allein sichtbar ist (die frühe Rückgabe im Laden, sodass auch eine nicht erfolgreiche Ausführung durch den Wächter läuft); sie wurde gefangen. Ein erster Lauf der letzten Einträge scheiterte außerdem an einem Neustart der Umgebung (die Datenbank war weg, der Grundlauf rot); sie wurden nach dem Neustart neu gestartet, und der Grundlauf war grün.
+
+Zählungen des Manifests nach dieser Aufgabe: 259 aktive Einträge (45 `T159-*`, 47 `T158-*`, 167 ältere, davon sieben `T157-C2-*`), 17 Einträge in `retired` (dazu zwei äquivalente Entwürfe dieser Aufgabe, siehe F1). `T158-F2.3-unwrap-allowed` ist ersetzt durch `T159-F2-unwrap-allowed` (die Verweigerung von `unwrap` wanderte vom Proxy in `JdbcSurface`); `T158-F2.3-statement-recording` und `T158-F2.3-result-set-statement` behalten ID und Test, ihre ersetzte Stelle folgt der Umschreibung. Die älteren Einträge wurden in dieser Aufgabe nicht erneut ausgeführt, ihre Tests liegen in den hier gelaufenen Klassen (alle grün); der volle Lauf aller Gegenproben ist Sache der CI und der Codex Prüfung, `run.py --check` bestätigt, dass jeder ersetzte Text genau einmal vorkommt.
 
 ## Läufe
 
-Gelaufen sind jeweils als Ganzes, ohne Auswahl einzelner Fälle, gegen PostgreSQL 16:
+Gelaufen sind jeweils als Ganzes, ohne Auswahl einzelner Fälle, gegen PostgreSQL 16, nach dem letzten Stand der Quelltexte:
 
-- Werkzeug und Bezüge: `JdbcSurfaceTest` 8, `HeldStatementsRecordingTest` 9, `HeldStatementsLockTest` 2, `ReadsReportTest` 15, `ReadsReportFormsTest` 3, `ReadsReportNamesTest` 7, `StoredReferencesTest` 8, `StoredReferencesSqlTest` 3: 55 Tests, alle grün.
-- Anwendung: `AiApiTest` 44, `AssistDocumentsApiTest` 35, `AssistApiTest` 26, `PortAnswersAtTheCheckTest` 3, `AiRecordsPageTest` 1, `HelpdeskApiTest` 51 (liest Array Spalten durch die umhüllte Datenquelle): 160 Tests, alle grün; Hauptcode berührt `StoredReferences`, `RequirementAssist`, `WikiAssist`, `TicketAssist`, `RunService` und `AiRuns`.
-- Repository: `validate_repository.py`, `task_board.py --check`, `tools/mutations/run.py --check` (232 Einträge), `python3 -m unittest discover -s tests`, `git diff --check origin/main...HEAD`.
-- Nicht gelaufen: die Browserdateien (am Frontend änderte sich nur ein Kommentar der erzeugten Typen nach der Vertragsänderung; die Typen sind mit `openapi-typescript` neu erzeugt), die Vollsuiten und der volle Lauf der Gegenproben; sie laufen in der CI und in der Codex Prüfung.
+- Werkzeug und Bezüge: `JdbcSurfaceTest` 11, `JdbcSurfaceParametersTest` 2, `WireTapTest` 6, `TypeLookupTest` 2, `HeldStatementsRecordingTest` 9, `HeldStatementsLockTest` 2, `ReadsReportTest` 15, `ReadsReportFormsTest` 3, `ReadsReportNamesTest` 10, `StoredReferencesTest` 8, `StoredReferencesSqlTest` 3: 71 Tests, alle grün.
+- Anwendung: `AiApiTest` 44, `AssistDocumentsApiTest` 38, `AssistApiTest` 26, `PortAnswersAtTheCheckTest` 3, `AiRecordsPageTest` 1, `HelpdeskApiTest` 51 (liest Array Spalten durch die umhüllte Datenquelle): 163 Tests, alle grün; Hauptcode berührt `StoredReferences`, `RequirementAssist`, `WikiAssist` (Kommentare und `absent`).
+- Browser: `assist-cases.test.mjs` 14 Tests, grün (gemeinsamer Katalog mit den vier neuen Fällen `runs_before_row_high_plus_*`).
+- Gegenproben: die 45 Einträge `T159-*` einzeln in sauberen Worktrees (zwei Läufe nebeneinander, unterbrochen durch einen Neustart der Umgebung, die letzten sechs neu gestartet), 45 von 45 gefangen.
+- Repository: `validate_repository.py`, `task_board.py --check`, `tools/mutations/run.py --check` (259 Einträge), `python3 -m unittest discover -s tests` (191 Tests), `git diff --check origin/main...HEAD`; die erzeugten Typen `ai.d.ts` und `assist.d.ts` stimmen mit den Verträgen überein.
+- Nicht gelaufen: die übrigen Browserdateien (am Frontend änderte sich nur der Testersatz nicht, die Typen wurden mit `openapi-typescript` neu erzeugt), die Vollsuiten und der volle Lauf der älteren Gegenproben; sie laufen in der CI und in der Codex Prüfung.
 
 ## Benannte Grenzen
 
@@ -144,5 +175,5 @@ Die Prüfung durch einen getrennten Claude Faden gegen den Codex Bericht (docs/R
 | H1: Ersatzhälften der sechsstelligen Schreibweise, `UESCAPE` mit Zeichenkette | `unescape` wie `str_udeescape`, sichtbare Ablehnung der Zeichenkette als benannte Grenze | `ReadsReportNamesTest`, Gegenprobe `T159-F3-surrogate-six-digit` |
 | H2: Zeichenklassen am Tokenanfang | `space`, `digit`, `identifierStart`, `identifierPart` | `ReadsReportNamesTest`, Gegenproben `T159-F3-digit-java`, `-space-java`, `-identifier-ascii-only` |
 | H3: Wortlaut zu `before` bei größerer Kennung ungenau | Vertrag, README, Selbstprüfung: bleibt für jede Position ab 500 Nanosekunden vor der Zeile, fällt bei 501 davor heraus; vier Fälle im Katalog | `AssistApiTest`, `assist-cases.test.mjs`, Gegenproben `T159-H2-*` |
-| H4: „in jedem Zustand 500“ und die Stelle in der Reihenfolge | Bedingung im Vertrag, beide Reihenfolgen genannt, Position für den ganzen Katalog belegt | `AssistDocumentsApiTest` (3 Tests), Gegenproben `T159-F1-*-record-*` |
+| H4: „in jedem Zustand 500“ und die Stelle in der Reihenfolge | Bedingung im Vertrag, beide Reihenfolgen genannt, Position für den ganzen Katalog belegt | `AssistDocumentsApiTest` (3 Tests), Gegenproben `T159-F1-requirement-record-after-right`, `-wiki-record-after-drafting`, `-guard-for-unfinished-run` |
 | H5: Javadoc von `WHOLE_STATES`, zweiter Lauf mit verlorenem `ai.use` | Javadoc nennt `StoredReferencesSqlTest`; `anExpiredSuggestionAnswersExpiredAlsoWhenAiUseWasLost` | Test und Text |
