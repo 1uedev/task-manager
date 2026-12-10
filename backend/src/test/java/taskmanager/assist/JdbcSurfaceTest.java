@@ -702,6 +702,34 @@ class JdbcSurfaceTest {
         }
     }
 
+    /**
+     * {@code setNull} with a type name asks the type cache of the driver, which looks the type up by its name (a read of the catalog
+     * that nobody records); the form with two arguments, which the application uses, does not. The one is refused while recording
+     * and works otherwise, the other stays usable on a prepared and on a callable statement (TASK-159, F2: the sweep passes the
+     * type lookup as the allowed class, so this refusal needs a test of its own).
+     */
+    @Test
+    void setNullWithATypeNameIsRefusedWhileRecordingAndTheFormOfTwoArgumentsIsNot() throws Exception {
+        try (Connection connection = observed.getConnection();
+             PreparedStatement prepared = connection.prepareStatement("select ?::text");
+             CallableStatement call = connection.prepareCall("select ?::text")) {
+            prepared.setNull(1, java.sql.Types.VARCHAR, "text");
+            call.setNull(1, java.sql.Types.VARCHAR, "text");
+            HeldStatements.record();
+            try {
+                for (PreparedStatement statement : List.of(prepared, call)) {
+                    String kind = statement == prepared ? "PreparedStatement" : "CallableStatement";
+                    IllegalStateException refused = assertThrows(IllegalStateException.class,
+                        () -> statement.setNull(1, java.sql.Types.OTHER, "surf_mood"), kind);
+                    assertTrue(refused.getMessage().contains("setNull") && refused.getMessage().contains("refused while the statements are recorded"), refused.getMessage());
+                    statement.setNull(1, java.sql.Types.VARCHAR);
+                }
+            } finally {
+                HeldStatements.recordedReads();
+            }
+        }
+    }
+
     /** Large objects are read and written through the function call interface of the driver, not through a statement: refused. */
     @Test
     void largeObjectsAreRefusedWhileRecording() throws Exception {

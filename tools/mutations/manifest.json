@@ -3625,10 +3625,10 @@
    "tests": [
     {
      "class": "JdbcSurfaceTest",
-     "name": "noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject"
+     "name": "setNullWithATypeNameIsRefusedWhileRecordingAndTheFormOfTwoArgumentsIsNot"
     }
    ],
-   "expect": "noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject"
+   "expect": "setNullWithATypeNameIsRefusedWhileRecordingAndTheFormOfTwoArgumentsIsNot"
   },
   {
    "id": "T159-F3-unicode-name",
