@@ -1472,9 +1472,14 @@ export interface operations {
                  *     Der Zeitpunkt wird wie `Instant.parse` gelesen (bis zu neun Nachkommastellen, auch mit Versatz) und muss zwischen
                  *     `-4712-01-01T00:00:00Z` und `+294276-12-31T23:59:59Z` liegen; sonst, ohne Unterstrich oder mit einer Kennung, die keine
                  *     UUID ist, antwortet der Server 400 `request.invalid` mit `before.invalid`. Der Server gibt den Zeitpunkt mit
-                 *     Mikrosekunden an die Datenbank, auf die nächste Mikrosekunde gerundet (ab 500 Nanosekunden nach oben): eine Position,
-                 *     die höchstens 499 Nanosekunden nach einer Zeile liegt, schließt diese Zeile aus, eine ab 500 Nanosekunden danach lässt
-                 *     sie zu. Ein leerer oder aus Leerraum bestehender Wert zählt als keine Angabe.
+                 *     Mikrosekunden an die Datenbank, auf die nächste Mikrosekunde gerundet (ab 500 Nanosekunden nach oben). Liegt der
+                 *     gerundete Zeitpunkt auf der Startzeit einer Zeile, entscheidet die Kennung: Die Zeile bleibt in der Seite, wenn ihre
+                 *     Kennung kleiner ist als die der Position, und ist ausgeschlossen bei gleicher oder größerer Kennung. Beispiel für
+                 *     dieselbe Kennung wie die der Zeile (so ist `next` gebildet): Eine Position, die höchstens 499 Nanosekunden nach der
+                 *     Zeile liegt, rundet auf deren Mikrosekunde und schließt sie aus, eine ab 500 Nanosekunden danach rundet auf die nächste
+                 *     und lässt sie zu. Hat die Position eine größere Kennung als die Zeile, bleibt die Zeile in der Seite, solange die
+                 *     Position von 500 Nanosekunden vor bis 499 Nanosekunden nach der Zeile liegt, und fällt erst bei 501 Nanosekunden davor
+                 *     heraus. Ein leerer oder aus Leerraum bestehender Wert zählt als keine Angabe.
                  */
                 before?: string;
                 /**

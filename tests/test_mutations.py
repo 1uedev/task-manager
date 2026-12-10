@@ -31,6 +31,8 @@ FINDINGS_155 = {f"{name} (TASK-155)" for name in ("F2", "F3", "F4", "F6", "H2", 
 FINDINGS_157 = {f"{name} (TASK-157)" for name in ("F2", "F3", "F4", "F6", "C1", "C2", "C3", "H2")}
 # TASK-158: the same, with "T158-" in the id (H2 is the list of the results with their ids in the self review: no entries of its own).
 FINDINGS_158 = {f"{name} (TASK-158)" for name in ("F2.1", "F2.2", "F2.3", "F3", "F4", "F6")}
+# TASK-159: the same, with "T159-" in the id (H1 to H3 are texts of rules, contract and self review: no entries of their own).
+FINDINGS_159 = {f"{name} (TASK-159)" for name in ("F1", "F2", "F3")}
 
 
 class MutationListTest(unittest.TestCase):
@@ -44,10 +46,12 @@ class MutationListTest(unittest.TestCase):
     def test_ids_are_unique_and_every_finding_has_entries(self) -> None:
         counts = Counter(entry["id"] for entry in self.entries)
         self.assertEqual([], [name for name, number in counts.items() if number > 1])
-        self.assertEqual(FINDINGS | FINDINGS_150 | FINDINGS_153 | FINDINGS_155 | FINDINGS_157 | FINDINGS_158, {entry["finding"] for entry in self.entries})
+        self.assertEqual(FINDINGS | FINDINGS_150 | FINDINGS_153 | FINDINGS_155 | FINDINGS_157 | FINDINGS_158 | FINDINGS_159, {entry["finding"] for entry in self.entries})
         for entry in self.entries:
             finding = entry["finding"]
-            if finding in FINDINGS_158:
+            if finding in FINDINGS_159:
+                prefix = "T159-" + finding.split(" ")[0] + "-"
+            elif finding in FINDINGS_158:
                 prefix = "T158-" + finding.split(" ")[0] + "-"
             elif finding in FINDINGS_157:
                 prefix = "T157-" + finding.split(" ")[0] + "-"
