@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 24 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 25 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-159](#task-159-befunde-der-codex-prüfung-von-task-158-beheben) | Befunde der Codex Prüfung von TASK-158 beheben | claude-20261210-aifix-17 | 2026-12-10 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -69,6 +67,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-156](#task-156-befunde-f1-f3-f4-und-f7-der-codex-nachprüfung-von-task-146-beheben) | Befunde F1, F3, F4 und F7 der Codex Nachprüfung von TASK-146 beheben | claude-20261208-opsfix-07 | 2026-12-08 |
 | [TASK-157](#task-157-befunde-der-codex-prüfung-von-task-155-beheben) | Befunde der Codex Prüfung von TASK-155 beheben | claude-20261208-aifix-15 | 2026-12-09 |
 | [TASK-158](#task-158-befunde-der-codex-prüfung-von-task-157-beheben) | Befunde der Codex Prüfung von TASK-157 beheben | claude-20261209-aifix-16 | 2026-12-09 |
+| [TASK-159](#task-159-befunde-der-codex-prüfung-von-task-158-beheben) | Befunde der Codex Prüfung von TASK-158 beheben | claude-20261210-aifix-17 | 2026-12-10 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -461,7 +460,7 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 
 ## TASK-159 Befunde der Codex Prüfung von TASK-158 beheben
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261210-aifix-17 · **Aktualisiert:** 2026-12-10
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261210-aifix-17 · **Aktualisiert:** 2026-12-10
 
 **Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-190; docs/REVIEW_TASK-158_PR-399.md; docs/REVIEW_TASK-158_SELF.md; docs/REVIEW_TASK-158_CLAUDE.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Abhängigkeiten:** TASK-158 auf main (PR #399). **Arbeitsstand:** Die Codex Prüfung von TASK-158 (docs/REVIEW_TASK-158_PR-399.md) empfiehlt am 10. Dezember 2026 nachbessern. F1: die Matrix der Fehlerpriorität bricht einzelne Felder von `sources.references`, lässt aber den Schlüssel `references` selbst und `"references": null` aus; bei diesen Zuständen liefern Übernahme und Wiki Ergebnis neben einer vorgezogenen Entwertung 409 mit dem Grund statt des zugesagten technischen Fehlers, weil die Leser für den fehlenden Knoten `null` zurückgeben. F2: der Metadaten Proxy des Aufzeichners führt den Aufruf aus und umhüllt erst danach sein Ergebnis, `getTables` läuft also unbeobachtet auf der Treiberverbindung, und `Connection.createArrayOf` gibt das echte Array zurück, dessen Ergebnismenge ein echtes Statement liefert; `recordedReads()` bleibt leer. F3: der Lesebericht sammelt den Text vor `(` und sucht ihn in `pg_proc.proname`; ein Unicode quotierter Funktionsname wie `U&"app\005fwrite"()` bleibt unaufgelöst, `writes=false` und keine unbekannte Form. H1 bis H3: Regeltexte 7 und 8 von TASK-158, Richtung der roten Cursorfälle und UUID Annahme im Vertrag, veraltete Zählungen der Selbstprüfung. Holger beauftragt die Behebung am 10. Dezember 2026 mit „es muss schon wieder nachgebessert werden, warum kannst du nicht sauber aufgaben umsetzen“. Branch claude/project-thread-1shuz2, Sitzung claude-20261210-aifix-17, ohne Migration; die Arbeit beginnt erst, wenn dieser Claim auf main steht.
 
@@ -484,7 +483,7 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 3. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Zustände, Schreibweisen und Einstiegspunkte der Klasse mit dem Beleg je Variante, und jede Aussage mit „alle“, „nur“ oder „jeder“ ist durch Aufzählung belegt.
 4. Vor dem Ergebnis PR stehen eine eigene Gegenprüfung (docs/REVIEW_TASK-159_SELF.md) und die Prüfung durch eine getrennte Claude Prüfung gegen den Codex Bericht; deren Befunde sind behoben.
 
-**Nächster Schritt:** Claim PR durch Holger mergen; danach Behebung nach den Regeln 1 bis 9 mit roten Tests zuerst.
+**Nächster Schritt:** Codex Prüfung des Ergebnis PR (Prüfauftrag /mnt/project-files/a16/codex-pruefauftrag-task-159.md, erwarteter Bericht docs/REVIEW_TASK-159_PR-NNN.md), danach Holgers Abnahme.
 
 ## TASK-158 Befunde der Codex Prüfung von TASK-157 beheben
 
