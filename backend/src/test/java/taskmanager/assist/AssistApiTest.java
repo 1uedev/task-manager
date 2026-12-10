@@ -1273,6 +1273,8 @@ class AssistApiTest {
                 broken.add("remove:" + key);
             }
             broken.add("'{references,extra}', 'true'");
+            // TASK-159, F1: every state of the whole record too (the key missing or of any JSON type, `sources` no object).
+            broken.addAll(StoredReferencesSql.WHOLE_STATES);
             for (String change : broken) {
                 jdbc.update("update ai_suggestion set sources = " + StoredReferencesSql.change(change) + " where run_id = ?", run);
                 Response read = setup.agent().get("/api/v1/ai/runs/" + run);

@@ -186,11 +186,8 @@ public class WikiAssist {
     /** Whether the section is still the same for the person, checked in the snapshot of the caller or a fresh one. */
     boolean stillValid(AccessContext actor, UUID projectId, UUID objectId, String referencesJson) {
         try {
+            // TASK-159, F1: the text of a record is never Java null; JSON null or a record without content is refused as broken.
             References references = references(JSON.readTree(referencesJson));
-            if (references == null) {
-                // TASK-150, F3: unreadable stored references are a broken record, no statement about the sources.
-                throw StoredReferences.unreadable("none");
-            }
             WikiDrafts.Section section = read.execute(status -> wiki.section(actor, objectId, references.language(), null,
                 references.section()));
             return section.projectId().equals(projectId) && section.fingerprint().equals(references.fingerprint());
@@ -208,18 +205,21 @@ public class WikiAssist {
 
     /** The check of the answer when the execution ends: every placeholder of the source once and in its kind of place (A05). */
     String contentProblem(String referencesJson, JsonNode content) {
-        References references = references(JSON.readTree(referencesJson));
-        if (references == null) {
+        JsonNode node = JSON.readTree(referencesJson);
+        if (node.isNull() || node.isMissingNode()) {
+            // The references of the plan of this run, not a stored record: a run without any is no revision of a section.
             return "ai.invalid_output";
         }
+        References references = references(node);
         return WikiDrafts.problem(content.path("text").asString(), references.placeholders());
     }
 
     /**
      * The references of a revision as the start wrote them, read strictly (TASK-153, F3): purpose, the language version, the
      * number of the section (at least 1) or null for the whole version, the heading or null, the fingerprint as SHA-256 and the
-     * placeholders as strings. {@code null} only where none are stored; any other deviation is a broken record and takes the
-     * technical path.
+     * placeholders as strings. {@code null} only where there is no suggestion row to read (the node is Java {@code null}); any
+     * other deviation, also a missing record or an explicit JSON null, is a broken record and takes the technical path
+     * (TASK-159, F1).
      */
     private static References references(JsonNode node) {
         if (StoredReferences.absent(node)) {

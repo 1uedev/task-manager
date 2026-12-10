@@ -182,10 +182,7 @@ public class TicketAssist {
      */
     private static References storedReferences(AiUseCase useCase, String referencesJson) {
         JsonNode node = JSON.readTree(referencesJson);
-        if (StoredReferences.absent(node)) {
-            throw StoredReferences.unreadable("none");
-        }
-        // TASK-155, F3: every key of the record is written by the start, none is optional.
+        // TASK-155, F3: every key of the record is written by the start, none is optional; a JSON null or a missing record is broken.
         StoredReferences.shape(node, "purpose", "number", "language", "digest");
         JsonNode purposeNode = node.path("purpose");
         String purpose = purposeNode.isString() ? purposeNode.asString() : "";

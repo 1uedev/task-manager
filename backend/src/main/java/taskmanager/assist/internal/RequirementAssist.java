@@ -221,11 +221,8 @@ public class RequirementAssist {
     /** Whether a review still matches what the person may read of the revision now, checked in the snapshot of the caller or a fresh one. */
     boolean stillValid(AccessContext actor, UUID projectId, UUID objectId, String referencesJson) {
         try {
+            // TASK-159, F1: the text of a record is never Java null; JSON null or a record without content is refused as broken.
             References references = references(JSON.readTree(referencesJson));
-            if (references == null) {
-                // TASK-150, F3: unreadable stored references are a broken record, no statement about the sources.
-                throw StoredReferences.unreadable("none");
-            }
             Context context = read.execute(status -> context(actor, objectId, references.revision(), references.language()));
             if (references.version() == null && context.current()) {
                 // TASK-157, F3: no version is bound only to an older revision; the current one always carries its version.
@@ -246,8 +243,9 @@ public class RequirementAssist {
 
     /**
      * The references of a review as the start wrote them, read strictly (TASK-153, F3): purpose, a revision of at least 1, the
-     * version of the requirement or null for an older revision, the language and the checksum. {@code null} only where none are
-     * stored; any other deviation is a broken record and takes the technical path.
+     * version of the requirement or null for an older revision, the language and the checksum. {@code null} only where there is
+     * no suggestion row to read (the node is Java {@code null}); any other deviation, also a missing record or an explicit JSON
+     * null, is a broken record and takes the technical path (TASK-159, F1).
      */
     private static References references(JsonNode node) {
         if (StoredReferences.absent(node)) {

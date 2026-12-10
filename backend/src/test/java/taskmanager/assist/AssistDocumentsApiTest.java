@@ -2582,7 +2582,7 @@ class AssistDocumentsApiTest {
             // TASK-155, F3: a revision of the whole version has an explicit null section and heading; both must stay in the record.
             UUID wholeRun = runId(revise(setup.editor(), page, 2, null, "shorter", null));
             assertEquals("succeeded", finished(setup.editor(), wholeRun).get("state").asString());
-            Map<UUID, List<String>> broken = Map.of(
+            Map<UUID, List<String>> perKey = Map.of(
                 wholeRun, List.of("remove:section", "remove:heading", "'{references,heading}', '\"x\"'", "'{references,section}', '1'",
                     "'{references,heading}', '5'", "'{references,fingerprint}', 'null'",
                     // TASK-157, F3: every key of the record set to an explicit null, none of them is an older revision.
@@ -2609,6 +2609,16 @@ class AssistDocumentsApiTest {
                     // for a section, so a missing `section` is no whole version, and either one alone is broken.
                     "remove:purpose", "remove:language", "remove:section", "remove:heading", "remove:fingerprint", "remove:placeholders",
                     "'{references,extra}', 'true'", "'{references,heading}', 'null'", "'{references,section}', 'null'"));
+            // TASK-159, F1: the same loops with every state of the whole record, which the per key breaks above never reach: the key
+            // `references` missing, set to a value of every JSON type, or the whole `sources` value that is no object. Nothing of the
+            // record is left there, and it is a broken record like any other: the take over and the result answer 500 in every
+            // invalidation, not the reason of the invalidation (which the readers gave for a record they took for nothing stored).
+            Map<UUID, List<String>> broken = new LinkedHashMap<>();
+            perKey.forEach((run, changes) -> {
+                List<String> all = new ArrayList<>(changes);
+                all.addAll(StoredReferencesSql.WHOLE_STATES);
+                broken.put(run, List.copyOf(all));
+            });
             for (var entry : broken.entrySet()) {
                 UUID run = entry.getKey();
                 String whole = jdbc.queryForObject("select sources::text from ai_suggestion where run_id = ?", String.class, run);
@@ -2712,6 +2722,63 @@ class AssistDocumentsApiTest {
             Response classifiedByRights = takeover(lost, current(lost, created), highLost, "title");
             assertEquals(412, classifiedByRights.status(), "take over, ai.use lost " + classifiedByRights.body());
             assertEquals("requirement.version_conflict", classifiedByRights.code(), classifiedByRights.body());
+        } finally {
+            MODEL.echo = false;
+        }
+    }
+
+    /**
+     * TASK-159, F1: a suggestion that is gone is no record without references. An execution whose suggestion expired answers
+     * {@code ai.suggestion_expired} at the run route (200 with the reason) and at the take over and the result of the wiki (409),
+     * whether the clean up deleted the row or not, and whatever else is wrong with the row: a record whose whole content is broken
+     * but which expired by the clock is read as gone before anything of it is read, with a changed configuration too. The four states
+     * run for the review, the revision of a section and the revision of the whole version.
+     */
+    @Test
+    void aSuggestionThatIsGoneAnswersExpiredWhateverElseIsWrongWithItsRecord() throws Exception {
+        Setup setup = setup();
+        Response created = requirement(setup.editor(), setup);
+        UUID review = runId(review(setup.editor(), created, 1));
+        assertEquals("succeeded", finished(setup.editor(), review).get("state").asString());
+        Page page = page(setup);
+        MODEL.echo = true;
+        try {
+            UUID section = runId(revise(setup.editor(), page, 2, 1, "shorter", null));
+            assertEquals("succeeded", finished(setup.editor(), section).get("state").asString());
+            UUID whole = runId(revise(setup.editor(), page, 2, null, "shorter", null));
+            assertEquals("succeeded", finished(setup.editor(), whole).get("state").asString());
+            List<UUID> runs = List.of(review, section, whole);
+            for (UUID run : runs) {
+                suggestions.put(run, jdbc.queryForMap("select * from ai_suggestion where run_id = ?", run));
+            }
+            CLOCK.reset();
+            Map<String, java.util.function.Consumer<UUID>> states = new LinkedHashMap<>();
+            states.put("the row is deleted", run -> jdbc.update("delete from ai_suggestion where run_id = ?", run));
+            states.put("expired by the clock, record without references", run -> jdbc.update(
+                "update ai_suggestion set sources = '{}'::jsonb, expires_at = ? where run_id = ?", java.sql.Timestamp.from(CLOCK.instant().minusSeconds(60)), run));
+            states.put("expired by the clock, whole sources null", run -> jdbc.update(
+                "update ai_suggestion set sources = 'null'::jsonb, expires_at = ? where run_id = ?", java.sql.Timestamp.from(CLOCK.instant().minusSeconds(60)), run));
+            for (boolean changed : List.of(false, true)) {
+                if (changed) {
+                    jdbc.update("update ai_assignment set version = version + 1 where use_case in ('requirement_review', 'wiki_revision')");
+                }
+                for (var state : states.entrySet()) {
+                    for (UUID run : runs) {
+                        state.getValue().accept(run);
+                        String name = state.getKey() + (changed ? ", configuration changed" : "") + ", " + (run.equals(review) ? "review"
+                            : run.equals(section) ? "section" : "whole version");
+                        Response read = setup.editor().get("/api/v1/ai/runs/" + run);
+                        assertEquals(200, read.status(), name + " run route " + read.body());
+                        assertEquals("ai.suggestion_expired", read.json().get("invalid").asString(), name + " run route");
+                        assertTrue(read.json().get("content").isNull(), name + " run route: no content");
+                        Response second = run.equals(review) ? takeover(setup.editor(), current(setup.editor(), created), run, "title")
+                            : setup.editor().get("/api/v1/wiki/pages/" + page.id() + "/ai/revision/" + run);
+                        assertEquals(409, second.status(), name + " second route " + second.body());
+                        assertEquals("ai.suggestion_expired", second.code(), name + " second route " + second.body());
+                        restoreSuggestion(run);
+                    }
+                }
+            }
         } finally {
             MODEL.echo = false;
         }

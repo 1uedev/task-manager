@@ -677,7 +677,10 @@ public class RunService implements AiRuns {
         return new Loaded(new View(run, JSON.readTree(suggestion.get().content()), null), stored);
     }
 
-    /** A view with the references of its suggestion; absent when the suggestion is expired or the execution has none. */
+    /**
+     * A view with the references of its suggestion: Java {@code null} when the suggestion is expired, gone or the execution did not
+     * succeed; otherwise the node of the stored record, which is a missing node or a JSON null for a broken record (TASK-159, F1).
+     */
     private record Loaded(View view, JsonNode references) {
     }
 
