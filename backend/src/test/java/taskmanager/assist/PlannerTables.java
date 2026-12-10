@@ -21,8 +21,12 @@ final class PlannerTables {
     private PlannerTables() {
     }
 
-    /** What the planner shows: the relations of the plan (reads and targets of changes) and whether a node changes rows. */
-    record Plan(Set<String> relations, boolean modifies) {
+    /**
+     * What the planner shows: the relations of the plan (reads and targets of changes), whether a node changes rows, and the names
+     * of the functions the plan calls in its expressions and function scans (TASK-159, F3), read from the text the server deparses
+     * with the same tokens as a statement. {@code unreadable} names a piece of plan text that could not be read (never skipped).
+     */
+    record Plan(Set<String> relations, boolean modifies, Set<String> functions, Set<String> unreadable) {
     }
 
     /** Whether the statement could be planned; a statement that cannot is reported by its message, never silently skipped. */
@@ -67,11 +71,11 @@ final class PlannerTables {
      */
     static Result of(Connection connection, String sql) {
         String numbered = numbered(sql);
-        Result generic = plan(connection, numbered, numbered.contains("$") ? "generic_plan, format json" : "format json");
+        Result generic = plan(connection, numbered, numbered.contains("$") ? "generic_plan, verbose, format json" : "verbose, format json");
         if (generic.plan() != null || !numbered.contains("$") || generic.failure() == null || !generic.failure().contains("could not determine data type")) {
             return generic;
         }
-        return plan(connection, numbered.replaceAll("\\$\\d+", "null"), "format json");
+        return plan(connection, numbered.replaceAll("\\$\\d+", "null"), "verbose, format json");
     }
 
     private static Result plan(Connection connection, String numbered, String options) {
@@ -81,15 +85,31 @@ final class PlannerTables {
                 text.append(row.getString(1));
             }
             Set<String> relations = new TreeSet<>();
+            Set<String> functions = new TreeSet<>();
+            Set<String> unreadable = new TreeSet<>();
             boolean[] modifies = { false };
-            walk(JSON.readTree(text.toString()), relations, modifies);
-            return new Result(new Plan(relations, modifies[0]), null);
+            walk(JSON.readTree(text.toString()), relations, modifies, functions, unreadable, null);
+            return new Result(new Plan(relations, modifies[0], functions, unreadable), null);
         } catch (SQLException failed) {
             return new Result(null, failed.getMessage());
         }
     }
 
-    private static void walk(JsonNode node, Set<String> relations, boolean[] modifies) {
+    private static void walk(JsonNode node, Set<String> relations, boolean[] modifies, Set<String> functions, Set<String> unreadable, String key) {
+        if (node.isString()) {
+            // The expressions of a plan (Output, Filter, the conditions, Function Call) are SQL text the server deparsed: the names
+            // before a parenthesis are the functions it calls. The name of a function scan stands alone.
+            if ("Function Name".equals(key)) {
+                functions.add(node.asString());
+            } else if (node.asString().indexOf('(') >= 0) {
+                try {
+                    functions.addAll(ReadsSql.callNames(node.asString()));
+                } catch (ReadsSql.UnknownForm unknown) {
+                    unreadable.add(node.asString() + " (" + unknown.getMessage() + ")");
+                }
+            }
+            return;
+        }
         if (node.isObject()) {
             JsonNode relation = node.get("Relation Name");
             if (relation != null && relation.isString()) {
@@ -100,8 +120,14 @@ final class PlannerTables {
                 modifies[0] = true;
             }
         }
-        for (JsonNode child : node) {
-            walk(child, relations, modifies);
+        if (node.isObject()) {
+            for (java.util.Map.Entry<String, JsonNode> entry : node.properties()) {
+                walk(entry.getValue(), relations, modifies, functions, unreadable, entry.getKey());
+            }
+        } else {
+            for (JsonNode child : node) {
+                walk(child, relations, modifies, functions, unreadable, key);
+            }
         }
     }
 }

@@ -10,8 +10,13 @@ import tools.jackson.databind.JsonNode;
  * itself, so a record that does not have exactly the form the start wrote is broken: a revision outside its range, a language that
  * is none of ours, a checksum that is no SHA-256 or an entry that is missing is no statement about the sources, and is never read
  * as a change of them. Every reader names the first violation with {@link #unreadable} and the caller takes the technical path
- * (500) instead of telling the person that a source changed. Absent references (no suggestion, or an execution without
- * references) are not broken and read as {@code null}.
+ * (500) instead of telling the person that a source changed.
+ *
+ * <p>Only one thing is "nothing stored" (TASK-159, F1): there is no suggestion row to read, because it expired and the clean up
+ * deleted it, or the execution has none. The port then hands out Java {@code null}, which every reader reads as {@code null}. A
+ * suggestion row whose record has no key {@code references}, holds an explicit JSON null there or anything but an object is
+ * broken like a record with a broken key, whatever else made the suggestion invalid before: the reader reads the node the port
+ * hands out, and a node that is there but empty is no statement that nothing was stored.
  */
 final class StoredReferences {
     private static final Pattern SHA_256 = Pattern.compile("[0-9a-f]{64}");
@@ -19,9 +24,13 @@ final class StoredReferences {
     private StoredReferences() {
     }
 
-    /** {@code true} when nothing was stored: no node, a missing one or an explicit null. */
+    /**
+     * {@code true} when there is no suggestion row, so no record to read: the port hands out Java {@code null}. A node that is
+     * missing (the key {@code references} is not in the record) or an explicit JSON null is not absent but a broken record, and
+     * {@link #shape} refuses it (TASK-159, F1).
+     */
     static boolean absent(JsonNode node) {
-        return node == null || node.isMissingNode() || node.isNull();
+        return node == null;
     }
 
     /**
@@ -30,6 +39,9 @@ final class StoredReferences {
      * the start (an older revision, a whole version), which a missing key is not. A key the start never wrote is broken too.
      */
     static void shape(JsonNode node, String... keys) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            throw unreadable("none");
+        }
         if (!node.isObject() || node.size() != keys.length) {
             throw unreadable("keys");
         }

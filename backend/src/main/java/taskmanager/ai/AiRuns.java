@@ -33,7 +33,10 @@ public interface AiRuns {
      * are there in every state, so a module can match its route against them before it looks at the state (TASK-147, F7);
      * {@code code} is the code of a failed execution and {@code references} what the module kept with the start, there for every
      * succeeded execution whose suggestion is still stored, also when {@code invalid} names a reason (TASK-148, F3), so the module
-     * can classify a changed revision or version before the general reason; they hold numbers and digests only.
+     * can classify a changed revision or version before the general reason; they hold numbers and digests only. {@code references}
+     * is Java {@code null} exactly when no suggestion row can be read (the suggestion expired, the clean up deleted it, or the
+     * execution did not succeed); a row that is there hands out the stored node as it is, a missing or JSON null node of a broken
+     * record included, and the module that reads it takes that for a broken record and never for nothing stored (TASK-159, F1).
      */
     record Suggestion(AiUseCase useCase, String objectKind, UUID objectId, String language, String state, String code, JsonNode content,
             JsonNode references, String invalid) {

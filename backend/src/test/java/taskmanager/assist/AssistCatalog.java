@@ -312,7 +312,7 @@ final class AssistCatalog {
             // review: {newestMinusNns} is the instant of the newest run minus N nanoseconds with the highest identifier, so the newest
             // row itself lies before the cursor exactly when the instant rounds to its own microsecond or later.
             String newest = null;
-            java.util.regex.Matcher cursor = java.util.regex.Pattern.compile("\\{newest(Plus|Minus)(\\d+)ns\\}").matcher(expected.get("path").asString());
+            java.util.regex.Matcher cursor = java.util.regex.Pattern.compile("\\{newest(Plus|HighPlus|Minus)(\\d+)ns\\}").matcher(expected.get("path").asString());
             if (cursor.find()) {
                 tools.jackson.databind.node.ObjectNode probe = JSON.createObjectNode();
                 probe.put("method", "GET");
@@ -320,9 +320,12 @@ final class AssistCatalog {
                 JsonNode first = JSON.readTree(sender.send(probe).body()).get("runs").get(0);
                 newest = first.get("id").asString();
                 boolean minus = cursor.group(1).equals("Minus");
+                // {newestHighPlusNns}: after the newest run with the highest identifier, a position whose identifier is larger than the
+                // row's (TASK-159, H3 of the separate review: the row stays for every position from 500 ns before it on).
+                boolean high = !cursor.group(1).equals("Plus");
                 long nanos = Long.parseLong(cursor.group(2));
                 expected = ((tools.jackson.databind.node.ObjectNode) expected.deepCopy()).put("path", expected.get("path").asString().replace(cursor.group(),
-                    java.time.Instant.parse(first.get("startedAt").asString()).plusNanos(minus ? -nanos : nanos) + "_" + (minus ? HIGHEST_ID : newest)));
+                    java.time.Instant.parse(first.get("startedAt").asString()).plusNanos(minus ? -nanos : nanos) + "_" + (high ? HIGHEST_ID : newest)));
             }
             RawAnswer answer = sender.send(expected);
             String code = answer.status() >= 400 ? answer.code() : null;

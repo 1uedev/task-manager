@@ -77,12 +77,19 @@ class StoredReferencesTest {
     }
 
     @Test
-    void nothingStoredIsAbsentAndNotBroken() {
+    void onlyAMissingSuggestionRowIsNothingStoredAndAnEmptyRecordIsBroken() {
+        // TASK-159, F1: Java null is what the port hands out when there is no row; every node of a row that is there is a record.
         assertTrue(StoredReferences.absent(null));
-        assertTrue(StoredReferences.absent(node("null")));
-        assertTrue(StoredReferences.absent(JSON.readTree("{}").get("missing") == null ? JSON.missingNode() : null));
+        assertFalse(StoredReferences.absent(node("null")));
+        assertFalse(StoredReferences.absent(JSON.missingNode()));
         assertFalse(StoredReferences.absent(node("{}")));
         assertFalse(StoredReferences.absent(node("0")));
+        for (String broken : List.of("null", "true", "false", "0", "1.5", "\"\"", "\"x\"", "[]", "[{}]", "{}")) {
+            assertThrows(IllegalStateException.class, () -> StoredReferences.shape(node(broken), "purpose"), broken);
+        }
+        assertThrows(IllegalStateException.class, () -> StoredReferences.shape(JSON.missingNode(), "purpose"), "missing node");
+        assertThrows(IllegalStateException.class, () -> StoredReferences.shape(null, "purpose"), "no node at all");
+        StoredReferences.shape(node("{\"purpose\": null}"), "purpose");
     }
 
     @Test
