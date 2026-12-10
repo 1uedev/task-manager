@@ -213,8 +213,19 @@ export interface paths {
          *     500, auch `version: null` bei der aktuellen Revision. Auch der ganze Zustand des Bezugsobjekts gehört dazu (TASK-159, F1):
          *     Fehlt der Schlüssel `references` im gespeicherten Datensatz, ist er JSON null, hat er einen anderen Typ als ein Objekt
          *     (Wahrheitswert, Zahl, Zeichenkette, Liste) oder ist der gespeicherte Datensatz selbst kein Objekt, ist das an der
-         *     Übernahme der Anforderung und am Wiki Ergebnis in jedem Zustand 500, auch nach geänderter Konfiguration oder verlorenem
-         *     `ai.use` und auch bei einem sonst gültigen Lauf. Nur eine fehlende oder abgelaufene Vorschlagszeile antwortet 409
+         *     Übernahme der Anforderung und am Wiki Ergebnis 500 für jeden dieser Zustände, auch nach geänderter Konfiguration oder
+         *     verlorenem `ai.use` und auch bei einem sonst gültigen Lauf. Das gilt für eine erfolgreich beendete Ausführung mit
+         *     vorhandener Vorschlagszeile an einem lesbaren Objekt (TASK-159, H4 der getrennten Prüfung). Die Stelle in der Reihenfolge
+         *     der Prüfungen hängt davon ab, ob die Prüfung der Quellen beim Lesen des Laufs erreicht wird: Wird sie erreicht, steht das
+         *     500 nach der Sicht auf das Objekt (am Wiki nach Sprache, 400, und Seite, 404) und nach dem Lauf der Person (404 für den Lauf
+         *     einer anderen Person), aber vor dem Abgleich des Laufs mit Anforderung, Seite und Sprachfassung: ein Lauf einer anderen
+         *     Anforderung oder Sprachfassung antwortet dann ebenfalls 500. Überspringt eine Entwertung vor dieser Prüfung (geänderte
+         *     Konfiguration, verlorenes `ai.use`) das Lesen, steht das 500 nach diesem Abgleich (404 `ai.run_not_found`) und nach den 409
+         *     eines Laufs, der nicht erfolgreich endete (`assist.not_ready`, `ai.cancelled`, der Code eines fehlgeschlagenen). In beiden
+         *     Fällen kommt es vor allen weiteren Prüfungen: Revision und Version (409, 412), Entwertung und Ablauf des Inhalts (409),
+         *     `requirement.edit` und `wiki.edit` (403), archivierte Seite und verworfene Anforderung (409) und das Feldrecht (403). Ein
+         *     Lauf, der nicht erfolgreich endete, antwortet immer seinen eigenen Grund und liest den Bezug nicht.
+         *     Nur eine fehlende oder abgelaufene Vorschlagszeile antwortet 409
          *     `ai.suggestion_expired`, und zwar unabhängig vom Zustand der Bezüge. Die einzige Ausnahme von dieser Regel an der
          *     Übernahme ist eine wohlgeformte Revision über der aktuellen: sie wird als geänderte Revision eingeordnet (412 `requirement.version_conflict`), weil die
          *     Prüfung der Quellen, die sie als Bruch abweist, nicht erreicht wird. Beide Routen weichen damit bei vorgezogener

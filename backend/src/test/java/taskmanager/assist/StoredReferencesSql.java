@@ -40,7 +40,7 @@ final class StoredReferencesSql {
      * array, an empty object), and then the whole {@code sources} value that is not an object (null, a boolean, a number, a string,
      * an array) or an object without the key. A record the start wrote is an object with every key, which the per key breaks of the
      * tests cover; these are the states in which nothing of it is left or it is no object at all. The test of the stand in that
-     * checks that no type is missing is {@code StoredReferencesTest}.
+     * checks that no type is missing is {@code StoredReferencesSqlTest}.
      */
     static final List<String> WHOLE_STATES = List.of(
         "whole:remove", "whole:null", "whole:true", "whole:false", "whole:0", "whole:1", "whole:1.5", "whole:\"\"", "whole:\"x\"",

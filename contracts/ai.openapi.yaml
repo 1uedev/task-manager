@@ -590,9 +590,10 @@ paths:
             Kennung kleiner ist als die der Position, und ist ausgeschlossen bei gleicher oder größerer Kennung. Beispiel für
             dieselbe Kennung wie die der Zeile (so ist `next` gebildet): Eine Position, die höchstens 499 Nanosekunden nach der
             Zeile liegt, rundet auf deren Mikrosekunde und schließt sie aus, eine ab 500 Nanosekunden danach rundet auf die nächste
-            und lässt sie zu. Hat die Position eine größere Kennung als die Zeile, bleibt die Zeile in der Seite, solange die
-            Position von 500 Nanosekunden vor bis 499 Nanosekunden nach der Zeile liegt, und fällt erst bei 501 Nanosekunden davor
-            heraus. Ein leerer oder aus Leerraum bestehender Wert zählt als keine Angabe.
+            und lässt sie zu; jede frühere Position schließt sie bei derselben Kennung ebenfalls aus. Hat die Position eine größere
+            Kennung als die Zeile, bleibt die Zeile in der Seite für jede Position ab 500 Nanosekunden vor ihr, auch für jede, die
+            500 Nanosekunden oder mehr danach liegt (dort ist die gerundete Zeit später als die der Zeile), und fällt erst bei
+            501 Nanosekunden und mehr davor heraus. Ein leerer oder aus Leerraum bestehender Wert zählt als keine Angabe.
           schema: {type: string}
         - name: limit
           in: query

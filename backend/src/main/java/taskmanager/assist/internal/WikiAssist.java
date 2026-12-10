@@ -167,6 +167,10 @@ public class WikiAssist {
         // TASK-148, F3: the right to edit and the state of the page, read after the execution, before the general reason, which
         // would tell a lost wiki.edit or an archived page as ai.source_changed. TASK-150, F2: right, state and the draft the result
         // is checked against come from one snapshot, so a page archived or a right lost between the two readings is never missed.
+        // TASK-159, F1 and H4: a record that cannot be read is the technical error (500). Where the guard of the run is reached, it is
+        // raised while the run is read above (before the comparison with the page and the language version); where an invalidation
+        // skipped the guard, it is raised here, after that comparison (404) and the 409 of a run that did not succeed. In both orders it
+        // comes before the rights, the archive state and the invalidation.
         References references = references(suggestion.references());
         wiki.drafting(actor, pageId, version);
         if (suggestion.content() == null) {

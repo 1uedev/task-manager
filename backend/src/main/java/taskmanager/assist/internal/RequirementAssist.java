@@ -186,6 +186,10 @@ public class RequirementAssist {
             }
             throw ApiProblemException.of(409, "cancelled".equals(suggestion.state()) ? "ai.cancelled" : "assist.not_ready");
         }
+        // TASK-159, F1 and H4: a record that cannot be read is the technical error (500). Where the guard of the run is reached, it
+        // is raised while the run is read above (before the comparison with the requirement); where an invalidation skipped the guard,
+        // it is raised here, after that comparison (404) and the 409 of a run that did not succeed. In both orders it comes before
+        // revision and version, the invalidation, the rights, the status and the field rule.
         References references = references(suggestion.references());
         if (references != null) {
             if (references.version() == null) {
