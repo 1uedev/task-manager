@@ -165,7 +165,7 @@ final class ReadsSql {
                     }
                     name.append(sql.charAt(i++));
                 }
-                out.add(new Token(Type.QUOTED, name.toString()));
+                out.add(new Token(Type.QUOTED, limit(name.toString())));
             } else if (c == '$') {
                 int j = i + 1;
                 if (j < n && Character.isDigit(sql.charAt(j))) {
@@ -213,10 +213,15 @@ final class ReadsSql {
                     i = string(sql, j, word.equals("e"));
                     out.add(new Token(Type.STRING, ""));
                 } else if (j + 1 < n && sql.charAt(j) == '&' && sql.charAt(j + 1) == '\'' && word.equals("u")) {
-                    i = string(sql, j + 1, true);
+                    // TASK-159, F3: a backslash has no lexical meaning in a U& string (it is the escape of the second stage), so the
+                    // string ends at the next quote that is not doubled; the old reading skipped the character behind a backslash and
+                    // could swallow the text that follows a string such as U&'\'.
+                    i = string(sql, j + 1, false);
                     out.add(new Token(Type.STRING, ""));
+                } else if (j + 1 < n && sql.charAt(j) == '&' && sql.charAt(j + 1) == '"' && word.equals("u")) {
+                    i = unicodeName(sql, j + 1, out);
                 } else {
-                    out.add(new Token(Type.WORD, word));
+                    out.add(new Token(Type.WORD, limit(word)));
                     i = j;
                 }
             } else if (c == ':' && i + 1 < n && sql.charAt(i + 1) == ':') {
@@ -250,6 +255,201 @@ final class ReadsSql {
             i++;
         }
         throw new UnknownForm("a string that is not closed");
+    }
+
+    /**
+     * TASK-159, F3: a name as the server keeps it. PostgreSQL cuts every identifier to 63 bytes of the server encoding (UTF-8 here)
+     * at the end of a character, so a call or a table written with a longer name is the one with the cut name.
+     */
+    static String limit(String name) {
+        if (name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 63) {
+            return name;
+        }
+        StringBuilder cut = new StringBuilder();
+        int bytes = 0;
+        for (int i = 0; i < name.length(); ) {
+            int point = name.codePointAt(i);
+            int size = new String(Character.toChars(point)).getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+            if (bytes + size > 63) {
+                break;
+            }
+            cut.appendCodePoint(point);
+            bytes += size;
+            i += Character.charCount(point);
+        }
+        return cut.toString();
+    }
+
+    /** The index behind whitespace and comments (also nested ones) from {@code i}. */
+    private static int blank(String sql, int i) {
+        int n = sql.length();
+        while (i < n) {
+            char c = sql.charAt(i);
+            if (Character.isWhitespace(c)) {
+                i++;
+            } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
+                while (i < n && sql.charAt(i) != '\n') {
+                    i++;
+                }
+            } else if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+                int depth = 1;
+                i += 2;
+                while (i < n && depth > 0) {
+                    if (sql.startsWith("/*", i)) {
+                        depth++;
+                        i += 2;
+                    } else if (sql.startsWith("*/", i)) {
+                        depth--;
+                        i += 2;
+                    } else {
+                        i++;
+                    }
+                }
+                if (depth > 0) {
+                    throw new UnknownForm("a comment that is not closed");
+                }
+            } else {
+                return i;
+            }
+        }
+        return i;
+    }
+
+    /**
+     * TASK-159, F3: a quoted name with Unicode escapes, {@code U&"..."} with an optional {@code UESCAPE 'c'} behind it (whitespace and
+     * comments may stand between), read the way the server reads it: {@code ""} is one quote, the escape character followed by
+     * four hex digits or by {@code +} and six hex digits is a character, the escape character twice is itself, a UTF-16 surrogate
+     * pair is one character, and the name is cut like every identifier. Whatever the server refuses (an escape that is not complete,
+     * a lone surrogate, the character zero, a name with no characters, an escape character that is a hex digit, {@code +}, a quote
+     * or white space, or one that is not exactly one character) is no name: {@link UnknownForm}, so the statement is refused
+     * visibly and never read as a different name. Returns the index behind the token(s).
+     */
+    private static int unicodeName(String sql, int quote, List<Token> out) {
+        int n = sql.length();
+        StringBuilder raw = new StringBuilder();
+        int i = quote + 1;
+        while (true) {
+            if (i >= n) {
+                throw new UnknownForm("a quoted name that is not closed");
+            }
+            if (sql.charAt(i) == '"') {
+                if (i + 1 < n && sql.charAt(i + 1) == '"') {
+                    raw.append('"');
+                    i += 2;
+                    continue;
+                }
+                i++;
+                break;
+            }
+            raw.append(sql.charAt(i++));
+        }
+        char escape = '\\';
+        int next = blank(sql, i);
+        if (sql.regionMatches(true, next, "uescape", 0, 7) && (next + 7 >= n || !identifierPart(sql.charAt(next + 7)))) {
+            int open = blank(sql, next + 7);
+            if (open >= n || sql.charAt(open) != '\'') {
+                throw new UnknownForm("UESCAPE without the character that follows");
+            }
+            int close = string(sql, open, false);
+            String given = sql.substring(open + 1, close - 1).replace("''", "'");
+            if (given.length() != 1 || given.charAt(0) > 0x7f || Character.digit(given.charAt(0), 16) >= 0 || "+'\"".indexOf(given.charAt(0)) >= 0
+                || " \t\n\r\f\u000b".indexOf(given.charAt(0)) >= 0) {
+                throw new UnknownForm("an invalid Unicode escape character");
+            }
+            escape = given.charAt(0);
+            i = close;
+        }
+        String name = unescape(raw.toString(), escape);
+        if (name.isEmpty()) {
+            throw new UnknownForm("a quoted name with no characters");
+        }
+        out.add(new Token(Type.QUOTED, limit(name)));
+        return i;
+    }
+
+    private static String unescape(String text, char escape) {
+        StringBuilder out = new StringBuilder();
+        int firstHalf = 0;
+        int n = text.length();
+        for (int i = 0; i < n; ) {
+            char c = text.charAt(i);
+            if (c != escape) {
+                if (firstHalf != 0) {
+                    throw new UnknownForm("a Unicode surrogate pair that is not complete");
+                }
+                out.append(c);
+                i++;
+                continue;
+            }
+            if (i + 1 < n && text.charAt(i + 1) == escape) {
+                if (firstHalf != 0) {
+                    throw new UnknownForm("a Unicode surrogate pair that is not complete");
+                }
+                out.append(escape);
+                i += 2;
+                continue;
+            }
+            int code;
+            if (hex(text, i + 1, 4)) {
+                code = Integer.parseInt(text.substring(i + 1, i + 5), 16);
+                i += 5;
+            } else if (i + 1 < n && text.charAt(i + 1) == '+' && hex(text, i + 2, 6)) {
+                code = Integer.parseInt(text.substring(i + 2, i + 8), 16);
+                i += 8;
+                if (firstHalf != 0 || code >= 0xd800 && code <= 0xdfff) {
+                    throw new UnknownForm("an invalid Unicode surrogate");
+                }
+            } else {
+                throw new UnknownForm("an invalid Unicode escape");
+            }
+            if (code == 0 || code > 0x10ffff) {
+                throw new UnknownForm("an invalid Unicode escape value");
+            }
+            if (firstHalf != 0) {
+                if (code < 0xdc00 || code > 0xdfff) {
+                    throw new UnknownForm("an invalid Unicode surrogate pair");
+                }
+                out.appendCodePoint(0x10000 + ((firstHalf & 0x3ff) << 10) + (code & 0x3ff));
+                firstHalf = 0;
+            } else if (code >= 0xd800 && code <= 0xdbff) {
+                firstHalf = code;
+            } else if (code >= 0xdc00 && code <= 0xdfff) {
+                throw new UnknownForm("an invalid Unicode surrogate pair");
+            } else {
+                out.appendCodePoint(code);
+            }
+        }
+        if (firstHalf != 0) {
+            throw new UnknownForm("a Unicode surrogate pair that is not complete");
+        }
+        return out.toString();
+    }
+
+    private static boolean hex(String text, int from, int count) {
+        if (from + count > text.length()) {
+            return false;
+        }
+        for (int i = from; i < from + count; i++) {
+            if (Character.digit(text.charAt(i), 16) < 0 || text.charAt(i) > 0x7f) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * TASK-159, F3: the names written right before a parenthesis in a piece of text that is not a statement, such as the deparsed
+     * expressions of a plan; read with the same tokens as a statement, so a name in any spelling is the name the server holds.
+     */
+    static Set<String> callNames(String text) {
+        List<Token> tokens = tokenize(text);
+        Set<String> names = new TreeSet<>();
+        for (int i = 0; i + 1 < tokens.size(); i++) {
+            if (tokens.get(i).name() && tokens.get(i + 1).symbol("(")) {
+                names.add(tokens.get(i).text());
+            }
+        }
+        return names;
     }
 
     // ------------------------------------------------------------------------------------------------------------------ reading
