@@ -88,7 +88,7 @@ class JdbcSurfaceTest {
     private static final AtomicInteger MARKERS = new AtomicInteger();
 
     /** The SQL of the probe the stand in itself runs before an execution, to read isolation and transaction (not a call of the test). */
-    private static final String OBSERVATION = "select current_setting('transaction_isolation')";
+    private static final String OBSERVATION = HeldStatements.OBSERVATION;
 
     /**
      * The driver housekeeping the observed objects allow while recording, with the exact fixed text the driver sends (checked per
@@ -116,11 +116,11 @@ class JdbcSurfaceTest {
      * the connection ({@link TypeLookup}).
      */
     private static boolean isTypeLookup(String text) {
-        return TypeLookup.is(observer, text);
+        return TypeLookup.is(text);
     }
 
     /** Transaction control the driver sends with the first statement of a transaction or around a savepoint (no table, function or data). */
-    private static final Pattern TRANSACTION_CONTROL = Pattern.compile("(?is)(begin|commit|end|abort|rollback( to( savepoint)? \\S+)?|savepoint \\S+|release( savepoint)? \\S+)( .*)?");
+    private static final Pattern TRANSACTION_CONTROL = Pattern.compile("(?is)begin( [a-z ,]+)?|commit|end|abort|rollback( to( savepoint)? \\S+)?|savepoint \\S+|release( savepoint)? \\S+");
 
     @BeforeAll
     static void setUp() throws Exception {
@@ -631,7 +631,7 @@ class JdbcSurfaceTest {
                 if (text.isEmpty()) {
                     // an empty statement ({@code execute("")}, the validity check) names no table, function or data and runs nothing
                     continue;
-                } else if (text.startsWith(OBSERVATION)) {
+                } else if (text.equals(OBSERVATION)) {
                     continue;
                 } else if (isHeld(text, held)) {
                     recorded++;
@@ -758,12 +758,13 @@ class JdbcSurfaceTest {
     void theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds() {
         List<String> recorded = List.of("select id from surf_probe where id = ?");
         String held = "select id from surf_probe where id = $1";
+        String lookup = "SELECT e.typdelim FROM pg_catalog.pg_type t, pg_catalog.pg_type e WHERE t.oid = $1 and t.typelem = e.oid";
         // Everything that is accounted for: a recorded execution as a simple query with two statements, as a parse and as the bind of
         // a named statement, transaction control, the housekeeping of the method and a type lookup.
         Accounted fine = accountOf("DataSource.getConnection", false, null, recorded,
             new WireTap.Message('Q', held + "; " + held, 0), new WireTap.Message('P', held, 0), new WireTap.Message('B', held, 0),
             new WireTap.Message('Q', "BEGIN", 0), new WireTap.Message('P', "SET application_name = 'probe'", 0),
-            new WireTap.Message('P', "select typname from pg_type where oid = 25", 0), new WireTap.Message('Q', "select typname from pg_type where oid = 25", 0));
+            new WireTap.Message('P', lookup, 0), new WireTap.Message('Q', lookup, 0));
         assertEquals(List.of(), fine.violations());
         assertEquals(4, fine.recorded());
         assertEquals(2, fine.housekeeping());
@@ -779,9 +780,9 @@ class JdbcSurfaceTest {
             "the first statement before a held second one");
         assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('P', "SET application_name = 'probe'", 0)).violations().size(),
             "the housekeeping of another method");
-        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('P', "select typname from pg_class", 0)).violations().size(),
+        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('P', lookup.replace("pg_catalog.pg_type t,", "pg_catalog.pg_class t,"), 0)).violations().size(),
             "a lookup in another table");
-        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('P', "select typname from pg_type for update", 0)).violations().size(),
+        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('P', lookup + " for update", 0)).violations().size(),
             "a lookup that locks");
         assertEquals(1, accountOf("Statement.execute", false, "select 1", recorded, new WireTap.Message('P', "select 1", 0)).violations().size(), "a describe nobody asked for");
         Accounted described = accountOf("Statement.execute", true, "select 1", recorded, new WireTap.Message('P', "select 1", 0));
@@ -789,6 +790,13 @@ class JdbcSurfaceTest {
         assertEquals(1, described.describes());
         // The instrument's own observation of the isolation level is ignored, an empty statement runs nothing.
         assertEquals(List.of(), accountOf("Statement.execute", false, null, recorded, new WireTap.Message('Q', OBSERVATION, 0), new WireTap.Message('Q', ";", 0)).violations());
+        // Only the instrument's own observation is ignored, and transaction control is only that: no addition makes a statement of it.
+        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('Q', OBSERVATION + " from surf_probe", 0)).violations().size(), "an observation with more");
+        assertEquals(List.of(), accountOf("Statement.execute", false, null, recorded, new WireTap.Message('Q', "BEGIN READ ONLY", 0),
+            new WireTap.Message('Q', "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY", 0), new WireTap.Message('Q', "ROLLBACK TO SAVEPOINT s1", 0)).violations());
+        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('Q', "COMMIT AND CHAIN", 0)).violations().size(), "commit with an addition");
+        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('Q', "SAVEPOINT s1 select 1", 0)).violations().size(), "savepoint with an addition");
+        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('Q', "BEGIN select 1", 0)).violations().size(), "begin with a statement");
     }
 
     @Test

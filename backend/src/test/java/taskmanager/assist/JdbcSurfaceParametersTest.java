@@ -198,33 +198,44 @@ class JdbcSurfaceParametersTest {
         }
     }
 
-    /** What the grid puts into a parameter: every kind of value a setter takes. */
-    private static List<Object> values() throws Exception {
-        List<Object> values = new ArrayList<>();
-        values.add(null);
-        values.add("x");
-        values.add(1);
-        values.add(1L);
-        values.add(true);
-        values.add(BigDecimal.ONE);
-        values.add(new byte[] { 1, 2, 3 });
-        values.add(new ByteArrayInputStream(new byte[] { 1, 2, 3 }));
-        values.add(new StringReader("abc"));
-        values.add(blob());
-        values.add(clob());
-        values.add(nclob());
-        values.add(JdbcSurfaceTest.textArray());
-        values.add(new String[] { "a" });
-        values.add(new int[] { 1 });
-        values.add(java.sql.Date.valueOf("2020-01-02"));
-        values.add(java.sql.Time.valueOf("01:02:03"));
-        values.add(java.sql.Timestamp.valueOf("2020-01-02 01:02:03"));
-        values.add(new java.util.Date());
-        values.add(java.time.LocalDate.of(2020, 1, 2));
-        values.add(java.time.OffsetDateTime.parse("2020-01-02T01:02:03Z"));
-        values.add(java.util.UUID.randomUUID());
-        values.add(java.net.URI.create("http://example.invalid/").toURL());
-        values.add(new Object());
+    /** A value made fresh at every use. */
+    private interface Make {
+        Object get() throws SQLException;
+    }
+
+    /** What the grid puts into a parameter: every kind of value a setter takes, made fresh at every use (a stream is read only once). */
+    private static List<Make> values() throws Exception {
+        List<Make> values = new ArrayList<>();
+        values.add(() -> null);
+        values.add(() -> "x");
+        values.add(() -> 1);
+        values.add(() -> 1L);
+        values.add(() -> true);
+        values.add(() -> BigDecimal.ONE);
+        values.add(() -> new byte[] { 1, 2, 3 });
+        values.add(() -> new ByteArrayInputStream(new byte[] { 1, 2, 3 }));
+        values.add(() -> new StringReader("abc"));
+        values.add(() -> blob());
+        values.add(() -> clob());
+        values.add(() -> nclob());
+        values.add(() -> JdbcSurfaceTest.textArray());
+        values.add(() -> new String[] { "a" });
+        values.add(() -> new int[] { 1 });
+        values.add(() -> java.sql.Date.valueOf("2020-01-02"));
+        values.add(() -> java.sql.Time.valueOf("01:02:03"));
+        values.add(() -> java.sql.Timestamp.valueOf("2020-01-02 01:02:03"));
+        values.add(() -> new java.util.Date());
+        values.add(() -> java.time.LocalDate.of(2020, 1, 2));
+        values.add(() -> java.time.OffsetDateTime.parse("2020-01-02T01:02:03Z"));
+        values.add(() -> java.util.UUID.randomUUID());
+        values.add(() -> {
+            try {
+                return java.net.URI.create("http://example.invalid/").toURL();
+            } catch (java.net.MalformedURLException impossible) {
+                throw new IllegalStateException(impossible);
+            }
+        });
+        values.add(() -> new Object());
         return values;
     }
 
@@ -252,16 +263,17 @@ class JdbcSurfaceParametersTest {
                 try (PreparedStatement statement = callable ? connection.prepareCall("select ?") : connection.prepareStatement("select ?")) {
                     for (Map.Entry<String, Integer> type : constants.entrySet()) {
                         JDBCType jdbcType = jdbcTypeOf(type.getValue());
-                        for (Object value : values()) {
-                            String kind = value == null ? "null" : value.getClass().getSimpleName();
+                        for (Make make : values()) {
+                            Object sample = make.get();
+                            String kind = sample == null ? "null" : sample.getClass().getSimpleName();
                             List<Map.Entry<String, Setter>> setters = new ArrayList<>(List.of(
-                                Map.entry("setObject(" + kind + ", " + type.getKey() + ")", s -> s.setObject(1, value, type.getValue())),
-                                Map.entry("setObject(" + kind + ", " + type.getKey() + ", 2)", s -> s.setObject(1, value, type.getValue(), 2))));
+                                Map.entry("setObject(" + kind + ", " + type.getKey() + ")", s -> s.setObject(1, make.get(), type.getValue())),
+                                Map.entry("setObject(" + kind + ", " + type.getKey() + ", 2)", s -> s.setObject(1, make.get(), type.getValue(), 2))));
                             if (jdbcType != null) {
-                                setters.add(Map.entry("setObject(" + kind + ", JDBCType." + jdbcType + ")", s -> s.setObject(1, value, jdbcType)));
-                                setters.add(Map.entry("setObject(" + kind + ", JDBCType." + jdbcType + ", 2)", s -> s.setObject(1, value, jdbcType, 2)));
+                                setters.add(Map.entry("setObject(" + kind + ", JDBCType." + jdbcType + ")", s -> s.setObject(1, make.get(), jdbcType)));
+                                setters.add(Map.entry("setObject(" + kind + ", JDBCType." + jdbcType + ", 2)", s -> s.setObject(1, make.get(), jdbcType, 2)));
                             }
-                            if (value == null) {
+                            if (sample == null) {
                                 setters.add(Map.entry("setNull(" + type.getKey() + ")", s -> s.setNull(1, type.getValue())));
                                 setters.add(Map.entry("setNull(" + type.getKey() + ", text)", s -> s.setNull(1, type.getValue(), "text")));
                                 setters.add(Map.entry("setNull(" + type.getKey() + ", param_mood)", s -> s.setNull(1, type.getValue(), "param_mood")));
@@ -288,7 +300,7 @@ class JdbcSurfaceParametersTest {
                                 for (WireTap.Message message : wire) {
                                     if (message.type() == 'F') {
                                         problems.add(label + " called function " + message.function() + " on the wire");
-                                    } else if (!TypeLookup.is(plain, message.text().strip())) {
+                                    } else if (!TypeLookup.is(message.text())) {
                                         problems.add(label + " sent " + message.type() + " " + message.text());
                                     }
                                 }

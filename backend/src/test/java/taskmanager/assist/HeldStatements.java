@@ -205,11 +205,17 @@ public class HeldStatements implements BeanPostProcessor {
         return java.util.List.copyOf(READS);
     }
 
+    /**
+     * The one text of the observation the instrument runs itself before an execution: the isolation level and the virtual transaction
+     * of the connection. {@code JdbcSurfaceTest} accepts exactly this text on the wire and nothing that only starts with it.
+     */
+    static final String OBSERVATION = "select current_setting('transaction_isolation'), (select virtualtransaction "
+        + "from pg_locks where locktype = 'virtualxid' and pid = pg_backend_pid() and granted limit 1)";
+
     /** The isolation level and the virtual transaction of the connection, read through a plain statement nobody records. */
     private static Read observed(String sql, Statement statement) {
         try (java.sql.Statement probe = statement.getConnection().createStatement();
-             java.sql.ResultSet row = probe.executeQuery("select current_setting('transaction_isolation'), (select virtualtransaction "
-                 + "from pg_locks where locktype = 'virtualxid' and pid = pg_backend_pid() and granted limit 1)")) {
+             java.sql.ResultSet row = probe.executeQuery(OBSERVATION)) {
             row.next();
             return new Read(sql, row.getString(1), row.getString(2), caller());
         } catch (java.sql.SQLException failed) {

@@ -163,6 +163,9 @@ class ReadsReportNamesTest {
             all.add(SCHEMA + "." + name);
             all.add(SCHEMA.toUpperCase(java.util.Locale.ROOT) + "  .  " + name);
             all.add(SCHEMA + " /* a comment */ . -- another\n" + name);
+            // The scanner of the server ends a line comment at a carriage return too (scan.l: non_newline is [^\n\r]), TASK-159, N2.
+            all.add(SCHEMA + " /* a comment */ . -- another\r" + name);
+            all.add(SCHEMA + " . -- another\r\n" + name);
         }
         all.add(quote(name));
         all.add(SCHEMA + "." + quote(name));
@@ -181,6 +184,8 @@ class ReadsReportNamesTest {
         all.add("u&\"" + mixed(name, '#') + "\" uescape '#'");
         all.add("U&\"" + allEscaped(name, '~', true) + "\" /* a comment */ UeScApE\n  '~'");
         all.add("U&\"" + allEscaped(name, '$', false) + "\"-- a line comment\n UESCAPE '$'");
+        all.add("U&\"" + allEscaped(name, '$', false) + "\"-- a line comment\r UESCAPE '$'");
+        all.add("U&\"" + allEscaped(name, '$', true) + "\"--\r\n UESCAPE '$'");
         // A name longer than the server keeps is cut, so its full text and the text it was cut to are the same name.
         if (!name.equals(f.stored())) {
             all.add(quote(f.stored()));
@@ -326,6 +331,28 @@ class ReadsReportNamesTest {
         String doubled = "select U&'it''s \\0041' , " + SCHEMA + ".app_write() from " + SCHEMA + ".t1";
         assertEquals(Set.of("app_write"), ReadsSql.analyze(doubled).calls());
         assertEquals(Set.of("t1"), ReadsSql.analyze(doubled).tables());
+    }
+
+    /**
+     * TASK-159, N2 of the recheck: a line comment ends at a line feed and at a carriage return, as in the scanner of the server
+     * ({@code non_newline [^\n\r]}). With the end only at the line feed the reading took everything up to the next line feed for
+     * comment, so a table or a function after the comment was read as nothing.
+     */
+    @Test
+    void aLineCommentEndsAtACarriageReturnAsAtALineFeed() throws Exception {
+        for (String end : List.of("\n", "\r", "\r\n", "\n\r")) {
+            String sql = "select 1 -- a comment" + end + ", " + SCHEMA + ".app_write() from " + SCHEMA + ".t1";
+            String shown = sql.replace("\r", "<CR>").replace("\n", "<LF>");
+            try (Statement statement = connection.createStatement(); ResultSet row = statement.executeQuery(sql)) {
+                assertEquals(2, row.getMetaData().getColumnCount(), "the server reads the text after the comment: " + shown);
+            }
+            ReadsSql.Analysis analysis = ReadsSql.analyze(sql);
+            assertEquals(Set.of("app_write"), analysis.calls(), shown);
+            assertEquals(Set.of("t1"), analysis.tables(), shown);
+            // the same in the place where only blanks and comments are skipped before UESCAPE
+            String named = "select U&\"app\\005fwrite\" -- c" + end + " UESCAPE '!' from " + SCHEMA + ".t1";
+            assertEquals(Set.of("t1"), ReadsSql.analyze(named).tables(), shown);
+        }
     }
 
     /** What the plan calls and the text does not name (a function behind a view) is a failure of its own. */

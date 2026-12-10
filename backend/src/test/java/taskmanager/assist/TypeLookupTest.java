@@ -9,6 +9,7 @@ import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -17,9 +18,10 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import taskmanager.TestDatabase;
 
 /**
- * TASK-159, F2 (separate review C2): the class of driver SQL the measurement lets pass without a recording is named by what the
- * text reads, and the naming is itself checked: the real lookup of the driver is in it, and the texts the earlier, broader rule
- * ({@code SELECT ... FROM pg_catalog.pg_type ...} by its beginning, anywhere in the text) let through are not.
+ * TASK-159, F2 (separate review C2, N1 of the recheck): the class of driver SQL the measurement lets pass without a recording is
+ * the fixed list of the lookups of the type cache of the driver, and the list is itself checked: the real lookups of the driver are
+ * in it, every entry is a text of the driver class in use, every text of that class that reads {@code pg_type} is part of an
+ * entry, and the texts the earlier rules (by the beginning of a text, then by what it reads) let through are not.
  */
 class TypeLookupTest {
     private static WireTap tap;
@@ -67,7 +69,7 @@ class TypeLookupTest {
         List<String> lookups = byOid.stream().filter(text -> text.contains("pg_type")).toList();
         assertFalse(lookups.isEmpty(), "the driver looked a type up: " + byOid);
         for (String text : lookups) {
-            assertTrue(TypeLookup.is(plain, text), text);
+            assertTrue(TypeLookup.is(text), text);
         }
         // by name, with the schema of the search path ({@code getTypeInfo(String, ...)} of the type cache of the driver)
         List<String> byName = wireDuring(connection -> {
@@ -79,8 +81,112 @@ class TypeLookupTest {
         });
         for (String text : byName) {
             if (text.contains("pg_type")) {
-                assertTrue(TypeLookup.is(plain, text), text + " -> " + ReadsSql.safely(text));
+                assertTrue(TypeLookup.is(text), text + " -> " + ReadsSql.safely(text));
             }
+        }
+    }
+
+    /**
+     * TASK-159, N1 of the recheck: the texts the rule by what a text reads let through although none of them is a lookup of the
+     * driver: a table of the application behind a comment that ends at a carriage return, a table of the application through a
+     * system function, a change of the session, a read of a file and a table of the application called {@code pg_type} in another
+     * schema. Each reads like a lookup (only {@code pg_type}) as far as the reading of the text can tell.
+     */
+    @Test
+    void theTextsAnEarlierRuleLetThroughAreNotALookup() throws Exception {
+        for (String text : List.of(
+            "select t.oid from pg_catalog.pg_type t --\r join lookup_table s on true",
+            "select t.oid from pg_catalog.pg_type t -- a comment\r join lookup_table s on true",
+            "select query_to_xml('select id from lookup_table', true, true, '') from pg_catalog.pg_type limit 1",
+            "select set_config('search_path', 'x', false) from pg_catalog.pg_type limit 1",
+            "select pg_read_file('postgresql.conf') from pg_catalog.pg_type limit 1",
+            "select * from public.pg_type",
+            "select * from lookup_schema.pg_type",
+            "select typname from pg_catalog.pg_type where oid = $1 and typname in (select current_setting('x'))")) {
+            assertFalse(TypeLookup.is(text), text);
+        }
+    }
+
+    /** A lookup of the driver is one in any layout the driver or its parameters take, and no change of the text makes another one. */
+    @Test
+    void aTemplateIsOneInEveryLayoutAndNoChangeOfItsTextIsStillOne() {
+        assertEquals(8, TypeLookup.templates().size());
+        for (String template : TypeLookup.templates()) {
+            // as the wire shows it: numbered parameters, other white space, a closing semicolon
+            AtomicInteger number = new AtomicInteger();
+            String wire = java.util.regex.Pattern.compile("\\?").matcher(template).replaceAll(match -> "\\$" + number.incrementAndGet());
+            assertTrue(TypeLookup.is(wire), wire);
+            assertTrue(TypeLookup.is(wire.replace(" ", "  \n\t ") + ";"), wire);
+            assertTrue(TypeLookup.is(template), template);
+            // every change of the text is no lookup: an addition at either end, a comment, another schema or table, a function
+            for (String changed : List.of(template + " --", "/* x */ " + template, template + " FOR UPDATE", template + " UNION SELECT 1",
+                template.replace("pg_catalog.pg_type", "public.pg_type"), template.replace("pg_catalog.", ""),
+                template.replace("SELECT ", "SELECT query_to_xml('select 1', true, true, ''), "), template.replace(" WHERE ", " --\r WHERE "),
+                template.replace("current_schemas(true)", "current_schemas(false)"), template.toLowerCase(java.util.Locale.ROOT),
+                template.replace("= ?", "= 1"))) {
+                if (!changed.equals(template)) {
+                    assertFalse(TypeLookup.is(changed), changed);
+                }
+            }
+        }
+        assertFalse(TypeLookup.is(null));
+        assertFalse(TypeLookup.is(""));
+    }
+
+    /**
+     * The list is the driver's: every template is a text of {@code org.postgresql.jdbc.TypeInfoCache} of the driver on the class
+     * path (as a constant, or as the constants it is built from, which follow each other), and every constant of that class that
+     * names {@code pg_type} is part of a template. A new text of a new driver therefore turns this red.
+     */
+    @Test
+    void everyTemplateIsATextOfTheDriverAndEveryTextOfTheDriverThatReadsTypesIsPartOfATemplate() throws Exception {
+        List<String> constants = driverConstants();
+        String pool = constants.stream().map(TypeLookupTest::squeeze).collect(java.util.stream.Collectors.joining());
+        for (String template : TypeLookup.templates()) {
+            assertTrue(pool.contains(squeeze(template)), "not a text of the driver: " + template);
+        }
+        int reading = 0;
+        for (String constant : constants) {
+            String text = squeeze(constant);
+            if (text.toUpperCase(java.util.Locale.ROOT).startsWith("SELECT") || text.contains("pg_type")) {
+                if (text.contains("pg_type") || text.contains("pg_catalog")) {
+                    reading++;
+                    assertTrue(TypeLookup.templates().stream().anyMatch(template -> squeeze(template).contains(text)), "a text of the driver that is part of no template: " + constant);
+                }
+            }
+        }
+        assertTrue(reading >= 9, "the constants that name the type catalog were found: " + reading);
+    }
+
+    /** White space and semicolons removed: the layout of the driver's own source text does not matter. */
+    private static String squeeze(String text) {
+        return text.replaceAll("[\\s;]+", "");
+    }
+
+    /** The string constants of the class file (CONSTANT_Utf8 of its pool), in the order of the pool. */
+    private static List<String> driverConstants() throws Exception {
+        try (java.io.InputStream stream = org.postgresql.jdbc.PgConnection.class.getClassLoader().getResourceAsStream("org/postgresql/jdbc/TypeInfoCache.class");
+             java.io.DataInputStream in = new java.io.DataInputStream(stream)) {
+            in.readInt();
+            in.readUnsignedShort();
+            in.readUnsignedShort();
+            int count = in.readUnsignedShort();
+            List<String> constants = new java.util.ArrayList<>();
+            for (int i = 1; i < count; i++) {
+                int tag = in.readUnsignedByte();
+                switch (tag) {
+                    case 1 -> constants.add(in.readUTF());
+                    case 3, 4, 9, 10, 11, 12, 17, 18 -> in.skipNBytes(4);
+                    case 5, 6 -> {
+                        in.skipNBytes(8);
+                        i++;
+                    }
+                    case 7, 8, 16, 19, 20 -> in.skipNBytes(2);
+                    case 15 -> in.skipNBytes(3);
+                    default -> throw new IllegalStateException("constant pool tag " + tag);
+                }
+            }
+            return constants;
         }
     }
 
@@ -95,7 +201,7 @@ class TypeLookupTest {
         List<String> typeInfoTexts = typeInfo.stream().filter(text -> text.contains("pg_class")).toList();
         assertFalse(typeInfoTexts.isEmpty(), "getTypeInfo ran a query that reads pg_class: " + typeInfo);
         for (String text : typeInfoTexts) {
-            assertFalse(TypeLookup.is(plain, text), "getTypeInfo is a metadata query, not a type lookup: " + text);
+            assertFalse(TypeLookup.is(text), "getTypeInfo is a metadata query, not a type lookup: " + text);
         }
         for (String text : List.of(
             "select * from lookup_table",
@@ -114,7 +220,7 @@ class TypeLookupTest {
             "select typname from pg_type for no key update",
             "select typname from pg_type for key share",
             "")) {
-            assertFalse(TypeLookup.is(plain, text), text);
+            assertFalse(TypeLookup.is(text), text);
         }
     }
 }

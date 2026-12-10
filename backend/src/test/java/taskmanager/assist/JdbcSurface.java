@@ -38,8 +38,8 @@ import java.util.Map;
  * <p><strong>Not covered, by name:</strong> the lookup of a type by OID or name in the type cache of the connection (a read of
  * {@code pg_catalog.pg_type} and {@code pg_namespace}, run on the first use of a type the driver does not know, for instance when a
  * column of an enum type is read). It happens during ordinary work and cannot be refused without breaking it. The measurement lets
- * a text pass as that lookup when {@link TypeLookup} reads it as a read only query whose only relations are those two tables and
- * which calls no function of the application; any other text is a violation. The measurement also reaches only the states of the
+ * a text pass as that lookup when it is one of the fixed texts of the type cache of the driver ({@link TypeLookup}); any other text
+ * is a violation. The measurement also reaches only the states of the
  * objects it builds (fresh and used objects of each interface, built-in and application defined types, updatable and read only
  * result sets, both commit modes) and the argument sets it passes; a driver that runs SQL in a state or for an argument the test
  * does not build is not found by it.

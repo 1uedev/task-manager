@@ -99,6 +99,11 @@ final class ReadsSql {
         }
     }
 
+    /** A line comment runs to the next line feed or carriage return: {@code non_newline [^\n\r]} in the scanner of the server (N2 of the recheck). */
+    private static boolean lineEnd(char c) {
+        return c == '\n' || c == '\r';
+    }
+
     /**
      * TASK-159, separate review H2: the characters the way the scanner of the server classes them (scan.l): white space is exactly
      * {@code space, tab, newline, carriage return, form feed, vertical tab}; a digit is {@code 0} to {@code 9}; an identifier starts
@@ -138,7 +143,7 @@ final class ReadsSql {
             if (space(c)) {
                 i++;
             } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
-                while (i < n && sql.charAt(i) != '\n') {
+                while (i < n && !lineEnd(sql.charAt(i))) {
                     i++;
                 }
             } else if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
@@ -302,7 +307,7 @@ final class ReadsSql {
             if (space(c)) {
                 i++;
             } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
-                while (i < n && sql.charAt(i) != '\n') {
+                while (i < n && !lineEnd(sql.charAt(i))) {
                     i++;
                 }
             } else if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {

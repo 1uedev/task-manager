@@ -139,10 +139,8 @@ class WireTapTest {
             }
         });
         // the lookup of a type by its OID names only the catalog tables, and the text counts as the class the sweep allows
-        try (Connection plain = real.getConnection()) {
-            long lookups = wire.stream().filter(message -> message.text().contains("pg_type") && TypeLookup.is(plain, message.text())).count();
-            assertTrue(lookups >= 1, "a type lookup of the driver was seen: " + wire);
-        }
+        long lookups = wire.stream().filter(message -> message.text().contains("pg_type") && TypeLookup.is(message.text())).count();
+        assertTrue(lookups >= 1, "a type lookup of the driver was seen: " + wire);
     }
 
     private static long largeObjects(Connection connection) throws Exception {
