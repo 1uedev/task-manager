@@ -1,0 +1,798 @@
+package taskmanager.assist;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.Proxy;
+import java.sql.Array;
+import java.sql.Blob;
+import java.sql.CallableStatement;
+import java.sql.Clob;
+import java.sql.Connection;
+import java.sql.ConnectionBuilder;
+import java.sql.DatabaseMetaData;
+import java.sql.ParameterMetaData;
+import java.sql.PreparedStatement;
+import java.sql.Ref;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.sql.RowId;
+import java.sql.SQLXML;
+import java.sql.Statement;
+import java.sql.Struct;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import taskmanager.TestDatabase;
+
+/**
+ * TASK-159, F2 (Codex report on TASK-158): the recording stand in lets no JDBC method run SQL unseen and hands out no driver
+ * object unobserved. This is proven for the whole class, not for the cases the report named: <strong>every public method of every
+ * JDBC interface the observed data source can hand out</strong> (derived by reflection, so a method added to an interface is swept
+ * without a change here) is called through the observed objects with three argument sets, while recording, and the backend that
+ * served the call tells what it ran ({@code pg_stat_activity.query} of that backend against a marker query it ran just before).
+ * The invariant of every single call:
+ * <ol>
+ *   <li>when the backend ran something, that was an execution the recording holds (the SQL the call was given or the statement
+ *       prepared) or one of the named housekeeping texts of the driver ({@link #HOUSEKEEPING}), nothing else;</li>
+ *   <li>every JDBC object the call handed out, and every object reachable from it by the navigation methods, is an observed one
+ *       (a proxy of the stand in) or its navigation fails while recording.</li>
+ * </ol>
+ * The named scenarios of the report follow as their own tests: a metadata call that runs a query is refused before the driver is
+ * called, the arrays of the driver lead to no unobserved statement, and the write and fetch paths of a result set are refused.
+ */
+class JdbcSurfaceTest {
+    private static DataSource real;
+    private static DataSource observed;
+    private static Connection observer;
+    private static final AtomicInteger MARKERS = new AtomicInteger();
+
+    /** The SQL of the probe the stand in itself runs before an execution, to read isolation and transaction (not a call of the test). */
+    private static final String OBSERVATION = "select current_setting('transaction_isolation')";
+
+    /**
+     * The driver housekeeping the observed objects allow while recording, with the exact fixed text the driver sends (checked per
+     * call): transaction control, the isolation level of the transaction and the validity check. None of it names an application
+     * table, function or data; all of it is what a transaction manager needs. Everything else that runs SQL of its own is refused
+     * before the driver call ({@link JdbcSurface}).
+     */
+    private static final Map<String, Pattern> HOUSEKEEPING = new LinkedHashMap<>();
+
+    static {
+        HOUSEKEEPING.put("Connection.commit", Pattern.compile("COMMIT"));
+        HOUSEKEEPING.put("Connection.rollback", Pattern.compile("ROLLBACK( TO SAVEPOINT .*)?"));
+        HOUSEKEEPING.put("Connection.setAutoCommit", Pattern.compile("COMMIT"));
+        HOUSEKEEPING.put("Connection.setSavepoint", Pattern.compile("SAVEPOINT .*"));
+        HOUSEKEEPING.put("Connection.releaseSavepoint", Pattern.compile("RELEASE SAVEPOINT .*"));
+        HOUSEKEEPING.put("Connection.setTransactionIsolation", Pattern.compile("(?i)SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL .*"));
+        HOUSEKEEPING.put("Connection.getTransactionIsolation", Pattern.compile("(?i)SHOW TRANSACTION ISOLATION LEVEL"));
+        HOUSEKEEPING.put("Connection.isValid", Pattern.compile(""));
+        HOUSEKEEPING.put("Connection.setReadOnly", Pattern.compile("(?i)SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY|SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE"));
+    }
+
+    /**
+     * The one class of driver SQL that is neither recorded nor refused: the lookup of a type by its OID or name in the type cache of
+     * the connection, a read of {@code pg_catalog.pg_type} (and {@code pg_namespace}) as the first source. The driver runs it on the
+     * first use of a type it does not know (an enum, a domain, a composite or an array of them) during <em>ordinary</em> work, for
+     * instance when a column of such a type is read, so refusing it would break the application itself. It reads no table of the
+     * application and calls no function of it. A query that starts with another source, such as the field metadata of a table
+     * ({@code pg_class}), does not match and fails the sweep.
+     */
+    private static final Pattern TYPE_LOOKUP = Pattern.compile("(?is)^select (?:(?!\\bfrom\\b).)*\\bfrom pg_catalog\\.pg_type\\b.*");
+
+    @BeforeAll
+    static void setUp() throws Exception {
+        real = new DriverManagerDataSource(TestDatabase.createEmptyDatabase(), TestDatabase.username(), TestDatabase.password());
+        try (Connection connection = real.getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("create table surf_probe (id int primary key, x int)");
+            statement.execute("create type surf_mood as enum ('ok', 'bad')");
+        }
+        observed = (DataSource) new HeldStatements().postProcessAfterInitialization(real, "dataSource");
+        observer = real.getConnection();
+    }
+
+    @AfterAll
+    static void tearDown() throws Exception {
+        HeldStatements.recordedReads();
+        for (Connection connection : SHARED.values()) {
+            connection.close();
+        }
+        observer.close();
+    }
+
+    // ------------------------------------------------------------------------------------------------------------------------
+    // The subjects: one fresh observed object per call, made while nothing is recorded, with the connection that serves it.
+
+    private record Subject(Connection connection, Object target, int pid, boolean inTransaction, String preparedSql, boolean owned) {
+        Subject(Connection connection, Object target, int pid, boolean inTransaction, String preparedSql) {
+            this(connection, target, pid, inTransaction, preparedSql, true);
+        }
+    }
+
+    /**
+     * One observed connection per kind of subject, reused (a fresh one per call would cost more than the call is worth); a
+     * {@code null} key means a fresh, owned connection, which the variants of application defined types need: the driver's type
+     * cache is per connection and looks a type up on its first use.
+     */
+    private static final Map<String, Connection> SHARED = new LinkedHashMap<>();
+    private static final Map<String, Integer> SHARED_PIDS = new LinkedHashMap<>();
+
+    private static Connection connectionFor(String key, boolean inTransaction) throws Exception {
+        Connection connection;
+        if (key == null) {
+            connection = observed.getConnection();
+        } else {
+            connection = SHARED.get(key);
+            if (connection == null || connection.isClosed()) {
+                connection = observed.getConnection();
+                SHARED.put(key, connection);
+                SHARED_PIDS.put(key, pid(connection));
+            }
+            if (!connection.getAutoCommit()) {
+                connection.rollback();
+            }
+        }
+        connection.setAutoCommit(!inTransaction);
+        return connection;
+    }
+
+    private static Subject on(String key, Connection connection, boolean inTransaction, Object target, String preparedSql) throws Exception {
+        return new Subject(connection, target, key == null ? pid(connection) : SHARED_PIDS.get(key), inTransaction, preparedSql, key == null);
+    }
+
+    private interface Maker {
+        Subject make() throws Exception;
+    }
+
+    private static void reseed() throws Exception {
+        try (Statement statement = observer.createStatement()) {
+            statement.execute("delete from surf_probe");
+            statement.execute("insert into surf_probe values (1, 10), (2, 20)");
+        }
+    }
+
+    private static int pid(Connection connection) throws Exception {
+        try (Statement statement = connection.createStatement(); ResultSet row = statement.executeQuery("select pg_backend_pid()")) {
+            row.next();
+            return row.getInt(1);
+        }
+    }
+
+    private static Subject subject(Connection connection, Object target, boolean inTransaction, String preparedSql) throws Exception {
+        return new Subject(connection, target, pid(connection), inTransaction, preparedSql);
+    }
+
+    private static Maker connections(boolean inTransaction) {
+        return () -> {
+            Connection connection = observed.getConnection();
+            if (inTransaction) {
+                connection.setAutoCommit(false);
+            }
+            return subject(connection, connection, inTransaction, null);
+        };
+    }
+
+    private static Maker dataSource() {
+        return () -> {
+            Connection connection = observed.getConnection();
+            return new Subject(connection, observed, pid(connection), false, null);
+        };
+    }
+
+    private static Maker metadata() {
+        return () -> {
+            Connection connection = connectionFor("metadata", false);
+            return on("metadata", connection, false, connection.getMetaData(), null);
+        };
+    }
+
+    private static final String PREPARED = "select ?::int, ?::text";
+
+    private static Maker statements(Class<?> kind) {
+        return () -> {
+            String key = "statements-" + kind.getSimpleName();
+            Connection connection = connectionFor(key, false);
+            if (kind == Statement.class) {
+                return on(key, connection, false, connection.createStatement(), null);
+            }
+            if (kind == CallableStatement.class) {
+                return on(key, connection, false, connection.prepareCall("select 1"), "select 1");
+            }
+            PreparedStatement prepared = connection.prepareStatement(PREPARED);
+            prepared.setInt(1, 1);
+            prepared.setString(2, "x");
+            return on(key, connection, false, prepared, PREPARED);
+        };
+    }
+
+    /** A result set of the given query, positioned on its first row, with the statement kind that makes it updatable or not. */
+    private static Maker results(String sql, boolean updatable, String prelude, boolean inTransaction) {
+        return results("results-" + inTransaction, sql, updatable, prelude, inTransaction);
+    }
+
+    private static Maker results(String key, String sql, boolean updatable, String prelude, boolean inTransaction) {
+        return () -> {
+            reseed();
+            Connection connection = connectionFor(key, inTransaction);
+            Statement statement = updatable
+                ? connection.createStatement(ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_UPDATABLE)
+                : connection.createStatement();
+            ResultSet rows = statement.executeQuery(sql);
+            rows.next();
+            switch (prelude) {
+                case "update" -> rows.updateInt(2, 99);
+                case "insert" -> {
+                    rows.moveToInsertRow();
+                    rows.updateInt(1, 100);
+                    rows.updateInt(2, 5);
+                }
+                default -> {
+                }
+            }
+            return on(key, connection, inTransaction, rows, null);
+        };
+    }
+
+    private static Maker derived(String sql, java.util.function.Function<ResultSet, Object> take) {
+        return derived("derived", sql, take);
+    }
+
+    private static Maker derived(String key, String sql, java.util.function.Function<ResultSet, Object> take) {
+        return () -> {
+            reseed();
+            Connection connection = connectionFor(key, false);
+            Statement statement = connection.createStatement();
+            ResultSet rows = statement.executeQuery(sql);
+            rows.next();
+            return on(key, connection, false, take.apply(rows), null);
+        };
+    }
+
+    private static <T> java.util.function.Function<ResultSet, Object> from(SqlFunction<ResultSet, T> function) {
+        return rows -> {
+            try {
+                return function.apply(rows);
+            } catch (java.sql.SQLException failure) {
+                throw new IllegalStateException(failure);
+            }
+        };
+    }
+
+    private interface SqlFunction<A, B> {
+        B apply(A argument) throws java.sql.SQLException;
+    }
+
+    private static Maker parameterMetadata(String key, String sql) {
+        return () -> {
+            Connection connection = connectionFor(key, false);
+            PreparedStatement prepared = connection.prepareStatement(sql);
+            return on(key, connection, false, prepared.getParameterMetaData(), null);
+        };
+    }
+
+    // ------------------------------------------------------------------------------------------------------------------------
+    // The arguments: three sets per method (empty or zero, small values, names), the same for every interface.
+
+    private static Object value(Class<?> type, int set, Method method, int position) {
+        String name = method.getName();
+        if ("setClientInfo".equals(name) && type == String.class) {
+            return position == 0 ? "ApplicationName" : "probe";
+        }
+        if (type == String.class) {
+            return new String[] { "", "x", "public" }[set];
+        }
+        if (type == int.class) {
+            return set;
+        }
+        if (type == long.class) {
+            return (long) set;
+        }
+        if (type == boolean.class) {
+            return set > 0;
+        }
+        if (type == short.class) {
+            return (short) set;
+        }
+        if (type == byte.class) {
+            return (byte) set;
+        }
+        if (type == float.class) {
+            return (float) set;
+        }
+        if (type == double.class) {
+            return (double) set;
+        }
+        if (type == Object.class) {
+            return new Object[] { null, "x", 1 }[set];
+        }
+        if (type == String[].class) {
+            return new String[][] { null, new String[0], new String[] { "a" } }[set];
+        }
+        if (type == int[].class) {
+            return new int[][] { null, new int[0], new int[] { 1 } }[set];
+        }
+        if (type == Object[].class) {
+            return new Object[][] { null, new Object[0], new Object[] { "a" } }[set];
+        }
+        if (type == Properties.class) {
+            Properties properties = new Properties();
+            if (set > 0) {
+                properties.setProperty("ApplicationName", "probe");
+            }
+            return properties;
+        }
+        if (type == Map.class) {
+            return Map.of();
+        }
+        if (type == java.util.concurrent.Executor.class) {
+            return (java.util.concurrent.Executor) Runnable::run;
+        }
+        if (type == Class.class) {
+            return new Class<?>[] { Object.class, String.class, ResultSet.class }[set];
+        }
+        return null;
+    }
+
+    private static Object[] arguments(Method method, int set) {
+        Class<?>[] types = method.getParameterTypes();
+        Object[] arguments = new Object[types.length];
+        for (int i = 0; i < types.length; i++) {
+            arguments[i] = value(types[i], set, method, i);
+        }
+        return arguments;
+    }
+
+    private static List<Method> methodsOf(Class<?> type) {
+        Map<String, Method> found = new LinkedHashMap<>();
+        for (Method method : type.getMethods()) {
+            if (Modifier.isStatic(method.getModifiers()) || method.getDeclaringClass() == Object.class) {
+                continue;
+            }
+            found.putIfAbsent(method.getName() + java.util.Arrays.toString(method.getParameterTypes()), method);
+        }
+        return new ArrayList<>(found.values());
+    }
+
+    // ------------------------------------------------------------------------------------------------------------------------
+    // The measurement.
+
+    private static String lastQuery(int pid, String marker) throws Exception {
+        try (PreparedStatement statement = observer.prepareStatement("select query from pg_stat_activity where pid = ?")) {
+            statement.setInt(1, pid);
+            try (ResultSet row = statement.executeQuery()) {
+                return row.next() ? row.getString(1) : marker;
+            }
+        }
+    }
+
+    private static String marker(Subject subject) throws Exception {
+        String marker = "select 'marker-" + MARKERS.incrementAndGet() + "'";
+        try (Statement statement = subject.connection().createStatement()) {
+            statement.execute(marker);
+        }
+        return marker;
+    }
+
+    private static String numbered(String sql) {
+        StringBuilder text = new StringBuilder();
+        int n = 0;
+        for (char c : sql.toCharArray()) {
+            text.append(c == '?' ? "$" + (++n) : String.valueOf(c));
+        }
+        return text.toString();
+    }
+
+    private static boolean isJdbcObject(Object result) {
+        return result instanceof Statement || result instanceof Connection || result instanceof DatabaseMetaData || result instanceof ResultSet
+            || result instanceof ResultSetMetaData || result instanceof ParameterMetaData || result instanceof Array || result instanceof Blob
+            || result instanceof Clob || result instanceof Struct || result instanceof Ref || result instanceof RowId
+            || result instanceof SQLXML || result instanceof ConnectionBuilder || result instanceof DataSource;
+    }
+
+    private interface Navigation {
+        Object go() throws Exception;
+    }
+
+    private static void navigate(Object result, String where, List<String> violations, int depth, Set<Object> seen) {
+        if (result == null || depth > 3 || !isJdbcObject(result) || !seen.add(java.lang.System.identityHashCode(result))) {
+            return;
+        }
+        if (!Proxy.isProxyClass(result.getClass())) {
+            violations.add(where + " hands out an unobserved " + result.getClass().getName());
+            return;
+        }
+        List<Navigation> steps = new ArrayList<>();
+        if (result instanceof ResultSet rows) {
+            steps.add(rows::getStatement);
+            steps.add(rows::getMetaData);
+        }
+        if (result instanceof Statement statement) {
+            steps.add(statement::getConnection);
+            steps.add(statement::getResultSet);
+            steps.add(statement::getGeneratedKeys);
+        }
+        if (result instanceof PreparedStatement prepared) {
+            steps.add(prepared::getMetaData);
+            steps.add(prepared::getParameterMetaData);
+        }
+        if (result instanceof Connection connection) {
+            steps.add(connection::getMetaData);
+        }
+        if (result instanceof DatabaseMetaData data) {
+            steps.add(data::getConnection);
+            steps.add(data::getTableTypes);
+        }
+        if (result instanceof Array array) {
+            steps.add(array::getResultSet);
+        }
+        for (Navigation step : steps) {
+            try {
+                navigate(step.go(), where + " -> " + result.getClass().getInterfaces()[0].getSimpleName(), violations, depth + 1, seen);
+            } catch (Throwable refusedOrFailed) {
+                // a navigation that fails while recording is a refusal, which is what the invariant allows
+            }
+        }
+    }
+
+    private static final class Sweep {
+        final List<String> violations = new ArrayList<>();
+        int refused;
+        int recordedExecutions;
+        int housekeeping;
+        int typeLookups;
+        int calls;
+        final Set<String> seen = new LinkedHashSet<>();
+    }
+
+    private static void sweep(Sweep sweep, String family, Maker maker, Class<?> type) throws Exception {
+        for (Method method : methodsOf(type)) {
+            for (int set = 0; set < 3; set++) {
+                Subject subject = maker.make();
+                Object[] arguments = arguments(method, set);
+                String marker = marker(subject);
+                String label = family + "." + method.getName() + java.util.Arrays.deepToString(arguments);
+                HeldStatements.record();
+                Object result = null;
+                Throwable thrown = null;
+                String last;
+                try {
+                    try {
+                        result = method.invoke(subject.target(), arguments);
+                    } catch (InvocationTargetException failure) {
+                        thrown = failure.getCause();
+                    }
+                    last = lastQuery(subject.pid(), marker);
+                    navigate(result, label, sweep.violations, 0, new LinkedHashSet<>());
+                } finally {
+                    sweep.calls++;
+                }
+                List<String> recorded = HeldStatements.recordedReads().stream().map(HeldStatements.Read::sql).toList();
+                if (subject.owned()) {
+                    try {
+                        subject.connection().close();
+                    } catch (java.sql.SQLException alreadyClosed) {
+                        // a method of the sweep may have closed or aborted it
+                    }
+                }
+                sweep.seen.add(family + "." + method.getName());
+                if (thrown instanceof IllegalStateException refusal && refusal.getMessage() != null
+                    && (refusal.getMessage().contains("refused") || refusal.getMessage().contains("not observed"))) {
+                    sweep.refused++;
+                }
+                if (last.equals(marker) || last.startsWith(OBSERVATION)) {
+                    continue;
+                }
+                if (recorded.stream().anyMatch(sql -> last.equals(numbered(sql)) || !sql.isEmpty() && last.startsWith(numbered(sql)))) {
+                    sweep.recordedExecutions++;
+                    continue;
+                }
+                if (TYPE_LOOKUP.matcher(last).matches()) {
+                    sweep.typeLookups++;
+                    continue;
+                }
+                Pattern housekeeping = HOUSEKEEPING.get(family.replaceAll("\\(.*\\)", "") + "." + method.getName());
+                if (housekeeping != null && housekeeping.matcher(last).matches()) {
+                    sweep.housekeeping++;
+                    continue;
+                }
+                if (subject.preparedSql() != null && (family.equals("PreparedStatement") || family.equals("CallableStatement"))
+                    && (method.getName().equals("getMetaData") || method.getName().equals("getParameterMetaData"))
+                    && last.equals(numbered(subject.preparedSql()))) {
+                    // describes the statement it carries without executing it: nothing is read or written
+                    continue;
+                }
+                sweep.violations.add(label + " ran SQL the recording does not hold: " + last + (thrown != null ? " (threw " + thrown + ")" : ""));
+            }
+        }
+    }
+
+    @Test
+    void noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject() throws Exception {
+        Sweep sweep = new Sweep();
+        sweep(sweep, "DataSource", dataSource(), DataSource.class);
+        sweep(sweep, "Connection(autocommit)", connections(false), Connection.class);
+        sweep(sweep, "Connection(transaction)", connections(true), Connection.class);
+        sweep(sweep, "DatabaseMetaData", metadata(), DatabaseMetaData.class);
+        sweep(sweep, "Statement", statements(Statement.class), Statement.class);
+        sweep(sweep, "PreparedStatement", statements(PreparedStatement.class), PreparedStatement.class);
+        sweep(sweep, "CallableStatement", statements(CallableStatement.class), CallableStatement.class);
+        sweep(sweep, "ResultSet(read)", results("select id, x from surf_probe order by id", false, "none", false), ResultSet.class);
+        sweep(sweep, "ResultSet(updatable, fresh)", results("select id, x from surf_probe order by id", true, "none", false), ResultSet.class);
+        sweep(sweep, "ResultSet(pending update)", results("select id, x from surf_probe order by id", true, "update", false), ResultSet.class);
+        sweep(sweep, "ResultSet(insert row)", results("select id, x from surf_probe order by id", true, "insert", false), ResultSet.class);
+        sweep(sweep, "ResultSet(refcursor)", results("select 'abc'::refcursor as x, 1 as id", false, "none", true), ResultSet.class);
+        sweep(sweep, "ResultSet(large object)", results("select 1::oid as x, 1 as id", false, "none", true), ResultSet.class);
+        sweep(sweep, "ResultSet(array)", results("select array['a','b']::text[] as x, 1 as id", false, "none", false), ResultSet.class);
+        sweep(sweep, "ResultSetMetaData(table)", derived("select id, x from surf_probe order by id", from(rows -> rows.getMetaData())), ResultSetMetaData.class);
+        sweep(sweep, "ResultSetMetaData(computed)", derived("select 1 as id, 'x'::text as x", from(rows -> rows.getMetaData())), ResultSetMetaData.class);
+        sweep(sweep, "ParameterMetaData", parameterMetadata("parameters", PREPARED), ParameterMetaData.class);
+        sweep(sweep, "Array(from result set)", derived("select array['a','b']::text[] as x", from(rows -> rows.getArray(1))), Array.class);
+        sweep(sweep, "Array(from getObject)", derived("select array['a','b']::text[] as x", from(rows -> rows.getObject(1))), Array.class);
+        // Application defined types: the driver looks a type up in its catalog on first use, on a fresh connection every time.
+        sweep(sweep, "ResultSet(custom type)", results(null, "select 'ok'::surf_mood as x, 1 as id", false, "none", false), ResultSet.class);
+        sweep(sweep, "ResultSetMetaData(custom type)", derived(null, "select 'ok'::surf_mood as x", from(rows -> rows.getMetaData())), ResultSetMetaData.class);
+        sweep(sweep, "ParameterMetaData(custom type)", parameterMetadata(null, "select ?::surf_mood"), ParameterMetaData.class);
+        sweep(sweep, "Array(custom type)", derived(null, "select array['ok']::surf_mood[] as x", from(rows -> rows.getArray(1))), Array.class);
+        sweep(sweep, "Blob", derived("select 1::oid as x", from(rows -> rows.getBlob(1))), Blob.class);
+        sweep(sweep, "Clob", derived("select 1::oid as x", from(rows -> rows.getClob(1))), Clob.class);
+        assertTrue(sweep.violations.isEmpty(), sweep.violations.size() + " violations:\n" + String.join("\n", sweep.violations));
+        // The sweep is not vacuous: it refused calls, recorded executions and met the driver's housekeeping.
+        assertTrue(sweep.calls > 2000, "calls " + sweep.calls);
+        assertTrue(sweep.refused > 50, "refused " + sweep.refused);
+        assertTrue(sweep.recordedExecutions > 30, "recorded executions " + sweep.recordedExecutions);
+        assertTrue(sweep.housekeeping > 8, "housekeeping " + sweep.housekeeping);
+        assertTrue(sweep.typeLookups > 20, "type lookups " + sweep.typeLookups);
+        for (String family : List.of("DatabaseMetaData.getTables", "Connection(autocommit).createArrayOf", "ResultSet(pending update).updateRow",
+                "ResultSet(insert row).insertRow", "ResultSet(read).deleteRow", "PreparedStatement.executeUpdate", "Array(from result set).getResultSet")) {
+            assertTrue(sweep.seen.contains(family), family + " was not swept");
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------------------------------
+    // The scenarios of the report.
+
+    private static String lastQueryOf(Connection connection, String marker) throws Exception {
+        return lastQuery(pid(connection), marker);
+    }
+
+    /** F2, first proof: {@code getTables} (like every metadata call that runs a query) is refused at the call, before the driver runs it. */
+    @Test
+    void aMetadataCallThatRunsAQueryIsRefusedBeforeTheDriverIsCalled() throws Exception {
+        Connection connection = observed.getConnection();
+        int pid = pid(connection);
+        String marker = marker(new Subject(connection, connection, pid, false, null));
+        HeldStatements.record();
+        List<String> sql;
+        try {
+            DatabaseMetaData data = connection.getMetaData();
+            assertThrows(IllegalStateException.class, () -> data.getTables(null, null, "surf_probe", null));
+            assertThrows(IllegalStateException.class, () -> data.getColumns(null, null, "surf_probe", null));
+            assertThrows(IllegalStateException.class, () -> data.getPrimaryKeys(null, null, "surf_probe"));
+            assertThrows(IllegalStateException.class, data::getTypeInfo);
+            assertThrows(IllegalStateException.class, data::getMaxUserNameLength);
+            assertEquals(marker, lastQuery(pid, marker), "the driver must not have run the metadata query");
+            // What needs no query stays usable, and its result sets lead to no unobserved statement.
+            assertEquals("PostgreSQL", data.getDatabaseProductName());
+            try (ResultSet types = data.getTableTypes()) {
+                assertThrows(IllegalStateException.class, types::getStatement);
+            }
+        } finally {
+            sql = HeldStatements.recordedReads().stream().map(HeldStatements.Read::sql).toList();
+        }
+        assertEquals(List.of(), sql);
+        connection.close();
+    }
+
+    /** F2, second proof: no array of the driver, from a result set or from the connection, leads to an unobserved statement. */
+    @Test
+    void anArrayOfTheDriverLeadsToNoUnobservedStatement() throws Exception {
+        Connection connection = observed.getConnection();
+        int pid = pid(connection);
+        String marker = marker(new Subject(connection, connection, pid, false, null));
+        HeldStatements.record();
+        List<String> sql;
+        try (Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery("select array['a','b']::text[] as x")) {
+            rows.next();
+            Array array = rows.getArray(1);
+            assertTrue(Proxy.isProxyClass(array.getClass()), "the array of a result set is an observed one");
+            assertEquals(List.of("a", "b"), List.of((Object[]) array.getArray()));
+            try (ResultSet elements = array.getResultSet()) {
+                assertThrows(IllegalStateException.class, elements::getStatement);
+            }
+            Object viaGetObject = rows.getObject(1);
+            assertTrue(Proxy.isProxyClass(viaGetObject.getClass()), "getObject of an array column hands out an observed array");
+            // The array made by the connection never reaches the driver: it needs a catalog query of its own.
+            String before = lastQuery(pid, marker);
+            assertThrows(IllegalStateException.class, () -> connection.createArrayOf("text", new Object[] { "a" }));
+            assertEquals(before, lastQuery(pid, marker));
+            // An observed array is still a usable parameter, and the statement that takes it is recorded.
+            try (PreparedStatement prepared = connection.prepareStatement("select ?::text[] = array['a','b']::text[]")) {
+                prepared.setArray(1, array);
+                try (ResultSet equal = prepared.executeQuery()) {
+                    equal.next();
+                    assertTrue(equal.getBoolean(1));
+                }
+            }
+        } finally {
+            sql = HeldStatements.recordedReads().stream().map(HeldStatements.Read::sql).toList();
+        }
+        assertEquals(List.of("select array['a','b']::text[] as x", "select ?::text[] = array['a','b']::text[]"), sql);
+        connection.close();
+    }
+
+    /**
+     * The write paths of a result set (and the first use of an updatable one, which looks up the primary key of its table) run
+     * statements the driver builds itself: refused while recording, nothing written, also for a result set that was made and
+     * changed while nothing was recorded.
+     */
+    @Test
+    void theWritePathsOfAResultSetAndTheFetchOfACursorAreRefused() throws Exception {
+        reseed();
+        Connection connection = observed.getConnection();
+        int pid = pid(connection);
+        String marker = marker(new Subject(connection, connection, pid, false, null));
+        Statement writing = connection.createStatement(ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_UPDATABLE);
+        ResultSet writable = writing.executeQuery("select id, x from surf_probe order by id");
+        writable.next();
+        writable.updateInt(2, 98);
+        String before = lastQuery(pid, marker);
+        HeldStatements.record();
+        try {
+            assertThrows(IllegalStateException.class, writable::updateRow);
+            assertThrows(IllegalStateException.class, writable::refreshRow);
+            assertThrows(IllegalStateException.class, writable::deleteRow);
+            assertThrows(IllegalStateException.class, () -> writable.updateInt(2, 99));
+            assertThrows(IllegalStateException.class, () -> writable.updateString("x", "99"));
+            assertThrows(IllegalStateException.class, writable::moveToInsertRow);
+            assertThrows(IllegalStateException.class, writable::insertRow);
+            assertThrows(IllegalStateException.class, writable::cancelRowUpdates);
+            assertEquals(before, lastQuery(pid, marker), "the driver must not have run a statement of its own");
+        } finally {
+            HeldStatements.recordedReads();
+        }
+        // The same for a result set that nobody has used yet: its first use would look up the primary key.
+        ResultSet fresh = connection.createStatement(ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_UPDATABLE)
+            .executeQuery("select id, x from surf_probe order by id");
+        fresh.next();
+        String freshBefore = lastQuery(pid, marker);
+        HeldStatements.record();
+        try {
+            assertThrows(IllegalStateException.class, () -> fresh.updateInt(2, 1));
+            assertEquals(freshBefore, lastQuery(pid, marker));
+        } finally {
+            HeldStatements.recordedReads();
+        }
+        try (Connection raw = real.getConnection(); Statement statement = raw.createStatement(); ResultSet rows = statement.executeQuery("select id, x from surf_probe order by id")) {
+            rows.next();
+            assertEquals(10, rows.getInt(2));
+            rows.next();
+            assertEquals(20, rows.getInt(2));
+            assertFalse(rows.next(), "no row was inserted");
+        }
+        connection.close();
+        // A cursor handed out as a value is fetched by a statement of the driver nobody sees: refused, its name stays readable.
+        try (Connection cursors = observed.getConnection()) {
+            cursors.setAutoCommit(false);
+            HeldStatements.record();
+            try (Statement statement = cursors.createStatement(); ResultSet rows = statement.executeQuery("select 'abc'::refcursor as x")) {
+                rows.next();
+                assertEquals("abc", rows.getString(1));
+                assertThrows(IllegalStateException.class, () -> rows.getObject(1));
+                assertThrows(IllegalStateException.class, () -> rows.getObject("x"));
+                assertThrows(IllegalStateException.class, () -> rows.getObject(1, Object.class));
+            } finally {
+                HeldStatements.recordedReads();
+            }
+        }
+    }
+
+    /** Large objects are read and written through the function call interface of the driver, not through a statement: refused. */
+    @Test
+    void largeObjectsAreRefusedWhileRecording() throws Exception {
+        try (Connection connection = observed.getConnection()) {
+            connection.setAutoCommit(false);
+            Blob blob;
+            Clob clob;
+            try (Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery("select 1::oid as x")) {
+                rows.next();
+                // Made while nothing is recorded, used while recording: the object is observed from the start.
+                blob = rows.getBlob(1);
+                clob = rows.getClob(1);
+                assertTrue(Proxy.isProxyClass(blob.getClass()));
+                assertTrue(Proxy.isProxyClass(clob.getClass()));
+                HeldStatements.record();
+                try {
+                    assertThrows(IllegalStateException.class, () -> rows.getBlob(1));
+                    assertThrows(IllegalStateException.class, () -> rows.getClob(1));
+                    assertThrows(IllegalStateException.class, () -> rows.getNClob(1));
+                    assertThrows(IllegalStateException.class, blob::length);
+                    assertThrows(IllegalStateException.class, () -> blob.getBytes(1, 1));
+                    assertThrows(IllegalStateException.class, clob::length);
+                    assertThrows(IllegalStateException.class, () -> connection.createBlob());
+                } finally {
+                    HeldStatements.recordedReads();
+                }
+            }
+        }
+    }
+
+    /**
+     * Every way to run a SQL text on a statement is recorded, for every kind of statement: all overloads of the execute family that
+     * take a text, also on prepared and callable statements, where the driver runs the given text instead of the prepared one for
+     * the overloads it does not override. Recorded before the call, so a text the driver refuses is in the report too.
+     */
+    @Test
+    void everyExecuteOverloadThatTakesATextIsRecordedOnEveryKindOfStatement() throws Exception {
+        int overloads = 0;
+        for (Class<?> kind : List.of(Statement.class, PreparedStatement.class, CallableStatement.class)) {
+            for (Method method : methodsOf(kind)) {
+                if (!method.getName().startsWith("execute") || method.getName().endsWith("Batch") || method.getParameterCount() == 0
+                    || method.getParameterTypes()[0] != String.class) {
+                    continue;
+                }
+                overloads++;
+                Subject subject = statements(kind).make();
+                String text = "select 'recorded " + kind.getSimpleName() + "." + method.getName() + method.getParameterCount() + "'";
+                Object[] arguments = arguments(method, 1);
+                arguments[0] = text;
+                HeldStatements.record();
+                try {
+                    method.invoke(subject.target(), arguments);
+                } catch (InvocationTargetException refusedByTheDriver) {
+                    // the driver may refuse the overload for a prepared statement; the text must be recorded all the same
+                }
+                List<String> sql = HeldStatements.recordedReads().stream().map(HeldStatements.Read::sql).toList();
+                subject.connection().close();
+                assertTrue(sql.contains(text), kind.getSimpleName() + "." + method.getName() + signature(method) + " is not recorded: " + sql);
+            }
+        }
+        assertTrue(overloads >= 30, "overloads checked: " + overloads);
+    }
+
+    private static String signature(Method method) {
+        return java.util.Arrays.toString(method.getParameterTypes());
+    }
+
+    /** The housekeeping a transaction manager needs works while recording, and it is not recorded as a statement of the application. */
+    @Test
+    void theHousekeepingOfATransactionStaysUsable() throws Exception {
+        HeldStatements.record();
+        List<String> sql;
+        try (Connection connection = observed.getConnection()) {
+            connection.setAutoCommit(false);
+            connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            assertEquals(Connection.TRANSACTION_REPEATABLE_READ, connection.getTransactionIsolation());
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("select 1");
+                java.sql.Savepoint savepoint = connection.setSavepoint();
+                statement.execute("select 2");
+                connection.rollback(savepoint);
+                java.sql.Savepoint second = connection.setSavepoint();
+                connection.releaseSavepoint(second);
+            }
+            assertTrue(connection.isValid(1));
+            connection.commit();
+            connection.rollback();
+            connection.setAutoCommit(true);
+        } finally {
+            sql = HeldStatements.recordedReads().stream().map(HeldStatements.Read::sql).toList();
+        }
+        assertEquals(List.of("select 1", "select 2"), sql);
+    }
+}

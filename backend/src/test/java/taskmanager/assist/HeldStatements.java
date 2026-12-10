@@ -240,44 +240,83 @@ public class HeldStatements implements BeanPostProcessor {
     @Override
     public Object postProcessAfterInitialization(Object bean, String beanName) {
         if (bean instanceof DataSource real) {
-            return proxy(DataSource.class, real, null, (self, method, args, result) -> {
-                refuseUnwrap(method);
-                return handedOut(result);
-            });
+            return proxy(DataSource.class, real, null, (self, method, args, result) -> handedOut(result));
         }
         return bean;
     }
 
-    private static void refuseUnwrap(java.lang.reflect.Method method) {
-        if (recording && "unwrap".equals(method.getName())) {
-            throw new IllegalStateException("unwrap is refused while the statements are recorded: the real object would run statements unseen");
-        }
-    }
-
     /**
-     * TASK-158, F2.3 (separate review C3): every JDBC object that can lead to the execution of a statement is handed out as an
-     * observed one, whatever way it was reached: a connection from the data source or from a connection builder or from the
-     * metadata or from a statement, a statement of any kind, a result set (whose {@code getStatement} names the observed statement
-     * it came from) and the metadata of a connection. What cannot be observed fails while recording: {@code unwrap} of any of them,
-     * and the statement of a result set that no observed statement made (the result sets of the metadata).
+     * TASK-158, F2.3 (separate review C3) and TASK-159, F2: every JDBC object a call hands out is handed out as an observed one,
+     * whatever way it was reached: a connection from the data source, a connection builder, the metadata or a statement, a statement
+     * of any kind, a result set, the metadata of a result set or of the parameters, an array, a large object, a SQL/XML value. A
+     * result set that no observed statement made (the ones of the metadata and of an array) answers {@code getStatement} with a
+     * refusal while recording; a statement that no observed connection made refuses every execution whose SQL it does not know. What
+     * the driver runs by itself without a statement of the application is refused by {@link JdbcSurface} before the driver is called.
      */
     private static Object handedOut(Object result) {
+        if (result == null || Proxy.isProxyClass(result.getClass()) && Proxy.getInvocationHandler(result) instanceof Observed) {
+            return result;
+        }
         if (result instanceof Connection connection) {
             return proxy(Connection.class, connection, null, HeldStatements::connection);
         }
         if (result instanceof java.sql.ConnectionBuilder builder) {
             return proxy(java.sql.ConnectionBuilder.class, builder, null, (self, method, args, built) -> built == builder ? self : handedOut(built));
         }
+        if (result instanceof java.sql.DatabaseMetaData metadata) {
+            return proxy(java.sql.DatabaseMetaData.class, metadata, null, (me, m, a, r) -> r instanceof java.sql.ResultSet rows ? resultSet(rows, null) : handedOut(r));
+        }
+        if (result instanceof java.sql.ResultSet rows) {
+            return resultSet(rows, null);
+        }
+        if (result instanceof java.sql.ResultSetMetaData metadata) {
+            return proxy(java.sql.ResultSetMetaData.class, metadata, null, (me, m, a, r) -> handedOut(r));
+        }
+        if (result instanceof java.sql.ParameterMetaData metadata) {
+            return proxy(java.sql.ParameterMetaData.class, metadata, null, (me, m, a, r) -> handedOut(r));
+        }
+        if (result instanceof java.sql.Array array) {
+            return proxy(java.sql.Array.class, array, null, (me, m, a, r) -> r instanceof java.sql.ResultSet rows ? resultSet(rows, null) : handedOut(r));
+        }
+        if (result instanceof java.sql.NClob lob) {
+            return proxy(java.sql.NClob.class, lob, null, (me, m, a, r) -> handedOut(r));
+        }
+        if (result instanceof java.sql.Clob lob) {
+            return proxy(java.sql.Clob.class, lob, null, (me, m, a, r) -> handedOut(r));
+        }
+        if (result instanceof java.sql.Blob lob) {
+            return proxy(java.sql.Blob.class, lob, null, (me, m, a, r) -> handedOut(r));
+        }
+        if (result instanceof java.sql.SQLXML xml) {
+            return proxy(java.sql.SQLXML.class, xml, null, (me, m, a, r) -> handedOut(r));
+        }
+        if (result instanceof java.sql.Struct struct) {
+            return proxy(java.sql.Struct.class, struct, null, (me, m, a, r) -> handedOut(r));
+        }
+        if (result instanceof java.sql.Ref ref) {
+            return proxy(java.sql.Ref.class, ref, null, (me, m, a, r) -> handedOut(r));
+        }
+        if (result instanceof java.sql.RowId id) {
+            return proxy(java.sql.RowId.class, id, null, (me, m, a, r) -> handedOut(r));
+        }
+        if (result instanceof CallableStatement call) {
+            return statementOf(CallableStatement.class, call, null);
+        }
+        if (result instanceof PreparedStatement statement) {
+            return statementOf(PreparedStatement.class, statement, null);
+        }
+        if (result instanceof Statement statement) {
+            return statementOf(Statement.class, statement, null);
+        }
         return result;
     }
 
     /**
-     * What a connection hands out: statements, callable statements, the metadata. The SQL of a prepared or callable statement is given
-     * when it is prepared; a plain statement gets its SQL at the call.
+     * What a connection hands out: statements, callable statements, the metadata and the rest through {@link #handedOut}. The SQL
+     * of a prepared or callable statement is given when it is prepared; a plain statement gets its SQL at the call.
      */
     private static Object connection(Object self, java.lang.reflect.Method method, Object[] args, Object result) {
         String name = method.getName();
-        refuseUnwrap(method);
         String sql = args != null && args.length > 0 && args[0] instanceof String text ? text : null;
         if (result instanceof CallableStatement call && "prepareCall".equals(name) && sql != null) {
             return statementOf(CallableStatement.class, call, sql);
@@ -288,35 +327,48 @@ public class HeldStatements implements BeanPostProcessor {
         if (result instanceof Statement statement && "createStatement".equals(name)) {
             return statementOf(Statement.class, statement, null);
         }
-        if (result instanceof java.sql.DatabaseMetaData metadata) {
-            return proxy(java.sql.DatabaseMetaData.class, metadata, null, (me, m, a, r) -> {
-                refuseUnwrap(m);
-                if (r instanceof java.sql.ResultSet rows) {
-                    return resultSet(rows, null);
-                }
-                return handedOut(r);
-            });
-        }
-        if (recording && result instanceof Statement) {
-            throw new IllegalStateException("a statement made by " + name + " is not observed");
-        }
-        return result;
+        return handedOut(result);
     }
 
-    /** A result set whose statement is the observed one that made it ({@code owner}), or refused while recording when there is none. */
+    /**
+     * A result set whose statement is the observed one that made it ({@code owner}), or refused while recording when there is none.
+     * A cursor handed out as a value is fetched by a statement of the driver nobody observes: {@code getObject} of such a column is
+     * refused before the driver is called (TASK-159, F2).
+     */
     private static java.sql.ResultSet resultSet(java.sql.ResultSet rows, Statement owner) {
-        return proxy(java.sql.ResultSet.class, rows, null, (self, method, args, result) -> {
-            refuseUnwrap(method);
-            if ("getStatement".equals(method.getName())) {
-                if (owner != null) {
-                    return owner;
-                }
-                if (recording && result != null) {
-                    throw new IllegalStateException("the statement of this result set is not observed");
+        return proxyOf(java.sql.ResultSet.class, rows, new Hook() {
+            @Override
+            public void before(Object self, java.lang.reflect.Method method, Object[] args) {
+                if (recording && "getObject".equals(method.getName()) && args != null && args.length > 0) {
+                    refuseCursor(rows, args[0]);
                 }
             }
-            return result;
+
+            @Override
+            public Object after(Object self, java.lang.reflect.Method method, Object[] args, Object result) {
+                if ("getStatement".equals(method.getName())) {
+                    if (owner != null) {
+                        return owner;
+                    }
+                    if (recording && result != null) {
+                        throw new IllegalStateException("the statement of this result set is not observed");
+                    }
+                }
+                return handedOut(result);
+            }
         });
+    }
+
+    private static void refuseCursor(java.sql.ResultSet rows, Object column) {
+        try {
+            int index = column instanceof Integer number ? number : rows.findColumn((String) column);
+            java.sql.ResultSetMetaData metadata = rows.getMetaData();
+            if (metadata != null && metadata.getColumnType(index) == java.sql.Types.REF_CURSOR) {
+                throw new IllegalStateException("ResultSet.getObject is refused while the statements are recorded: " + JdbcSurface.CURSOR);
+            }
+        } catch (java.sql.SQLException | ClassCastException unusable) {
+            // an unknown column or label: the driver reports it itself and runs nothing
+        }
     }
 
     private static final java.util.Set<String> EXECUTIONS = java.util.Set.of("executeQuery", "executeUpdate", "execute", "executeLargeUpdate");
@@ -325,8 +377,11 @@ public class HeldStatements implements BeanPostProcessor {
 
     /**
      * The observation of a statement of any kind. A prepared or callable statement has its SQL ({@code sql}); a plain one gets it at
-     * the call, and a batch records what was added when it runs. The execution is recorded <em>before</em> the real call, so a
-     * statement the server refuses is in the report like one that ran (a refused write is exactly what the report must show).
+     * the call, and a batch records what was added when it runs. <strong>Every</strong> execution that is given a text records that
+     * text, whatever the kind of statement: the driver runs the text it is given for the overloads of a prepared statement that it
+     * does not override (TASK-159, F2). The execution is recorded <em>before</em> the real call, so a statement the server refuses is
+     * in the report like one that ran (a refused write is exactly what the report must show). A prepared or callable statement
+     * whose SQL is not known (one that no observed connection prepared) refuses to execute while recording.
      */
     private static <T extends Statement> T statementOf(Class<T> type, T real, String sql) {
         java.util.concurrent.atomic.AtomicInteger added = new java.util.concurrent.atomic.AtomicInteger();
@@ -336,41 +391,49 @@ public class HeldStatements implements BeanPostProcessor {
             public void before(Object self, java.lang.reflect.Method method, Object[] args) {
                 String name = method.getName();
                 boolean noArguments = args == null || args.length == 0;
-                String given = sql != null ? (noArguments ? sql : null) : (args != null && args.length > 0 && args[0] instanceof String text ? text : null);
-                if (sql != null) {
-                    if (noArguments && "addBatch".equals(name)) {
+                String text = !noArguments && args[0] instanceof String given ? given : null;
+                if ("addBatch".equals(name)) {
+                    if (text != null) {
+                        batch.add(text);
+                    } else if (noArguments) {
                         added.incrementAndGet();
-                    } else if (noArguments && "clearBatch".equals(name)) {
-                        added.set(0);
-                    } else if (noArguments && BATCHES.contains(name)) {
-                        int count = added.getAndSet(0);
-                        for (int i = 0; i < count; i++) {
-                            seen(sql, real);
-                        }
-                    } else if (noArguments && EXECUTIONS.contains(name)) {
-                        seen(sql, real);
                     }
-                    return;
-                }
-                if (given != null && "addBatch".equals(name)) {
-                    batch.add(given);
                 } else if ("clearBatch".equals(name)) {
                     batch.clear();
+                    added.set(0);
                 } else if (BATCHES.contains(name)) {
+                    requireKnown(name);
+                    int count = added.getAndSet(0);
                     java.util.List<String> run = java.util.List.copyOf(batch);
                     batch.clear();
+                    for (int i = 0; i < count; i++) {
+                        seen(sql, real);
+                    }
                     run.forEach(one -> seen(one, real));
-                } else if (given != null && EXECUTIONS.contains(name)) {
-                    seen(given, real);
+                } else if (EXECUTIONS.contains(name)) {
+                    if (text != null) {
+                        seen(text, real);
+                    } else if (sql != null) {
+                        seen(sql, real);
+                    } else {
+                        requireKnown(name);
+                    }
+                }
+            }
+
+            private void requireKnown(String name) {
+                if (sql == null && type != Statement.class && recording) {
+                    throw new IllegalStateException(type.getSimpleName() + "." + name
+                        + " is refused while the statements are recorded: the SQL of this statement is not known");
                 }
             }
 
             @Override
             public Object after(Object self, java.lang.reflect.Method method, Object[] args, Object result) throws Exception {
                 String name = method.getName();
-                refuseUnwrap(method);
                 boolean noArguments = args == null || args.length == 0;
-                String given = sql != null ? (noArguments ? sql : null) : (args != null && args.length > 0 && args[0] instanceof String text ? text : null);
+                String text = !noArguments && args[0] instanceof String given ? given : null;
+                String given = text != null ? text : (noArguments ? sql : null);
                 if ("executeQuery".equals(name) && given != null) {
                     failIfDue(given);
                     disturb(given, real);
@@ -379,10 +442,7 @@ public class HeldStatements implements BeanPostProcessor {
                 if (result instanceof java.sql.ResultSet rows) {
                     return resultSet(rows, (Statement) self);
                 }
-                if ("getConnection".equals(name) && result instanceof Connection connection) {
-                    return handedOut(connection);
-                }
-                return result;
+                return handedOut(result);
             }
         };
         return proxy(type, real, hook, null);
@@ -492,9 +552,26 @@ public class HeldStatements implements BeanPostProcessor {
         return proxyOf(type, real, hook != null ? hook : after::apply);
     }
 
-    @SuppressWarnings("unchecked")
-    private static <T> T proxyOf(Class<T> type, T real, Hook hook) {
-        InvocationHandler handler = (self, method, args) -> {
+    /** The handler of every observed object: refuses what {@link JdbcSurface} refuses while recording, then lets the hook see call and result. */
+    private static final class Observed implements InvocationHandler {
+        private final Class<?> type;
+        private final Object real;
+        private final Hook hook;
+
+        Observed(Class<?> type, Object real, Hook hook) {
+            this.type = type;
+            this.real = real;
+            this.hook = hook;
+        }
+
+        @Override
+        public Object invoke(Object self, java.lang.reflect.Method method, Object[] args) throws Throwable {
+            if (recording) {
+                String reason = JdbcSurface.refusal(type, method);
+                if (reason != null) {
+                    throw new IllegalStateException(type.getSimpleName() + "." + method.getName() + " is refused while the statements are recorded: " + reason);
+                }
+            }
             hook.before(self, method, args);
             Object result;
             try {
@@ -503,7 +580,11 @@ public class HeldStatements implements BeanPostProcessor {
                 throw failure.getCause();
             }
             return hook.after(self, method, args, result);
-        };
-        return (T) Proxy.newProxyInstance(HeldStatements.class.getClassLoader(), new Class<?>[] { type }, handler);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T proxyOf(Class<T> type, T real, Hook hook) {
+        return (T) Proxy.newProxyInstance(HeldStatements.class.getClassLoader(), new Class<?>[] { type }, new Observed(type, real, hook));
     }
 }
