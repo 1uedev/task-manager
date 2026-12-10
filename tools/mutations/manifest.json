@@ -4111,38 +4111,6 @@
    "expect": "aBrokenRecordStandsAtItsPositionInTheChecksOfBothRoutes"
   },
   {
-   "id": "T159-F1-requirement-record-before-state",
-   "finding": "F1 (TASK-159)",
-   "layer": "Position des 500: die gespeicherten Bezüge werden vor dem Zustand der Ausführung gelesen",
-   "file": "backend/src/main/java/taskmanager/assist/internal/RequirementAssist.java",
-   "replace": "        if (!\"succeeded\".equals(suggestion.state())) {\n            if ((\"failed\".equals(suggestion.state()) || \"refused\".equals(suggestion.state())) && suggestion.code() != null) {\n                throw ApiProblemException.of(409, suggestion.code());\n            }\n            throw ApiProblemException.of(409, \"cancelled\".equals(suggestion.state()) ? \"ai.cancelled\" : \"assist.not_ready\");\n        }\n        // TASK-159, F1 and H4",
-   "with": "        references(suggestion.references());\n        if (!\"succeeded\".equals(suggestion.state())) {\n            if ((\"failed\".equals(suggestion.state()) || \"refused\".equals(suggestion.state())) && suggestion.code() != null) {\n                throw ApiProblemException.of(409, suggestion.code());\n            }\n            throw ApiProblemException.of(409, \"cancelled\".equals(suggestion.state()) ? \"ai.cancelled\" : \"assist.not_ready\");\n        }\n        // TASK-159, F1 and H4",
-   "runner": "backend",
-   "tests": [
-    {
-     "class": "AssistDocumentsApiTest",
-     "name": "aRunThatDidNotSucceedAnswersItsOwnReasonBeforeABrokenRecord"
-    }
-   ],
-   "expect": "aRunThatDidNotSucceedAnswersItsOwnReasonBeforeABrokenRecord"
-  },
-  {
-   "id": "T159-F1-wiki-record-before-state",
-   "finding": "F1 (TASK-159)",
-   "layer": "Position des 500: die gespeicherten Bezüge werden vor dem Zustand der Ausführung gelesen (Wiki)",
-   "file": "backend/src/main/java/taskmanager/assist/internal/WikiAssist.java",
-   "replace": "        if (!\"succeeded\".equals(suggestion.state())) {\n            if ((\"failed\".equals(suggestion.state()) || \"refused\".equals(suggestion.state())) && suggestion.code() != null) {\n                throw ApiProblemException.of(409, suggestion.code());\n            }\n            throw ApiProblemException.of(409, \"cancelled\".equals(suggestion.state()) ? \"ai.cancelled\" : \"assist.not_ready\");\n        }\n        // TASK-148, F3",
-   "with": "        references(suggestion.references());\n        if (!\"succeeded\".equals(suggestion.state())) {\n            if ((\"failed\".equals(suggestion.state()) || \"refused\".equals(suggestion.state())) && suggestion.code() != null) {\n                throw ApiProblemException.of(409, suggestion.code());\n            }\n            throw ApiProblemException.of(409, \"cancelled\".equals(suggestion.state()) ? \"ai.cancelled\" : \"assist.not_ready\");\n        }\n        // TASK-148, F3",
-   "runner": "backend",
-   "tests": [
-    {
-     "class": "AssistDocumentsApiTest",
-     "name": "aRunThatDidNotSucceedAnswersItsOwnReasonBeforeABrokenRecord"
-    }
-   ],
-   "expect": "aRunThatDidNotSucceedAnswersItsOwnReasonBeforeABrokenRecord"
-  },
-  {
    "id": "T159-H2-before-inclusive-server",
    "finding": "H2 (TASK-159)",
    "layer": "Cursor before: die Zeile an der Position selbst gehört noch zur Seite",
@@ -4173,6 +4141,22 @@
     }
    ],
    "expect": "theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog"
+  },
+  {
+   "id": "T159-F1-guard-for-unfinished-run",
+   "finding": "F1 (TASK-159)",
+   "layer": "Lesen des Laufs: auch eine nicht erfolgreiche Ausführung läuft durch den Wächter und liest die gespeicherten Bezüge, ein beschädigter Datensatz ersetzt ihren eigenen Grund",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "        if (!\"succeeded\".equals(run.state())) {\n            return new Loaded(new View(run, null, null), null);\n        }",
+   "with": "        if (false) {\n            return new Loaded(new View(run, null, null), null);\n        }",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aRunThatDidNotSucceedAnswersItsOwnReasonBeforeABrokenRecord"
+    }
+   ],
+   "expect": "aRunThatDidNotSucceedAnswersItsOwnReasonBeforeABrokenRecord"
   }
  ],
  "retired": [
@@ -4190,7 +4174,9 @@
   "T157-F2-reads-comma-list",
   "T157-F2-reads-write-cte",
   "T157-H3-waiting-anyone",
-  "T158-F2.3-unwrap-allowed"
+  "T158-F2.3-unwrap-allowed",
+  "T159-F1-requirement-record-before-state",
+  "T159-F1-wiki-record-before-state"
  ],
- "retired_note": "TASK-150: the two passes of TASK-149 (TicketAssist.stable, Retryable) are gone with the snapshot; their entries are replaced by the T150-F2 and T150-F3 entries, the auto insertion by T150-F1. TASK-153: the three compile failing catch entries of TASK-150 are replaced (the requirement one by T153-F3-requirement-catch, the others stand in the helper entries T153-F3-helper-*, because no route lets a port answer an unexpected 4xx at ticket and wiki), and the two isolation pairs H2-wiki-newest-draft and H2-requirement-split-pairing are retired: under one snapshot the separate reads see the same state by design, the protection is the snapshot itself (T150-F2-snapshot, T153-F2-join, T153-F2-weaker) and the count tests (H2-wiki-split-select, H2-requirement-split-select). TASK-158: the text reading of the reads report (T157-F2-reads-write-cte, T157-F2-reads-comma-list) and the wait proof of the sessions that wait for a holder (T157-H3-waiting-anyone) are replaced by the SQL reader and the proof bound to the labelled backend of the action: the T158-F2.3 and T158-F2.2 entries. TASK-159: T158-F2.3-unwrap-allowed is replaced by T159-F2-unwrap-allowed (the refusal of unwrap moved from the proxy into JdbcSurface.refusal); the entries T158-F2.3-statement-recording and T158-F2.3-result-set-statement keep their ID and test, their replaced text follows the rewrite of HeldStatements."
+ "retired_note": "TASK-150: the two passes of TASK-149 (TicketAssist.stable, Retryable) are gone with the snapshot; their entries are replaced by the T150-F2 and T150-F3 entries, the auto insertion by T150-F1. TASK-153: the three compile failing catch entries of TASK-150 are replaced (the requirement one by T153-F3-requirement-catch, the others stand in the helper entries T153-F3-helper-*, because no route lets a port answer an unexpected 4xx at ticket and wiki), and the two isolation pairs H2-wiki-newest-draft and H2-requirement-split-pairing are retired: under one snapshot the separate reads see the same state by design, the protection is the snapshot itself (T150-F2-snapshot, T153-F2-join, T153-F2-weaker) and the count tests (H2-wiki-split-select, H2-requirement-split-select). TASK-158: the text reading of the reads report (T157-F2-reads-write-cte, T157-F2-reads-comma-list) and the wait proof of the sessions that wait for a holder (T157-H3-waiting-anyone) are replaced by the SQL reader and the proof bound to the labelled backend of the action: the T158-F2.3 and T158-F2.2 entries. TASK-159: T158-F2.3-unwrap-allowed is replaced by T159-F2-unwrap-allowed (the refusal of unwrap moved from the proxy into JdbcSurface.refusal); the entries T158-F2.3-statement-recording and T158-F2.3-result-set-statement keep their ID and test, their replaced text follows the rewrite of HeldStatements. TASK-159: T159-F1-requirement-record-before-state and T159-F1-wiki-record-before-state were equivalent mutants and are retired: a run that did not succeed carries no references (RunService.load returns Java null for it), so reading them before the state check in the route changes nothing; the answer of such a run rests on two layers (the early return in RunService.load and the order in the route), and the entry T159-F1-guard-for-unfinished-run weakens the layer that can be seen alone."
 }
