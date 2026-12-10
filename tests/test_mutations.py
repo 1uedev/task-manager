@@ -31,8 +31,8 @@ FINDINGS_155 = {f"{name} (TASK-155)" for name in ("F2", "F3", "F4", "F6", "H2", 
 FINDINGS_157 = {f"{name} (TASK-157)" for name in ("F2", "F3", "F4", "F6", "C1", "C2", "C3", "H2")}
 # TASK-158: the same, with "T158-" in the id (H2 is the list of the results with their ids in the self review: no entries of its own).
 FINDINGS_158 = {f"{name} (TASK-158)" for name in ("F2.1", "F2.2", "F2.3", "F3", "F4", "F6")}
-# TASK-159: the same, with "T159-" in the id (H1 to H3 are texts of rules, contract and self review: no entries of their own).
-FINDINGS_159 = {f"{name} (TASK-159)" for name in ("F1", "F2", "F3")}
+# TASK-159: the same, with "T159-" in the id (H1 and H3 are texts of rules and self review: no entries of their own; H2 is the direction of the red cursor cases).
+FINDINGS_159 = {f"{name} (TASK-159)" for name in ("F1", "F2", "F3", "H2")}
 
 
 class MutationListTest(unittest.TestCase):
