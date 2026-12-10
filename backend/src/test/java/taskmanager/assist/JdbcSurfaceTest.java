@@ -739,8 +739,85 @@ class JdbcSurfaceTest {
         assertTrue(sweep.housekeeping > 8, "housekeeping " + sweep.housekeeping);
         assertTrue(sweep.typeLookups > 20, "type lookups " + sweep.typeLookups);
         for (String family : List.of("DatabaseMetaData.getTables", "Connection(autocommit).createArrayOf", "ResultSet(pending update).updateRow",
-                "ResultSet(insert row).insertRow", "ResultSet(read).deleteRow", "PreparedStatement.executeUpdate", "Array(from result set).getResultSet")) {
+                "ResultSet(insert row).insertRow", "ResultSet(read).deleteRow", "PreparedStatement.executeUpdate", "Array(from result set).getResultSet",
+                "PreparedStatement(transaction).setBlob", "PreparedStatement(transaction).setObject", "CallableStatement(transaction).setClob",
+                "Statement(transaction).execute", "Connection(transaction).createBlob")) {
             assertTrue(sweep.seen.contains(family), family + " was not swept");
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------------------------------
+    // The measurement itself (separate review C2): its accounting and its arguments are proved on their own, because a sweep that is
+    // green with a weakened accounting or with null arguments proves nothing.
+
+    private static Accounted accountOf(String key, boolean describes, String preparedSql, List<String> recorded, WireTap.Message... wire) {
+        return account(List.of(wire), recorded, key, preparedSql, describes);
+    }
+
+    @Test
+    void theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds() {
+        List<String> recorded = List.of("select id from surf_probe where id = ?");
+        String held = "select id from surf_probe where id = $1";
+        // Everything that is accounted for: a recorded execution as a simple query with two statements, as a parse and as the bind of
+        // a named statement, transaction control, the housekeeping of the method and a type lookup.
+        Accounted fine = accountOf("DataSource.getConnection", false, null, recorded,
+            new WireTap.Message('Q', held + "; " + held, 0), new WireTap.Message('P', held, 0), new WireTap.Message('B', held, 0),
+            new WireTap.Message('Q', "BEGIN", 0), new WireTap.Message('P', "SET application_name = 'probe'", 0),
+            new WireTap.Message('P', "select typname from pg_type where oid = 25", 0), new WireTap.Message('Q', "select typname from pg_type where oid = 25", 0));
+        assertEquals(List.of(), fine.violations());
+        assertEquals(4, fine.recorded());
+        assertEquals(2, fine.housekeeping());
+        assertEquals(2, fine.typeLookups());
+        // Every message of the following kinds is a violation on its own.
+        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('F', "", 954)).violations().size(), "a function call");
+        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('Q', "select secret from surf_probe", 0)).violations().size(), "unknown SQL");
+        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('P', "select secret from surf_probe", 0)).violations().size(), "unknown SQL in a parse");
+        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('B', "select secret from surf_probe", 0)).violations().size(), "unknown SQL in a bind");
+        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('Q', held + "; select secret from surf_probe", 0)).violations().size(),
+            "the second statement of a held first one");
+        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('Q', "select secret from surf_probe; " + held, 0)).violations().size(),
+            "the first statement before a held second one");
+        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('P', "SET application_name = 'probe'", 0)).violations().size(),
+            "the housekeeping of another method");
+        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('P', "select typname from pg_class", 0)).violations().size(),
+            "a lookup in another table");
+        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('P', "select typname from pg_type for update", 0)).violations().size(),
+            "a lookup that locks");
+        assertEquals(1, accountOf("Statement.execute", false, "select 1", recorded, new WireTap.Message('P', "select 1", 0)).violations().size(), "a describe nobody asked for");
+        Accounted described = accountOf("Statement.execute", true, "select 1", recorded, new WireTap.Message('P', "select 1", 0));
+        assertEquals(List.of(), described.violations());
+        assertEquals(1, described.describes());
+        // The instrument's own observation of the isolation level is ignored, an empty statement runs nothing.
+        assertEquals(List.of(), accountOf("Statement.execute", false, null, recorded, new WireTap.Message('Q', OBSERVATION, 0), new WireTap.Message('Q', ";", 0)).violations());
+    }
+
+    @Test
+    void theArgumentsOfTheSweepCarryRealValuesForEveryTypeThatCarriesData() throws Exception {
+        for (Object[] expectation : new Object[][] {
+            { "setBinaryStream", java.io.InputStream.class }, { "setCharacterStream", java.io.Reader.class }, { "setBlob", Blob.class },
+            { "setClob", Clob.class }, { "setNClob", java.sql.NClob.class }, { "setArray", Array.class }, { "setBytes", byte[].class },
+            { "setBigDecimal", BigDecimal.class }, { "setDate", java.sql.Date.class }, { "setTime", java.sql.Time.class },
+            { "setTimestamp", java.sql.Timestamp.class }, { "setURL", java.net.URL.class } }) {
+            Class<?> type = (Class<?>) expectation[1];
+            Method method = PreparedStatement.class.getMethod((String) expectation[0], int.class, type);
+            assertEquals(null, arguments(method, 0)[1], expectation[0] + " takes null in the first set");
+            for (int set = 1; set < 3; set++) {
+                Object value = arguments(method, set)[1];
+                assertTrue(type.isInstance(value), expectation[0] + " must be given a real " + type.getSimpleName() + " in set " + set + " and was given " + value);
+            }
+        }
+        // The driver's own catalog lookups need a real calendar and a real target type too.
+        assertTrue(arguments(PreparedStatement.class.getMethod("setObject", int.class, Object.class, java.sql.SQLType.class), 1)[2] instanceof java.sql.SQLType);
+    }
+
+    @Test
+    void theSubjectsOfTheTransactionFamiliesReallyRunInATransaction() throws Exception {
+        for (Class<?> kind : List.of(Statement.class, PreparedStatement.class, CallableStatement.class)) {
+            Subject subject = statements(kind, true).make();
+            assertTrue(subject.inTransaction());
+            assertFalse(subject.connection().getAutoCommit(), kind.getSimpleName() + " in a transaction must not be in the automatic commit mode");
+            subject.connection().rollback();
+            assertTrue(statements(kind, false).make().connection().getAutoCommit(), kind.getSimpleName() + " in the other family must be in the automatic commit mode");
         }
     }
 
