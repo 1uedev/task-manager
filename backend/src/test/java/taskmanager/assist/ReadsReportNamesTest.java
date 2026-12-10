@@ -349,8 +349,12 @@ class ReadsReportNamesTest {
             ReadsSql.Analysis analysis = ReadsSql.analyze(sql);
             assertEquals(Set.of("app_write"), analysis.calls(), shown);
             assertEquals(Set.of("t1"), analysis.tables(), shown);
-            // the same in the place where only blanks and comments are skipped before UESCAPE
-            String named = "select U&\"app\\005fwrite\" -- c" + end + " UESCAPE '!' from " + SCHEMA + ".t1";
+            // the same in the place where only blanks and comments are skipped before UESCAPE: with the comment taken to its end the
+            // word is not seen and the default escape character applies, so the name of the table would stay t!0031
+            String named = "select 1 from " + SCHEMA + ".U&\"t!0031\" -- c" + end + " UESCAPE '!'";
+            try (Statement statement = connection.createStatement(); ResultSet row = statement.executeQuery(named)) {
+                assertEquals(1, row.getMetaData().getColumnCount(), "the server reads UESCAPE behind the comment: " + shown);
+            }
             assertEquals(Set.of("t1"), ReadsSql.analyze(named).tables(), shown);
         }
     }
