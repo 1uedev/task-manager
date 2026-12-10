@@ -113,6 +113,25 @@ class ReadsReportNamesTest {
         return out.toString();
     }
 
+    /**
+     * Every character escaped, and every pair beyond the BMP written with the halves in a mix of the two forms: {@code mode} 0 both
+     * with six digits, 1 the first with four and the second with six, 2 the first with six and the second with four.
+     */
+    private static String pairForms(String name, int mode) {
+        StringBuilder out = new StringBuilder();
+        name.codePoints().forEach(point -> {
+            if (point > 0xffff) {
+                char[] units = Character.toChars(point);
+                String first = mode == 1 ? "\\" + hex4(units[0]) : "\\+" + String.format("%06X", (int) units[0]);
+                String second = mode == 2 ? "\\" + hex4(units[1]) : "\\+" + String.format("%06X", (int) units[1]);
+                out.append(first).append(second);
+            } else {
+                out.append('\\').append(hex4(point));
+            }
+        });
+        return out.toString();
+    }
+
     /** Literal letters, digits and underscore, everything else escaped. */
     private static String mixed(String name, char escape) {
         StringBuilder out = new StringBuilder();
@@ -151,6 +170,11 @@ class ReadsReportNamesTest {
         all.add("U&\"" + allEscaped(SCHEMA, '\\', false) + "\"." + quote(name));
         all.add("U&\"" + allEscaped(name, '\\', false) + "\"");
         all.add("U&\"" + allEscaped(name, '\\', true) + "\"");
+        // A pair beyond the BMP in every mix of the two forms (separate review H1): the server combines a half written with four digits
+        // and a half written with six digits.
+        for (int mode = 0; mode < 3; mode++) {
+            all.add("U&\"" + pairForms(name, mode) + "\"");
+        }
         all.add("u&\"" + mixed(name, '\\') + "\"");
         all.add(quote(SCHEMA) + ".U&\"" + mixed(name, '\\') + "\"");
         all.add("U&\"" + allEscaped(name, '!', false) + "\" UESCAPE '!'");
@@ -399,5 +423,119 @@ class ReadsReportNamesTest {
                 }
             }
         }
+    }
+
+    /**
+     * TASK-159, separate review H2: the scanner of the server takes every byte from 128 on as a letter of an identifier. A name that
+     * starts with a character Java calls a digit ({@code U+0660}) or white space ({@code U+3000}) is one name, and it is neither
+     * a number nor the end of the token before it. The reading used the Java classes and read such a call as a number, naming no
+     * function at all (and a table as no table).
+     */
+    @Test
+    void aNameThatStartsWithACharacterJavaCallsADigitOrWhiteSpaceIsOneName() throws Exception {
+        String digit = "\u0660";
+        String space = "\u3000";
+        assertTrue(Character.isDigit(digit.charAt(0)) && Character.isWhitespace(space.charAt(0)), "the characters are the ones Java classes differently");
+        try (Statement statement = connection.createStatement()) {
+            for (String name : List.of(digit + "t", space + "t", "a" + space + "t")) {
+                statement.execute("create table if not exists " + SCHEMA + "." + quote(name) + " (id int)");
+            }
+            int n = 100;
+            for (String name : List.of(digit + "f", space + "f", "a" + space + "f")) {
+                statement.execute("create or replace function " + SCHEMA + "." + quote(name) + "() returns text language plpgsql volatile as $$begin return 'g" + (++n) + "'; end$$");
+            }
+        }
+        int checked = 0;
+        for (String name : List.of(digit + "t", space + "t", "a" + space + "t")) {
+            String sql = "select * from " + SCHEMA + "." + name;
+            PlannerTables.Result planned = PlannerTables.of(connection, sql);
+            assertTrue(planned.plan() != null, "the server reads " + sql + " as one name: " + planned.failure());
+            assertEquals(Set.of(name), planned.plan().relations(), sql);
+            assertEquals(Set.of(name), ReadsReport.tablesOf(sql), sql);
+            checked++;
+        }
+        for (String name : List.of(digit + "f", space + "f", "a" + space + "f")) {
+            for (String sql : List.of("select " + SCHEMA + "." + name + "()", "select 1 where " + SCHEMA + "." + name + "() is not null",
+                    "select * from rows from (" + SCHEMA + "." + name + "()) as r(a)")) {
+                PlannerTables.Result planned = PlannerTables.of(connection, sql);
+                assertTrue(planned.plan() != null, "the server reads " + sql + " as a call: " + planned.failure());
+                assertTrue(planned.plan().functions().contains(name), planned.plan().functions() + " " + sql);
+                // the words written before a parenthesis are all named (a superset on purpose), among them the name itself
+                assertTrue(ReadsSql.analyze(sql).calls().contains(name), ReadsSql.analyze(sql).calls() + " " + sql);
+                List<String> failures = ReadsReport.againstThePlanner("unicode", recorded(sql), jdbc());
+                assertEquals(1, failures.size(), sql + " " + failures);
+                assertTrue(failures.getFirst().contains(SCHEMA + "." + name) && failures.getFirst().contains("volatile function"), failures.getFirst());
+                checked++;
+            }
+        }
+        // White space is exactly what the scanner names: a form feed and a vertical tab separate, a no break space and the others do not.
+        assertEquals(Set.of("t1"), ReadsReport.tablesOf("select\f*\u000bfrom\r\n\t " + SCHEMA + ".t1"));
+        assertTrue(checked >= 12, "checked " + checked);
+    }
+
+    /**
+     * TASK-159, separate review H1: a pair of UTF-16 halves is one character in every mix of the two escape forms, as the server
+     * combines them ({@code \D83D\+00DE00} too). Every mix gives the table the plan names.
+     */
+    @Test
+    void aSurrogatePairInEveryMixOfTheTwoEscapeFormsIsOneCharacter() throws Exception {
+        String name = "x\uD83D\uDE00y";
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("create table if not exists " + SCHEMA + "." + quote(name) + " (id int)");
+        }
+        List<String> forms = new ArrayList<>();
+        for (int mode = 0; mode < 3; mode++) {
+            forms.add("U&\"\\0078" + pairForms("\uD83D\uDE00", mode) + "\\0079\"");
+        }
+        forms.add("U&\"\\0078\\D83D\\DE00\\0079\"");
+        forms.add("U&\"\\0078\\+01F600\\0079\"");
+        forms.add("U&\"x\\+00D83D\\+00DE00y\"");
+        forms.add("U&\"x!D83D!+00DE00y\" UESCAPE '!'");
+        for (String form : forms) {
+            String sql = "select * from " + SCHEMA + "." + form;
+            PlannerTables.Result planned = PlannerTables.of(connection, sql);
+            assertTrue(planned.plan() != null, "the server accepts " + sql + ": " + planned.failure());
+            assertEquals(Set.of(name), planned.plan().relations(), sql);
+            assertEquals(Set.of(name), ReadsReport.tablesOf(sql), sql);
+        }
+        // What the server refuses in the same family stays refused: a first half with a six digit escape of a character that is no second half.
+        for (String refused : List.of("U&\"x\\+00D83D\\+000041\"", "U&\"x\\D83D\\+000041\"", "U&\"x\\+00DE00\"", "U&\"x\\+00D83D\"",
+                "U&\"x\\+00D83Dy\"", "U&\"x\\+00D83D\\\\\"")) {
+            String sql = "select * from " + SCHEMA + "." + refused;
+            org.junit.jupiter.api.Assertions.assertThrows(java.sql.SQLException.class, () -> {
+                try (Statement statement = connection.createStatement()) {
+                    statement.execute(sql);
+                }
+            }, "the server must refuse " + sql);
+            assertThrows(ReadsSql.UnknownForm.class, () -> ReadsSql.analyze(sql), sql);
+        }
+    }
+
+    /**
+     * TASK-159, separate review H1: {@code UESCAPE} followed by a string the reading does not parse ({@code E'!'} or a dollar
+     * quoted string) is accepted by the server and refused visibly by the reading (a named form, and a failure of the check
+     * against the planner), never read as another name. A limit of the reading, named here and in the README.
+     */
+    @Test
+    void uescapeWithAStringTheReadingDoesNotParseIsRefusedVisiblyAlthoughTheServerAcceptsIt() throws Exception {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("create or replace function " + SCHEMA + ".app_ok() returns text language plpgsql stable as $$begin return 'ok'; end$$");
+        }
+        int checked = 0;
+        for (String literal : List.of("E'!'", "e'!'", "$$!$$", "$tag$!$tag$")) {
+            String sql = "select " + SCHEMA + ".U&\"app!005fok\" UESCAPE " + literal + "()";
+            try (Statement statement = connection.createStatement(); ResultSet row = statement.executeQuery(sql)) {
+                row.next();
+                assertEquals("ok", row.getString(1), "the server accepts " + sql);
+            }
+            ReadsSql.UnknownForm unknown = assertThrows(ReadsSql.UnknownForm.class, () -> ReadsSql.analyze(sql), sql);
+            List<String> failures = ReadsReport.againstThePlanner("uescape", recorded(sql), jdbc());
+            assertEquals(1, failures.size(), sql + " " + failures);
+            assertTrue(failures.getFirst().contains("cannot classify the statement") && failures.getFirst().contains(unknown.getMessage()), failures.getFirst());
+            checked++;
+        }
+        // The same name with the plain literal is read.
+        assertEquals(Set.of("app_ok"), ReadsSql.analyze("select " + SCHEMA + ".U&\"app!005fok\" UESCAPE '!'()").calls());
+        assertEquals(4, checked);
     }
 }

@@ -99,12 +99,26 @@ final class ReadsSql {
         }
     }
 
+    /**
+     * TASK-159, separate review H2: the characters the way the scanner of the server classes them (scan.l): white space is exactly
+     * {@code space, tab, newline, carriage return, form feed, vertical tab}; a digit is {@code 0} to {@code 9}; an identifier starts
+     * with an ASCII letter, an underscore or <em>any byte from 128 on</em>, so every non ASCII character, also one that Java calls
+     * white space ({@code U+3000}) or a digit ({@code U+0660}), is part of a name and never separates two tokens or starts a number.
+     */
+    private static boolean space(char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\u000b';
+    }
+
+    private static boolean digit(char c) {
+        return c >= '0' && c <= '9';
+    }
+
     private static boolean identifierStart(char c) {
-        return Character.isLetter(c) || c == '_' || c >= 0x80;
+        return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c >= 0x80;
     }
 
     private static boolean identifierPart(char c) {
-        return identifierStart(c) || Character.isDigit(c) || c == '$';
+        return identifierStart(c) || digit(c) || c == '$';
     }
 
     private static String fold(String word) {
@@ -121,7 +135,7 @@ final class ReadsSql {
         int i = 0;
         while (i < n) {
             char c = sql.charAt(i);
-            if (Character.isWhitespace(c)) {
+            if (space(c)) {
                 i++;
             } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
                 while (i < n && sql.charAt(i) != '\n') {
@@ -168,8 +182,8 @@ final class ReadsSql {
                 out.add(new Token(Type.QUOTED, limit(name.toString())));
             } else if (c == '$') {
                 int j = i + 1;
-                if (j < n && Character.isDigit(sql.charAt(j))) {
-                    while (j < n && Character.isDigit(sql.charAt(j))) {
+                if (j < n && digit(sql.charAt(j))) {
+                    while (j < n && digit(sql.charAt(j))) {
                         j++;
                     }
                     out.add(new Token(Type.PARAM, sql.substring(i, j)));
@@ -196,9 +210,9 @@ final class ReadsSql {
             } else if (c == '?') {
                 out.add(new Token(Type.PARAM, "?"));
                 i++;
-            } else if (Character.isDigit(c)) {
+            } else if (digit(c)) {
                 int j = i;
-                while (j < n && (Character.isLetterOrDigit(sql.charAt(j)) || sql.charAt(j) == '_' || sql.charAt(j) == '.')) {
+                while (j < n && (identifierPart(sql.charAt(j)) && sql.charAt(j) != '$' || sql.charAt(j) == '.')) {
                     j++;
                 }
                 out.add(new Token(Type.NUMBER, sql.substring(i, j)));
@@ -285,7 +299,7 @@ final class ReadsSql {
         int n = sql.length();
         while (i < n) {
             char c = sql.charAt(i);
-            if (Character.isWhitespace(c)) {
+            if (space(c)) {
                 i++;
             } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
                 while (i < n && sql.charAt(i) != '\n') {
@@ -322,7 +336,10 @@ final class ReadsSql {
      * pair is one character, and the name is cut like every identifier. Whatever the server refuses (an escape that is not complete,
      * a lone surrogate, the character zero, a name with no characters, an escape character that is a hex digit, {@code +}, a quote
      * or white space, or one that is not exactly one character) is no name: {@link UnknownForm}, so the statement is refused
-     * visibly and never read as a different name. Returns the index behind the token(s).
+     * visibly and never read as a different name. <strong>A named limit</strong> (separate review H1): a {@code UESCAPE} that is
+     * followed by an {@code E'...'} string or a dollar quoted string, which the server accepts as the escape character, is not
+     * parsed here and refused visibly the same way (the second stage of those strings has rules of its own). Returns the index behind
+     * the token(s).
      */
     private static int unicodeName(String sql, int quote, List<Token> out) {
         int n = sql.length();
@@ -353,7 +370,7 @@ final class ReadsSql {
             int close = string(sql, open, false);
             String given = sql.substring(open + 1, close - 1).replace("''", "'");
             if (given.length() != 1 || given.charAt(0) > 0x7f || Character.digit(given.charAt(0), 16) >= 0 || "+'\"".indexOf(given.charAt(0)) >= 0
-                || " \t\n\r\f\u000b".indexOf(given.charAt(0)) >= 0) {
+                || space(given.charAt(0))) {
                 throw new UnknownForm("an invalid Unicode escape character");
             }
             escape = given.charAt(0);
@@ -367,6 +384,13 @@ final class ReadsSql {
         return i;
     }
 
+    /**
+     * The second stage of a {@code U&} name, as {@code str_udeescape} of the server does it: the escape character twice is itself;
+     * {@code \XXXX} or {@code \+XXXXXX} is a code point; a first UTF-16 half (U+D800 to U+DBFF) must be followed directly by a
+     * second half (U+DC00 to U+DFFF), <em>written in either form</em> (a four digit half and a six digit half combine), and a
+     * second half without a first one, a first one without a second and anything else between them is invalid; zero and values
+     * above U+10FFFF are invalid.
+     */
     private static String unescape(String text, char escape) {
         StringBuilder out = new StringBuilder();
         int firstHalf = 0;
@@ -390,34 +414,35 @@ final class ReadsSql {
                 continue;
             }
             int code;
+            int length;
             if (hex(text, i + 1, 4)) {
                 code = Integer.parseInt(text.substring(i + 1, i + 5), 16);
-                i += 5;
+                length = 5;
             } else if (i + 1 < n && text.charAt(i + 1) == '+' && hex(text, i + 2, 6)) {
                 code = Integer.parseInt(text.substring(i + 2, i + 8), 16);
-                i += 8;
-                if (firstHalf != 0 || code >= 0xd800 && code <= 0xdfff) {
-                    throw new UnknownForm("an invalid Unicode surrogate");
-                }
+                length = 8;
             } else {
                 throw new UnknownForm("an invalid Unicode escape");
             }
             if (code == 0 || code > 0x10ffff) {
                 throw new UnknownForm("an invalid Unicode escape value");
             }
+            boolean second = code >= 0xdc00 && code <= 0xdfff;
             if (firstHalf != 0) {
-                if (code < 0xdc00 || code > 0xdfff) {
+                if (!second) {
                     throw new UnknownForm("an invalid Unicode surrogate pair");
                 }
-                out.appendCodePoint(0x10000 + ((firstHalf & 0x3ff) << 10) + (code & 0x3ff));
+                code = 0x10000 + ((firstHalf & 0x3ff) << 10) + (code & 0x3ff);
                 firstHalf = 0;
-            } else if (code >= 0xd800 && code <= 0xdbff) {
-                firstHalf = code;
-            } else if (code >= 0xdc00 && code <= 0xdfff) {
+            } else if (second) {
                 throw new UnknownForm("an invalid Unicode surrogate pair");
+            }
+            if (code >= 0xd800 && code <= 0xdbff) {
+                firstHalf = code;
             } else {
                 out.appendCodePoint(code);
             }
+            i += length;
         }
         if (firstHalf != 0) {
             throw new UnknownForm("a Unicode surrogate pair that is not complete");
