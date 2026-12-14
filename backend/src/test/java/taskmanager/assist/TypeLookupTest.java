@@ -134,6 +134,50 @@ class TypeLookupTest {
     }
 
     /**
+     * TASK-160, H2: the numbers of the parameters are part of what a lookup is. The driver sends {@code $1} to {@code $n} in the
+     * order the parameters stand; a text with other numbers is no lookup of the driver, however alike (the Codex report showed the
+     * first template accepted with {@code $1} and with {@code $2}, because the normalization threw the numbers away).
+     */
+    @Test
+    void theNumbersOfTheParametersRunFromOneInOrderOrTheTextIsNoLookup() {
+        for (String template : TypeLookup.templates()) {
+            int count = (int) template.chars().filter(c -> c == '?').count();
+            assertTrue(count >= 1, template);
+            assertTrue(TypeLookup.is(numbered(template, 1, false)), "in order from 1: " + template);
+            // shifted: $2.. or $0..
+            assertFalse(TypeLookup.is(numbered(template, 2, false)), "from 2: " + template);
+            assertFalse(TypeLookup.is(numbered(template, 0, false)), "from 0: " + template);
+            assertFalse(TypeLookup.is(numbered(template, 10, false)), "from 10: " + template);
+            assertFalse(TypeLookup.is(numbered(template, 1, false).replaceFirst("\\$1(?![0-9])", "\\$01")), "a leading zero: " + template);
+            if (count >= 2) {
+                // the same number again, numbers that skip one, numbers in another order
+                assertFalse(TypeLookup.is(template.replaceAll("\\?", "\\$1")), "all $1: " + template);
+                assertFalse(TypeLookup.is(numbered(template, 1, true)), "reversed: " + template);
+                assertFalse(TypeLookup.is(skipping(template)), "skipping $2: " + template);
+            }
+        }
+        // the layout and the closing semicolon do not matter, the numbers do
+        assertTrue(TypeLookup.is(numbered(TypeLookup.templates().get(2), 1, false).replace(" ", "\n ") + " ;"));
+        assertFalse(TypeLookup.is(numbered(TypeLookup.templates().get(2), 2, false).replace(" ", "\n ") + " ;"));
+        assertEquals("select ? from t where a = ? and b = ?", TypeLookup.normalize("select $1 from t where a = $2 and b = $3"));
+        assertEquals("select $2 from t where a = $1", TypeLookup.normalize("select $2 from t where a = $1"));
+    }
+
+    /** The {@code ?} of the template as {@code $first}, {@code $first + 1}, ... (or counting down from {@code $first + n - 1} when reversed). */
+    private static String numbered(String template, int first, boolean reversed) {
+        int count = (int) template.chars().filter(c -> c == '?').count();
+        AtomicInteger number = new AtomicInteger();
+        return java.util.regex.Pattern.compile("\\?").matcher(template)
+            .replaceAll(match -> "\\$" + (reversed ? first + count - 1 - number.getAndIncrement() : first + number.getAndIncrement()));
+    }
+
+    /** Numbers {@code $1}, {@code $3}, {@code $4}, ...: one number missing in the middle. */
+    private static String skipping(String template) {
+        AtomicInteger number = new AtomicInteger();
+        return java.util.regex.Pattern.compile("\\?").matcher(template).replaceAll(match -> "\\$" + (number.incrementAndGet() == 1 ? 1 : number.get() + 1));
+    }
+
+    /**
      * The list is the driver's: every template is a text of {@code org.postgresql.jdbc.TypeInfoCache} of the driver on the class
      * path (as a constant, or as the constants it is built from, which follow each other), and every constant of that class that
      * names {@code pg_type} is part of a template. A new text of a new driver therefore turns this red.

@@ -17,28 +17,151 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * TASK-159, F2 (separate review C2): what the driver really sent to the server, read from the wire. A forwarder between the
- * driver and PostgreSQL that forwards every byte unchanged and notes each frontend message that carries SQL or runs a function:
+ * TASK-159, F2 (separate review C2) and TASK-160, F1: what the driver really sent to the server, read from the wire. A forwarder
+ * between the driver and PostgreSQL that forwards every byte unchanged and notes each frontend message that carries SQL, runs SQL
+ * or runs a function:
  * <ul>
  *   <li>{@code Q}, a simple query (the whole text, which may hold several statements),</li>
  *   <li>{@code P}, a parse message (one statement of the extended protocol, with the text the driver sends),</li>
- *   <li>{@code B}, the execution of a statement that was parsed earlier under a name (the driver names a statement after a few
- *       executions), with the text of that statement, which no parse message of the call carries,</li>
+ *   <li>{@code B}, the binding of a statement, parsed earlier or in the same batch, to a portal (the text is the one of that
+ *       statement, which no parse message of the call carries when the driver reuses a statement it parsed under a name),</li>
+ *   <li>{@code E}, the execution of a portal: the first block of rows and <strong>every further block</strong> of a cursor
+ *       (pgjdbc with a fetch size inside a transaction continues a portal with {@code Execute} messages only, with no parse and no
+ *       bind), noted with the portal and the text of the statement the portal was bound to (TASK-160, F1),</li>
+ *   <li>{@code D} and {@code C}, the description and the closing of a statement or portal, which run nothing, noted so that a
+ *       description can be told from an execution by the flow of the protocol and not by a text,</li>
  *   <li>{@code F}, a function call (the fastpath interface, through which the driver reads and writes large objects, and which
  *       changes no column of {@code pg_stat_activity}).</li>
  * </ul>
- * The measurement the sweep of {@link JdbcSurfaceTest} used before looked at the last statement of the serving backend only; it saw
- * neither a fastpath call nor the first of several statements. This sees every one of them, in order, with the text.
+ * Every other frontend message of the protocol is in {@link #FRONTEND} with its class, and a message of a type that table does not
+ * list is noted as {@code ?}, so nothing the driver sends is dropped silently. The measurement the sweep of
+ * {@link JdbcSurfaceTest} used before looked at the last statement of the serving backend only; it saw neither a fastpath call nor
+ * the first of several statements, and the first version of this tap saw no continuation of a portal.
  *
  * <p>The connection is made without TLS and without GSS encryption ({@code sslmode=disable}), so the frames are readable; the tap
  * is a test instrument and changes nothing the driver or the server sees.
+ *
+ * <p><strong>Limit, by name:</strong> the tap knows a portal by what it saw: a portal bound on a connection that did not pass the tap
+ * from its startup message is unknown, and an {@code E} for it is noted with the text {@link #UNKNOWN}, which the accounting of the
+ * sweep never accepts. The tap does not follow the end of a transaction (which destroys named portals on the server): an
+ * {@code Execute} of a destroyed portal fails on the server and runs nothing, so a stale entry never makes a false statement about
+ * a read.
  */
 final class WireTap implements AutoCloseable {
     /**
-     * One message: its type, the SQL text ({@code Q}, {@code P}, and {@code B} for the execution of a statement the driver parsed
-     * earlier under a name, with the text of that statement) and the function OID ({@code F}).
+     * One message: its type, the SQL text ({@code Q}; {@code P}; {@code B}, {@code E}, {@code D} and {@code C} with the text of the
+     * statement they name, resolved by the tap) and the function OID ({@code F}). {@code target} is what the message names: the
+     * statement of a parse, the portal of a bind or an execute, kind and name ({@code S:name}, {@code P:name}) of a describe or a
+     * close; empty for the others.
      */
-    record Message(char type, String text, int function) {
+    record Message(char type, String text, int function, String target) {
+        Message(char type, String text, int function) {
+            this(type, text, function, "");
+        }
+    }
+
+    /** The text of a {@code B}, {@code E} or {@code D} whose statement or portal the tap never saw parsed or bound. */
+    static final String UNKNOWN = "<statement or portal the tap never saw parsed or bound>";
+
+    /** What a frontend message does, by the type byte of the protocol. */
+    enum Kind {
+        /** Runs SQL: a simple query, the execution of a portal. */
+        RUNS_SQL,
+        /** Parses SQL into a prepared statement; runs nothing. */
+        PREPARES,
+        /** Binds a prepared statement to a portal; runs nothing. */
+        BINDS,
+        /** Asks for the description of a statement or portal; runs nothing. */
+        DESCRIBES,
+        /** Closes a statement or portal; runs nothing. */
+        CLOSES,
+        /** Calls a function by its OID (the fastpath interface). */
+        CALLS_FUNCTION,
+        /** Flush, sync, terminate: no SQL. */
+        CONTROL,
+        /** The data stream of a COPY (the SQL of the COPY is a simple query of its own). */
+        COPY,
+        /** A password, GSS or SASL response of the startup phase. */
+        AUTHENTICATION
+    }
+
+    /**
+     * Every message type a frontend sends after the startup packet, from the chapter "Message Formats" of the protocol
+     * documentation of PostgreSQL (Bind B, Close C, CopyFail f, Describe D, Execute E, FunctionCall F, Flush H, Parse P, Query Q,
+     * Sync S, Terminate X, CopyData d, CopyDone c, and the password, GSS and SASL responses p). {@code WireTapTest} checks the
+     * table against that list; a type outside it is noted as {@code ?}.
+     */
+    static final java.util.Map<Character, Kind> FRONTEND = java.util.Map.ofEntries(
+        java.util.Map.entry('Q', Kind.RUNS_SQL), java.util.Map.entry('E', Kind.RUNS_SQL), java.util.Map.entry('P', Kind.PREPARES),
+        java.util.Map.entry('B', Kind.BINDS), java.util.Map.entry('D', Kind.DESCRIBES), java.util.Map.entry('C', Kind.CLOSES),
+        java.util.Map.entry('F', Kind.CALLS_FUNCTION), java.util.Map.entry('H', Kind.CONTROL), java.util.Map.entry('S', Kind.CONTROL),
+        java.util.Map.entry('X', Kind.CONTROL), java.util.Map.entry('d', Kind.COPY), java.util.Map.entry('c', Kind.COPY),
+        java.util.Map.entry('f', Kind.COPY), java.util.Map.entry('p', Kind.AUTHENTICATION));
+
+    /**
+     * What the tap knows of one connection: the statements parsed (by name, the empty name is the unnamed statement) and the
+     * portals bound (by name, with the statement they were bound to). Pure: it reads the payloads of the frontend messages and
+     * answers the messages it notes, so it is tested with hand built payloads.
+     */
+    static final class Session {
+        private record Bound(String statement, String text) {
+        }
+
+        private final java.util.Map<String, String> statements = new java.util.HashMap<>();
+        private final java.util.Map<String, Bound> portals = new java.util.HashMap<>();
+
+        List<Message> note(char type, byte[] payload) {
+            Kind kind = FRONTEND.get(type);
+            if (kind == null) {
+                return List.of(new Message('?', "a frontend message of the unknown type '" + type + "'", 0));
+            }
+            return switch (type) {
+                case 'Q' -> {
+                    // a simple query destroys the unnamed statement and the unnamed portal
+                    statements.remove("");
+                    portals.remove("");
+                    yield List.of(new Message('Q', cString(payload, 0), 0));
+                }
+                case 'P' -> {
+                    int nameEnd = indexOfZero(payload, 0);
+                    String name = cString(payload, 0);
+                    String text = cString(payload, nameEnd + 1);
+                    statements.put(name, text);
+                    yield List.of(new Message('P', text, 0, name));
+                }
+                case 'B' -> {
+                    int portalEnd = indexOfZero(payload, 0);
+                    String portal = cString(payload, 0);
+                    String statement = cString(payload, portalEnd + 1);
+                    String text = statements.get(statement);
+                    portals.put(portal, new Bound(statement, text == null ? UNKNOWN : text));
+                    yield List.of(new Message('B', text == null ? UNKNOWN : text, 0, portal));
+                }
+                case 'E' -> {
+                    String portal = cString(payload, 0);
+                    Bound bound = portals.get(portal);
+                    yield List.of(new Message('E', bound == null ? UNKNOWN : bound.text(), 0, portal));
+                }
+                case 'D' -> {
+                    char what = payload.length > 0 ? (char) payload[0] : '?';
+                    String name = cString(payload, 1);
+                    String text = what == 'S' ? statements.get(name) : what == 'P' && portals.get(name) != null ? portals.get(name).text() : null;
+                    yield List.of(new Message('D', text == null ? UNKNOWN : text, 0, what + ":" + name));
+                }
+                case 'C' -> {
+                    char what = payload.length > 0 ? (char) payload[0] : '?';
+                    String name = cString(payload, 1);
+                    String text = what == 'S' ? statements.remove(name) : what == 'P' && portals.get(name) != null ? portals.remove(name).text() : null;
+                    if (what == 'S') {
+                        // closing a prepared statement closes the portals made from it
+                        portals.values().removeIf(bound -> bound.statement().equals(name));
+                    }
+                    yield List.of(new Message('C', text == null ? "" : text, 0, what + ":" + name));
+                }
+                case 'F' -> List.of(new Message('F', "", ByteBuffer.wrap(payload, 0, 4).getInt()));
+                default -> List.of();
+            };
+        }
     }
 
     private final ServerSocket server;
@@ -147,7 +270,7 @@ final class WireTap implements AutoCloseable {
             out.write(ByteBuffer.allocate(4).putInt(length).array());
             out.write(first);
             out.flush();
-            java.util.Map<String, String> named = new java.util.HashMap<>();
+            Session session = new Session();
             while (true) {
                 int type = in.read();
                 if (type < 0) {
@@ -156,7 +279,7 @@ final class WireTap implements AutoCloseable {
                 int size = in.readInt();
                 byte[] payload = new byte[size - 4];
                 in.readFully(payload);
-                note((char) type, payload, named);
+                events.addAll(session.note((char) type, payload));
                 out.write(type);
                 out.write(ByteBuffer.allocate(4).putInt(size).array());
                 out.write(payload);
@@ -167,29 +290,6 @@ final class WireTap implements AutoCloseable {
         } finally {
             closeQuietly(client);
             closeQuietly(upstream);
-        }
-    }
-
-    private void note(char type, byte[] payload, java.util.Map<String, String> named) {
-        if (type == 'Q') {
-            events.add(new Message('Q', cString(payload, 0), 0));
-        } else if (type == 'P') {
-            int nameEnd = indexOfZero(payload, 0);
-            String name = cString(payload, 0);
-            String text = cString(payload, nameEnd + 1);
-            if (!name.isEmpty()) {
-                named.put(name, text);
-            }
-            events.add(new Message('P', text, 0));
-        } else if (type == 'B') {
-            // portal name, then the name of the statement it executes: a named statement is run without a parse message
-            int portalEnd = indexOfZero(payload, 0);
-            String statement = cString(payload, portalEnd + 1);
-            if (!statement.isEmpty()) {
-                events.add(new Message('B', named.getOrDefault(statement, "<statement " + statement + " parsed before the tap>"), 0));
-            }
-        } else if (type == 'F') {
-            events.add(new Message('F', "", ByteBuffer.wrap(payload, 0, 4).getInt()));
         }
     }
 

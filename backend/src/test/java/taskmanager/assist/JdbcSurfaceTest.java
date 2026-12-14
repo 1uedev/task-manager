@@ -148,10 +148,23 @@ class JdbcSurfaceTest {
     // ------------------------------------------------------------------------------------------------------------------------
     // The subjects: one fresh observed object per call, made while nothing is recorded, with the connection that serves it.
 
-    private record Subject(Connection connection, Object target, int pid, boolean inTransaction, String preparedSql, boolean owned) {
-        Subject(Connection connection, Object target, int pid, boolean inTransaction, String preparedSql) {
-            this(connection, target, pid, inTransaction, preparedSql, true);
+    private record Subject(Connection connection, Object target, int pid, boolean inTransaction, String preparedSql, boolean owned, Opener opener) {
+        Subject(Connection connection, Object target, int pid, boolean inTransaction, String preparedSql, boolean owned) {
+            this(connection, target, pid, inTransaction, preparedSql, owned, null);
         }
+
+        Subject(Connection connection, Object target, int pid, boolean inTransaction, String preparedSql) {
+            this(connection, target, pid, inTransaction, preparedSql, true, null);
+        }
+    }
+
+    /**
+     * Makes the target of a subject <em>after</em> the recording started and the tap was marked (TASK-160, F1): a cursor opened
+     * while recording has its opening statement in the recording, so a later block fetched by {@code next} is an execution of a
+     * recorded text. A subject made before the recording (all the others) holds a cursor nobody recorded.
+     */
+    private interface Opener {
+        Object open() throws Exception;
     }
 
     /**
@@ -313,6 +326,57 @@ class JdbcSurfaceTest {
 
     private interface SqlFunction<A, B> {
         B apply(A argument) throws java.sql.SQLException;
+    }
+
+    /** A query of several rows, read in blocks of one row (fetch size 1 in a transaction): the driver keeps a portal open (TASK-160, F1). */
+    private static final String CURSOR_QUERY = "select g from generate_series(1, 5) g";
+
+    /**
+     * A result set whose cursor was opened <em>before</em> the recording, positioned on its first row: fetching its next block is an
+     * execution of a portal that no recording holds (TASK-160, F1).
+     */
+    private static Maker cursorOpenedBeforeTheRecording() {
+        return () -> {
+            String key = "cursor-before";
+            Connection connection = connectionFor(key, true);
+            Statement statement = connection.createStatement();
+            statement.setFetchSize(1);
+            ResultSet rows = statement.executeQuery(CURSOR_QUERY);
+            rows.next();
+            return on(key, connection, true, rows, null);
+        };
+    }
+
+    /**
+     * A statement whose execution opened a cursor <em>before</em> the recording (TASK-160, separate review C1): the result sets it
+     * hands out afterwards, by {@code getResultSet} and the like, belong to that execution, so moving them continues a portal that no
+     * recording holds. The sweep calls every method of the statement and moves what it hands out.
+     */
+    private static Maker statementWithACursorOpenedBeforeTheRecording() {
+        return () -> {
+            String key = "statement-cursor-before";
+            Connection connection = connectionFor(key, true);
+            Statement statement = connection.createStatement();
+            statement.setFetchSize(1);
+            statement.executeQuery(CURSOR_QUERY).next();
+            return on(key, connection, true, statement, null);
+        };
+    }
+
+    /** The same cursor, opened by the call's own recording, so its opening statement is held and a later block is an execution of that text. */
+    private static Maker cursorOpenedWhileRecording() {
+        return () -> {
+            String key = "cursor-recording";
+            Connection connection = connectionFor(key, true);
+            Statement statement = connection.createStatement();
+            Opener opener = () -> {
+                statement.setFetchSize(1);
+                ResultSet rows = statement.executeQuery(CURSOR_QUERY);
+                rows.next();
+                return rows;
+            };
+            return new Subject(connection, null, SHARED_PIDS.get(key), true, null, false, opener);
+        };
     }
 
     private static Maker parameterMetadata(String key, String sql) {
@@ -534,6 +598,9 @@ class JdbcSurfaceTest {
         Object go() throws Exception;
     }
 
+    /** The windows of the tap in which the navigation moved a result set it found: what these sent is accounted like the call itself. */
+    private static final List<int[]> MOVES = new ArrayList<>();
+
     private static void navigate(Object result, String where, List<String> violations, int depth, Set<Object> seen) {
         if (result == null || depth > 3 || !isJdbcObject(result) || !seen.add(java.lang.System.identityHashCode(result))) {
             return;
@@ -546,6 +613,27 @@ class JdbcSurfaceTest {
         if (result instanceof ResultSet rows) {
             steps.add(rows::getStatement);
             steps.add(rows::getMetaData);
+            // A result set handed out by a call is moved as well (TASK-160, separate review C1): the one that the driver hands out
+            // again for a cursor opened before the recording must be refused when it is moved, and the accounting of what the move
+            // sent (the window after the call) finds a continuation nobody recorded.
+            steps.add(() -> {
+                int before = tap.mark();
+                try {
+                    rows.next();
+                } finally {
+                    MOVES.add(new int[] { before, tap.mark() });
+                }
+                return null;
+            });
+            steps.add(() -> {
+                int before = tap.mark();
+                try {
+                    rows.isLast();
+                } finally {
+                    MOVES.add(new int[] { before, tap.mark() });
+                }
+                return null;
+            });
         }
         if (result instanceof Statement statement) {
             steps.add(statement::getConnection);
@@ -581,12 +669,16 @@ class JdbcSurfaceTest {
         int recordedExecutions;
         int housekeeping;
         int typeLookups;
+        int continuations;
         int calls;
         final Set<String> seen = new LinkedHashSet<>();
     }
 
-    /** What the driver sent for one call, sorted into what is accounted for (counts) and what is not (violations). */
-    private record Accounted(List<String> violations, int recorded, int housekeeping, int typeLookups, int describes) {
+    /**
+     * What the driver sent for one call, sorted into what is accounted for (counts) and what is not (violations). {@code
+     * continuations} counts the {@code Execute} messages of portals that were bound before the call (a further block of a cursor).
+     */
+    private record Accounted(List<String> violations, int recorded, int housekeeping, int typeLookups, int describes, int continuations) {
     }
 
     /** Whether the text is one statement of what the call was given: the same text, or the text with the {@code RETURNING} the driver appends. */
@@ -601,9 +693,19 @@ class JdbcSurfaceTest {
     }
 
     /**
-     * Every message the driver sent for one call must be accounted for: an execution the recording holds, transaction control, the
-     * named housekeeping of that method, the describe of a prepared statement, or a type lookup in the sense of
-     * {@link #isTypeLookup}. A function call (fastpath) is never accounted for. Several statements in one call are each checked.
+     * Every message the driver sent for one call must be accounted for (TASK-160, F1: by the flow of the protocol, with the portal
+     * and the text each message names, resolved by {@link WireTap}):
+     * <ul>
+     *   <li>{@code Q} (a simple query), {@code P} (a parse), {@code B} (a bind) and {@code E} (the execution of a portal, the first
+     *       block of rows or a further one) carry a statement text, and each statement of it is an execution the recording holds,
+     *       transaction control, the named housekeeping of that method, or a type lookup in the sense of {@link #isTypeLookup};
+     *       a text the tap never saw parsed or bound ({@link WireTap#UNKNOWN}) is never accounted for;</li>
+     *   <li>a {@code P} is the describe of a prepared statement only for a describing method, when the same call also sent a
+     *       {@code D} of that statement and nothing in the call runs or binds that text; a simple query is never a describe
+     *       (TASK-160, H4);</li>
+     *   <li>{@code D} and {@code C} run nothing; a function call ({@code F}) and a message of an unknown type ({@code ?}) are never
+     *       accounted for.</li>
+     * </ul>
      */
     private static Accounted account(List<WireTap.Message> wire, List<String> recordedSql, String key, String preparedSql, boolean describes) {
         List<String> violations = new ArrayList<>();
@@ -611,6 +713,7 @@ class JdbcSurfaceTest {
         int housekeeping = 0;
         int lookups = 0;
         int described = 0;
+        int continuations = 0;
         List<String> held = new ArrayList<>();
         for (String sql : recordedSql) {
             for (String part : numbered(sql).split(";")) {
@@ -620,10 +723,45 @@ class JdbcSurfaceTest {
             }
         }
         Pattern special = HOUSEKEEPING.get(key);
+        // What the flow of this call shows: the statements it describes, the texts it runs or binds, the portals it bound itself.
+        Set<String> describedTexts = new LinkedHashSet<>();
+        Set<String> runTexts = new LinkedHashSet<>();
+        Set<String> boundHere = new LinkedHashSet<>();
+        Set<String> executedHere = new LinkedHashSet<>();
         for (WireTap.Message message : wire) {
-            if (message.type() == 'F') {
+            if (message.type() == 'D' && message.target().startsWith("S:")) {
+                describedTexts.add(message.text().strip());
+            } else if (message.type() == 'Q' || message.type() == 'B' || message.type() == 'E') {
+                for (String part : message.text().split(";")) {
+                    runTexts.add(part.strip());
+                }
+                if (message.type() == 'B') {
+                    boundHere.add(message.target());
+                }
+            }
+        }
+        for (WireTap.Message message : wire) {
+            char type = message.type();
+            if (type == 'F') {
                 violations.add("a fastpath function call (OID " + message.function() + ") that no recording holds");
                 continue;
+            }
+            if (type == '?') {
+                violations.add(message.text());
+                continue;
+            }
+            if (type == 'D' || type == 'C') {
+                continue;
+            }
+            if (message.text().equals(WireTap.UNKNOWN)) {
+                violations.add("the " + type + " of " + (message.target().isEmpty() ? "a statement" : "portal " + message.target())
+                    + " whose text the tap never saw");
+                continue;
+            }
+            if (type == 'E' && (!boundHere.contains(message.target()) || !executedHere.add(message.target()))) {
+                // a further block of a portal: one that an earlier call bound, or one this call already executed once. Counted, and
+                // accounted for like any other execution.
+                continuations++;
             }
             // A simple query may carry several statements: each one is accounted for on its own.
             for (String part : message.text().split(";")) {
@@ -637,17 +775,18 @@ class JdbcSurfaceTest {
                     recorded++;
                 } else if (TRANSACTION_CONTROL.matcher(text).matches() || special != null && special.matcher(text).matches()) {
                     housekeeping++;
-                } else if (describes && preparedSql != null && text.equals(numbered(preparedSql).strip())) {
-                    // describes the statement it carries without executing it: nothing is read or written
+                } else if (type == 'P' && describes && preparedSql != null && text.equals(numbered(preparedSql).strip())
+                    && describedTexts.contains(text) && !runTexts.contains(text)) {
+                    // the flow is parse and describe of the statement, with no bind and no execution of that text in the call: nothing is read or written
                     described++;
-                } else if (isTypeLookup(message.type() != 'Q' ? message.text().strip() : text)) {
+                } else if (isTypeLookup(type != 'Q' ? message.text().strip() : text)) {
                     lookups++;
                 } else {
-                    violations.add("the SQL " + message.type() + " " + text);
+                    violations.add("the SQL " + type + " " + text);
                 }
             }
         }
-        return new Accounted(violations, recorded, housekeeping, lookups, described);
+        return new Accounted(violations, recorded, housekeeping, lookups, described, continuations);
     }
 
     private static void sweep(Sweep sweep, String family, Maker maker, Class<?> type) throws Exception {
@@ -661,9 +800,12 @@ class JdbcSurfaceTest {
                 Object result = null;
                 Throwable thrown = null;
                 int to;
+                MOVES.clear();
                 try {
                     try {
-                        result = method.invoke(subject.target(), arguments);
+                        // a subject with an opener is made now, so what it runs is part of this call's recording and bracket
+                        Object target = subject.opener() != null ? subject.opener().open() : subject.target();
+                        result = method.invoke(target, arguments);
                     } catch (InvocationTargetException failure) {
                         thrown = failure.getCause();
                     }
@@ -692,8 +834,18 @@ class JdbcSurfaceTest {
                 sweep.recordedExecutions += accounted.recorded() > 0 ? 1 : 0;
                 sweep.housekeeping += accounted.housekeeping() > 0 ? 1 : 0;
                 sweep.typeLookups += accounted.typeLookups();
+                sweep.continuations += accounted.continuations() > 0 ? 1 : 0;
                 for (String violation : accounted.violations()) {
                     sweep.violations.add(label + " sent " + violation + (thrown != null ? " (threw " + thrown + ")" : ""));
+                }
+                // what the moves of the result sets the call handed out sent is accounted like the call
+                for (int[] window : List.copyOf(MOVES)) {
+                    Accounted moved = account(tap.between(window[0], window[1]), recorded, family.replaceAll("\\(.*\\)", "") + "." + method.getName() + " (moved)",
+                        subject.preparedSql(), false);
+                    sweep.continuations += moved.continuations() > 0 ? 1 : 0;
+                    for (String violation : moved.violations()) {
+                        sweep.violations.add(label + " then moved a result set it handed out, which sent " + violation);
+                    }
                 }
             }
         }
@@ -729,6 +881,11 @@ class JdbcSurfaceTest {
         sweep(sweep, "ResultSetMetaData(custom type)", derived(null, "select 'ok'::surf_mood as x", from(rows -> rows.getMetaData())), ResultSetMetaData.class);
         sweep(sweep, "ParameterMetaData(custom type)", parameterMetadata(null, "select ?::surf_mood"), ParameterMetaData.class);
         sweep(sweep, "Array(custom type)", derived(null, "select array['ok']::surf_mood[] as x", from(rows -> rows.getArray(1))), Array.class);
+        // A cursor (fetch size 1 in a transaction): the next block is fetched by an Execute of the open portal, with no parse and no
+        // bind (TASK-160, F1). Opened by the call's own recording it is an execution of a recorded text; opened before, it is refused.
+        sweep(sweep, "ResultSet(cursor opened while recording)", cursorOpenedWhileRecording(), ResultSet.class);
+        sweep(sweep, "ResultSet(cursor opened before recording)", cursorOpenedBeforeTheRecording(), ResultSet.class);
+        sweep(sweep, "Statement(cursor opened before recording)", statementWithACursorOpenedBeforeTheRecording(), Statement.class);
         sweep(sweep, "Blob", derived("select 1::oid as x", from(rows -> rows.getBlob(1))), Blob.class);
         sweep(sweep, "Clob", derived("select 1::oid as x", from(rows -> rows.getClob(1))), Clob.class);
         assertTrue(sweep.violations.isEmpty(), sweep.violations.size() + " violations:\n" + String.join("\n", sweep.violations));
@@ -738,10 +895,18 @@ class JdbcSurfaceTest {
         assertTrue(sweep.recordedExecutions > 30, "recorded executions " + sweep.recordedExecutions);
         assertTrue(sweep.housekeeping > 8, "housekeeping " + sweep.housekeeping);
         assertTrue(sweep.typeLookups > 20, "type lookups " + sweep.typeLookups);
+        // The continuations of a portal are really on the wire and accounted for (next and isLast fetch the next block): on the first
+        // version of the tap, which noted no Execute message, this count was zero.
+        assertTrue(sweep.continuations >= 6, "continuations of an open portal " + sweep.continuations);
         for (String family : List.of("DatabaseMetaData.getTables", "Connection(autocommit).createArrayOf", "ResultSet(pending update).updateRow",
                 "ResultSet(insert row).insertRow", "ResultSet(read).deleteRow", "PreparedStatement.executeUpdate", "Array(from result set).getResultSet",
                 "PreparedStatement(transaction).setBlob", "PreparedStatement(transaction).setObject", "CallableStatement(transaction).setClob",
-                "Statement(transaction).execute", "Connection(transaction).createBlob")) {
+                "Statement(transaction).execute", "Connection(transaction).createBlob",
+                // the cursor families (TASK-160, F1): the methods that move the position, in both stages of the cursor
+                "ResultSet(cursor opened before recording).next", "ResultSet(cursor opened before recording).isLast",
+                "ResultSet(cursor opened while recording).next", "ResultSet(cursor opened while recording).isLast",
+                "Statement(cursor opened before recording).getResultSet", "Statement(cursor opened before recording).getGeneratedKeys",
+                "Statement(cursor opened before recording).getMoreResults")) {
             assertTrue(sweep.seen.contains(family), family + " was not swept");
         }
     }
@@ -771,6 +936,11 @@ class JdbcSurfaceTest {
         assertEquals(2, fine.typeLookups());
         // Every message of the following kinds is a violation on its own.
         assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('F', "", 954)).violations().size(), "a function call");
+        // a message of a type the tap does not know, noted as such (TASK-160, F1), and an Execute or a Describe of a statement it never saw
+        Accounted unknown = accountOf("Statement.execute", false, null, recorded, new WireTap.Message('?', "a frontend message of the unknown type 'z'", 0));
+        assertEquals(List.of("a frontend message of the unknown type 'z'"), unknown.violations(), "an unknown type of message");
+        assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('E', WireTap.UNKNOWN, 0, "C_9")).violations().size(),
+            "an Execute of a portal the tap never saw bound");
         assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('Q', "select secret from surf_probe", 0)).violations().size(), "unknown SQL");
         assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('P', "select secret from surf_probe", 0)).violations().size(), "unknown SQL in a parse");
         assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('B', "select secret from surf_probe", 0)).violations().size(), "unknown SQL in a bind");
@@ -785,7 +955,9 @@ class JdbcSurfaceTest {
         assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('P', lookup + " for update", 0)).violations().size(),
             "a lookup that locks");
         assertEquals(1, accountOf("Statement.execute", false, "select 1", recorded, new WireTap.Message('P', "select 1", 0)).violations().size(), "a describe nobody asked for");
-        Accounted described = accountOf("Statement.execute", true, "select 1", recorded, new WireTap.Message('P', "select 1", 0));
+        // A describing method: the flow is a parse and a describe of that statement (TASK-160, H4).
+        Accounted described = accountOf("Statement.execute", true, "select 1", recorded,
+            new WireTap.Message('P', "select 1", 0, ""), new WireTap.Message('D', "select 1", 0, "S:"));
         assertEquals(List.of(), described.violations());
         assertEquals(1, described.describes());
         // The instrument's own observation of the isolation level is ignored, an empty statement runs nothing.
@@ -797,6 +969,83 @@ class JdbcSurfaceTest {
         assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('Q', "COMMIT AND CHAIN", 0)).violations().size(), "commit with an addition");
         assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('Q', "SAVEPOINT s1 select 1", 0)).violations().size(), "savepoint with an addition");
         assertEquals(1, accountOf("Statement.execute", false, null, recorded, new WireTap.Message('Q', "BEGIN select 1", 0)).violations().size(), "begin with a statement");
+    }
+
+    /**
+     * TASK-160, H4: the exception for a describing method is granted from the flow of the protocol, not from the flag of the method
+     * and the text of the statement. Every one of these messages carries the text of the prepared statement and a describing method
+     * is asked for, and only the parse followed by the describe of that very statement, with nothing in the call that runs or binds
+     * it, is a describe.
+     */
+    @Test
+    void aDescribeIsGrantedFromTheFlowOfTheProtocolAndNeverFromTheFlagAndTheTextAlone() {
+        List<String> recorded = List.of();
+        String sql = "select ?::int, ?::text";
+        String text = "select $1::int, $2::text";
+        WireTap.Message parse = new WireTap.Message('P', text, 0, "");
+        WireTap.Message describe = new WireTap.Message('D', text, 0, "S:");
+        assertEquals(List.of(), accountOf("PreparedStatement.getMetaData", true, sql, recorded, parse, describe).violations(), "the flow of a describe");
+        assertEquals(1, accountOf("PreparedStatement.getMetaData", true, sql, recorded, parse, describe).describes());
+        // the flag and the text alone, without a describe on the wire
+        assertEquals(1, accountOf("PreparedStatement.getMetaData", true, sql, recorded, parse).violations().size(), "a parse alone");
+        // a simple query with the very same text, with a describe of that statement next to it
+        assertEquals(1, accountOf("PreparedStatement.getMetaData", true, sql, recorded, new WireTap.Message('Q', text, 0), describe).violations().size(),
+            "a simple query is never a describe");
+        assertEquals(1, accountOf("PreparedStatement.getMetaData", true, sql, recorded, new WireTap.Message('Q', text, 0)).violations().size(),
+            "a simple query alone");
+        // a parse and a describe of that statement, but the call also binds or runs the text
+        // (the parse is then no describe either, and the bind or the execution is a violation of its own: two of them)
+        assertEquals(2, accountOf("PreparedStatement.getMetaData", true, sql, recorded, parse, describe, new WireTap.Message('B', text, 0, "")).violations().size(),
+            "a bind of the text");
+        assertEquals(2, accountOf("PreparedStatement.getMetaData", true, sql, recorded, parse, describe, new WireTap.Message('E', text, 0, "")).violations().size(),
+            "an execution of the text");
+        // a describe of another statement, a describe of a portal, a method that does not describe
+        assertEquals(1, accountOf("PreparedStatement.getMetaData", true, sql, recorded, parse, new WireTap.Message('D', "select 2", 0, "S:")).violations().size(),
+            "the describe names another statement");
+        assertEquals(1, accountOf("PreparedStatement.getMetaData", true, sql, recorded, parse, new WireTap.Message('D', text, 0, "P:C_1")).violations().size(),
+            "the describe is of a portal");
+        assertEquals(1, accountOf("PreparedStatement.executeQuery", false, sql, recorded, parse, describe).violations().size(),
+            "a method that does not describe");
+        // a describe whose statement the tap never saw is no flow either
+        assertEquals(1, accountOf("PreparedStatement.getMetaData", true, sql, recorded, parse, new WireTap.Message('D', WireTap.UNKNOWN, 0, "S:x")).violations().size());
+    }
+
+    /**
+     * TASK-160, F1: every {@code Execute} is accounted for by the text of the statement its portal was bound to, whether the portal
+     * was bound in the call (the first block) or before it (a further block of a cursor).
+     */
+    @Test
+    void everyExecuteOfAPortalIsAccountedForByTheTextItsPortalWasBoundTo() {
+        List<String> recorded = List.of("select g from generate_series(1, 5) g");
+        String held = "select g from generate_series(1, 5) g";
+        // the first block: parsed, bound and executed in one call, all of the held text
+        Accounted first = accountOf("Statement.executeQuery", false, null, recorded, new WireTap.Message('P', held, 0, ""),
+            new WireTap.Message('B', held, 0, "C_1"), new WireTap.Message('E', held, 0, "C_1"));
+        assertEquals(List.of(), first.violations());
+        assertEquals(0, first.continuations());
+        // the same portal executed twice in one call: the second Execute is a further block
+        Accounted twice = accountOf("Statement.executeQuery", false, null, recorded, new WireTap.Message('B', held, 0, "C_1"),
+            new WireTap.Message('E', held, 0, "C_1"), new WireTap.Message('E', held, 0, "C_1"));
+        assertEquals(List.of(), twice.violations());
+        assertEquals(1, twice.continuations());
+        // a further block: an Execute with no bind in the call, of the held text, is accounted for and counted
+        Accounted further = accountOf("ResultSet.next", false, null, recorded, new WireTap.Message('E', held, 0, "C_1"));
+        assertEquals(List.of(), further.violations());
+        assertEquals(1, further.continuations());
+        assertEquals(1, further.recorded());
+        // a further block of a portal whose statement no recording holds
+        Accounted unrecorded = accountOf("ResultSet.next", false, null, List.of(), new WireTap.Message('E', held, 0, "C_1"));
+        assertEquals(1, unrecorded.violations().size(), "a continuation nobody recorded");
+        assertEquals(1, unrecorded.continuations());
+        // an Execute of a portal the tap never saw bound, a bind of a statement it never saw parsed
+        assertEquals(1, accountOf("ResultSet.next", false, null, recorded, new WireTap.Message('E', WireTap.UNKNOWN, 0, "C_9")).violations().size());
+        assertEquals(1, accountOf("Statement.executeQuery", false, null, recorded, new WireTap.Message('B', WireTap.UNKNOWN, 0, "C_9")).violations().size());
+        // an Execute of a portal bound to housekeeping or to a type lookup is accounted for like the statement itself
+        assertEquals(List.of(), accountOf("Connection.commit", false, null, List.of(), new WireTap.Message('E', "COMMIT", 0, "")).violations());
+        assertEquals(1, accountOf("Statement.execute", false, null, List.of(), new WireTap.Message('E', "select secret from surf_probe", 0, "")).violations().size());
+        // a describe and a close run nothing; a message of an unknown type is never accounted for
+        assertEquals(List.of(), accountOf("ResultSet.close", false, null, List.of(), new WireTap.Message('C', held, 0, "P:C_1"), new WireTap.Message('D', held, 0, "P:C_1")).violations());
+        assertEquals(1, accountOf("ResultSet.close", false, null, List.of(), new WireTap.Message('?', "a frontend message of the unknown type 'Z'", 0)).violations().size());
     }
 
     @Test

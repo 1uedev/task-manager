@@ -7,7 +7,7 @@ Vorgehen nach Holgers Vorgabe vom 8. bis 10. Dezember 2026 (es soll diesmal halt
 1. Jeder Befund wurde zuerst als Test geschrieben und gegen den vorigen Stand rot gesehen (Abschnitt „Rot auf dem vorigen Stand“).
 2. Je Befund ist die ganze Klasse aufgezählt, mit einem Beleg je Variante (Abschnitte F1, F2, F3).
 3. Die neuen Gegenproben `T159-*` (`tools/mutations`) sind wirklich gelaufen, in sauberen Worktrees des Commits: 54 Einträge: 18 der ersten Fassung, 23 nach der getrennten Prüfung und 13 nach der Nachprüfung (vier frühere Einträge der Typabfrage sind dabei ersetzt, Abschnitt „Gegenproben“). Eine überlebte beim ersten Lauf und führte zu einem zusätzlichen Test.
-4. Die ganzen Klassen der berührten Bereiche sind einmal als Ganzes gelaufen (Abschnitt „Läufe“). Ältere Gegenproben und Browserdateien blieben unberührt und laufen in der CI und in der Codex Prüfung.
+4. Die ganzen Klassen der berührten Bereiche sind einmal als Ganzes gelaufen (Abschnitt „Läufe“). Browserdateien blieben unberührt und laufen in der CI und in der Codex Prüfung; ältere Gegenproben laufen dort nicht (die CI prüft nur das Manifest, Codex wendet keine Änderungen an Quelldateien an), sie sind nicht neu gelaufen (Berichtigung in TASK-160, Codex H3).
 5. Danach prüft ein getrennter Claude Faden den Stand gegen den Codex Bericht und, nach den Korrekturen, ein zweites Mal (Abschnitt „Getrennte Prüfung“, Nachprüfung N1 und N2).
 
 ## Ergebnis
@@ -170,7 +170,7 @@ Gelaufen sind jeweils als Ganzes, ohne Auswahl einzelner Fälle, gegen PostgreSQ
 - Browser: `assist-cases.test.mjs` 14 Tests, grün (gemeinsamer Katalog mit den vier neuen Fällen `runs_before_row_high_plus_*`).
 - Gegenproben: die 54 Einträge `T159-*` einzeln in sauberen Worktrees (die ersten 41 in zwei Läufen nebeneinander, unterbrochen durch einen Neustart der Umgebung, die letzten sechs neu gestartet, die 13 der Nachprüfung in einem eigenen Lauf, einer davon nach dem geschärften Test wiederholt), 54 von 54 gefangen.
 - Repository: `validate_repository.py`, `task_board.py --check`, `tools/mutations/run.py --check` (268 Einträge), `python3 -m unittest discover -s tests` (191 Tests), `git diff --check origin/main...HEAD`; die erzeugten Typen `ai.d.ts` und `assist.d.ts` stimmen mit den Verträgen überein.
-- Nicht gelaufen: die übrigen Browserdateien (am Frontend änderte sich nur der Testersatz nicht, die Typen wurden mit `openapi-typescript` neu erzeugt), die Vollsuiten und der volle Lauf der älteren Gegenproben; sie laufen in der CI und in der Codex Prüfung.
+- Nicht gelaufen: die übrigen Browserdateien (am Frontend änderte sich nur der Testersatz nicht, die Typen wurden mit `openapi-typescript` neu erzeugt), die Vollsuiten; sie laufen in der CI und in der Codex Prüfung. Der volle Lauf der älteren Gegenproben läuft nirgends: die CI prüft nur das Manifest, Codex wendet keine Änderungen an Quelldateien an (Berichtigung in TASK-160, Codex H3).
 
 ## Benannte Grenzen
 

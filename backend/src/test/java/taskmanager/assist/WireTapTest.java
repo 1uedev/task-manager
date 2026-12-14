@@ -103,6 +103,224 @@ class WireTapTest {
         }
     }
 
+    /**
+     * TASK-160, F1 (Codex report on TASK-159): a cursor is continued with {@code Execute} messages of the open portal, with no parse
+     * and no bind. pgjdbc with a fetch size inside a transaction fetches the next block when {@code ResultSet.next} reaches the end
+     * of the block it has. The first version of the tap noted {@code Q}, {@code P}, {@code B} of a named statement and {@code F} only,
+     * so this call showed nothing: the sweep could not tie the read to any call.
+     */
+    @Test
+    void theContinuationOfACursorIsSeenAsAnExecuteOfItsPortalWithTheTextOfItsStatement() throws Exception {
+        String query = "select g from generate_series(1, 3) g";
+        try (Connection connection = real.getConnection(); Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            statement.setFetchSize(1);
+            int opened = tap.mark();
+            ResultSet rows = statement.executeQuery(query);
+            List<WireTap.Message> opening = tap.between(opened, tap.mark());
+            WireTap.Message bind = opening.stream().filter(message -> message.type() == 'B').findFirst().orElseThrow(() -> new AssertionError(opening.toString()));
+            WireTap.Message first = opening.stream().filter(message -> message.type() == 'E').findFirst().orElseThrow(() -> new AssertionError(opening.toString()));
+            assertEquals(query, first.text(), "the first block is an Execute of the bound text");
+            assertEquals(bind.target(), first.target(), "of the portal the bind made");
+            assertTrue(rows.next());
+            int from = tap.mark();
+            assertTrue(rows.next(), "the second row is in the next block of the cursor");
+            List<WireTap.Message> continued = tap.between(from, tap.mark());
+            assertTrue(continued.stream().noneMatch(message -> message.type() == 'P' || message.type() == 'B' || message.type() == 'Q'),
+                "a further block has no parse, no bind and no simple query: " + continued);
+            WireTap.Message again = continued.stream().filter(message -> message.type() == 'E').findFirst()
+                .orElseThrow(() -> new AssertionError("no Execute for the next block of the cursor: " + continued));
+            assertEquals(query, again.text(), "the continuation names the text of its statement");
+            assertEquals(first.target(), again.target(), "and the portal of the first block");
+            // isLast looks ahead into the next block as well
+            int ahead = tap.mark();
+            assertFalse(rows.isLast(), "the second of three rows is not the last");
+            assertTrue(tap.between(ahead, tap.mark()).stream().anyMatch(message -> message.type() == 'E' && message.text().equals(query)),
+                "isLast reads the next block");
+            connection.rollback();
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------------------------------
+    // The state of a connection the tap keeps, proved on hand built payloads (TASK-160, F1).
+
+    private static byte[] cstrings(String... parts) {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        for (String part : parts) {
+            out.writeBytes(part.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.write(0);
+        }
+        return out.toByteArray();
+    }
+
+    private static byte[] withKind(char kind, String name) {
+        byte[] text = cstrings(name);
+        byte[] all = new byte[text.length + 1];
+        all[0] = (byte) kind;
+        System.arraycopy(text, 0, all, 1, text.length);
+        return all;
+    }
+
+    private static byte[] parse(String name, String text) {
+        return cstrings(name, text, "");
+    }
+
+    private static byte[] bind(String portal, String statement) {
+        return cstrings(portal, statement, "");
+    }
+
+    private static byte[] execute(String portal) {
+        byte[] name = cstrings(portal);
+        byte[] all = new byte[name.length + 4];
+        System.arraycopy(name, 0, all, 0, name.length);
+        all[all.length - 1] = 1;
+        return all;
+    }
+
+    private static WireTap.Message only(List<WireTap.Message> messages) {
+        assertEquals(1, messages.size(), messages.toString());
+        return messages.get(0);
+    }
+
+    @Test
+    void anExecuteIsBoundToThePortalAndTheTextOfTheStatementThePortalWasBoundTo() {
+        WireTap.Session session = new WireTap.Session();
+        assertEquals("select 1", only(session.note('P', parse("s1", "select 1"))).text());
+        WireTap.Message bound = only(session.note('B', bind("C_1", "s1")));
+        assertEquals("select 1", bound.text());
+        assertEquals("C_1", bound.target());
+        WireTap.Message run = only(session.note('E', execute("C_1")));
+        assertEquals('E', run.type());
+        assertEquals("select 1", run.text());
+        assertEquals("C_1", run.target());
+        // the same portal is continued: the same text again, with no bind in between
+        assertEquals("select 1", only(session.note('E', execute("C_1"))).text());
+        // two portals of two statements stay apart
+        session.note('P', parse("s2", "select 2"));
+        session.note('B', bind("C_2", "s2"));
+        assertEquals("select 2", only(session.note('E', execute("C_2"))).text());
+        assertEquals("select 1", only(session.note('E', execute("C_1"))).text());
+        // a portal bound again names the text of the new statement
+        session.note('B', bind("C_1", "s2"));
+        assertEquals("select 2", only(session.note('E', execute("C_1"))).text());
+    }
+
+    @Test
+    void theUnnamedStatementAndPortalFollowTheRulesOfTheProtocol() {
+        WireTap.Session session = new WireTap.Session();
+        session.note('P', parse("", "select 10"));
+        session.note('B', bind("", ""));
+        assertEquals("select 10", only(session.note('E', execute(""))).text());
+        // a new parse replaces the unnamed statement; a portal bound afterwards names the new text
+        session.note('P', parse("", "select 11"));
+        session.note('B', bind("", ""));
+        assertEquals("select 11", only(session.note('E', execute(""))).text());
+        // a simple query destroys the unnamed statement and the unnamed portal: nothing is assumed about them afterwards
+        assertEquals("select 12", only(session.note('Q', cstrings("select 12"))).text());
+        assertEquals(WireTap.UNKNOWN, only(session.note('E', execute(""))).text(), "the unnamed portal is gone");
+        assertEquals(WireTap.UNKNOWN, only(session.note('B', bind("p", ""))).text(), "the unnamed statement is gone");
+    }
+
+    @Test
+    void anExecuteOfAPortalTheTapNeverSawBoundIsNotedAsUnknownAndNeverAsKnownSql() {
+        WireTap.Session session = new WireTap.Session();
+        WireTap.Message run = only(session.note('E', execute("C_7")));
+        assertEquals('E', run.type());
+        assertEquals(WireTap.UNKNOWN, run.text());
+        assertEquals("C_7", run.target());
+        // a bind of a statement it never saw parsed binds to nothing it knows
+        assertEquals(WireTap.UNKNOWN, only(session.note('B', bind("C_8", "never"))).text());
+        assertEquals(WireTap.UNKNOWN, only(session.note('E', execute("C_8"))).text());
+    }
+
+    @Test
+    void closingAPortalOrAStatementForgetsItAndClosingAStatementClosesItsPortals() {
+        WireTap.Session session = new WireTap.Session();
+        session.note('P', parse("s1", "select 1"));
+        session.note('B', bind("C_1", "s1"));
+        session.note('B', bind("C_2", "s1"));
+        WireTap.Message closedPortal = only(session.note('C', withKind('P', "C_1")));
+        assertEquals('C', closedPortal.type());
+        assertEquals("P:C_1", closedPortal.target());
+        assertEquals(WireTap.UNKNOWN, only(session.note('E', execute("C_1"))).text());
+        assertEquals("select 1", only(session.note('E', execute("C_2"))).text(), "the other portal is untouched");
+        only(session.note('C', withKind('S', "s1")));
+        assertEquals(WireTap.UNKNOWN, only(session.note('E', execute("C_2"))).text(), "a portal made from a closed statement is closed with it");
+        assertEquals(WireTap.UNKNOWN, only(session.note('B', bind("C_3", "s1"))).text());
+    }
+
+    @Test
+    void aDescribeNamesTheStatementOrPortalItDescribes() {
+        WireTap.Session session = new WireTap.Session();
+        session.note('P', parse("s1", "select 1"));
+        session.note('B', bind("C_1", "s1"));
+        WireTap.Message ofStatement = only(session.note('D', withKind('S', "s1")));
+        assertEquals('D', ofStatement.type());
+        assertEquals("S:s1", ofStatement.target());
+        assertEquals("select 1", ofStatement.text());
+        WireTap.Message ofPortal = only(session.note('D', withKind('P', "C_1")));
+        assertEquals("P:C_1", ofPortal.target());
+        assertEquals("select 1", ofPortal.text());
+        assertEquals(WireTap.UNKNOWN, only(session.note('D', withKind('S', "other"))).text());
+    }
+
+    /** The frontend message types of the chapter "Message Formats" of the protocol documentation (after the startup packet). */
+    private static final String DOCUMENTED = "BCfDEFHPQSXdcp";
+
+    @Test
+    void everyFrontendMessageTypeOfTheProtocolHasAClassAndTheTableHoldsNothingElse() {
+        java.util.Set<Character> documented = new java.util.TreeSet<>();
+        for (char type : DOCUMENTED.toCharArray()) {
+            documented.add(type);
+        }
+        assertEquals(documented, new java.util.TreeSet<>(WireTap.FRONTEND.keySet()));
+        // what runs SQL, what runs a function and what only prepares or describes is the class the accounting relies on
+        assertEquals(java.util.Set.of('Q', 'E'), classOf(WireTap.Kind.RUNS_SQL));
+        assertEquals(java.util.Set.of('F'), classOf(WireTap.Kind.CALLS_FUNCTION));
+        assertEquals(java.util.Set.of('P'), classOf(WireTap.Kind.PREPARES));
+        assertEquals(java.util.Set.of('B'), classOf(WireTap.Kind.BINDS));
+        assertEquals(java.util.Set.of('D'), classOf(WireTap.Kind.DESCRIBES));
+        assertEquals(java.util.Set.of('C'), classOf(WireTap.Kind.CLOSES));
+        assertEquals(java.util.Set.of('H', 'S', 'X'), classOf(WireTap.Kind.CONTROL));
+        assertEquals(java.util.Set.of('d', 'c', 'f'), classOf(WireTap.Kind.COPY));
+        assertEquals(java.util.Set.of('p'), classOf(WireTap.Kind.AUTHENTICATION));
+    }
+
+    private static java.util.Set<Character> classOf(WireTap.Kind kind) {
+        java.util.Set<Character> types = new java.util.TreeSet<>();
+        WireTap.FRONTEND.forEach((type, own) -> {
+            if (own == kind) {
+                types.add(type);
+            }
+        });
+        return types;
+    }
+
+    @Test
+    void everyTypeThatCarriesSqlOrCallsAFunctionIsNotedAndNoOtherTypeIsNotedAndAnUnknownTypeIsNotedAsSuch() {
+        for (char type : DOCUMENTED.toCharArray()) {
+            WireTap.Kind kind = WireTap.FRONTEND.get(type);
+            byte[] payload = switch (type) {
+                case 'Q' -> cstrings("select 1");
+                case 'P' -> parse("", "select 1");
+                case 'B' -> bind("", "");
+                case 'E' -> execute("");
+                case 'D', 'C' -> withKind('S', "");
+                case 'F' -> new byte[] { 0, 0, 3, (byte) 0xba, 0, 0 };
+                default -> new byte[0];
+            };
+            List<WireTap.Message> noted = new WireTap.Session().note(type, payload);
+            boolean noteworthy = kind != WireTap.Kind.CONTROL && kind != WireTap.Kind.COPY && kind != WireTap.Kind.AUTHENTICATION;
+            assertEquals(noteworthy ? 1 : 0, noted.size(), type + " " + kind + " " + noted);
+            if (noteworthy) {
+                assertEquals(type, noted.get(0).type());
+            }
+        }
+        WireTap.Message unknown = only(new WireTap.Session().note('Z', new byte[0]));
+        assertEquals('?', unknown.type());
+        assertTrue(unknown.text().contains("'Z'"), unknown.text());
+    }
+
     /** What the earlier measurement never saw: a large object is created and written through function calls, not through SQL. */
     @Test
     void theFunctionCallsOfALargeObjectAreSeenWhichNoStatementShows() throws Exception {

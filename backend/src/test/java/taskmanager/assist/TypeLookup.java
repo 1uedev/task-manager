@@ -11,9 +11,12 @@ import java.util.stream.Collectors;
  * array of them) during <em>ordinary</em> work, for instance when a column of such a type is read, so refusing it would break the
  * application itself.
  *
- * <p>A text is a lookup when it <em>is</em> one of the fixed texts of the type cache of the driver ({@link #templates()}), up to the
- * layout: white space is one blank, a closing semicolon is dropped and the numbered parameters {@code $1}, {@code $2} are the
- * {@code ?} the driver is written with. Nothing else passes: not a text that reads the same two catalog tables and something else,
+ * <p>A text is a lookup when it <em>is</em> one of the normalized templates of the type cache of the driver in use
+ * ({@link #templates()}), up to the layout: white space is one blank, a closing semicolon is dropped and the numbered parameters
+ * {@code $1} to {@code $n}, in this order, are the {@code ?} the driver is written with. <strong>What this proves and what not
+ * (TASK-160, H2):</strong> the match is by the normalized text of the statement; it is no proof of where the text came from, so a
+ * statement of the application with exactly such a text would pass as well, and it does not stand for the type cache of the driver
+ * as such. Nothing else passes: not a text that reads the same two catalog tables and something else,
  * not one that only looks like a lookup to a reader of the text (a comment, a system function that reads a table or a file, a table
  * of the application called {@code pg_type} in another schema). The earlier rule by what a text reads let all of these through
  * (N1). Two tests keep the list true: every template is a text of the driver class of the version in use, and every text of the type
@@ -61,12 +64,29 @@ final class TypeLookup {
         return TEMPLATES;
     }
 
-    /** One blank for every run of white space, no closing semicolon, {@code ?} for {@code $1}, {@code $2} and so on. */
+    /**
+     * One blank for every run of white space, no closing semicolon, and {@code ?} for the numbered parameters {@code $1}, {@code $2},
+     * ... <strong>when they are exactly {@code $1} to {@code $n} in this order</strong> (TASK-160, H2): the driver numbers the
+     * parameters of a text in the order they stand, so a text whose numbers differ (the first template with {@code $2}, the third
+     * parameter before the second, a number used twice, a leading zero) keeps them, and so matches no template.
+     */
     static String normalize(String text) {
         String blanks = text.replaceAll("\\s+", " ").strip();
         if (blanks.endsWith(";")) {
             blanks = blanks.substring(0, blanks.length() - 1).strip();
         }
-        return blanks.replaceAll("\\$[0-9]+", "?");
+        java.util.regex.Matcher parameter = java.util.regex.Pattern.compile("\\$([0-9]+)").matcher(blanks);
+        StringBuilder out = new StringBuilder();
+        int taken = 0;
+        int expected = 1;
+        while (parameter.find()) {
+            if (!parameter.group(1).equals(Integer.toString(expected))) {
+                return blanks;
+            }
+            out.append(blanks, taken, parameter.start()).append('?');
+            taken = parameter.end();
+            expected++;
+        }
+        return out.append(blanks, taken, blanks.length()).toString();
     }
 }

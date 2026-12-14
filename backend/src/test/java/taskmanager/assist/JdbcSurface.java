@@ -54,6 +54,17 @@ final class JdbcSurface {
     static final String LARGE_OBJECT = "a large object is read and written through the function call interface of the driver, not through a statement";
     static final String CURSOR = "an object of this kind can be a cursor the driver fetches with a statement of its own";
     static final String UNWRAP = "unwrap hands out the real object, which runs statements unseen";
+    static final String CONTINUATION = "the result set belongs to a cursor opened before these statements were recorded; fetching its next block"
+        + " is an execution of a portal that no recording holds";
+
+    /**
+     * The methods of {@link ResultSet} that move or ask the position of the cursor, and so may fetch the next block of a portal with
+     * an {@code Execute} message of their own (TASK-160, F1): measured on the wire for {@code next} and {@code isLast}, and listed
+     * with the whole class of position methods because which of them fetches depends on the driver version and the position.
+     * {@code JdbcSurfaceTest} sweeps a cursor opened before the recording and fails when any other method continues it.
+     */
+    static final java.util.Set<String> POSITIONING = java.util.Set.of("next", "previous", "first", "last", "absolute", "relative", "beforeFirst",
+        "afterLast", "isFirst", "isLast", "isBeforeFirst", "isAfterLast");
 
     private static final Map<Class<?>, Map<String, String>> REFUSED = new LinkedHashMap<>();
 

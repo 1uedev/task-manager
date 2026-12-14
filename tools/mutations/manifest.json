@@ -3539,7 +3539,7 @@
    "finding": "F2 (TASK-159)",
    "layer": "Aufzeichnung: ein Array des Treibers wird nicht umhüllt, seine Ergebnismenge läuft unbeobachtet",
    "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
-   "replace": "return proxy(java.sql.Array.class, array, null, (me, m, a, r) -> r instanceof java.sql.ResultSet rows ? resultSet(rows, null) : handedOut(r));",
+   "replace": "return proxy(java.sql.Array.class, array, null, (me, m, a, r) -> r instanceof java.sql.ResultSet rows ? resultSet(rows, null, null) : handedOut(r));",
    "with": "return array;",
    "runner": "backend",
    "tests": [
@@ -3683,8 +3683,8 @@
    "finding": "F3 (TASK-159)",
    "layer": "Lesebericht: in U&'...' hat der Rückstrich lexikalische Bedeutung und verschluckt den folgenden Text",
    "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
-   "replace": "                    i = string(sql, j + 1, false);\n                    out.add(new Token(Type.STRING, \"\"));\n                } else if (j + 1 < n && sql.charAt(j) == '&' && sql.charAt(j + 1) == '\"'",
-   "with": "                    i = string(sql, j + 1, true);\n                    out.add(new Token(Type.STRING, \"\"));\n                } else if (j + 1 < n && sql.charAt(j) == '&' && sql.charAt(j + 1) == '\"'",
+   "replace": "                    i = string(sql, j + 1, false, true);\n                    out.add(new Token(Type.STRING, \"\"));\n                } else if (j + 1 < n && sql.charAt(j) == '&' && sql.charAt(j + 1) == '\"'",
+   "with": "                    i = string(sql, j + 1, true, true);\n                    out.add(new Token(Type.STRING, \"\"));\n                } else if (j + 1 < n && sql.charAt(j) == '&' && sql.charAt(j + 1) == '\"'",
    "runner": "backend",
    "tests": [
     {
@@ -3811,8 +3811,8 @@
    "finding": "F2 (TASK-159)",
    "layer": "Messung am Draht: ein Funktionsaufruf (Fastpath) des Large Object Wegs wird nicht notiert",
    "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
-   "replace": "} else if (type == 'F') {\n            events.add(new Message('F', \"\", ByteBuffer.wrap(payload, 0, 4).getInt()));",
-   "with": "} else if (type == 'F') {\n            // not noted",
+   "replace": "case 'F' -> List.of(new Message('F', \"\", ByteBuffer.wrap(payload, 0, 4).getInt()));",
+   "with": "case 'F' -> List.of();",
    "runner": "backend",
    "tests": [
     {
@@ -3827,8 +3827,8 @@
    "finding": "F2 (TASK-159)",
    "layer": "Messung am Draht: die Ausführung einer benannten Anweisung (Bind ohne neues Parse) wird nicht notiert",
    "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
-   "replace": "if (!statement.isEmpty()) {\n                events.add(new Message('B',",
-   "with": "if (false) {\n                events.add(new Message('B',",
+   "replace": "yield List.of(new Message('B', text == null ? UNKNOWN : text, 0, portal));",
+   "with": "yield List.of();",
    "runner": "backend",
    "tests": [
     {
@@ -3843,7 +3843,7 @@
    "finding": "F2 (TASK-159)",
    "layer": "Messung am Draht: der Text einer benannten Anweisung wird nicht gemerkt, der Bind kennt ihn nicht",
    "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
-   "replace": "named.put(name, text);",
+   "replace": "statements.put(name, text);",
    "with": "// not kept",
    "runner": "backend",
    "tests": [
@@ -3875,8 +3875,8 @@
    "finding": "F2 (TASK-159)",
    "layer": "Buchführung der Messung: mehrere Anweisungen einer Nachricht werden nicht einzeln geprüft",
    "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
-   "replace": "for (String part : message.text().split(\";\")) {",
-   "with": "for (String part : new String[] { message.text() }) {",
+   "replace": "            // A simple query may carry several statements: each one is accounted for on its own.\n            for (String part : message.text().split(\";\")) {",
+   "with": "            // A simple query may carry several statements: each one is accounted for on its own.\n            for (String part : new String[] { message.text() }) {",
    "runner": "backend",
    "tests": [
     {
@@ -4163,8 +4163,8 @@
    "finding": "F2 (TASK-159)",
    "layer": "Typsuche: nummerierte Parameter $1, $2 werden nicht zu ? (die Abfrage des Treibers auf dem Draht gilt nicht mehr)",
    "file": "backend/src/test/java/taskmanager/assist/TypeLookup.java",
-   "replace": "return blanks.replaceAll(\"\\\\$[0-9]+\", \"?\");",
-   "with": "return blanks;",
+   "replace": "out.append(blanks, taken, parameter.start()).append('?');",
+   "with": "out.append(blanks, taken, parameter.end());",
    "runner": "backend",
    "tests": [
     {
@@ -4301,6 +4301,722 @@
     }
    ],
    "expect": "theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds"
+  },
+  {
+   "id": "T160-F1-wire-execute-unnoted",
+   "finding": "F1 (TASK-160)",
+   "layer": "Messung am Draht: ein Execute (Fortsetzung eines Cursors) wird nicht notiert",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "yield List.of(new Message('E', bound == null ? UNKNOWN : bound.text(), 0, portal));",
+   "with": "yield List.of();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WireTapTest",
+     "name": "theContinuationOfACursorIsSeenAsAnExecuteOfItsPortalWithTheTextOfItsStatement"
+    }
+   ],
+   "expect": "theContinuationOfACursorIsSeenAsAnExecuteOfItsPortalWithTheTextOfItsStatement"
+  },
+  {
+   "id": "T160-F1-wire-execute-without-text",
+   "finding": "F1 (TASK-160)",
+   "layer": "Messung am Draht: das Execute nennt den Text der Anweisung seines Portals nicht",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "yield List.of(new Message('E', bound == null ? UNKNOWN : bound.text(), 0, portal));",
+   "with": "yield List.of(new Message('E', \"\", 0, portal));",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WireTapTest",
+     "name": "anExecuteIsBoundToThePortalAndTheTextOfTheStatementThePortalWasBoundTo"
+    }
+   ],
+   "expect": "anExecuteIsBoundToThePortalAndTheTextOfTheStatementThePortalWasBoundTo"
+  },
+  {
+   "id": "T160-F1-wire-portal-unkept",
+   "finding": "F1 (TASK-160)",
+   "layer": "Messung am Draht: ein gebundenes Portal wird nicht gemerkt, jedes Execute ist unbekannt",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "portals.put(portal, new Bound(statement, text == null ? UNKNOWN : text));",
+   "with": "// portal not kept",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WireTapTest",
+     "name": "anExecuteIsBoundToThePortalAndTheTextOfTheStatementThePortalWasBoundTo"
+    }
+   ],
+   "expect": "anExecuteIsBoundToThePortalAndTheTextOfTheStatementThePortalWasBoundTo"
+  },
+  {
+   "id": "T160-F1-wire-close-statement-keeps-portals",
+   "finding": "F1 (TASK-160)",
+   "layer": "Messung am Draht: das Schließen einer Anweisung schließt ihre Portale nicht",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "portals.values().removeIf(bound -> bound.statement().equals(name));",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WireTapTest",
+     "name": "closingAPortalOrAStatementForgetsItAndClosingAStatementClosesItsPortals"
+    }
+   ],
+   "expect": "closingAPortalOrAStatementForgetsItAndClosingAStatementClosesItsPortals"
+  },
+  {
+   "id": "T160-F1-wire-close-portal-keeps",
+   "finding": "F1 (TASK-160)",
+   "layer": "Messung am Draht: das Schließen eines Portals vergisst es nicht",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "portals.remove(name).text()",
+   "with": "portals.get(name).text()",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WireTapTest",
+     "name": "closingAPortalOrAStatementForgetsItAndClosingAStatementClosesItsPortals"
+    }
+   ],
+   "expect": "closingAPortalOrAStatementForgetsItAndClosingAStatementClosesItsPortals"
+  },
+  {
+   "id": "T160-F1-wire-simple-query-keeps-unnamed",
+   "finding": "F1 (TASK-160)",
+   "layer": "Messung am Draht: eine einfache Abfrage verwirft die unbenannte Anweisung und das unbenannte Portal nicht",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "statements.remove(\"\");\n                    portals.remove(\"\");",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WireTapTest",
+     "name": "theUnnamedStatementAndPortalFollowTheRulesOfTheProtocol"
+    }
+   ],
+   "expect": "theUnnamedStatementAndPortalFollowTheRulesOfTheProtocol"
+  },
+  {
+   "id": "T160-F1-wire-unknown-type-dropped",
+   "finding": "F1 (TASK-160)",
+   "layer": "Messung am Draht: ein Nachrichtentyp außerhalb der Tabelle wird verschwiegen statt als Ereignis notiert",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "return List.of(new Message('?', \"a frontend message of the unknown type '\" + type + \"'\", 0));",
+   "with": "return List.of();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WireTapTest",
+     "name": "everyTypeThatCarriesSqlOrCallsAFunctionIsNotedAndNoOtherTypeIsNotedAndAnUnknownTypeIsNotedAsSuch"
+    }
+   ],
+   "expect": "everyTypeThatCarriesSqlOrCallsAFunctionIsNotedAndNoOtherTypeIsNotedAndAnUnknownTypeIsNotedAsSuch"
+  },
+  {
+   "id": "T160-F1-frontend-table-incomplete",
+   "finding": "F1 (TASK-160)",
+   "layer": "Messung am Draht: die Tabelle der Nachrichtentypen kennt die Anmeldenachricht p nicht",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": ", java.util.Map.entry('p', Kind.AUTHENTICATION));",
+   "with": ");",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WireTapTest",
+     "name": "everyFrontendMessageTypeOfTheProtocolHasAClassAndTheTableHoldsNothingElse"
+    }
+   ],
+   "expect": "everyFrontendMessageTypeOfTheProtocolHasAClassAndTheTableHoldsNothingElse"
+  },
+  {
+   "id": "T160-F1-wire-describe-unresolved",
+   "finding": "F1 (TASK-160)",
+   "layer": "Messung am Draht: ein Describe nennt den Text seiner Anweisung nicht",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "String text = what == 'S' ? statements.get(name) : what == 'P' && portals.get(name) != null ? portals.get(name).text() : null;",
+   "with": "String text = null;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WireTapTest",
+     "name": "aDescribeNamesTheStatementOrPortalItDescribes"
+    }
+   ],
+   "expect": "aDescribeNamesTheStatementOrPortalItDescribes"
+  },
+  {
+   "id": "T160-F1-account-continuation-uncounted",
+   "finding": "F1 (TASK-160)",
+   "layer": "Buchführung: ein Execute eines früher gebundenen Portals zählt nicht als Fortsetzung",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "if (type == 'E' && (!boundHere.contains(message.target()) || !executedHere.add(message.target()))) {",
+   "with": "if (false) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "everyExecuteOfAPortalIsAccountedForByTheTextItsPortalWasBoundTo"
+    }
+   ],
+   "expect": "everyExecuteOfAPortalIsAccountedForByTheTextItsPortalWasBoundTo"
+  },
+  {
+   "id": "T160-F1-account-unknown-type-accepted",
+   "finding": "F1 (TASK-160)",
+   "layer": "Buchführung: ein unbekannter Nachrichtentyp ist keine Verletzung",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "            if (type == '?') {\n                violations.add(message.text());\n                continue;\n            }",
+   "with": "            if (type == '?') {\n                continue;\n            }",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds"
+    }
+   ],
+   "expect": "theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds"
+  },
+  {
+   "id": "T160-H4-describe-without-flow",
+   "finding": "H4 (TASK-160)",
+   "layer": "Buchführung: die Beschreibung wird nach Flag und Text gewährt, ohne ein Describe dieser Anweisung",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": " && describedTexts.contains(text) && !runTexts.contains(text)",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "aDescribeIsGrantedFromTheFlowOfTheProtocolAndNeverFromTheFlagAndTheTextAlone"
+    }
+   ],
+   "expect": "aDescribeIsGrantedFromTheFlowOfTheProtocolAndNeverFromTheFlagAndTheTextAlone"
+  },
+  {
+   "id": "T160-H4-describe-ignores-bind",
+   "finding": "H4 (TASK-160)",
+   "layer": "Buchführung: ein Bind oder Execute desselben Textes im Aufruf hebt die Ausnahme der Beschreibung nicht auf",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": " && describedTexts.contains(text) && !runTexts.contains(text)",
+   "with": " && describedTexts.contains(text)",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "aDescribeIsGrantedFromTheFlowOfTheProtocolAndNeverFromTheFlagAndTheTextAlone"
+    }
+   ],
+   "expect": "aDescribeIsGrantedFromTheFlowOfTheProtocolAndNeverFromTheFlagAndTheTextAlone"
+  },
+  {
+   "id": "T160-F1-cursor-refusal-off",
+   "finding": "F1 (TASK-160)",
+   "layer": "Aufzeichnung: ein Cursor, der vor der Aufzeichnung geöffnet wurde, wird bei der Ausführung nicht als Cursor festgehalten, seine Positionsmethoden laufen unbeobachtet",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "cursor = statement.getFetchSize() > 0;",
+   "with": "cursor = statement.getFetchSize() > 1000000;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "aCursorOpenedBeforeTheRecordingIsRefusedAtEveryCallThatMovesItsPosition"
+    }
+   ],
+   "expect": "aCursorOpenedBeforeTheRecordingIsRefusedAtEveryCallThatMovesItsPosition"
+  },
+  {
+   "id": "T160-F1-cursor-fetchsize-live",
+   "finding": "F1 (TASK-160)",
+   "layer": "Aufzeichnung: ob ein Ergebnis einen Cursor hält, wird erst beim Aufruf aus der Abrufgröße gelesen, ein späteres setFetchSize(0) hebt die Verweigerung auf",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "JdbcSurface.POSITIONING.contains(method.getName()) && cursor) {",
+   "with": "JdbcSurface.POSITIONING.contains(method.getName()) && mayContinue(rows)) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "whetherAResultSetHoldsACursorIsDecidedWhenItIsMadeAndNotByALaterFetchSize"
+    }
+   ],
+   "expect": "whetherAResultSetHoldsACursorIsDecidedWhenItIsMadeAndNotByALaterFetchSize"
+  },
+  {
+   "id": "T160-F1-c1-opening-at-proxy",
+   "finding": "F1 (TASK-160)",
+   "layer": "Aufzeichnung: die Öffnung des Cursors wird beim Anlegen des Proxys bestimmt, ein zweiter Proxy derselben Ergebnismenge gilt als unter der laufenden Aufzeichnung geöffnet",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "Opening opened = opening != null ? opening : new Opening(-1, mayContinue(rows));",
+   "with": "Opening opened = new Opening(recording ? generation : -1, mayContinue(rows));",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "theCursorOfAnExecutionBeforeTheRecordingIsRefusedOnEveryResultSetItsStatementHandsOutAgain"
+    }
+   ],
+   "expect": "theCursorOfAnExecutionBeforeTheRecordingIsRefusedOnEveryResultSetItsStatementHandsOutAgain"
+  },
+  {
+   "id": "T160-F1-c1-opening-set-once",
+   "finding": "F1 (TASK-160)",
+   "layer": "Aufzeichnung: nur die erste Ausführung einer Anweisung hält eine Öffnung fest, eine Ausführung unter der Aufzeichnung erbt die alte",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "opening.set(openingOf(real));",
+   "with": "opening.compareAndSet(null, openingOf(real));",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "aStatementThatRunsAgainUnderTheRecordingHoldsAnOpeningOfItsOwnAndItsCursorIsReadable"
+    }
+   ],
+   "expect": "aStatementThatRunsAgainUnderTheRecordingHoldsAnOpeningOfItsOwnAndItsCursorIsReadable"
+  },
+  {
+   "id": "T160-F1-c1-opening-never-set",
+   "finding": "F1 (TASK-160)",
+   "layer": "Aufzeichnung: die Ausführung hält keine Öffnung fest, jede Ergebnismenge gilt als vor der Aufzeichnung geöffnet",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "opening.set(openingOf(real));",
+   "with": "opening.set(null);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "aStatementThatRunsAgainUnderTheRecordingHoldsAnOpeningOfItsOwnAndItsCursorIsReadable"
+    },
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "aCursorOpenedUnderTheRunningRecordingStaysReadableThroughItsStatementToo"
+    }
+   ],
+   "expect": "aStatementThatRunsAgainUnderTheRecordingHoldsAnOpeningOfItsOwnAndItsCursorIsReadable"
+  },
+  {
+   "id": "T160-F1-c1-opening-cursor-always",
+   "finding": "F1 (TASK-160)",
+   "layer": "Aufzeichnung: jede Ausführung gilt als Cursor, auch eine ohne Abrufgröße, die ihre Zeilen ganz hat",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "cursor = statement.getFetchSize() > 0;",
+   "with": "cursor = statement.getFetchSize() >= 0;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "whetherAResultSetHoldsACursorIsDecidedWhenItIsMadeAndNotByALaterFetchSize"
+    },
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "aCursorOpenedUnderAnEarlierRecordingIsRefusedUnderALaterOneAndAResultWithoutACursorIsNot"
+    }
+   ],
+   "expect": "whetherAResultSetHoldsACursorIsDecidedWhenItIsMadeAndNotByALaterFetchSize"
+  },
+  {
+   "id": "T160-F1-c1-getresultset-without-opening",
+   "finding": "F1 (TASK-160)",
+   "layer": "Aufzeichnung: nur executeQuery gibt die Öffnung der Ausführung weiter, getResultSet und getGeneratedKeys einer Ausführung unter der Aufzeichnung gelten als früher geöffnet",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "return resultSet(rows, (Statement) self, opening.get());",
+   "with": "return resultSet(rows, (Statement) self, \"executeQuery\".equals(name) ? opening.get() : null);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "aStatementThatRunsAgainUnderTheRecordingHoldsAnOpeningOfItsOwnAndItsCursorIsReadable"
+    },
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "aCursorOpenedUnderTheRunningRecordingStaysReadableThroughItsStatementToo"
+    }
+   ],
+   "expect": "aStatementThatRunsAgainUnderTheRecordingHoldsAnOpeningOfItsOwnAndItsCursorIsReadable"
+  },
+  {
+   "id": "T160-F1-cursor-generation-never-bumped",
+   "finding": "F1 (TASK-160)",
+   "layer": "Aufzeichnung: jede Aufzeichnung gilt als dieselbe, ein Cursor einer früheren Aufzeichnung ist erlaubt",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "        READS.clear();\n        generation++;",
+   "with": "        READS.clear();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "aCursorOpenedUnderAnEarlierRecordingIsRefusedUnderALaterOneAndAResultWithoutACursorIsNot"
+    }
+   ],
+   "expect": "aCursorOpenedUnderAnEarlierRecordingIsRefusedUnderALaterOneAndAResultWithoutACursorIsNot"
+  },
+  {
+   "id": "T160-F1-cursor-refusal-without-cursor",
+   "finding": "F1 (TASK-160)",
+   "layer": "Aufzeichnung: auch eine Ergebnismenge ohne Cursor wird an ihren Positionsmethoden verweigert",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "JdbcSurface.POSITIONING.contains(method.getName()) && cursor) {",
+   "with": "JdbcSurface.POSITIONING.contains(method.getName())) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "aCursorOpenedUnderAnEarlierRecordingIsRefusedUnderALaterOneAndAResultWithoutACursorIsNot"
+    }
+   ],
+   "expect": "aCursorOpenedUnderAnEarlierRecordingIsRefusedUnderALaterOneAndAResultWithoutACursorIsNot"
+  },
+  {
+   "id": "T160-F1-cursor-refusal-under-own-recording",
+   "finding": "F1 (TASK-160)",
+   "layer": "Aufzeichnung: auch ein Cursor, der unter der laufenden Aufzeichnung geöffnet wurde, wird verweigert",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "recording && openedUnder != generation && JdbcSurface.POSITIONING",
+   "with": "recording && JdbcSurface.POSITIONING",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "aCursorOpenedUnderTheRunningRecordingMayBeReadOnAndItsStatementIsRecordedOnce"
+    }
+   ],
+   "expect": "aCursorOpenedUnderTheRunningRecordingMayBeReadOnAndItsStatementIsRecordedOnce"
+  },
+  {
+   "id": "T160-F1-positioning-without-next",
+   "finding": "F1 (TASK-160)",
+   "layer": "Aufzeichnung: next gehört nicht zu den verweigerten Positionsmethoden, der Cursor wird unbeobachtet fortgesetzt",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurface.java",
+   "replace": "\"next\", ",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject"
+    }
+   ],
+   "expect": "noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject"
+  },
+  {
+   "id": "T160-F1-positioning-without-islast",
+   "finding": "F1 (TASK-160)",
+   "layer": "Aufzeichnung: isLast gehört nicht zu den verweigerten Positionsmethoden, der Cursor liest den nächsten Block unbeobachtet",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurface.java",
+   "replace": "\"isLast\", ",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject"
+    }
+   ],
+   "expect": "noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject"
+  },
+  {
+   "id": "T160-F1-sweep-cursor-family-dropped",
+   "finding": "F1 (TASK-160)",
+   "layer": "Durchlauf: die Familie mit dem vor der Aufzeichnung geöffneten Cursor wird nicht durchlaufen",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "        sweep(sweep, \"ResultSet(cursor opened before recording)\", cursorOpenedBeforeTheRecording(), ResultSet.class);\n",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject"
+    }
+   ],
+   "expect": "noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject"
+  },
+  {
+   "id": "T160-F2-continuation-no-line-break-needed",
+   "finding": "F2 (TASK-160)",
+   "layer": "Lesen von Literalen: ohne Zeilenwechsel dazwischen gelten zwei Literale als eins",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "        if (i >= n || !lineEnd(sql.charAt(i))) {\n            return -1;\n        }\n        i++;\n        // behind",
+   "with": "        if (i >= n) {\n            return -1;\n        }\n        if (lineEnd(sql.charAt(i))) {\n            i++;\n        }\n        // behind",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "theReadingContinuesALiteralForExactlyTheSeparatingTextsTheServerContinuesItFor"
+    }
+   ],
+   "expect": "theReadingContinuesALiteralForExactlyTheSeparatingTextsTheServerContinuesItFor"
+  },
+  {
+   "id": "T160-F2-continuation-block-comment",
+   "finding": "F2 (TASK-160)",
+   "layer": "Lesen von Literalen: ein Blockkommentar vor dem Zeilenwechsel gilt als Trennung, die fortsetzt",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "                i += 2;\n                while (i < n && !lineEnd(sql.charAt(i))) {\n                    i++;\n                }\n            } else {\n                break;\n            }\n        }\n        if (i >= n || !lineEnd",
+   "with": "                i += 2;\n                while (i < n && !lineEnd(sql.charAt(i))) {\n                    i++;\n                }\n            } else if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {\n                int close = sql.indexOf(\"*/\", i + 2);\n                if (close < 0) {\n                    break;\n                }\n                i = close + 2;\n            } else {\n                break;\n            }\n        }\n        if (i >= n || !lineEnd",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "theReadingContinuesALiteralForExactlyTheSeparatingTextsTheServerContinuesItFor"
+    }
+   ],
+   "expect": "theReadingContinuesALiteralForExactlyTheSeparatingTextsTheServerContinuesItFor"
+  },
+  {
+   "id": "T160-F2-lineend-without-cr",
+   "finding": "F2 (TASK-160)",
+   "layer": "Lesen von Literalen: der Wagenrücklauf ist kein Zeilenwechsel und beendet keinen Zeilenkommentar",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "return c == '\\n' || c == '\\r';\n    }\n\n",
+   "with": "return c == '\\n';\n    }\n\n",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "theReadingContinuesALiteralForExactlyTheSeparatingTextsTheServerContinuesItFor"
+    }
+   ],
+   "expect": "theReadingContinuesALiteralForExactlyTheSeparatingTextsTheServerContinuesItFor"
+  },
+  {
+   "id": "T160-F2-continuation-vtab-before-break",
+   "finding": "F2 (TASK-160)",
+   "layer": "Lesen von Literalen: der vertikale Tabulator vor dem Zeilenwechsel ist kein Leerraum",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "if (c == ' ' || c == '\\t' || c == '\\f' || c == '\\u000b') {",
+   "with": "if (c == ' ' || c == '\\t' || c == '\\f') {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "theVerticalTabIsWhiteSpaceOfTheContinuationAsInPostgres18"
+    }
+   ],
+   "expect": "theVerticalTabIsWhiteSpaceOfTheContinuationAsInPostgres18"
+  },
+  {
+   "id": "T160-F2-continuation-space-after-break",
+   "finding": "F2 (TASK-160)",
+   "layer": "Lesen von Literalen: nach dem Zeilenwechsel ist kein weiterer Leerraum erlaubt",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "            if (space(c)) {\n                i++;\n            } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {\n                int end",
+   "with": "            if (false) {\n                i++;\n            } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {\n                int end",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "theReadingContinuesALiteralForExactlyTheSeparatingTextsTheServerContinuesItFor"
+    }
+   ],
+   "expect": "theReadingContinuesALiteralForExactlyTheSeparatingTextsTheServerContinuesItFor"
+  },
+  {
+   "id": "T160-F2-continuation-comment-after-break",
+   "finding": "F2 (TASK-160)",
+   "layer": "Lesen von Literalen: nach dem Zeilenwechsel ist kein Kommentar erlaubt",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "            } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {\n                int end",
+   "with": "            } else if (false) {\n                int end",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "theReadingContinuesALiteralForExactlyTheSeparatingTextsTheServerContinuesItFor"
+    }
+   ],
+   "expect": "theReadingContinuesALiteralForExactlyTheSeparatingTextsTheServerContinuesItFor"
+  },
+  {
+   "id": "T160-F2-scan-continuation-unused",
+   "finding": "F2 (TASK-160)",
+   "layer": "Lesen von Literalen: die Fortsetzung wird nicht angewendet, das Literal endet am ersten schließenden Anführungszeichen",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "int next = continuation(sql, i + 1);",
+   "with": "int next = -1;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "everyKindOfLiteralThatContinuesIsOneTokenAndTheBackslashRuleOfItsPiecesIsTheOneOfItsKind"
+    }
+   ],
+   "expect": "everyKindOfLiteralThatContinuesIsOneTokenAndTheBackslashRuleOfItsPiecesIsTheOneOfItsKind"
+  },
+  {
+   "id": "T160-F2-uescape-first-piece-only",
+   "finding": "F2 (TASK-160)",
+   "layer": "Lesen von Literalen: der Wert der UESCAPE Klausel stammt nur aus dem ersten Stück",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "                i = next;\n                continue;\n            }\n            if (value != null) {",
+   "with": "                i = next;\n                value = null;\n                continue;\n            }\n            if (value != null) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "aEscapeCharacterWrittenInPiecesIsTheOneTheServerResolvesInEveryOrderEveryShapeAndEveryPlace"
+    }
+   ],
+   "expect": "aEscapeCharacterWrittenInPiecesIsTheOneTheServerResolvesInEveryOrderEveryShapeAndEveryPlace"
+  },
+  {
+   "id": "T160-F2-backslash-in-plain-literal",
+   "finding": "F2 (TASK-160)",
+   "layer": "Lesen von Literalen: der Rückstrich gilt auch in einem einfachen Literal als Fluchtzeichen",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "i = string(sql, j + 1, false, true);",
+   "with": "i = string(sql, j + 1, true, true);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "everyKindOfLiteralThatContinuesIsOneTokenAndTheBackslashRuleOfItsPiecesIsTheOneOfItsKind"
+    }
+   ],
+   "expect": "everyKindOfLiteralThatContinuesIsOneTokenAndTheBackslashRuleOfItsPiecesIsTheOneOfItsKind"
+  },
+  {
+   "id": "T160-F2-doubled-quote-in-bit-and-hex",
+   "finding": "F2 (TASK-160)",
+   "layer": "Leser: ein verdoppeltes Anführungszeichen in einer B oder X Zeichenkette gilt als Teil des Literals, der Leser hält mehr Text für ein Literal als der Server",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "!word.equals(\"b\") && !word.equals(\"x\"));",
+   "with": "true);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "aDoubledQuoteIsOneQuoteInEveryKindOfStringButBAndXWhereTheFirstQuoteEndsTheLiteral"
+    }
+   ],
+   "expect": "aDoubledQuoteIsOneQuoteInEveryKindOfStringButBAndXWhereTheFirstQuoteEndsTheLiteral"
+  },
+  {
+   "id": "T160-F2-doubled-quote-never-one",
+   "finding": "F2 (TASK-160)",
+   "layer": "Leser: ein verdoppeltes Anführungszeichen gilt in keiner Art der Zeichenkette als ein Anführungszeichen des Literals",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "if (doubled && i + 1 < n && sql.charAt(i + 1) == '\\'') {",
+   "with": "if (false && i + 1 < n && sql.charAt(i + 1) == '\\'') {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "aDoubledQuoteIsOneQuoteInEveryKindOfStringButBAndXWhereTheFirstQuoteEndsTheLiteral"
+    }
+   ],
+   "expect": "aDoubledQuoteIsOneQuoteInEveryKindOfStringButBAndXWhereTheFirstQuoteEndsTheLiteral"
+  },
+  {
+   "id": "T160-F2-pgnotify-not-a-side-effect",
+   "finding": "F2 (TASK-160)",
+   "layer": "Lesebericht: pg_notify gilt nicht als Funktion mit Nebenwirkung",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "\"nextval\", \"setval\", \"pg_notify\", ",
+   "with": "\"nextval\", \"setval\", ",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "aSystemFunctionThatWritesIsSeenAsAWriteThroughAContinuedEscapeLiteralInBothOrders"
+    }
+   ],
+   "expect": "aSystemFunctionThatWritesIsSeenAsAWriteThroughAContinuedEscapeLiteralInBothOrders"
+  },
+  {
+   "id": "T160-H2-numbers-unchecked",
+   "finding": "H2 (TASK-160)",
+   "layer": "Typabfrage: die Nummern der Platzhalter werden ohne Prüfung zu ? (jede Nummer gilt)",
+   "file": "backend/src/test/java/taskmanager/assist/TypeLookup.java",
+   "replace": "            if (!parameter.group(1).equals(Integer.toString(expected))) {\n                return blanks;\n            }\n",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "TypeLookupTest",
+     "name": "theNumbersOfTheParametersRunFromOneInOrderOrTheTextIsNoLookup"
+    }
+   ],
+   "expect": "theNumbersOfTheParametersRunFromOneInOrderOrTheTextIsNoLookup"
+  },
+  {
+   "id": "T160-H2-numbers-ascending-only",
+   "finding": "H2 (TASK-160)",
+   "layer": "Typabfrage: die Nummern der Platzhalter müssen nur aufsteigen, nicht von 1 an lückenlos sein",
+   "file": "backend/src/test/java/taskmanager/assist/TypeLookup.java",
+   "replace": "!parameter.group(1).equals(Integer.toString(expected))",
+   "with": "Integer.parseInt(parameter.group(1)) < expected",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "TypeLookupTest",
+     "name": "theNumbersOfTheParametersRunFromOneInOrderOrTheTextIsNoLookup"
+    }
+   ],
+   "expect": "theNumbersOfTheParametersRunFromOneInOrderOrTheTextIsNoLookup"
+  },
+  {
+   "id": "T160-H2-numbers-leading-zero",
+   "finding": "H2 (TASK-160)",
+   "layer": "Typabfrage: eine Nummer mit führender Null gilt als dieselbe Nummer",
+   "file": "backend/src/test/java/taskmanager/assist/TypeLookup.java",
+   "replace": "!parameter.group(1).equals(Integer.toString(expected))",
+   "with": "Integer.parseInt(parameter.group(1)) != expected",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "TypeLookupTest",
+     "name": "theNumbersOfTheParametersRunFromOneInOrderOrTheTextIsNoLookup"
+    }
+   ],
+   "expect": "theNumbersOfTheParametersRunFromOneInOrderOrTheTextIsNoLookup"
+  },
+  {
+   "id": "T160-F2-plan-volatile-unchecked",
+   "finding": "F2 (TASK-160)",
+   "layer": "Plan Gegenprobe: eine volatile Systemfunktion, die der Plan aufruft und der Text nicht nennt, bleibt unbeanstandet",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "hiddenSystem.removeAll(volatileSystemFunctions(planner, analysis.calls()));",
+   "with": "hiddenSystem.clear();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "thePlanCheckNamesEveryVolatileSystemFunctionInsideAViewTheTextDoesNotShow"
+    }
+   ],
+   "expect": "thePlanCheckNamesEveryVolatileSystemFunctionInsideAViewTheTextDoesNotShow"
+  },
+  {
+   "id": "T160-F2-plan-volatile-also-stable",
+   "finding": "F2 (TASK-160)",
+   "layer": "Plan Gegenprobe: auch eine stabile Systemfunktion (now) gilt als volatil",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "where p.proname = any(?) and p.provolatile = 'v' \"\n                + \"and n.nspname in ('pg_catalog', 'information_schema') order by 1",
+   "with": "where p.proname = any(?) and p.provolatile in ('v', 's') \"\n                + \"and n.nspname in ('pg_catalog', 'information_schema') order by 1",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "thePlanCheckNamesEveryVolatileSystemFunctionInsideAViewTheTextDoesNotShow"
+    }
+   ],
+   "expect": "thePlanCheckNamesEveryVolatileSystemFunctionInsideAViewTheTextDoesNotShow"
+  },
+  {
+   "id": "T160-F2-plan-volatile-named-also-hidden",
+   "finding": "F2 (TASK-160)",
+   "layer": "Plan Gegenprobe: eine im Text genannte volatile Systemfunktion wird nicht von der des Plans abgezogen (Fehlalarm)",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "hiddenSystem.removeAll(volatileSystemFunctions(planner, analysis.calls()));",
+   "with": "hiddenSystem.removeAll(java.util.List.of());",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "thePlanCheckNamesEveryVolatileSystemFunctionInsideAViewTheTextDoesNotShow"
+    }
+   ],
+   "expect": "thePlanCheckNamesEveryVolatileSystemFunctionInsideAViewTheTextDoesNotShow"
   }
  ],
  "retired": [
@@ -4324,7 +5040,10 @@
   "T159-F2-lookup-any-table",
   "T159-F2-lookup-functions",
   "T159-F2-lookup-locking",
-  "T159-F2-lookup-writes"
+  "T159-F2-lookup-writes",
+  "T160-F1-account-unknown-accepted",
+  "T160-F2-plan-sideeffects-dropped",
+  "T160-H4-describe-by-simple-query"
  ],
- "retired_note": "TASK-150: the two passes of TASK-149 (TicketAssist.stable, Retryable) are gone with the snapshot; their entries are replaced by the T150-F2 and T150-F3 entries, the auto insertion by T150-F1. TASK-153: the three compile failing catch entries of TASK-150 are replaced (the requirement one by T153-F3-requirement-catch, the others stand in the helper entries T153-F3-helper-*, because no route lets a port answer an unexpected 4xx at ticket and wiki), and the two isolation pairs H2-wiki-newest-draft and H2-requirement-split-pairing are retired: under one snapshot the separate reads see the same state by design, the protection is the snapshot itself (T150-F2-snapshot, T153-F2-join, T153-F2-weaker) and the count tests (H2-wiki-split-select, H2-requirement-split-select). TASK-158: the text reading of the reads report (T157-F2-reads-write-cte, T157-F2-reads-comma-list) and the wait proof of the sessions that wait for a holder (T157-H3-waiting-anyone) are replaced by the SQL reader and the proof bound to the labelled backend of the action: the T158-F2.3 and T158-F2.2 entries. TASK-159: T158-F2.3-unwrap-allowed is replaced by T159-F2-unwrap-allowed (the refusal of unwrap moved from the proxy into JdbcSurface.refusal); the entries T158-F2.3-statement-recording and T158-F2.3-result-set-statement keep their ID and test, their replaced text follows the rewrite of HeldStatements. TASK-159: T159-F1-requirement-record-before-state and T159-F1-wiki-record-before-state were equivalent mutants and are retired: a run that did not succeed carries no references (RunService.load returns Java null for it), so reading them before the state check in the route changes nothing; the answer of such a run rests on two layers (the early return in RunService.load and the order in the route), and the entry T159-F1-guard-for-unfinished-run weakens the layer that can be seen alone. TASK-159, recheck N1: the four entries T159-F2-lookup-any-table, -functions, -locking and -writes weakened the rule by what a text reads, which is replaced by the fixed texts of the type cache of the driver; their replacement are the T159-F2-lookup-* entries on the templates, the normalization and the list check, and the T159-F3-comment-* entries for N2."
+ "retired_note": "TASK-150: the two passes of TASK-149 (TicketAssist.stable, Retryable) are gone with the snapshot; their entries are replaced by the T150-F2 and T150-F3 entries, the auto insertion by T150-F1. TASK-153: the three compile failing catch entries of TASK-150 are replaced (the requirement one by T153-F3-requirement-catch, the others stand in the helper entries T153-F3-helper-*, because no route lets a port answer an unexpected 4xx at ticket and wiki), and the two isolation pairs H2-wiki-newest-draft and H2-requirement-split-pairing are retired: under one snapshot the separate reads see the same state by design, the protection is the snapshot itself (T150-F2-snapshot, T153-F2-join, T153-F2-weaker) and the count tests (H2-wiki-split-select, H2-requirement-split-select). TASK-158: the text reading of the reads report (T157-F2-reads-write-cte, T157-F2-reads-comma-list) and the wait proof of the sessions that wait for a holder (T157-H3-waiting-anyone) are replaced by the SQL reader and the proof bound to the labelled backend of the action: the T158-F2.3 and T158-F2.2 entries. TASK-159: T158-F2.3-unwrap-allowed is replaced by T159-F2-unwrap-allowed (the refusal of unwrap moved from the proxy into JdbcSurface.refusal); the entries T158-F2.3-statement-recording and T158-F2.3-result-set-statement keep their ID and test, their replaced text follows the rewrite of HeldStatements. TASK-159: T159-F1-requirement-record-before-state and T159-F1-wiki-record-before-state were equivalent mutants and are retired: a run that did not succeed carries no references (RunService.load returns Java null for it), so reading them before the state check in the route changes nothing; the answer of such a run rests on two layers (the early return in RunService.load and the order in the route), and the entry T159-F1-guard-for-unfinished-run weakens the layer that can be seen alone. TASK-159, recheck N1: the four entries T159-F2-lookup-any-table, -functions, -locking and -writes weakened the rule by what a text reads, which is replaced by the fixed texts of the type cache of the driver; their replacement are the T159-F2-lookup-* entries on the templates, the normalization and the list check, and the T159-F3-comment-* entries for N2. TASK-160: T160-F1-account-unknown-accepted (the explicit branch for a text the tap never saw only changes the wording: the text is no recorded one and the general branch names it a violation too), T160-H4-describe-by-simple-query (the type test and the test that the call runs no such text guard the same cases, so removing one alone changes nothing) and T160-F2-plan-sideeffects-dropped (the plan check of the list of side effects is replaced by the check of every volatile system function, entries T160-F2-plan-volatile-*) are retired."
 }

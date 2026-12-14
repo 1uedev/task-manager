@@ -2882,6 +2882,73 @@ class AssistDocumentsApiTest {
     }
 
     /**
+     * TASK-160, H1: a run that did not succeed answers its own reason only at the object it belongs to. At another requirement,
+     * another page or another language version it is 404 {@code ai.run_not_found} in every state, also with a record that cannot be
+     * read: such a run never reads its references, and the object comparison comes before the state.
+     */
+    @Test
+    void aRunOfAnotherObjectAnswersNotFoundInEveryStateAlsoWithABrokenRecord() throws Exception {
+        Setup setup = setup();
+        Response created = requirement(setup.editor(), setup);
+        Response another = requirement(setup.editor(), setup);
+        UUID review = runId(review(setup.editor(), created, 1));
+        assertEquals("succeeded", finished(setup.editor(), review).get("state").asString());
+        Page page = page(setup);
+        Page otherPage = new Page(page.target(), page.target(), page.image());
+        MODEL.echo = true;
+        try {
+            UUID section = runId(revise(setup.editor(), page, 2, 1, "shorter", null));
+            assertEquals("succeeded", finished(setup.editor(), section).get("state").asString());
+            // the run of the whole version of a page goes through the same route as the run of a section (separate review H2)
+            UUID whole = runId(revise(setup.editor(), page, 2, null, "shorter", null));
+            assertEquals("succeeded", finished(setup.editor(), whole).get("state").asString());
+            Response english = setup.editor().send("POST", "/api/v1/wiki/pages/" + page.id() + "/languages", Map.of("language", "en"), null);
+            assertEquals(201, english.status(), english.body());
+            List<Object[]> states = List.of(new Object[] { "failed", "ai.invalid_output" }, new Object[] { "failed", "ai.provider_unavailable" },
+                new Object[] { "refused", "ai.limit_reached" }, new Object[] { "cancelled", null }, new Object[] { "running", null },
+                new Object[] { "queued", null });
+            for (UUID run : List.of(review, section, whole)) {
+                String kind = run.equals(review) ? "review" : run.equals(section) ? "section" : "whole version";
+                String sources = jdbc.queryForObject("select sources::text from ai_suggestion where run_id = ?", String.class, run);
+                for (String change : List.of("whole:remove", "'{references,purpose}', 'null'")) {
+                    jdbc.update("update ai_suggestion set sources = " + StoredReferencesSql.change(change) + " where run_id = ?", run);
+                    for (Object[] state : states) {
+                        jdbc.update("update ai_run set state = ?, code = ?, finished_at = case when ? in ('queued', 'running') then null else now() end where id = ?",
+                            state[0], state[1], state[0], run);
+                        String name = kind + " " + state[0] + " " + state[1] + " " + change;
+                        if (run.equals(review)) {
+                            Response foreign = takeover(setup.editor(), current(setup.editor(), another), run, "title");
+                            assertEquals(404, foreign.status(), name + " " + foreign.body());
+                            assertEquals("ai.run_not_found", foreign.code(), name + " " + foreign.body());
+                        } else {
+                            assertEquals("404 ai.run_not_found", outcome(setup.editor(), otherPage, run, "de"), name + " another page");
+                            assertEquals("404 ai.run_not_found", outcome(setup.editor(), page, run, "en"), name + " another language version");
+                        }
+                    }
+                    jdbc.update("update ai_run set state = 'succeeded', code = null, finished_at = now() where id = ?", run);
+                    // An expired suggestion of a run of another object is 404 too, before the expiry is told.
+                    java.sql.Timestamp expires = jdbc.queryForObject("select expires_at from ai_suggestion where run_id = ?", java.sql.Timestamp.class, run);
+                    CLOCK.reset();
+                    jdbc.update("update ai_suggestion set expires_at = ? where run_id = ?", java.sql.Timestamp.from(CLOCK.instant().minusSeconds(60)), run);
+                    String expired = kind + " expired " + change;
+                    if (run.equals(review)) {
+                        Response foreign = takeover(setup.editor(), current(setup.editor(), another), run, "title");
+                        assertEquals(404, foreign.status(), expired + " " + foreign.body());
+                        assertEquals("ai.run_not_found", foreign.code(), expired + " " + foreign.body());
+                    } else {
+                        assertEquals("404 ai.run_not_found", outcome(setup.editor(), otherPage, run, "de"), expired + " another page");
+                        assertEquals("404 ai.run_not_found", outcome(setup.editor(), page, run, "en"), expired + " another language version");
+                    }
+                    jdbc.update("update ai_suggestion set expires_at = ? where run_id = ?", expires, run);
+                    jdbc.update("update ai_suggestion set sources = ?::jsonb where run_id = ?", sources, run);
+                }
+            }
+        } finally {
+            MODEL.echo = false;
+        }
+    }
+
+    /**
      * TASK-159, H4: a run that did not succeed answers its own 409 whatever its record looks like: the state is checked before the
      * record is read. The record of a run that succeeded is broken and the run is then turned into each of the states by SQL.
      */
