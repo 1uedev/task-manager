@@ -535,15 +535,16 @@ function runRaw(group, backend, support, values, member = null) {
     const bytes = 'bodyBase64' in expected ? Buffer.from(expected.bodyBase64, 'base64') : 'body' in expected ? Buffer.from(fill(expected.body, values), 'utf8') : null;
     // TASK-158, F6: {newestPlusNns} is the cursor of the newest run plus N nanoseconds, read through the same exchange as the case
     // itself, so a cursor is compared with the row it was taken from, as the server test does. H6 of the separate review:
-    // {newestMinusNns} is the instant minus N nanoseconds with the highest identifier.
+    // {newestMinusNns} is the instant minus N nanoseconds with the highest identifier, {newestHighPlusNns} plus N with the highest identifier
+    // (TASK-159, H3 of the separate review).
     let target = fill(expected.path, values);
     let newest = null;
-    const cursor = /\{newest(Plus|Minus)(\d+)ns\}/.exec(target);
+    const cursor = /\{newest(Plus|HighPlus|Minus)(\d+)ns\}/.exec(target);
     if (cursor !== null) {
       const first = backend.exchange(support, 'GET', '/api/v1/ai/admin/runs?limit=1', {}, null).body.runs[0];
       newest = first.id;
       const nanos = cursor[1] === 'Minus' ? -BigInt(cursor[2]) : BigInt(cursor[2]);
-      target = target.replace(cursor[0], `${instantPlusNanos(first.startedAt, nanos)}_${cursor[1] === 'Minus' ? HIGHEST_ID : first.id}`);
+      target = target.replace(cursor[0], `${instantPlusNanos(first.startedAt, nanos)}_${cursor[1] === 'Plus' ? first.id : HIGHEST_ID}`);
     }
     const answer = backend.exchange(expected.who === 'member' ? member : support, expected.method, target, expected.headers ?? {}, bytes);
     const code = answer.status >= 400 && !answer.empty && !answer.raw ? answer.body?.code ?? null : null;

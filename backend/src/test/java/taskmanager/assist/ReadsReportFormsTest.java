@@ -15,9 +15,9 @@ import taskmanager.TestDatabase;
 
 /**
  * TASK-158, F2.3 (Codex report on TASK-157): the SQL forms the reads report must understand, proved against PostgreSQL itself
- * instead of against a list of cases the author chose. Every form is written once as a template and spelled in five ways for the
- * names of its tables (plain, quoted, qualified with the schema, quoted and qualified, upper case), once with all names alike and
- * once mixed. For each statement the tables the reading finds must equal the relations of the plan the server makes, and a
+ * instead of against a list of cases the author chose. Every form is written once as a template and spelled in seven ways for the
+ * names of its tables (plain, quoted, qualified with the schema, quoted and qualified, upper case, and, since TASK-159, written as
+ * Unicode escaped names qualified and unqualified with another escape character), once with all names alike and once mixed. For each statement the tables the reading finds must equal the relations of the plan the server makes, and a
  * statement that the plan shows to change rows must be seen as a write.
  */
 class ReadsReportFormsTest {
@@ -151,19 +151,35 @@ class ReadsReportFormsTest {
             read("chain of joins with conditions", "select * from {1} a join {2} b on a.id = b.id join {3} c on c.id = b.id join {4} d on d.id = c.id"));
     }
 
-    private static final int VARIANTS = 6;
+    private static final int VARIANTS = 8;
 
-    /** The table {@code n} spelled as variant 0 to 4; variant 5 mixes them by table number. */
+    /** Every character of the name as a Unicode escape of four hex digits (TASK-159, F3). */
+    private static String escaped(String name, char escape) {
+        StringBuilder out = new StringBuilder();
+        name.chars().forEach(c -> out.append(escape).append(String.format("%04X", c)));
+        return out.toString();
+    }
+
+    /**
+     * The table {@code n} spelled as variant 0 to 4; variant 5 mixes them by table number; variants 6 and 7 write the names as
+     * Unicode escaped quoted names ({@code U&"..."}), qualified with the schema and with another escape character given by
+     * {@code UESCAPE} (TASK-159, F3).
+     */
     private static String spell(int n, int variant, boolean qualified) {
         int how = variant == 5 ? n % 5 : variant;
         if (qualified && (how == 0 || how == 1 || how == 4)) {
             how = how == 1 ? 3 : 2;
+        }
+        if (qualified && how == 7) {
+            how = 6;
         }
         return switch (how) {
             case 0 -> "t" + n;
             case 1 -> "\"t" + n + "\"";
             case 2 -> SCHEMA + ".t" + n;
             case 3 -> "\"" + SCHEMA + "\".\"t" + n + "\"";
+            case 6 -> "U&\"" + escaped(SCHEMA, '\\') + "\".U&\"" + escaped("t" + n, '\\') + "\"";
+            case 7 -> "u&\"" + escaped("t" + n, '!') + "\" uescape '!'";
             default -> "T" + n;
         };
     }
@@ -204,6 +220,7 @@ class ReadsReportFormsTest {
                 }
             }
         }
+        assertEquals(forms().size() * VARIANTS, checked, "every form in every spelling ran");
         assertTrue(checked > 300, "the forms ran: " + checked);
         assertEquals(List.of(), mismatches, mismatches.size() + " mismatches");
     }

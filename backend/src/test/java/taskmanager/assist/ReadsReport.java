@@ -73,7 +73,12 @@ final class ReadsReport {
         try (java.sql.Connection planner = java.sql.DriverManager.getConnection(simple, taskmanager.TestDatabase.username(), taskmanager.TestDatabase.password())) {
             for (String sql : seen) {
                 ReadsSql.Analysis analysis = ReadsSql.safely(sql);
-                if (analysis.unknown() != null || analysis.kind() == ReadsSql.Kind.NEUTRAL || analysis.kind() == ReadsSql.Kind.UTILITY) {
+                if (analysis.unknown() != null) {
+                    // TASK-159, F3: a form the reading refuses is a failure of the check as well, never a statement it skips.
+                    failures.add(name + ": the reading cannot classify the statement (" + analysis.unknown() + "): " + sql);
+                    continue;
+                }
+                if (analysis.kind() == ReadsSql.Kind.NEUTRAL || analysis.kind() == ReadsSql.Kind.UTILITY) {
                     continue;
                 }
                 PlannerTables.Result planned = PlannerTables.of(planner, sql);
@@ -96,6 +101,20 @@ final class ReadsReport {
                 if (!applicationFunctions.isEmpty()) {
                     failures.add(name + ": the statement calls the volatile function " + applicationFunctions
                         + " of the application, whose content the report cannot read: " + sql);
+                }
+                // TASK-159, F3: the counter check from the other side. The functions the plan itself calls, in the names the server
+                // deparses, are looked up the same way; a volatile function of the application that the plan calls and the
+                // reading of the text did not name (a spelling it does not resolve, a function behind a view) is a failure of its
+                // own. What the plan does not show by name (operators, implicit casts, triggers, rules, defaults, inlined bodies)
+                // is beyond this check, as it is beyond the reading.
+                if (!planned.plan().unreadable().isEmpty()) {
+                    failures.add(name + ": a part of the plan cannot be read as SQL " + planned.plan().unreadable() + ": " + sql);
+                }
+                List<String> fromThePlan = new ArrayList<>(applicationFunctions(planner, planned.plan().functions()));
+                fromThePlan.removeAll(applicationFunctions);
+                if (!fromThePlan.isEmpty()) {
+                    failures.add(name + ": the plan calls the volatile function " + fromThePlan
+                        + " of the application that the reading of the text does not name: " + sql);
                 }
             }
         } catch (java.sql.SQLException failed) {

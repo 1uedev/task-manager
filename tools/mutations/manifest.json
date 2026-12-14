@@ -2995,8 +2995,8 @@
    "finding": "F2.3 (TASK-158)",
    "layer": "Aufzeichnung: eine direkte Statement Ausführung wird nicht aufgezeichnet",
    "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
-   "replace": "return statementOf(Statement.class, statement, null);",
-   "with": "return result;",
+   "replace": "\"createStatement\".equals(name)) {\n            return statementOf(Statement.class, statement, null);",
+   "with": "\"createStatement\".equals(name)) {\n            return result;",
    "runner": "backend",
    "tests": [
     {
@@ -3279,28 +3279,12 @@
    "expect": "aCallOfAVolatileFunctionOfTheApplicationIsNamedByTheCheckAgainstThePlanner"
   },
   {
-   "id": "T158-F2.3-unwrap-allowed",
-   "finding": "F2.3 (TASK-158)",
-   "layer": "Aufzeichnung: unwrap auf das echte Objekt ist während der Aufzeichnung erlaubt (C3)",
-   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
-   "replace": "if (recording && \"unwrap\".equals(method.getName())) {",
-   "with": "if (false && recording && \"unwrap\".equals(method.getName())) {",
-   "runner": "backend",
-   "tests": [
-    {
-     "class": "HeldStatementsRecordingTest",
-     "name": "theWaysAroundTheRecordingFailWhileRecording"
-    }
-   ],
-   "expect": "theWaysAroundTheRecordingFailWhileRecording"
-  },
-  {
    "id": "T158-F2.3-result-set-statement",
    "finding": "F2.3 (TASK-158)",
    "layer": "Aufzeichnung: getStatement einer Ergebnismenge nennt das echte Statement (C3)",
    "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
-   "replace": "                if (owner != null) {\n                    return owner;\n                }",
-   "with": "                if (false) {\n                    return owner;\n                }",
+   "replace": "                    if (owner != null) {\n                        return owner;\n                    }",
+   "with": "                    if (false) {\n                        return owner;\n                    }",
    "runner": "backend",
    "tests": [
     {
@@ -3453,6 +3437,870 @@
     }
    ],
    "expect": "the status and administration routes of the AI"
+  },
+  {
+   "id": "T159-F1-absent-missing",
+   "finding": "F1 (TASK-159)",
+   "layer": "Gespeicherte Bezüge: ein fehlender Schlüssel oder JSON null gilt als kein Vorschlag",
+   "file": "backend/src/main/java/taskmanager/assist/internal/StoredReferences.java",
+   "replace": "    static boolean absent(JsonNode node) {\n        return node == null;",
+   "with": "    static boolean absent(JsonNode node) {\n        return node == null || node.isMissingNode() || node.isNull();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "StoredReferencesTest",
+     "name": "onlyAMissingSuggestionRowIsNothingStoredAndAnEmptyRecordIsBroken"
+    }
+   ],
+   "expect": "onlyAMissingSuggestionRowIsNothingStoredAndAnEmptyRecordIsBroken"
+  },
+  {
+   "id": "T159-F1-requirement-absent",
+   "finding": "F1 (TASK-159)",
+   "layer": "Übernahme der Anforderung: ein fehlendes oder nulles Bezugsobjekt wird als kein Vorschlag gelesen (409 statt 500)",
+   "file": "backend/src/main/java/taskmanager/assist/internal/RequirementAssist.java",
+   "replace": "        if (StoredReferences.absent(node)) {\n            return null;\n        }\n        // TASK-155, F3: every key is written by the start; `version` is an explicit null",
+   "with": "        if (node == null || node.isMissingNode() || node.isNull()) {\n            return null;\n        }\n        // TASK-155, F3: every key is written by the start; `version` is an explicit null",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+    }
+   ],
+   "expect": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+  },
+  {
+   "id": "T159-F1-wiki-absent",
+   "finding": "F1 (TASK-159)",
+   "layer": "Ergebnis der Wiki Überarbeitung: ein fehlendes oder nulles Bezugsobjekt wird als kein Vorschlag gelesen (409 statt 500)",
+   "file": "backend/src/main/java/taskmanager/assist/internal/WikiAssist.java",
+   "replace": "        if (StoredReferences.absent(node)) {\n            return null;\n        }\n        // TASK-155, F3: every key is written by the start; `section` and `heading`",
+   "with": "        if (node == null || node.isMissingNode() || node.isNull()) {\n            return null;\n        }\n        // TASK-155, F3: every key is written by the start; `section` and `heading`",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+    }
+   ],
+   "expect": "storedReferencesOfADocumentThatCannotBeReadAreATechnicalError"
+  },
+  {
+   "id": "T159-F2-unwrap-allowed",
+   "finding": "F2 (TASK-159)",
+   "layer": "Aufzeichnung: unwrap gibt während der Aufzeichnung das echte Objekt heraus",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurface.java",
+   "replace": "            return UNWRAP;",
+   "with": "            return null;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject"
+    }
+   ],
+   "expect": "noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject"
+  },
+  {
+   "id": "T159-F2-metadata-unobserved",
+   "finding": "F2 (TASK-159)",
+   "layer": "Aufzeichnung: die Metadaten der Verbindung werden nicht umhüllt, ihre Abfragen laufen unbeobachtet",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "        if (result instanceof java.sql.DatabaseMetaData metadata) {",
+   "with": "        if (false && result instanceof java.sql.DatabaseMetaData metadata) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "aMetadataCallThatRunsAQueryIsRefusedBeforeTheDriverIsCalled"
+    }
+   ],
+   "expect": "aMetadataCallThatRunsAQueryIsRefusedBeforeTheDriverIsCalled"
+  },
+  {
+   "id": "T159-F2-metadata-list",
+   "finding": "F2 (TASK-159)",
+   "layer": "Aufzeichnung: getTables steht nicht in der Liste der verweigerten Metadatenabfragen",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurface.java",
+   "replace": "\"getSQLKeywords\", \"getSchemas\", \"getTablePrivileges\", \"getTables\", \"getTypeInfo\"",
+   "with": "\"getSQLKeywords\", \"getSchemas\", \"getTablePrivileges\", \"getTypeInfo\"",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "aMetadataCallThatRunsAQueryIsRefusedBeforeTheDriverIsCalled"
+    }
+   ],
+   "expect": "aMetadataCallThatRunsAQueryIsRefusedBeforeTheDriverIsCalled"
+  },
+  {
+   "id": "T159-F2-array-unobserved",
+   "finding": "F2 (TASK-159)",
+   "layer": "Aufzeichnung: ein Array des Treibers wird nicht umhüllt, seine Ergebnismenge läuft unbeobachtet",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "return proxy(java.sql.Array.class, array, null, (me, m, a, r) -> r instanceof java.sql.ResultSet rows ? resultSet(rows, null) : handedOut(r));",
+   "with": "return array;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "anArrayOfTheDriverLeadsToNoUnobservedStatement"
+    }
+   ],
+   "expect": "anArrayOfTheDriverLeadsToNoUnobservedStatement"
+  },
+  {
+   "id": "T159-F2-text-unrecorded",
+   "finding": "F2 (TASK-159)",
+   "layer": "Aufzeichnung: der Text einer execute Überladung eines PreparedStatement wird nicht aufgezeichnet",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "                    if (text != null) {\n                        seen(text, real);",
+   "with": "                    if (text != null && type == Statement.class) {\n                        seen(text, real);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "everyExecuteOverloadThatTakesATextIsRecordedOnEveryKindOfStatement"
+    }
+   ],
+   "expect": "everyExecuteOverloadThatTakesATextIsRecordedOnEveryKindOfStatement"
+  },
+  {
+   "id": "T159-F2-cursor-unrefused",
+   "finding": "F2 (TASK-159)",
+   "layer": "Aufzeichnung: getObject eines Cursors (FETCH ALL) wird nicht verweigert",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "                    refuseCursor(rows, args[0]);",
+   "with": "                    // refuseCursor(rows, args[0]);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "theWritePathsOfAResultSetAndTheFetchOfACursorAreRefused"
+    }
+   ],
+   "expect": "theWritePathsOfAResultSetAndTheFetchOfACursorAreRefused"
+  },
+  {
+   "id": "T159-F2-update-methods",
+   "finding": "F2 (TASK-159)",
+   "layer": "Aufzeichnung: von den schreibenden Methoden einer Ergebnismenge wird nur updateRow verweigert",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurface.java",
+   "replace": "if (method.getName().startsWith(\"update\")) {",
+   "with": "if (method.getName().equals(\"updateRow\")) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "theWritePathsOfAResultSetAndTheFetchOfACursorAreRefused"
+    }
+   ],
+   "expect": "theWritePathsOfAResultSetAndTheFetchOfACursorAreRefused"
+  },
+  {
+   "id": "T159-F2-large-objects",
+   "finding": "F2 (TASK-159)",
+   "layer": "Aufzeichnung: createBlob wird nicht verweigert",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurface.java",
+   "replace": "\"createBlob\", \"createClob\", \"createNClob\", \"createStruct\");",
+   "with": "\"createClob\", \"createNClob\", \"createStruct\");",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "largeObjectsAreRefusedWhileRecording"
+    }
+   ],
+   "expect": "largeObjectsAreRefusedWhileRecording"
+  },
+  {
+   "id": "T159-F2-arity-refusal",
+   "finding": "F2 (TASK-159)",
+   "layer": "Aufzeichnung: eine Verweigerung nach Methode und Stelligkeit (setNull mit Typname) wird nicht nachgeschlagen",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurface.java",
+   "replace": "reason = table.get(method.getName() + \"/\" + method.getParameterCount());",
+   "with": "reason = null;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "setNullWithATypeNameIsRefusedWhileRecordingAndTheFormOfTwoArgumentsIsNot"
+    }
+   ],
+   "expect": "setNullWithATypeNameIsRefusedWhileRecordingAndTheFormOfTwoArgumentsIsNot"
+  },
+  {
+   "id": "T159-F3-unicode-name",
+   "finding": "F3 (TASK-159)",
+   "layer": "Lesebericht: U&\"...\" wird nicht als Unicode Name gelesen",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "                    i = unicodeName(sql, j + 1, out);",
+   "with": "                    out.add(new Token(Type.WORD, \"u\"));\n                    i = j;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportNamesTest",
+     "name": "everySpellingOfEveryFunctionInEveryPlaceIsTheFunctionTheServerCalls"
+    }
+   ],
+   "expect": "everySpellingOfEveryFunctionInEveryPlaceIsTheFunctionTheServerCalls"
+  },
+  {
+   "id": "T159-F3-name-cut",
+   "finding": "F3 (TASK-159)",
+   "layer": "Lesebericht: ein Name über 63 Byte wird nicht wie vom Server gekürzt",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "    static String limit(String name) {\n        if (name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 63) {",
+   "with": "    static String limit(String name) {\n        if (true) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportNamesTest",
+     "name": "theCutOfALongNameIsTheCutOfTheServer"
+    }
+   ],
+   "expect": "theCutOfALongNameIsTheCutOfTheServer"
+  },
+  {
+   "id": "T159-F3-uescape-hex",
+   "finding": "F3 (TASK-159)",
+   "layer": "Lesebericht: ein Fluchtzeichen, das eine Hexziffer ist, wird angenommen",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "given.charAt(0) > 0x7f || Character.digit(given.charAt(0), 16) >= 0 || ",
+   "with": "given.charAt(0) > 0x7f || ",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportNamesTest",
+     "name": "aSpellingTheServerRefusesIsRefusedVisiblyByTheReading"
+    }
+   ],
+   "expect": "aSpellingTheServerRefusesIsRefusedVisiblyByTheReading"
+  },
+  {
+   "id": "T159-F3-u-string",
+   "finding": "F3 (TASK-159)",
+   "layer": "Lesebericht: in U&'...' hat der Rückstrich lexikalische Bedeutung und verschluckt den folgenden Text",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "                    i = string(sql, j + 1, false);\n                    out.add(new Token(Type.STRING, \"\"));\n                } else if (j + 1 < n && sql.charAt(j) == '&' && sql.charAt(j + 1) == '\"'",
+   "with": "                    i = string(sql, j + 1, true);\n                    out.add(new Token(Type.STRING, \"\"));\n                } else if (j + 1 < n && sql.charAt(j) == '&' && sql.charAt(j + 1) == '\"'",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportNamesTest",
+     "name": "aUnicodeStringThatEndsInABackslashDoesNotSwallowTheText"
+    }
+   ],
+   "expect": "aUnicodeStringThatEndsInABackslashDoesNotSwallowTheText"
+  },
+  {
+   "id": "T159-F3-plan-functions",
+   "finding": "F3 (TASK-159)",
+   "layer": "Gegenprobe am Plan: die vom Plan aufgerufenen Funktionen werden nicht geprüft",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "List<String> fromThePlan = new ArrayList<>(applicationFunctions(planner, planned.plan().functions()));",
+   "with": "List<String> fromThePlan = new ArrayList<>();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportNamesTest",
+     "name": "aVolatileFunctionTheTextDoesNotNameButThePlanCallsIsAFailure"
+    }
+   ],
+   "expect": "aVolatileFunctionTheTextDoesNotNameButThePlanCallsIsAFailure"
+  },
+  {
+   "id": "T159-F3-unknown-skip",
+   "finding": "F3 (TASK-159)",
+   "layer": "Gegenprobe am Plan: eine Anweisung, die der Leser nicht einordnet, wird übersprungen statt gemeldet",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "failures.add(name + \": the reading cannot classify the statement (\" + analysis.unknown() + \"): \" + sql);",
+   "with": ";",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportNamesTest",
+     "name": "aSpellingTheServerRefusesIsRefusedVisiblyByTheReading"
+    }
+   ],
+   "expect": "aSpellingTheServerRefusesIsRefusedVisiblyByTheReading"
+  },
+  {
+   "id": "T159-F2-blob-setter-unrefused",
+   "finding": "F2 (TASK-159)",
+   "layer": "Aufzeichnung: setBlob erzeugt ein Large Object unbeobachtet (nicht verweigert)",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurface.java",
+   "replace": "refuse(PreparedStatement.class, LARGE_OBJECT, \"setBlob\", \"setClob\", \"setNClob\");",
+   "with": "refuse(PreparedStatement.class, LARGE_OBJECT, \"setClob\", \"setNClob\");",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceParametersTest",
+     "name": "everyWayToCreateALargeObjectIsRefusedWhileRecordingAndReallyCreatesOneOtherwise"
+    }
+   ],
+   "expect": "everyWayToCreateALargeObjectIsRefusedWhileRecordingAndReallyCreatesOneOtherwise"
+  },
+  {
+   "id": "T159-F2-clob-setters-unrefused",
+   "finding": "F2 (TASK-159)",
+   "layer": "Aufzeichnung: setClob und setNClob erzeugen ein Large Object unbeobachtet (nicht verweigert)",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurface.java",
+   "replace": "refuse(PreparedStatement.class, LARGE_OBJECT, \"setBlob\", \"setClob\", \"setNClob\");",
+   "with": "refuse(PreparedStatement.class, LARGE_OBJECT, \"setBlob\");",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceParametersTest",
+     "name": "everyWayToCreateALargeObjectIsRefusedWhileRecordingAndReallyCreatesOneOtherwise"
+    }
+   ],
+   "expect": "everyWayToCreateALargeObjectIsRefusedWhileRecordingAndReallyCreatesOneOtherwise"
+  },
+  {
+   "id": "T159-F2-setobject-value-unrefused",
+   "finding": "F2 (TASK-159)",
+   "layer": "Aufzeichnung: setObject mit einem Blob oder Clob als Wert wird nicht verweigert",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurface.java",
+   "replace": "if (argument instanceof Blob || argument instanceof Clob) {",
+   "with": "if (argument instanceof Blob) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceParametersTest",
+     "name": "everyWayToCreateALargeObjectIsRefusedWhileRecordingAndReallyCreatesOneOtherwise"
+    }
+   ],
+   "expect": "everyWayToCreateALargeObjectIsRefusedWhileRecordingAndReallyCreatesOneOtherwise"
+  },
+  {
+   "id": "T159-F2-setobject-nclob-type-unrefused",
+   "finding": "F2 (TASK-159)",
+   "layer": "Aufzeichnung: setObject mit dem Zieltyp NCLOB wird nicht verweigert",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurface.java",
+   "replace": "if (number == java.sql.Types.BLOB || number == java.sql.Types.CLOB || number == java.sql.Types.NCLOB) {",
+   "with": "if (number == java.sql.Types.BLOB || number == java.sql.Types.CLOB) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceParametersTest",
+     "name": "everyWayToCreateALargeObjectIsRefusedWhileRecordingAndReallyCreatesOneOtherwise"
+    }
+   ],
+   "expect": "everyWayToCreateALargeObjectIsRefusedWhileRecordingAndReallyCreatesOneOtherwise"
+  },
+  {
+   "id": "T159-F2-setobject-sqltype-unrefused",
+   "finding": "F2 (TASK-159)",
+   "layer": "Aufzeichnung: setObject mit einem SQLType als Zieltyp wird nicht verweigert",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurface.java",
+   "replace": "target instanceof java.sql.SQLType sql && sql.getVendorTypeNumber() != null ? sql.getVendorTypeNumber() : -1;",
+   "with": "-1;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceParametersTest",
+     "name": "everyWayToCreateALargeObjectIsRefusedWhileRecordingAndReallyCreatesOneOtherwise"
+    }
+   ],
+   "expect": "everyWayToCreateALargeObjectIsRefusedWhileRecordingAndReallyCreatesOneOtherwise"
+  },
+  {
+   "id": "T159-F2-wire-fastpath-unnoted",
+   "finding": "F2 (TASK-159)",
+   "layer": "Messung am Draht: ein Funktionsaufruf (Fastpath) des Large Object Wegs wird nicht notiert",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "} else if (type == 'F') {\n            events.add(new Message('F', \"\", ByteBuffer.wrap(payload, 0, 4).getInt()));",
+   "with": "} else if (type == 'F') {\n            // not noted",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WireTapTest",
+     "name": "theFunctionCallsOfALargeObjectAreSeenWhichNoStatementShows"
+    }
+   ],
+   "expect": "theFunctionCallsOfALargeObjectAreSeenWhichNoStatementShows"
+  },
+  {
+   "id": "T159-F2-wire-bind-unnoted",
+   "finding": "F2 (TASK-159)",
+   "layer": "Messung am Draht: die Ausführung einer benannten Anweisung (Bind ohne neues Parse) wird nicht notiert",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "if (!statement.isEmpty()) {\n                events.add(new Message('B',",
+   "with": "if (false) {\n                events.add(new Message('B',",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WireTapTest",
+     "name": "theExecutionOfAStatementParsedEarlierUnderANameIsSeenWithItsText"
+    }
+   ],
+   "expect": "theExecutionOfAStatementParsedEarlierUnderANameIsSeenWithItsText"
+  },
+  {
+   "id": "T159-F2-wire-name-unkept",
+   "finding": "F2 (TASK-159)",
+   "layer": "Messung am Draht: der Text einer benannten Anweisung wird nicht gemerkt, der Bind kennt ihn nicht",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "named.put(name, text);",
+   "with": "// not kept",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WireTapTest",
+     "name": "theExecutionOfAStatementParsedEarlierUnderANameIsSeenWithItsText"
+    }
+   ],
+   "expect": "theExecutionOfAStatementParsedEarlierUnderANameIsSeenWithItsText"
+  },
+  {
+   "id": "T159-F2-accounting-fastpath",
+   "finding": "F2 (TASK-159)",
+   "layer": "Buchführung der Messung: ein Funktionsaufruf am Draht gilt nicht als Verstoß",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "violations.add(\"a fastpath function call (OID \" + message.function() + \") that no recording holds\");\n                continue;",
+   "with": "continue;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds"
+    }
+   ],
+   "expect": "theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds"
+  },
+  {
+   "id": "T159-F2-accounting-split",
+   "finding": "F2 (TASK-159)",
+   "layer": "Buchführung der Messung: mehrere Anweisungen einer Nachricht werden nicht einzeln geprüft",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "for (String part : message.text().split(\";\")) {",
+   "with": "for (String part : new String[] { message.text() }) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds"
+    }
+   ],
+   "expect": "theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds"
+  },
+  {
+   "id": "T159-F2-accounting-housekeeping-key",
+   "finding": "F2 (TASK-159)",
+   "layer": "Buchführung der Messung: die Haushaltung einer Methode gilt für jede Methode",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "Pattern special = HOUSEKEEPING.get(key);",
+   "with": "Pattern special = HOUSEKEEPING.get(\"DataSource.getConnection\");",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds"
+    }
+   ],
+   "expect": "theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds"
+  },
+  {
+   "id": "T159-F2-sweep-values-null",
+   "finding": "F2 (TASK-159)",
+   "layer": "Messung: die Läufe des Sweeps geben nur null statt echter Werte für Datentypen",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "return set == 0 ? null : realValue(type);",
+   "with": "return null;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "theArgumentsOfTheSweepCarryRealValuesForEveryTypeThatCarriesData"
+    }
+   ],
+   "expect": "theArgumentsOfTheSweepCarryRealValuesForEveryTypeThatCarriesData"
+  },
+  {
+   "id": "T159-F2-sweep-no-transaction",
+   "finding": "F2 (TASK-159)",
+   "layer": "Messung: die Familien in einer Transaktion laufen im automatischen Commit",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "connection.setAutoCommit(!inTransaction);",
+   "with": "connection.setAutoCommit(true);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "theSubjectsOfTheTransactionFamiliesReallyRunInATransaction"
+    }
+   ],
+   "expect": "theSubjectsOfTheTransactionFamiliesReallyRunInATransaction"
+  },
+  {
+   "id": "T159-F2-sweep-family-dropped",
+   "finding": "F2 (TASK-159)",
+   "layer": "Messung: die Familie PreparedStatement in einer Transaktion wird nicht durchlaufen",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "        sweep(sweep, \"PreparedStatement(transaction)\", statements(PreparedStatement.class, true), PreparedStatement.class);\n",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject"
+    }
+   ],
+   "expect": "noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject"
+  },
+  {
+   "id": "T159-F3-surrogate-six-digit",
+   "finding": "F3 (TASK-159)",
+   "layer": "Lesebericht: eine Ersatzhälfte in der sechsstelligen Schreibweise \\+ wird als ungültig verweigert",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "code = Integer.parseInt(text.substring(i + 2, i + 8), 16);\n                length = 8;",
+   "with": "code = Integer.parseInt(text.substring(i + 2, i + 8), 16);\n                if (code >= 0xd800 && code <= 0xdfff) {\n                    throw new UnknownForm(\"an invalid Unicode escape value\");\n                }\n                length = 8;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportNamesTest",
+     "name": "aSurrogatePairInEveryMixOfTheTwoEscapeFormsIsOneCharacter"
+    }
+   ],
+   "expect": "aSurrogatePairInEveryMixOfTheTwoEscapeFormsIsOneCharacter"
+  },
+  {
+   "id": "T159-F3-digit-java",
+   "finding": "F3 (TASK-159)",
+   "layer": "Lesebericht: eine Ziffer ist, was Java eine Ziffer nennt (U+0660 beginnt eine Zahl)",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "return c >= '0' && c <= '9';",
+   "with": "return Character.isDigit(c);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportNamesTest",
+     "name": "aNameThatStartsWithACharacterJavaCallsADigitOrWhiteSpaceIsOneName"
+    }
+   ],
+   "expect": "aNameThatStartsWithACharacterJavaCallsADigitOrWhiteSpaceIsOneName"
+  },
+  {
+   "id": "T159-F3-space-java",
+   "finding": "F3 (TASK-159)",
+   "layer": "Lesebericht: Leerraum ist, was Java Leerraum nennt (U+3000 trennt zwei Wörter)",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "return c == ' ' || c == '\\t' || c == '\\n' || c == '\\r' || c == '\\f' || c == '\\u000b';",
+   "with": "return Character.isWhitespace(c);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportNamesTest",
+     "name": "aNameThatStartsWithACharacterJavaCallsADigitOrWhiteSpaceIsOneName"
+    }
+   ],
+   "expect": "aNameThatStartsWithACharacterJavaCallsADigitOrWhiteSpaceIsOneName"
+  },
+  {
+   "id": "T159-F3-identifier-ascii-only",
+   "finding": "F3 (TASK-159)",
+   "layer": "Lesebericht: ein Name beginnt nur mit einem ASCII Buchstaben, ein Zeichen ab 128 beginnt keinen Namen",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c >= 0x80;",
+   "with": "return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_';",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportNamesTest",
+     "name": "aNameThatStartsWithACharacterJavaCallsADigitOrWhiteSpaceIsOneName"
+    }
+   ],
+   "expect": "aNameThatStartsWithACharacterJavaCallsADigitOrWhiteSpaceIsOneName"
+  },
+  {
+   "id": "T159-F1-requirement-record-after-right",
+   "finding": "F1 (TASK-159)",
+   "layer": "Position des 500: das Recht requirement.edit wird vor dem Lesen der gespeicherten Bezüge geprüft",
+   "file": "backend/src/main/java/taskmanager/assist/internal/RequirementAssist.java",
+   "replace": "        References references = references(suggestion.references());\n        if (references != null) {\n            if (references.version() == null) {",
+   "with": "        if (!editing.edit()) {\n            throw ApiProblemException.of(403, \"auth.forbidden\");\n        }\n        References references = references(suggestion.references());\n        if (references != null) {\n            if (references.version() == null) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aBrokenRecordStandsAtItsPositionInTheChecksOfBothRoutes"
+    }
+   ],
+   "expect": "aBrokenRecordStandsAtItsPositionInTheChecksOfBothRoutes"
+  },
+  {
+   "id": "T159-F1-wiki-record-after-drafting",
+   "finding": "F1 (TASK-159)",
+   "layer": "Position des 500: Recht und Archivzustand der Seite werden vor dem Lesen der gespeicherten Bezüge geprüft",
+   "file": "backend/src/main/java/taskmanager/assist/internal/WikiAssist.java",
+   "replace": "        References references = references(suggestion.references());\n        wiki.drafting(actor, pageId, version);",
+   "with": "        wiki.drafting(actor, pageId, version);\n        References references = references(suggestion.references());",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aBrokenRecordStandsAtItsPositionInTheChecksOfBothRoutes"
+    }
+   ],
+   "expect": "aBrokenRecordStandsAtItsPositionInTheChecksOfBothRoutes"
+  },
+  {
+   "id": "T159-H2-before-inclusive-server",
+   "finding": "H2 (TASK-159)",
+   "layer": "Cursor before: die Zeile an der Position selbst gehört noch zur Seite",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiStore.java",
+   "replace": "and (started_at, id) < (?, ?) order by",
+   "with": "and (started_at, id) <= (?, ?) order by",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog"
+    }
+   ],
+   "expect": "theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog"
+  },
+  {
+   "id": "T159-H2-before-smallest-id-server",
+   "finding": "H2 (TASK-159)",
+   "layer": "Cursor before: die Kennung der Position zählt nicht, Zeilen am selben Zeitpunkt fallen immer heraus",
+   "file": "backend/src/main/java/taskmanager/ai/internal/AiStore.java",
+   "replace": ".params(companyId, ts(beforeAt), beforeId, limit)",
+   "with": ".params(companyId, ts(beforeAt), new java.util.UUID(0L, 0L), limit)",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistApiTest",
+     "name": "theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog"
+    }
+   ],
+   "expect": "theAiAdministrationRoutesAnswerEveryRawCaseOfTheSharedCatalog"
+  },
+  {
+   "id": "T159-F1-guard-for-unfinished-run",
+   "finding": "F1 (TASK-159)",
+   "layer": "Lesen des Laufs: auch eine nicht erfolgreiche Ausführung läuft durch den Wächter und liest die gespeicherten Bezüge, ein beschädigter Datensatz ersetzt ihren eigenen Grund",
+   "file": "backend/src/main/java/taskmanager/ai/internal/RunService.java",
+   "replace": "        if (!\"succeeded\".equals(run.state())) {\n            return new Loaded(new View(run, null, null), null);\n        }",
+   "with": "        if (false) {\n            return new Loaded(new View(run, null, null), null);\n        }",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "AssistDocumentsApiTest",
+     "name": "aRunThatDidNotSucceedAnswersItsOwnReasonBeforeABrokenRecord"
+    }
+   ],
+   "expect": "aRunThatDidNotSucceedAnswersItsOwnReasonBeforeABrokenRecord"
+  },
+  {
+   "id": "T159-F2-lookup-any-text",
+   "finding": "F2 (TASK-159)",
+   "layer": "Typsuche: jeder Text gilt als Typsuche",
+   "file": "backend/src/test/java/taskmanager/assist/TypeLookup.java",
+   "replace": "return text != null && NORMALIZED.contains(normalize(text));",
+   "with": "return text != null;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "TypeLookupTest",
+     "name": "theTextsAnEarlierRuleLetThroughAreNotALookup"
+    }
+   ],
+   "expect": "theTextsAnEarlierRuleLetThroughAreNotALookup"
+  },
+  {
+   "id": "T159-F2-lookup-prefix",
+   "finding": "F2 (TASK-159)",
+   "layer": "Typsuche: ein Text gilt schon als Typsuche, wenn er mit einem festen Text beginnt (Zusatz am Ende, Sperrklausel)",
+   "file": "backend/src/test/java/taskmanager/assist/TypeLookup.java",
+   "replace": "NORMALIZED.contains(normalize(text))",
+   "with": "NORMALIZED.stream().anyMatch(normalize(text)::startsWith)",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "TypeLookupTest",
+     "name": "aTemplateIsOneInEveryLayoutAndNoChangeOfItsTextIsStillOne"
+    }
+   ],
+   "expect": "aTemplateIsOneInEveryLayoutAndNoChangeOfItsTextIsStillOne"
+  },
+  {
+   "id": "T159-F2-lookup-normalize-blanks",
+   "finding": "F2 (TASK-159)",
+   "layer": "Typsuche: Leerraum wird nicht zu einem Leerzeichen zusammengefasst (anderer Zeilenumbruch gilt nicht mehr)",
+   "file": "backend/src/test/java/taskmanager/assist/TypeLookup.java",
+   "replace": "String blanks = text.replaceAll(\"\\\\s+\", \" \").strip();",
+   "with": "String blanks = text.strip();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "TypeLookupTest",
+     "name": "aTemplateIsOneInEveryLayoutAndNoChangeOfItsTextIsStillOne"
+    }
+   ],
+   "expect": "aTemplateIsOneInEveryLayoutAndNoChangeOfItsTextIsStillOne"
+  },
+  {
+   "id": "T159-F2-lookup-normalize-semicolon",
+   "finding": "F2 (TASK-159)",
+   "layer": "Typsuche: das abschließende Semikolon wird nicht entfernt",
+   "file": "backend/src/test/java/taskmanager/assist/TypeLookup.java",
+   "replace": "if (blanks.endsWith(\";\")) {",
+   "with": "if (blanks.endsWith(\";;\")) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "TypeLookupTest",
+     "name": "aTemplateIsOneInEveryLayoutAndNoChangeOfItsTextIsStillOne"
+    }
+   ],
+   "expect": "aTemplateIsOneInEveryLayoutAndNoChangeOfItsTextIsStillOne"
+  },
+  {
+   "id": "T159-F2-lookup-normalize-parameters",
+   "finding": "F2 (TASK-159)",
+   "layer": "Typsuche: nummerierte Parameter $1, $2 werden nicht zu ? (die Abfrage des Treibers auf dem Draht gilt nicht mehr)",
+   "file": "backend/src/test/java/taskmanager/assist/TypeLookup.java",
+   "replace": "return blanks.replaceAll(\"\\\\$[0-9]+\", \"?\");",
+   "with": "return blanks;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "TypeLookupTest",
+     "name": "aTemplateIsOneInEveryLayoutAndNoChangeOfItsTextIsStillOne"
+    }
+   ],
+   "expect": "aTemplateIsOneInEveryLayoutAndNoChangeOfItsTextIsStillOne"
+  },
+  {
+   "id": "T159-F2-lookup-template-dropped",
+   "finding": "F2 (TASK-159)",
+   "layer": "Typsuche: ein Text des Typcaches des Treibers fehlt in der Liste",
+   "file": "backend/src/test/java/taskmanager/assist/TypeLookup.java",
+   "replace": "        \"SELECT e.typdelim FROM pg_catalog.pg_type t, pg_catalog.pg_type e WHERE t.oid = ? and t.typelem = e.oid\",\n",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "TypeLookupTest",
+     "name": "everyTemplateIsATextOfTheDriverAndEveryTextOfTheDriverThatReadsTypesIsPartOfATemplate"
+    }
+   ],
+   "expect": "everyTemplateIsATextOfTheDriverAndEveryTextOfTheDriverThatReadsTypesIsPartOfATemplate"
+  },
+  {
+   "id": "T159-F2-lookup-template-invented",
+   "finding": "F2 (TASK-159)",
+   "layer": "Typsuche: ein Text der Liste ist kein Text des Treibers (frei erweitert)",
+   "file": "backend/src/test/java/taskmanager/assist/TypeLookup.java",
+   "replace": "WHERE t.oid = ? and t.typelem = e.oid\",",
+   "with": "WHERE t.oid = ? or true and t.typelem = e.oid\",",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "TypeLookupTest",
+     "name": "everyTemplateIsATextOfTheDriverAndEveryTextOfTheDriverThatReadsTypesIsPartOfATemplate"
+    }
+   ],
+   "expect": "everyTemplateIsATextOfTheDriverAndEveryTextOfTheDriverThatReadsTypesIsPartOfATemplate"
+  },
+  {
+   "id": "T159-F3-comment-ends-at-lf-only",
+   "finding": "F3 (TASK-159)",
+   "layer": "SQL Leser: ein Zeilenkommentar endet nur am Zeilenvorschub, der Server beendet ihn auch am Wagenrücklauf",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "return c == '\\n' || c == '\\r';",
+   "with": "return c == '\\n';",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportNamesTest",
+     "name": "aLineCommentEndsAtACarriageReturnAsAtALineFeed"
+    }
+   ],
+   "expect": "aLineCommentEndsAtACarriageReturnAsAtALineFeed"
+  },
+  {
+   "id": "T159-F3-comment-tokenizer-lf-only",
+   "finding": "F3 (TASK-159)",
+   "layer": "SQL Leser: der Zerleger beendet einen Zeilenkommentar nur am Zeilenvorschub",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "        List<Token> out = new ArrayList<>();\n        int n = sql.length();\n        int i = 0;\n        while (i < n) {\n            char c = sql.charAt(i);\n            if (space(c)) {\n                i++;\n            } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {\n                while (i < n && !lineEnd(sql.charAt(i))) {",
+   "with": "        List<Token> out = new ArrayList<>();\n        int n = sql.length();\n        int i = 0;\n        while (i < n) {\n            char c = sql.charAt(i);\n            if (space(c)) {\n                i++;\n            } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {\n                while (i < n && sql.charAt(i) != '\\n') {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportNamesTest",
+     "name": "aLineCommentEndsAtACarriageReturnAsAtALineFeed"
+    }
+   ],
+   "expect": "aLineCommentEndsAtACarriageReturnAsAtALineFeed"
+  },
+  {
+   "id": "T159-F3-comment-blank-lf-only",
+   "finding": "F3 (TASK-159)",
+   "layer": "SQL Leser: das Überspringen von Leerraum und Kommentaren (vor UESCAPE) beendet einen Zeilenkommentar nur am Zeilenvorschub",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsSql.java",
+   "replace": "    private static int blank(String sql, int i) {\n        int n = sql.length();\n        while (i < n) {\n            char c = sql.charAt(i);\n            if (space(c)) {\n                i++;\n            } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {\n                while (i < n && !lineEnd(sql.charAt(i))) {",
+   "with": "    private static int blank(String sql, int i) {\n        int n = sql.length();\n        while (i < n) {\n            char c = sql.charAt(i);\n            if (space(c)) {\n                i++;\n            } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {\n                while (i < n && sql.charAt(i) != '\\n') {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsReportNamesTest",
+     "name": "aLineCommentEndsAtACarriageReturnAsAtALineFeed"
+    }
+   ],
+   "expect": "aLineCommentEndsAtACarriageReturnAsAtALineFeed"
+  },
+  {
+   "id": "T159-F2-accounting-observation-prefix",
+   "finding": "F2 (TASK-159)",
+   "layer": "Messung: jeder Text, der mit der eigenen Beobachtung beginnt, gilt als eigene Beobachtung",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "else if (text.equals(OBSERVATION)) {",
+   "with": "else if (text.startsWith(OBSERVATION)) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds"
+    }
+   ],
+   "expect": "theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds"
+  },
+  {
+   "id": "T159-F2-accounting-control-trailing",
+   "finding": "F2 (TASK-159)",
+   "layer": "Messung: Transaktionssteuerung darf beliebige Zusätze tragen (BEGIN select 1, COMMIT AND CHAIN)",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "(?is)begin( [a-z ,]+)?|commit|end|",
+   "with": "(?is)begin.*|commit.*|end|",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds"
+    }
+   ],
+   "expect": "theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds"
+  },
+  {
+   "id": "T159-F2-accounting-savepoint-trailing",
+   "finding": "F2 (TASK-159)",
+   "layer": "Messung: SAVEPOINT darf einen weiteren Text tragen (SAVEPOINT s1 select 1)",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "|savepoint \\\\S+|release(",
+   "with": "|savepoint .*|release(",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds"
+    }
+   ],
+   "expect": "theAccountingSortsEveryKindOfMessageAndNamesWhatNoRecordingHolds"
   }
  ],
  "retired": [
@@ -3469,7 +4317,14 @@
   "H2-requirement-split-pairing",
   "T157-F2-reads-comma-list",
   "T157-F2-reads-write-cte",
-  "T157-H3-waiting-anyone"
+  "T157-H3-waiting-anyone",
+  "T158-F2.3-unwrap-allowed",
+  "T159-F1-requirement-record-before-state",
+  "T159-F1-wiki-record-before-state",
+  "T159-F2-lookup-any-table",
+  "T159-F2-lookup-functions",
+  "T159-F2-lookup-locking",
+  "T159-F2-lookup-writes"
  ],
- "retired_note": "TASK-150: the two passes of TASK-149 (TicketAssist.stable, Retryable) are gone with the snapshot; their entries are replaced by the T150-F2 and T150-F3 entries, the auto insertion by T150-F1. TASK-153: the three compile failing catch entries of TASK-150 are replaced (the requirement one by T153-F3-requirement-catch, the others stand in the helper entries T153-F3-helper-*, because no route lets a port answer an unexpected 4xx at ticket and wiki), and the two isolation pairs H2-wiki-newest-draft and H2-requirement-split-pairing are retired: under one snapshot the separate reads see the same state by design, the protection is the snapshot itself (T150-F2-snapshot, T153-F2-join, T153-F2-weaker) and the count tests (H2-wiki-split-select, H2-requirement-split-select). TASK-158: the text reading of the reads report (T157-F2-reads-write-cte, T157-F2-reads-comma-list) and the wait proof of the sessions that wait for a holder (T157-H3-waiting-anyone) are replaced by the SQL reader and the proof bound to the labelled backend of the action: the T158-F2.3 and T158-F2.2 entries."
+ "retired_note": "TASK-150: the two passes of TASK-149 (TicketAssist.stable, Retryable) are gone with the snapshot; their entries are replaced by the T150-F2 and T150-F3 entries, the auto insertion by T150-F1. TASK-153: the three compile failing catch entries of TASK-150 are replaced (the requirement one by T153-F3-requirement-catch, the others stand in the helper entries T153-F3-helper-*, because no route lets a port answer an unexpected 4xx at ticket and wiki), and the two isolation pairs H2-wiki-newest-draft and H2-requirement-split-pairing are retired: under one snapshot the separate reads see the same state by design, the protection is the snapshot itself (T150-F2-snapshot, T153-F2-join, T153-F2-weaker) and the count tests (H2-wiki-split-select, H2-requirement-split-select). TASK-158: the text reading of the reads report (T157-F2-reads-write-cte, T157-F2-reads-comma-list) and the wait proof of the sessions that wait for a holder (T157-H3-waiting-anyone) are replaced by the SQL reader and the proof bound to the labelled backend of the action: the T158-F2.3 and T158-F2.2 entries. TASK-159: T158-F2.3-unwrap-allowed is replaced by T159-F2-unwrap-allowed (the refusal of unwrap moved from the proxy into JdbcSurface.refusal); the entries T158-F2.3-statement-recording and T158-F2.3-result-set-statement keep their ID and test, their replaced text follows the rewrite of HeldStatements. TASK-159: T159-F1-requirement-record-before-state and T159-F1-wiki-record-before-state were equivalent mutants and are retired: a run that did not succeed carries no references (RunService.load returns Java null for it), so reading them before the state check in the route changes nothing; the answer of such a run rests on two layers (the early return in RunService.load and the order in the route), and the entry T159-F1-guard-for-unfinished-run weakens the layer that can be seen alone. TASK-159, recheck N1: the four entries T159-F2-lookup-any-table, -functions, -locking and -writes weakened the rule by what a text reads, which is replaced by the fixed texts of the type cache of the driver; their replacement are the T159-F2-lookup-* entries on the templates, the normalization and the list check, and the T159-F3-comment-* entries for N2."
 }

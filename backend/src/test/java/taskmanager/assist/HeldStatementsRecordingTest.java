@@ -163,9 +163,12 @@ class HeldStatementsRecordingTest {
                 assertThrows(IllegalStateException.class, () -> rows.unwrap(java.sql.ResultSet.class));
             }
             assertThrows(IllegalStateException.class, () -> connection.getMetaData().unwrap(java.sql.DatabaseMetaData.class));
-            // The result sets of the metadata come from a statement of the driver nobody observes.
-            try (java.sql.ResultSet tables = connection.getMetaData().getTables(null, null, "rec_probe", null)) {
-                assertThrows(IllegalStateException.class, tables::getStatement);
+            // TASK-159, F2: a metadata call that makes the driver run a query of its own is refused at the call itself, before the
+            // driver runs it (the whole class of such methods is swept by JdbcSurfaceTest).
+            assertThrows(IllegalStateException.class, () -> connection.getMetaData().getTables(null, null, "rec_probe", null));
+            // The result sets of the metadata that need no query come from a statement of the driver nobody observes.
+            try (java.sql.ResultSet types = connection.getMetaData().getTableTypes()) {
+                assertThrows(IllegalStateException.class, types::getStatement);
             }
         } finally {
             HeldStatements.recordedReads();
