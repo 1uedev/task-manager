@@ -439,6 +439,13 @@ public class HeldStatements implements BeanPostProcessor {
         // the opening of the last execution of this statement: every result set it hands out afterwards, however often and through
         // whatever proxy, belongs to that execution
         java.util.concurrent.atomic.AtomicReference<Opening> opening = new java.util.concurrent.atomic.AtomicReference<>();
+        // the opening of the execution that is running now: it becomes the one above only when the driver accepted the call, because
+        // the driver rejects some calls before it touches the statement (pgjdbc: PreparedStatement.executeQuery(String), TASK-161, F1)
+        // and then still hands out the result of the execution before, which keeps its own opening
+        java.util.concurrent.atomic.AtomicReference<Opening> pending = new java.util.concurrent.atomic.AtomicReference<>();
+        // the results the driver held before the execution that runs now (identities of getResultSet and getGeneratedKeys), to tell
+        // after a thrown exception whether the driver ran the call and replaced them (TASK-161, separate review C1)
+        java.util.concurrent.atomic.AtomicReference<Object[]> held = new java.util.concurrent.atomic.AtomicReference<>();
         Hook hook = new Hook() {
             @Override
             public void before(Object self, java.lang.reflect.Method method, Object[] args) {
@@ -473,7 +480,22 @@ public class HeldStatements implements BeanPostProcessor {
                     }
                 }
                 if (EXECUTIONS.contains(name) || BATCHES.contains(name)) {
-                    opening.set(openingOf(real));
+                    pending.set(openingOf(real));
+                    held.set(resultsOf(real));
+                }
+            }
+
+            /**
+             * pgjdbc rejects some calls before it touches the statement (the earlier result stays) and throws after others when the
+             * execution has run ({@code Multiple ResultSets were returned}, a server error after the first statement): the new
+             * result then stands with an open cursor. Whether the driver replaced the results is read from the real statement
+             * (neither call runs SQL): replaced means the opening of this execution, unchanged means the earlier one stays.
+             */
+            @Override
+            public void failed(Object self, java.lang.reflect.Method method, Object[] args, Throwable thrown) {
+                if ((EXECUTIONS.contains(method.getName()) || BATCHES.contains(method.getName())) && held.get() != null
+                    && !java.util.Arrays.equals(held.get(), resultsOf(real), (left, right) -> left == right ? 0 : 1)) {
+                    opening.set(pending.get());
                 }
             }
 
@@ -490,6 +512,10 @@ public class HeldStatements implements BeanPostProcessor {
                 boolean noArguments = args == null || args.length == 0;
                 String text = !noArguments && args[0] instanceof String given ? given : null;
                 String given = text != null ? text : (noArguments ? sql : null);
+                if (EXECUTIONS.contains(name) || BATCHES.contains(name)) {
+                    // only a call the driver accepted (this hook does not run for one it rejected) is the execution of the results
+                    opening.set(pending.get());
+                }
                 if ("executeQuery".equals(name) && given != null) {
                     failIfDue(given);
                     disturb(given, real);
@@ -502,6 +528,24 @@ public class HeldStatements implements BeanPostProcessor {
             }
         };
         return proxy(type, real, hook, null);
+    }
+
+    /** The results the driver holds for a statement right now, as identities: {@code getResultSet} and {@code getGeneratedKeys}, null where it has none or the call fails. */
+    private static Object[] resultsOf(Statement statement) {
+        Object[] found = new Object[2];
+        try {
+            found[0] = statement.getResultSet();
+        } catch (java.sql.SQLException none) {
+            found[0] = null;
+        }
+        try {
+            // a statement without keys hands out a new empty result every time: only keys with columns are results of an execution
+            java.sql.ResultSet keys = statement.getGeneratedKeys();
+            found[1] = keys != null && keys.getMetaData().getColumnCount() > 0 ? keys : null;
+        } catch (java.sql.SQLException | RuntimeException none) {
+            found[1] = null;
+        }
+        return found;
     }
 
     private static void seen(String sql, Statement statement) {
@@ -598,6 +642,10 @@ public class HeldStatements implements BeanPostProcessor {
         }
 
         Object after(Object self, java.lang.reflect.Method method, Object[] args, Object result) throws Exception;
+
+        /** The real call threw {@code thrown}: what the driver did before it threw is for the hook to find out (TASK-161, C1). */
+        default void failed(Object self, java.lang.reflect.Method method, Object[] args, Throwable thrown) {
+        }
     }
 
     private interface After {
@@ -633,6 +681,7 @@ public class HeldStatements implements BeanPostProcessor {
             try {
                 result = method.invoke(real, args);
             } catch (InvocationTargetException failure) {
+                hook.failed(self, method, args, failure.getCause());
                 throw failure.getCause();
             }
             return hook.after(self, method, args, result);

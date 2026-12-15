@@ -233,6 +233,34 @@ class WireTapTest {
         assertEquals(WireTap.UNKNOWN, only(session.note('E', execute("C_8"))).text());
     }
 
+    /**
+     * The named limits of the session model (TASK-161, F2). The tap reads the frontend messages only, so it never sees an answer of
+     * the server: a Parse the server rejects (42P05, the name is in use) is noted like one it accepted, and a Close of a statement
+     * forgets portals that the server keeps in an open transaction (measured on PostgreSQL 18.6). The first can leave a stale text
+     * for a name, the second makes a later Execute of such a portal {@code UNKNOWN}. The second is the safe direction (a violation of
+     * the accounting, never a false reading). The first is not excluded for the driver: it numbers its statements per connection and
+     * the tests saw no reuse of a name, but that is an observation, no proof, and part of the limit. The test pins the model,
+     * so the limits stay stated ones.
+     */
+    @Test
+    void theSessionModelFollowsWhatTheClientSentAndNeverWhatTheServerAnswered() {
+        WireTap.Session session = new WireTap.Session();
+        session.note('P', parse("s1", "select 1"));
+        // a second Parse of a used name: the server answers 42P05 and keeps "select 1", the model takes the text that was sent
+        session.note('P', parse("s1", "select 2"));
+        session.note('B', bind("C_1", "s1"));
+        assertEquals("select 2", only(session.note('E', execute("C_1"))).text(), "named limit: the text of the rejected Parse");
+        // a Close of the statement: the model closes its portals, the server may keep them in a transaction
+        only(session.note('C', withKind('S', "s1")));
+        assertEquals(WireTap.UNKNOWN, only(session.note('E', execute("C_1"))).text(),
+            "named limit, safe direction: the portal is unknown, which the accounting counts as a violation");
+        // the unnamed statement is replaced by the protocol itself (the one reuse of a name the protocol defines)
+        session.note('P', parse("", "select 3"));
+        session.note('P', parse("", "select 4"));
+        session.note('B', bind("", ""));
+        assertEquals("select 4", only(session.note('E', execute(""))).text());
+    }
+
     @Test
     void closingAPortalOrAStatementForgetsItAndClosingAStatementClosesItsPortals() {
         WireTap.Session session = new WireTap.Session();

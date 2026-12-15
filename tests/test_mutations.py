@@ -35,6 +35,8 @@ FINDINGS_158 = {f"{name} (TASK-158)" for name in ("F2.1", "F2.2", "F2.3", "F3", 
 FINDINGS_159 = {f"{name} (TASK-159)" for name in ("F1", "F2", "F3", "H2")}
 # TASK-160: the same, with "T160-" in the id (H1 and H3 are texts and a test of the answers, H2 the numbers of the type lookup, H4 the describe by the flow).
 FINDINGS_160 = {f"{name} (TASK-160)" for name in ("F1", "F2", "H2", "H4")}
+# TASK-161: "T161-" in the id (F1 the opening of a rejected execution, F3 the describe by statement, F2 and F4 the pinned named limits).
+FINDINGS_161 = {f"{name} (TASK-161)" for name in ("F1", "F2", "F3", "F4")}
 
 
 class MutationListTest(unittest.TestCase):
@@ -48,10 +50,12 @@ class MutationListTest(unittest.TestCase):
     def test_ids_are_unique_and_every_finding_has_entries(self) -> None:
         counts = Counter(entry["id"] for entry in self.entries)
         self.assertEqual([], [name for name, number in counts.items() if number > 1])
-        self.assertEqual(FINDINGS | FINDINGS_150 | FINDINGS_153 | FINDINGS_155 | FINDINGS_157 | FINDINGS_158 | FINDINGS_159 | FINDINGS_160, {entry["finding"] for entry in self.entries})
+        self.assertEqual(FINDINGS | FINDINGS_150 | FINDINGS_153 | FINDINGS_155 | FINDINGS_157 | FINDINGS_158 | FINDINGS_159 | FINDINGS_160 | FINDINGS_161, {entry["finding"] for entry in self.entries})
         for entry in self.entries:
             finding = entry["finding"]
-            if finding in FINDINGS_160:
+            if finding in FINDINGS_161:
+                prefix = "T161-" + finding.split(" ")[0] + "-"
+            elif finding in FINDINGS_160:
                 prefix = "T160-" + finding.split(" ")[0] + "-"
             elif finding in FINDINGS_159:
                 prefix = "T159-" + finding.split(" ")[0] + "-"

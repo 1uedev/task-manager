@@ -363,6 +363,22 @@ class JdbcSurfaceTest {
         };
     }
 
+    /**
+     * A prepared statement whose execution opened a cursor <em>before</em> the recording (TASK-161, F1): a text taking overload such as
+     * {@code executeQuery(String)} is rejected by the driver, the old result stays reachable by {@code getResultSet}, and moving it
+     * continues a portal no recording holds. The sweep calls every method, also the rejected ones, then moves what is handed out.
+     */
+    private static Maker preparedStatementWithACursorOpenedBeforeTheRecording() {
+        return () -> {
+            String key = "prepared-cursor-before";
+            Connection connection = connectionFor(key, true);
+            PreparedStatement statement = connection.prepareStatement(CURSOR_QUERY);
+            statement.setFetchSize(1);
+            statement.executeQuery().next();
+            return on(key, connection, true, statement, CURSOR_QUERY);
+        };
+    }
+
     /** The same cursor, opened by the call's own recording, so its opening statement is held and a later block is an execution of that text. */
     private static Maker cursorOpenedWhileRecording() {
         return () -> {
@@ -701,8 +717,9 @@ class JdbcSurfaceTest {
      *       transaction control, the named housekeeping of that method, or a type lookup in the sense of {@link #isTypeLookup};
      *       a text the tap never saw parsed or bound ({@link WireTap#UNKNOWN}) is never accounted for;</li>
      *   <li>a {@code P} is the describe of a prepared statement only for a describing method, when the same call also sent a
-     *       {@code D} of that statement and nothing in the call runs or binds that text; a simple query is never a describe
-     *       (TASK-160, H4);</li>
+     *       {@code D} of that very statement (its name) after it and nothing in the call runs or binds that text; a simple query is
+     *       never a describe (TASK-160, H4; TASK-161, F3);</li>
+     *   <li>a {@code D} the tap cannot resolve ({@link WireTap#UNKNOWN}) is never accounted for;</li>
      *   <li>{@code D} and {@code C} run nothing; a function call ({@code F}) and a message of an unknown type ({@code ?}) are never
      *       accounted for.</li>
      * </ul>
@@ -724,14 +741,11 @@ class JdbcSurfaceTest {
         }
         Pattern special = HOUSEKEEPING.get(key);
         // What the flow of this call shows: the statements it describes, the texts it runs or binds, the portals it bound itself.
-        Set<String> describedTexts = new LinkedHashSet<>();
         Set<String> runTexts = new LinkedHashSet<>();
         Set<String> boundHere = new LinkedHashSet<>();
         Set<String> executedHere = new LinkedHashSet<>();
         for (WireTap.Message message : wire) {
-            if (message.type() == 'D' && message.target().startsWith("S:")) {
-                describedTexts.add(message.text().strip());
-            } else if (message.type() == 'Q' || message.type() == 'B' || message.type() == 'E') {
+            if (message.type() == 'Q' || message.type() == 'B' || message.type() == 'E') {
                 for (String part : message.text().split(";")) {
                     runTexts.add(part.strip());
                 }
@@ -740,7 +754,8 @@ class JdbcSurfaceTest {
                 }
             }
         }
-        for (WireTap.Message message : wire) {
+        for (int index = 0; index < wire.size(); index++) {
+            WireTap.Message message = wire.get(index);
             char type = message.type();
             if (type == 'F') {
                 violations.add("a fastpath function call (OID " + message.function() + ") that no recording holds");
@@ -748,6 +763,12 @@ class JdbcSurfaceTest {
             }
             if (type == '?') {
                 violations.add(message.text());
+                continue;
+            }
+            if (type == 'D' && message.text().equals(WireTap.UNKNOWN)) {
+                // a describe of a statement or portal the tap never saw parsed or bound cannot be told from one that runs something
+                // the recording does not hold: it is never skipped (TASK-161, F3)
+                violations.add("the D of " + message.target() + " whose text the tap never saw");
                 continue;
             }
             if (type == 'D' || type == 'C') {
@@ -776,8 +797,9 @@ class JdbcSurfaceTest {
                 } else if (TRANSACTION_CONTROL.matcher(text).matches() || special != null && special.matcher(text).matches()) {
                     housekeeping++;
                 } else if (type == 'P' && describes && preparedSql != null && text.equals(numbered(preparedSql).strip())
-                    && describedTexts.contains(text) && !runTexts.contains(text)) {
-                    // the flow is parse and describe of the statement, with no bind and no execution of that text in the call: nothing is read or written
+                    && describedAfter(wire, index, message) && !runTexts.contains(text)) {
+                    // the flow is parse of the statement and the describe of that same statement after it, with no bind and no execution
+                    // of that text in the call: nothing is read or written
                     described++;
                 } else if (isTypeLookup(type != 'Q' ? message.text().strip() : text)) {
                     lookups++;
@@ -787,6 +809,21 @@ class JdbcSurfaceTest {
             }
         }
         return new Accounted(violations, recorded, housekeeping, lookups, described, continuations);
+    }
+
+    /**
+     * Whether a {@code D} of the statement the {@code P} at {@code index} named follows that {@code P} in the call (TASK-161, F3): the
+     * identity of the statement is its name on the wire, the text it resolves to must be the text of the parse, and the order
+     * matters, so a describe before the parse, or of another statement that happens to hold the same text, is no describe of it.
+     */
+    private static boolean describedAfter(List<WireTap.Message> wire, int index, WireTap.Message parse) {
+        for (int next = index + 1; next < wire.size(); next++) {
+            WireTap.Message message = wire.get(next);
+            if (message.type() == 'D' && message.target().equals("S:" + parse.target()) && message.text().equals(parse.text())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void sweep(Sweep sweep, String family, Maker maker, Class<?> type) throws Exception {
@@ -886,6 +923,7 @@ class JdbcSurfaceTest {
         sweep(sweep, "ResultSet(cursor opened while recording)", cursorOpenedWhileRecording(), ResultSet.class);
         sweep(sweep, "ResultSet(cursor opened before recording)", cursorOpenedBeforeTheRecording(), ResultSet.class);
         sweep(sweep, "Statement(cursor opened before recording)", statementWithACursorOpenedBeforeTheRecording(), Statement.class);
+        sweep(sweep, "PreparedStatement(cursor opened before recording)", preparedStatementWithACursorOpenedBeforeTheRecording(), PreparedStatement.class);
         sweep(sweep, "Blob", derived("select 1::oid as x", from(rows -> rows.getBlob(1))), Blob.class);
         sweep(sweep, "Clob", derived("select 1::oid as x", from(rows -> rows.getClob(1))), Clob.class);
         assertTrue(sweep.violations.isEmpty(), sweep.violations.size() + " violations:\n" + String.join("\n", sweep.violations));
@@ -906,7 +944,10 @@ class JdbcSurfaceTest {
                 "ResultSet(cursor opened before recording).next", "ResultSet(cursor opened before recording).isLast",
                 "ResultSet(cursor opened while recording).next", "ResultSet(cursor opened while recording).isLast",
                 "Statement(cursor opened before recording).getResultSet", "Statement(cursor opened before recording).getGeneratedKeys",
-                "Statement(cursor opened before recording).getMoreResults")) {
+                "Statement(cursor opened before recording).getMoreResults",
+                // a rejected execution next to a cursor opened before the recording (TASK-161, F1)
+                "PreparedStatement(cursor opened before recording).executeQuery", "PreparedStatement(cursor opened before recording).getResultSet",
+                "PreparedStatement(cursor opened before recording).executeUpdate")) {
             assertTrue(sweep.seen.contains(family), family + " was not swept");
         }
     }
@@ -1007,7 +1048,54 @@ class JdbcSurfaceTest {
         assertEquals(1, accountOf("PreparedStatement.executeQuery", false, sql, recorded, parse, describe).violations().size(),
             "a method that does not describe");
         // a describe whose statement the tap never saw is no flow either
-        assertEquals(1, accountOf("PreparedStatement.getMetaData", true, sql, recorded, parse, new WireTap.Message('D', WireTap.UNKNOWN, 0, "S:x")).violations().size());
+        assertEquals(2, accountOf("PreparedStatement.getMetaData", true, sql, recorded, parse, new WireTap.Message('D', WireTap.UNKNOWN, 0, "S:x")).violations().size(),
+            "the parse is no describe and the describe nobody can resolve is a violation (TASK-161, F3)");
+    }
+
+    /**
+     * TASK-161, F3 (Codex report on TASK-160): the describe is granted for a parse only when a {@code D} of the very same statement
+     * (its name, not only its text) follows that parse in the same call. The class is the order of the two messages, the identity of
+     * the statement by name for equal and different text, several describes in one call, and a describe the tap cannot resolve.
+     */
+    @Test
+    void aDescribeIsGrantedOnlyForTheStatementItsParseNamesAndOnlyWhenTheDescribeFollowsTheParse() {
+        List<String> recorded = List.of();
+        String sql = "select ?::int, ?::text";
+        String text = "select $1::int, $2::text";
+        String method = "PreparedStatement.getMetaData";
+        WireTap.Message parse1 = new WireTap.Message('P', text, 0, "S_1");
+        WireTap.Message parse2 = new WireTap.Message('P', text, 0, "S_2");
+        WireTap.Message describe1 = new WireTap.Message('D', text, 0, "S:S_1");
+        WireTap.Message describe2 = new WireTap.Message('D', text, 0, "S:S_2");
+        // the control: a parse and the describe of the same statement
+        assertEquals(List.of(), accountOf(method, true, sql, recorded, parse2, describe2).violations(), "P(S_2), D(S_2)");
+        assertEquals(1, accountOf(method, true, sql, recorded, parse2, describe2).describes());
+        // the same text under another name: the describe is of another statement
+        assertEquals(1, accountOf(method, true, sql, recorded, parse2, describe1).violations().size(), "P(S_2), D(S_1) with the same text");
+        // the describe before the parse, whatever the names
+        assertEquals(1, accountOf(method, true, sql, recorded, describe1, parse2).violations().size(), "D(S_1), P(S_2) with the same text");
+        assertEquals(1, accountOf(method, true, sql, recorded, describe2, parse2).violations().size(), "D(S_2), P(S_2): the describe comes first");
+        // several describes in one call: each parse needs its own describe after it
+        Accounted both = accountOf(method, true, sql, recorded, parse1, describe1, parse2, describe2);
+        assertEquals(List.of(), both.violations(), "P(S_1), D(S_1), P(S_2), D(S_2)");
+        assertEquals(2, both.describes());
+        assertEquals(1, accountOf(method, true, sql, recorded, parse1, parse2, describe2).violations().size(), "P(S_1), P(S_2), D(S_2): S_1 is never described");
+        assertEquals(1, accountOf(method, true, sql, recorded, parse1, describe2, parse2, describe1).violations().size(),
+            "P(S_1), D(S_2), P(S_2), D(S_1): S_1 is described before its parse only by the crossing, S_2 is described after its parse");
+        // a describe the tap cannot resolve is a violation of its own and is never skipped (with and without a parse of the same call)
+        WireTap.Message unknown = new WireTap.Message('D', WireTap.UNKNOWN, 0, "S:S_9");
+        assertEquals(1, accountOf(method, false, sql, recorded, unknown).violations().size(), "a lone describe of a statement the tap never saw");
+        assertTrue(accountOf(method, false, sql, recorded, unknown).violations().getFirst().contains("whose text the tap never saw"),
+            "named as such, not as an execution of some text: " + accountOf(method, false, sql, recorded, unknown).violations());
+        // the same name parsed twice with different text: the describe of the second text is no describe of the first parse
+        WireTap.Message reparse = new WireTap.Message('P', "select 7", 0, "S_1");
+        WireTap.Message describeReparse = new WireTap.Message('D', "select 7", 0, "S:S_1");
+        assertEquals(2, accountOf(method, true, sql, recorded, parse1, reparse, describeReparse).violations().size(),
+            "P(S_1, text), P(S_1, other), D(S_1, other): the text of the describe is not the text of the first parse");
+        assertEquals(2, accountOf(method, true, sql, recorded, parse2, unknown).violations().size(), "the parse is no describe and the describe is a violation");
+        assertEquals(1, accountOf(method, true, sql, recorded, parse2, describe2, unknown).violations().size(), "a described parse and one more unresolvable describe");
+        // a describe of a portal is no describe of a statement and runs nothing by itself
+        assertEquals(1, accountOf(method, true, sql, recorded, parse2, new WireTap.Message('D', text, 0, "P:C_1")).violations().size(), "a portal describe is not a describe of the parse");
     }
 
     /**
