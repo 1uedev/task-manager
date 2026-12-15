@@ -1,0 +1,85 @@
+# Getrennte Claude Prüfung von TASK-162 vor dem Ergebnis PR
+
+**Prüfstand** · 15. Dezember 2026. Patch `work162.patch` (23 Dateien) auf `origin/main` 77fbfbf (Claim PR #406 gemergt) in einem eigenen Arbeitsbaum angewendet. Geprüft gegen den Codex Bericht `docs/REVIEW_TASK-161_PR-405.md` (F1 bis F3, H1 bis H5), die Regeln 1 bis 8 und Abnahmekriterien 1 bis 4 von TASK-162 in TODO.md, die eigene Gegenprüfung `docs/REVIEW_TASK-162_SELF.md` und die roten Läufe `docs/REVIEW_TASK-162_RED_RUNS.md`. Am Quelltext der Arbeit wurde nichts geändert; vier Proben liefen als eigene, danach wieder entfernte Testdatei (Kopie: `task-162/ProbeT162ReviewTest.java` im Projektordner). Kein Gegenprobenlauf (Holgers Regel zum Testaufwand), die Gegenproben sind lesend beurteilt.
+
+**Ergebnis · Nachbessern vor dem Ergebnis PR, kleiner Umfang.** Das Verhalten des Aufzeichners ist in allen von mir gemessenen Varianten richtig, auch in vier, die die Tabelle nicht enthält (Proben unten). F3 ist als Klasse geschlossen. Offen sind Lücken im **Nachweis** und in Aussagen, die Regel 1, 2, 3 und 7 wörtlich verlangen: Die Lage „vor der Aufzeichnung“ ist in drei Fällen der Drahttabelle nur ein Duplikat der Lage „unter der laufenden“ (C1), die Klassendoku nennt einen Fall, den es nicht gibt (C2), der Satz zum Durchlauf in Regel 3 ist weder umgesetzt noch begründet abgelöst (C3), mehrere Teilregeln von F1 haben keine Gegenprobe (C4), und der Lauf der Gegenproben steht ohne ausgegebene ID Liste (C5). Keiner dieser Punkte verlangt eine Änderung am Aufzeichner selbst.
+
+## Befunde
+
+### C1 · Mittel · Die Lage BEFORE ist in drei Fällen der Drahttabelle nicht hergestellt
+
+`HeldStatementsRejectionOnTheWireTest.cases()`: In den Fällen „Statement.executeQuery with two statements“, „PreparedStatement.executeQuery() with two statements“ (beide 0100E) und „…with a server error after the first statement“ (22012) ruft der Aufbau `record()` in **jeder** Lage vor dem abgewiesenen Aufruf; nur `afterwards(phase)` unterscheidet LATER. BEFORE und SAME laufen damit denselben Code, und die Erwartungen sind folgerichtig gleich (`"rennsss", "rennsss"` und `"nennnnn", "nennnnn"`). Der Cursor, den der abgewiesene Aufruf öffnet, wird in diesen Fällen nie „vor der Aufzeichnung geöffnet“. Bei der Callable Zeile (42821) und den übrigen Fällen ist BEFORE als „frühere Ausführung vor der Aufzeichnung, abgewiesener Aufruf darunter“ gebaut, auch dort läuft der abgewiesene Aufruf selbst nie außerhalb einer Aufzeichnung.
+
+Folgen: Die Klassendoku („The recording is in one of three states relative to the cursor the way hands out … the cursor was opened before the recording“), der README Absatz „Drahtnachweis je Weg, Lage und Bewegung“ und die Selbstprüfung („18 × 3 × 7 × 3 = 1134 Zellen“) beschreiben für diese drei Fälle eine Lage, die nicht vorkommt; 63 der 1134 Zellen sind Wiederholungen. Die Variante „Aufruf, den der Treiber ausführt und danach abweist, ohne laufende Aufzeichnung; Bewegung unter einer späteren“ fehlt in der Tabelle ganz.
+
+Gemessen (Probe `p1_0100E_failingCallBeforeAnyRecording`, PostgreSQL 16.15): `Statement` und `PreparedStatement`, 0100E ohne Aufzeichnung, danach `record()`, `getResultSet().next()`: **verweigert, kein `E`**. Das Verhalten stimmt also, nur der Nachweis fehlt.
+
+Vorschlag: in den drei Fällen BEFORE so bauen, dass der abgewiesene Aufruf vor `record()` läuft (für 0100E und 42821 ergibt das `R` auf den Wegen mit Cursor), oder die Lage für diese Fälle ausdrücklich anders benennen und die Zählung in Selbstprüfung, Übergabe und README berichtigen.
+
+**Als Klasse gedeckt:** Verhalten ja (Probe), Nachweis nein.
+
+### C2 · Niedrig · Die Aufzählung der Klassendoku nennt einen Fall, den die Tabelle nicht hat
+
+Die Klassendoku von `HeldStatementsRejectionOnTheWireTest` zählt unter „run and then thrown“ auch „`executeUpdate` of a text that returns rows“ und sagt „Each is a `Case`“. `cases()` hat 18 Fälle, keiner davon ist `executeUpdate` oder `executeLargeUpdate` mit einem Text, der Zeilen liefert. `HeldStatementsRejectedExecutionTest.OUTCOMES` führt `executeLargeUpdate(String)` als `ran`, aber nur für `PreparedStatement` und `CallableStatement` und nur über `getResultSet` ohne Drahtfenster je Weg. Die Javadoc von `HeldStatements.failed` nennt „a large update of a text that returns rows“, die Klassendoku „`executeUpdate`“: zwei Fassungen derselben Aussage. Das ist genau die Form „jeder/each“, die Regel 1 nur nach Aufzählung erlaubt.
+
+Gemessen (Probe `p4_updateOfARowText`): an einem einfachen `Statement` wirft sowohl `executeUpdate(CURSOR)` als auch `executeLargeUpdate(CURSOR)` 0100E; das herausgegebene Ergebnis ist unter der laufenden Aufzeichnung leer ohne `E` und unter einer späteren verweigert. Sicher, aber ungetestet.
+
+Vorschlag: den Fall in die Tabelle aufnehmen (für `Statement` mit beiden Methoden, SQLSTATE 0100E) oder ihn aus der Aufzählung nehmen; die Javadoc von `failed` und die Klassendoku auf eine Fassung bringen.
+
+**Als Klasse gedeckt:** Verhalten ja (Probe), Text und Nachweis nein.
+
+### C3 · Niedrig bis Mittel · Regel 3, Satz zum Durchlauf, weder umgesetzt noch begründet abgelöst
+
+Regel 3 verlangt: „Der Durchlauf über alle JDBC Methoden erhält gezielte Folgen aus Ausführung, Ablehnung, erneuter Ausgabe und Positionierung.“ (Codex F2, letzter Absatz: „Für die Abnahme sind gezielte Folgen … nötig.“) Der Patch ändert in `JdbcSurfaceTest` nur `partsOf`, `describedAfter`, die Sichtbarkeit von `account` und einen Kommentar; der Durchlauf `noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject` erhält keine solche Folge. Die Folgen stehen in der Drahttabelle, und das kann sachlich genügen, aber weder die Selbstprüfung (Tabelle F2) noch das README sagen, dass die Drahttabelle diesen Satz der Regel ersetzt und warum. So bleibt Regel 3 wörtlich offen, und Codex wird genau das wieder anmerken.
+
+Vorschlag: entweder je Art der Anweisung eine Folge im Durchlauf (Ausführung, abgewiesener Aufruf, erneute Ausgabe, Positionierung unter derselben Buchführung) oder ein ausdrücklicher Satz in Selbstprüfung und Übergabe, dass die Drahttabelle diese Folgen trägt und der Durchlauf sie nicht wiederholt, mit Grund.
+
+**Als Klasse gedeckt:** offen (Regeltext).
+
+### C4 · Niedrig bis Mittel · Teilregeln von F1 ohne Gegenprobe (Regel 7)
+
+Regel 7: „Zu jeder Teilregel von F1 bis F3 gibt es mindestens eine Gegenprobe.“ Die sieben `T162-F1-*` decken das Herausnehmen der Verweigerung (`positioning-without-*`), die Öffnung über `getResultSet`, die Auflösung des `E` Textes und drei Formen des Abgleichs. Ohne Eintrag bleiben diese Teilregeln aus Regel 2:
+
+* **null `E` bei Verweigerung.** Die Verweigerung steht in `HeldStatements.java:367` vor jedem Treiberzugriff, die Prüfung `executes != 0` ist darum mit dem heutigen Code nie die erste, die anschlägt. Eine Gegenprobe, die die Verweigerung **nach** dem Treiberaufruf wirft (erst delegieren, dann `IllegalStateException`), würde nur diese Prüfung fangen. Ohne sie ist nicht belegt, dass die Prüfung wirkt.
+* **Die lesbare Kontrolle mit Wert** (`next:2` und `executes > 0` für `r`). Kein Eintrag lässt einen Cursor lesbar werden, ohne zu holen, oder liefert einen falschen Wert.
+* **Die Aufzeichnung wird von der Prüfung nicht beendet.** Kein Eintrag stellt das Verhalten von `moveIsSafe` (Leeren und Beenden während der Prüfung) wieder her; `T162-F1-unheld-any-recording-suffices` deckt nur den anderen Teil der alten Schwäche.
+* **`getMoreResults` erst nach erreichtem zweitem Ergebnis.** Die Wege werten den Rückgabewert von `getMoreResults` nicht aus; in den `R` Zellen ist nur aus der Nicht-Null von `getResultSet` zu schließen, dass ein Ergebnis da ist. Weder Prüfung noch Eintrag.
+
+Außerdem: `T162-F2-callable-rewrite-unrecorded` ändert die Konstante `REWRITES` des Tests selbst, die Schicht heißt im Manifest „Aufzeichnung“; es ist eine Probe des Prüfstands (sie zeigt, dass der Callable Fall überhaupt ein `E` mit dem umgeschriebenen Text sendet). Bitte die Schicht richtig benennen.
+
+Vorschlag: je Teilregel ein Eintrag oder in der Selbstprüfung ausdrücklich, welche Teilregel mit welchem Eintrag belegt ist und welche als Prüfung des Prüfstands ohne Eintrag bleibt.
+
+**Als Klasse gedeckt:** nein (Nachweis).
+
+### C5 · Niedrig · Lauf der Gegenproben ohne ausgegebene ID Liste und ohne Ergebnis je Eintrag
+
+Regel 7 und Kriterium 2 verlangen den Lauf „mit dem genauen Selektor und der ausgegebenen ID Liste“, Codex H4 hat genau das bemängelt. Die Selbstprüfung nennt Selektor und Anzahl je Präfix (Lauf 1: 48, Lauf 2: 24 = 8 `T161-F1`, 7 `T162-F1`, 2 `T162-F2`, 7 `T162-F3`; ich habe beide Selektoren gegen das Manifest nachgezählt, die Zahlen stimmen), aber keine ID Liste und kein Ergebnis je Eintrag; sie verweist auf die Spalte „Erste Abweichung“ eines Laufberichts, der nicht im Repository liegt. Offen bleibt auch, ob die acht in S3 umgeschriebenen älteren Einträge (`T159-F2-wire-*`, `T160-F1-wire-*`, `T161-F2-model-first-parse-wins`) nach dem Umschreiben gelaufen sind: Lauf 2 enthält sie nicht, und die Selbstprüfung sagt nicht, ob S3 vor oder nach Lauf 1 lag. Ebenso, ob der Semikolon Test (S4) und der dritte Zug (S2) vor Lauf 2 standen.
+
+Vorschlag: die ausgegebene ID Liste beider Läufe mit Ergebnis und erstem roten Test je Eintrag in die Selbstprüfung (oder als eigene Datei unter `docs/`), und den Zeitpunkt von S3 bis S5 relativ zu den Läufen nennen; falls die umgeschriebenen Einträge nicht nach dem Umschreiben liefen, das sagen.
+
+**Als Klasse gedeckt:** nein (Text).
+
+## Hinweise
+
+* **N1 · Gehaltenes erstes Ergebnis nach `getMoreResults(KEEP_CURRENT_RESULT)`.** Der Weg gibt das neue Ergebnis heraus; das gehaltene alte wird nie bewegt (in allen Fällen mit `getMoreResults` ist `Subject.first` null). Probe `p3_keptFirstResultAfterGetMoreResultsKeep` mit `CURSOR; select 2`: BEFORE verweigert ohne `E`, SAME lesbar (1, dann 2 mit `E` von `CURSOR`, aufgezeichnet), LATER verweigert ohne `E`. Richtig; als Zeile der Tabelle wäre der Weg vollständig.
+* **N2 · Serverfehler mit vorher offenem Cursor.** Der 22012 Fall beginnt mit `select 1` ohne Abrufgröße, ein offener früherer Cursor kommt nicht vor. Probe `p2_serverErrorWithEarlierOpenCursor`: SAME 55000, LATER verweigert, je ohne `E`, `getResultSet()` null. Richtig, ungetestet.
+* **N3 · Zahl der Spalten der Schlüssel nach dem Stapelfehler.** `theKeysOfAFailedBatchAreANewObjectAndTheEarlierOneIsClosed` verlangt genau zwei Spalten. Lokal auf 16.15 grün. Der Codex Bericht schreibt für seine Probe auf 18.6 „ein anderes Objekt mit **einer** Spalte“. Vermutlich eine andere Tabelle bei Codex; bitte den grünen CI Lauf auf 18.6 abwarten, bevor der Satz im README als gemessen gilt, oder die Spaltenzahl aus der Tabellendefinition ableiten.
+* **N4 · README, Klasse der Ablehnungswege.** Der Absatz „Die Klasse der Ablehnungs und Rückwege“ zählt `PreparedStatement.executeQuery()` unter „nimmt den Aufruf als eigene Ausführung“, derselbe Absatz nennt `executeQuery()` mit zwei Ergebnissen 0100E. Gemeint ist wohl `execute()` (Fall „two results“) oder `executeQuery()` mit einer Anweisung; bitte eindeutig. Dazu sagt die Javadoc von `failed` „one of four ways“, das README „fünf Arten“ (die fünfte ist die Annahme); eine Fassung genügt.
+* **N5 · `DescribeFlowTest`, unscharfe Zusicherung.** Letzte Zeile von `aSemicolonInsideALiteral…`: `assertEquals(1, ….violations().size() / 2)` lässt 2 und 3 Verletzungen zu. Erwartet sind genau zwei (der Teil `select '` ist im vorbereiteten Text enthalten, aber nicht beschrieben, der Teil `'::int` nicht enthalten). Bitte `assertEquals(2, …)` mit dieser Begründung.
+* **N6 · Teile statt Text im Abgleich der Beschreibung.** Durch `partsOf(preparedSql).contains(text)` wird ein `P`, dessen Text sich vom vorbereiteten nur in Leerraum um ein Semikolon in einem Literal unterscheidet (`select ' ; '::text` gegen `select ';'::text`), samt eigenem `D` als Beschreibung angenommen. Unschädlich, weil `runTexts` jede Ausführung ausschließt und es nur um Metadaten geht; es gehört aber in die benannte Grenze S4 („der Vergleich ist teilweise, nicht nur die Zählung“).
+* **N7 · Totes Feld.** `HeldStatementsRejectedExecutionTest.RESULTS` und das Interface `Again` werden nach dem Umbau nicht mehr benutzt.
+* **N8 · Verweise ohne Ziel.** Die gekürzten Pfade in `docs/REVIEW_TASK-160_SELF.md` (`task-160/red-on-main-tests.diff`, `task-160/red-c1.txt`) zeigen auf Dateien, die im Repository nicht liegen. Kein lokaler Pfad mehr (H5 erfüllt, `git grep /mnt/project-files` trifft nur den Satz der Selbstprüfung selbst), aber ein Leser findet sie nicht; besser „liegt nicht im Repository“ dazuschreiben.
+* **N9 · Repository Prüfung.** `python3 scripts/validate_repository.py` scheitert, solange `docs/REVIEW_TASK-162_CLAUDE.md` fehlt (README verlinkt sie). Mit diesem Bericht im Ergebnis PR erledigt.
+* **N10 · F2 ohne roten Lauf.** Regel 1 verlangt je Befund einen roten Lauf auf main. Für F2 sagt `REVIEW_TASK-162_RED_RUNS.md` offen, dass es keinen gibt, weil main für diese Wege keine Tests hatte und das Verhalten schon stimmte (meine Proben bestätigen das). Das ist ehrlich; bitte in der Übergabe als Abweichung von Regel 1 benennen, damit Codex es nicht als Lücke liest.
+
+## Was ohne Befund ist
+
+* **F1, Kern:** Jede Zelle baut den Fall neu und beginnt die Aufzeichnung neu (`runCases`), die Prüfung liest mit `recordedSoFar()` ohne zu beenden, nach einer Bewegung kehrt kein Zweig vor der Drahtabfrage zurück (auch `x` und der `IllegalStateException` Zweig gehen über das Fenster; nur wenn schon der Weg selbst 55000 wirft, kehrt `observe` ohne Fenster mit `x` zurück, dort wird nichts bewegt, ein Satz dazu in der Klassendoku wäre genau), der Abgleich prüft den Text jedes `E` gegen die Anweisungen der laufenden Aufzeichnung (in LATER ist sie leer, jedes `E` wäre fremd), `UNKNOWN` ist immer fremd, die Callable Umschreibung ist die eine benannte Ausnahme und nur für genau den aufgezeichneten Text. Der direkte Zug `isLast` ohne erste Zeile schließt die Verdeckung aus S2. `r` verlangt `next:2` und mindestens ein `E`. Die Erwartungen der Fälle mit Überladungen, 42809, Stapel, Callable und zwei Ergebnissen habe ich gegen die Treiberwege nachvollzogen.
+* **F2:** `OUTCOMES` nachgezählt: `overloads` findet je Art 13 Überladungen mit Text (`execute` 4, `executeQuery` 1, `executeUpdate` 4, `executeLargeUpdate` 4), die Tabelle hat 8 + 2 + 3 = 13 je Art, der Vergleich als Ganzes schließt Auslassungen aus. Die gemessenen Ausgänge (0A000 nur für `int[]`, `String[]` nimmt den Ausführungsweg, 22023 für einen ungültigen Schlüsselwert, Austausch allein über `getGeneratedKeys` nach 23505) stimmen mit README und Javadoc überein, bis auf N4.
+* **F3:** `WireTap.Message` trägt `session` und `instance`; jede Verbindung zählt eigene Instanzen ab 1, `P` erzeugt eine neue (auch für den unbenannten Namen), `C` einer Anweisung und `Q` (unbenannt) beenden sie, `D` und `C` tragen die aktuelle Instanz, 0 für unbekannte. `describedAfter` verlangt Verbindung, Instanz, Name und Text. Getestet aus echten `Session` Nachrichten: Ersatz des unbenannten, Neu-Parse nach `Close`, `Close` ohne Neu-Parse, `Q`, zwei Verbindungen in beiden Richtungen (die Instanznummern sind gleich, also ist die Sitzung in der Bedingung nötig und belegt), mehrere Teile vom Treiber gemessen, Semikolon im Literal als benannte Grenze. Das vom Server abgewiesene zweite `P` eines benannten Namens bleibt die bekannte Grenze (2) der Sitzungsnachbildung; mit Instanzen erbt sie dieselbe Richtung, pgjdbc erzeugt sie laut der zitierten Quelle von `sendParse` nicht.
+* **H1, H2, H4, H5:** README zum Modell des Taps und zur Namensvergabe in `sendParse` mit den von Codex verlangten Einschränkungen; Planwortlaut `'0.5'::double precision` und `random()` geprüft (`ReadsContinuedLiteralsTest` grün auf 16.15); Zählung 14 statt 17 in Selbstprüfung von TASK-161 und Übergabe berichtigt (8 + 1 + 5 gegen das Manifest nachgezählt); `retired_texts` mit vollständigen Texten der drei Einträge und dem Satz zur unbewiesenen Gleichwertigkeit; Kurzbeschreibung von `T161-F4-plan-check-removes-nothing` nennt die verdeckte Systemfunktion; Schlusszeile von TASK-161 schreibt den alten Lauf nicht mehr CI oder Codex zu; keine `/mnt/project-files` Pfade mehr. H3 unverändert.
+* **Manifest:** 342 aktive, 24 ausgemusterte Einträge, 16 neue `T162-`, `tools/mutations/run.py --check` meldet 342 geprüfte Einträge ohne Fehler, `tests/test_mutations.py` grün.
+
+## Läufe
+
+Lokal, PostgreSQL 16.15, System JDK 21 (`mvn -Djava.version=21`, Datenbank über `taskmanager.test.jdbc-url`), nur gezielt: `HeldStatementsRejectionOnTheWireTest` (8), `DescribeFlowTest` (7), `HeldStatementsRejectedExecutionTest` (5), `WireTapTest` (17), `ReadsContinuedLiteralsTest` (10), `JdbcSurfaceTest` (14), alle grün. Dazu die eigenen Proben `ProbeT162ReviewTest` (`p1` bis `p4`, alle Ergebnisse oben), `tools/mutations/run.py --check`, `scripts/task_board.py --check` (aktuell), `scripts/validate_repository.py` (nur N9), `python3 -m unittest tests.test_mutations`. Keine Vollsuite, kein Gegenprobenlauf, keine Änderung am Quelltext der Arbeit.

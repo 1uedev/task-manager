@@ -3811,7 +3811,7 @@
    "finding": "F2 (TASK-159)",
    "layer": "Messung am Draht: ein Funktionsaufruf (Fastpath) des Large Object Wegs wird nicht notiert",
    "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
-   "replace": "case 'F' -> List.of(new Message('F', \"\", ByteBuffer.wrap(payload, 0, 4).getInt()));",
+   "replace": "case 'F' -> List.of(new Message('F', \"\", ByteBuffer.wrap(payload, 0, 4).getInt(), \"\", id, 0L));",
    "with": "case 'F' -> List.of();",
    "runner": "backend",
    "tests": [
@@ -3827,7 +3827,7 @@
    "finding": "F2 (TASK-159)",
    "layer": "Messung am Draht: die Ausführung einer benannten Anweisung (Bind ohne neues Parse) wird nicht notiert",
    "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
-   "replace": "yield List.of(new Message('B', text == null ? UNKNOWN : text, 0, portal));",
+   "replace": "yield List.of(new Message('B', text == null ? UNKNOWN : text, 0, portal, id, 0L));",
    "with": "yield List.of();",
    "runner": "backend",
    "tests": [
@@ -3843,7 +3843,7 @@
    "finding": "F2 (TASK-159)",
    "layer": "Messung am Draht: der Text einer benannten Anweisung wird nicht gemerkt, der Bind kennt ihn nicht",
    "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
-   "replace": "statements.put(name, text);",
+   "replace": "statements.put(name, new Parsed(text, instance));",
    "with": "// not kept",
    "runner": "backend",
    "tests": [
@@ -4307,7 +4307,7 @@
    "finding": "F1 (TASK-160)",
    "layer": "Messung am Draht: ein Execute (Fortsetzung eines Cursors) wird nicht notiert",
    "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
-   "replace": "yield List.of(new Message('E', bound == null ? UNKNOWN : bound.text(), 0, portal));",
+   "replace": "yield List.of(new Message('E', bound == null ? UNKNOWN : bound.text(), 0, portal, id, 0L));",
    "with": "yield List.of();",
    "runner": "backend",
    "tests": [
@@ -4323,8 +4323,8 @@
    "finding": "F1 (TASK-160)",
    "layer": "Messung am Draht: das Execute nennt den Text der Anweisung seines Portals nicht",
    "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
-   "replace": "yield List.of(new Message('E', bound == null ? UNKNOWN : bound.text(), 0, portal));",
-   "with": "yield List.of(new Message('E', \"\", 0, portal));",
+   "replace": "yield List.of(new Message('E', bound == null ? UNKNOWN : bound.text(), 0, portal, id, 0L));",
+   "with": "yield List.of(new Message('E', \"\", 0, portal, id, 0L));",
    "runner": "backend",
    "tests": [
     {
@@ -4403,7 +4403,7 @@
    "finding": "F1 (TASK-160)",
    "layer": "Messung am Draht: ein Nachrichtentyp außerhalb der Tabelle wird verschwiegen statt als Ereignis notiert",
    "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
-   "replace": "return List.of(new Message('?', \"a frontend message of the unknown type '\" + type + \"'\", 0));",
+   "replace": "return List.of(new Message('?', \"a frontend message of the unknown type '\" + type + \"'\", 0, \"\", id, 0L));",
    "with": "return List.of();",
    "runner": "backend",
    "tests": [
@@ -4435,8 +4435,8 @@
    "finding": "F1 (TASK-160)",
    "layer": "Messung am Draht: ein Describe nennt den Text seiner Anweisung nicht",
    "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
-   "replace": "String text = what == 'S' ? statements.get(name) : what == 'P' && portals.get(name) != null ? portals.get(name).text() : null;",
-   "with": "String text = null;",
+   "replace": "Parsed parsed = what == 'S' ? statements.get(name) : null;",
+   "with": "Parsed parsed = null;",
    "runner": "backend",
    "tests": [
     {
@@ -5033,10 +5033,10 @@
     },
     {
      "class": "HeldStatementsRejectedExecutionTest",
-     "name": "everyRejectedOverloadOfEveryExecutionMethodLeavesTheOpeningOfTheCursorAsItWas"
+     "name": "everyOverloadOfEveryExecutionMethodLeavesTheOpeningOfTheCursorAsTheDriverLeftTheResult"
     }
    ],
-   "expect": "theCursorOfAPreparedStatementSurvivesTheRejectionOfExecuteQueryWithAText"
+   "expect": "everyOverloadOfEveryExecutionMethodLeavesTheOpeningOfTheCursorAsTheDriverLeftTheResult"
   },
   {
    "id": "T161-F1-opening-taken-only-once",
@@ -5155,8 +5155,8 @@
    "finding": "F2 (TASK-161)",
    "layer": "Sitzungsmodell: ein zweites Parse desselben Namens ändert den Text nicht, das Modell folgt dem Server statt dem Client",
    "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
-   "replace": "statements.put(name, text);",
-   "with": "statements.putIfAbsent(name, text);",
+   "replace": "statements.put(name, new Parsed(text, instance));",
+   "with": "statements.putIfAbsent(name, new Parsed(text, instance));",
    "runner": "backend",
    "tests": [
     {
@@ -5169,7 +5169,7 @@
   {
    "id": "T161-F4-plan-check-removes-nothing",
    "finding": "F4 (TASK-161)",
-   "layer": "Plan Vergleich: die im Text genannten Funktionen werden nicht abgezogen, auch die genannte Anwendungsfunktion wird gemeldet",
+   "layer": "Plan Gegenprobe: die im Text genannten Namen werden nicht mehr abgezogen; damit wird die volatile Systemfunktion random() hinter der Sicht gemeldet, die der gleichnamige Aufruf der Anwendungsfunktion im Text sonst verdeckt, und der festhaltende Test der benannten Grenze wird rot",
    "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
    "replace": "hiddenSystem.removeAll(volatileSystemFunctions(planner, analysis.calls()));",
    "with": "",
@@ -5245,6 +5245,442 @@
     }
    ],
    "expect": "theCursorOfAPreparedStatementSurvivesTheRejectionOfExecuteQueryWithAText"
+  },
+  {
+   "id": "T162-F1-positioning-without-isLast",
+   "finding": "F1 (TASK-162)",
+   "layer": "Aufzeichnung: isLast gehört nicht zu den Positionsmethoden, die ein altes Cursor Ergebnis verweigern",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurface.java",
+   "replace": "\"afterLast\", \"isFirst\", \"isLast\", \"isBeforeFirst\", \"isAfterLast\");",
+   "with": "\"afterLast\", \"isFirst\", \"isBeforeFirst\", \"isAfterLast\");",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    }
+   ],
+   "expect": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+  },
+  {
+   "id": "T162-F1-positioning-without-next",
+   "finding": "F1 (TASK-162)",
+   "layer": "Aufzeichnung: next gehört nicht zu den Positionsmethoden, die ein altes Cursor Ergebnis verweigern",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurface.java",
+   "replace": "java.util.Set.of(\"next\", \"previous\", \"first\",",
+   "with": "java.util.Set.of(\"previous\", \"first\",",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    }
+   ],
+   "expect": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+  },
+  {
+   "id": "T162-F1-getresultset-opening-dropped",
+   "finding": "F1 (TASK-162)",
+   "layer": "Aufzeichnung: das mit getResultSet herausgegebene Ergebnis trägt nicht die Öffnung seiner Ausführung und zählt als vor jeder Aufzeichnung geöffnet",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "return resultSet(rows, (Statement) self, opening.get());",
+   "with": "return resultSet(rows, (Statement) self, name.equals(\"getResultSet\") ? null : opening.get());",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    }
+   ],
+   "expect": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+  },
+  {
+   "id": "T162-F1-wire-execute-text-unresolved",
+   "finding": "F1 (TASK-162)",
+   "layer": "Messung am Draht: der Text eines Execute wird nicht aufgelöst, jeder Execute heißt UNKNOWN",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "yield List.of(new Message('E', bound == null ? UNKNOWN : bound.text(), 0, portal, id, 0L));",
+   "with": "yield List.of(new Message('E', UNKNOWN, 0, portal, id, 0L));",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    }
+   ],
+   "expect": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+  },
+  {
+   "id": "T162-F1-unheld-accepts-any-execute",
+   "finding": "F1 (TASK-162)",
+   "layer": "Drahtnachweis: kein Execute gilt als fremd, die Zuordnung zur Aufzeichnung entfällt",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "if (!text.isEmpty() && !held.contains(text)) {",
+   "with": "if (false) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theComparisonOfAnExecuteWithTheRecordingRefusesAForeignStatementAndAcceptsTheNamedRewriteOnly"
+    }
+   ],
+   "expect": "theComparisonOfAnExecuteWithTheRecordingRefusesAForeignStatementAndAcceptsTheNamedRewriteOnly"
+  },
+  {
+   "id": "T162-F1-unheld-any-recording-suffices",
+   "finding": "F1 (TASK-162)",
+   "layer": "Drahtnachweis: ein Execute gilt als gehalten, sobald irgendeine Aufzeichnung besteht (die Schwäche der Fassung von TASK-161)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "if (!text.isEmpty() && !held.contains(text)) {",
+   "with": "if (!text.isEmpty() && held.isEmpty()) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theComparisonOfAnExecuteWithTheRecordingRefusesAForeignStatementAndAcceptsTheNamedRewriteOnly"
+    }
+   ],
+   "expect": "theComparisonOfAnExecuteWithTheRecordingRefusesAForeignStatementAndAcceptsTheNamedRewriteOnly"
+  },
+  {
+   "id": "T162-F1-unheld-rewrite-unnamed",
+   "finding": "F1 (TASK-162)",
+   "layer": "Drahtnachweis: die Umschreibung eines Aufrufs durch den Treiber wird nicht abgeglichen",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "String text = REWRITES.getOrDefault(sql.strip(), sql);",
+   "with": "String text = sql;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theComparisonOfAnExecuteWithTheRecordingRefusesAForeignStatementAndAcceptsTheNamedRewriteOnly"
+    }
+   ],
+   "expect": "theComparisonOfAnExecuteWithTheRecordingRefusesAForeignStatementAndAcceptsTheNamedRewriteOnly"
+  },
+  {
+   "id": "T162-F1-refusal-after-the-driver-call",
+   "finding": "F1 (TASK-162)",
+   "layer": "Aufzeichnung: die Verweigerung eines alten Cursors wirft erst nach dem Aufruf des Treibers, der Execute steht dann am Draht (Teilregel null E bei Verweigerung)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "                if (recording && openedUnder != generation && JdbcSurface.POSITIONING.contains(method.getName()) && cursor) {\n                    throw new IllegalStateException(\"ResultSet.\" + method.getName() + \" is refused while the statements are recorded: \"\n                        + JdbcSurface.CONTINUATION);\n                }\n            }\n\n            @Override\n            public Object after(Object self, java.lang.reflect.Method method, Object[] args, Object result) {\n",
+   "with": "            }\n\n            @Override\n            public Object after(Object self, java.lang.reflect.Method method, Object[] args, Object result) {\n                if (recording && openedUnder != generation && JdbcSurface.POSITIONING.contains(method.getName()) && cursor) {\n                    throw new IllegalStateException(\"ResultSet.\" + method.getName() + \" is refused while the statements are recorded: \"\n                        + JdbcSurface.CONTINUATION);\n                }\n",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aServerErrorAfterTheFirstStatementLeavesNothingToContinueOrOnlyARefusedCursor"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+    }
+   ],
+   "expect": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+  },
+  {
+   "id": "T162-F1-check-ends-the-recording",
+   "finding": "F1 (TASK-162)",
+   "layer": "Prüfstand: der Vergleich der Execute mit der Aufzeichnung liest sie so, dass die laufende Aufzeichnung endet (Teilregel Prüfung ändert die Aufzeichnung nicht)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "List<String> foreign = unheld(window, HeldStatements.recordedSoFar());",
+   "with": "List<String> foreign = unheld(window, HeldStatements.recorded());",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aServerErrorAfterTheFirstStatementLeavesNothingToContinueOrOnlyARefusedCursor"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+    }
+   ],
+   "expect": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+  },
+  {
+   "id": "T162-F1-readable-control-is-any-move",
+   "finding": "F1 (TASK-162)",
+   "layer": "Prüfstand: ein lesbarer Cursor gilt auch ohne geholten Block als lesbar (Teilregel lesbare Kontrolle mit geholter Zeile)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "                // a cursor that goes on, or an empty result (no Execute)\n                return executes > 0 ? \"r\" : \"e\";",
+   "with": "                // a cursor that goes on, or an empty result (no Execute)\n                return \"r\";",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aServerErrorAfterTheFirstStatementLeavesNothingToContinueOrOnlyARefusedCursor"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+    }
+   ],
+   "expect": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+  },
+  {
+   "id": "T162-F1-getmoreresults-not-called",
+   "finding": "F1 (TASK-162)",
+   "layer": "Prüfstand: der Weg getMoreResults() ruft getMoreResults nicht auf, ein zweites Ergebnis wird nie erreicht (Teilregel getMoreResults erst nach erreichtem zweiten Ergebnis)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "        WAYS.put(\"getMoreResults()\", subject -> {\n            subject.statement().getMoreResults();\n            return subject.statement().getResultSet();",
+   "with": "        WAYS.put(\"getMoreResults()\", subject -> {\n            return subject.statement().getResultSet();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aServerErrorAfterTheFirstStatementLeavesNothingToContinueOrOnlyARefusedCursor"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+    }
+   ],
+   "expect": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+  },
+  {
+   "id": "T162-F1-unrecorded-phase-records-early",
+   "finding": "F1 (TASK-162)",
+   "layer": "Prüfstand: die Lage UNRECORDED startet die Aufzeichnung schon vor dem abgewiesenen Aufruf (die Lage, die der Befund C1 der getrennten Prüfung als Duplikat fand)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "case UNRECORDED -> point == 2;",
+   "with": "case UNRECORDED -> point == 1;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aServerErrorAfterTheFirstStatementLeavesNothingToContinueOrOnlyARefusedCursor"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+    }
+   ],
+   "expect": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+  },
+  {
+   "id": "T162-F2-accepted-call-keeps-the-earlier-opening",
+   "finding": "F2 (TASK-162)",
+   "layer": "Aufzeichnung: ein vom Treiber angenommener Aufruf übernimmt die Öffnung seiner Ausführung nicht",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "is the execution of the results\n                    opening.set(pending.get());",
+   "with": "is the execution of the results\n                    // not taken",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectedExecutionTest",
+     "name": "everyOverloadOfEveryExecutionMethodLeavesTheOpeningOfTheCursorAsTheDriverLeftTheResult"
+    }
+   ],
+   "expect": "everyOverloadOfEveryExecutionMethodLeavesTheOpeningOfTheCursorAsTheDriverLeftTheResult"
+  },
+  {
+   "id": "T162-F2-callable-rewrite-unrecorded",
+   "finding": "F2 (TASK-162)",
+   "layer": "Prüfstand: die Umschreibung eines Callable Aufrufs durch den Treiber ist im Vergleich der Execute falsch benannt (belegt, dass der Callable Fall wirklich ein E mit dem umgeschriebenen Text sendet)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "private static final Map<String, String> REWRITES = Map.of(CALL, \"select * from pg_temp.pr_call($1) as result\");",
+   "with": "private static final Map<String, String> REWRITES = Map.of(CALL, \"select * from pg_temp.pr_call($1) as result2\");",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo"
+    }
+   ],
+   "expect": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo"
+  },
+  {
+   "id": "T162-F3-instance-not-counted",
+   "finding": "F3 (TASK-162)",
+   "layer": "Messung am Draht: jedes Parse bekommt dieselbe Instanz, der Name der Anweisung ist die Identität",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "long instance = ++parses;",
+   "with": "long instance = 1L;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "DescribeFlowTest",
+     "name": "theUnnamedStatementTheNextParseReplacedIsNotTheOneTheDescribeResolvesTo"
+    }
+   ],
+   "expect": "theUnnamedStatementTheNextParseReplacedIsNotTheOneTheDescribeResolvesTo"
+  },
+  {
+   "id": "T162-F3-describe-instance-unresolved",
+   "finding": "F3 (TASK-162)",
+   "layer": "Messung am Draht: ein Describe nennt nie die Instanz, auf die es sich bezieht",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "new Message('D', text == null ? UNKNOWN : text, 0, what + \":\" + name, id, parsed == null ? 0L : parsed.instance())",
+   "with": "new Message('D', text == null ? UNKNOWN : text, 0, what + \":\" + name, id, 0L)",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "DescribeFlowTest",
+     "name": "theFlowThatIsADescribeIsGrantedOnceAndNothingElseInThatConnectionIsNeeded"
+    }
+   ],
+   "expect": "theFlowThatIsADescribeIsGrantedOnceAndNothingElseInThatConnectionIsNeeded"
+  },
+  {
+   "id": "T162-F3-close-keeps-the-statement",
+   "finding": "F3 (TASK-162)",
+   "layer": "Messung am Draht: ein Close einer Anweisung vergisst sie nicht, ein späteres Describe löst auf die geschlossene Instanz auf",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "Parsed parsed = what == 'S' ? statements.remove(name) : null;",
+   "with": "Parsed parsed = what == 'S' ? statements.get(name) : null;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "DescribeFlowTest",
+     "name": "aNameClosedAndParsedAgainIsAnotherStatement"
+    }
+   ],
+   "expect": "aNameClosedAndParsedAgainIsAnotherStatement"
+  },
+  {
+   "id": "T162-F3-simple-query-keeps-the-unnamed-statement",
+   "finding": "F3 (TASK-162)",
+   "layer": "Messung am Draht: eine einfache Abfrage zerstört die unbenannte Anweisung im Modell nicht",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "statements.remove(\"\");",
+   "with": "// kept",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "DescribeFlowTest",
+     "name": "aSimpleQueryDestroysTheUnnamedStatementSoALaterDescribeResolvesToNothing"
+    }
+   ],
+   "expect": "aSimpleQueryDestroysTheUnnamedStatementSoALaterDescribeResolvesToNothing"
+  },
+  {
+   "id": "T162-F3-describe-ignores-instance",
+   "finding": "F3 (TASK-162)",
+   "layer": "Buchführung: das Describe muss nicht dieselbe Parse Instanz meinen",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "message.session() == parse.session() && message.instance() == parse.instance()\n                && ",
+   "with": "message.session() == parse.session()\n                && ",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "DescribeFlowTest",
+     "name": "theUnnamedStatementTheNextParseReplacedIsNotTheOneTheDescribeResolvesTo"
+    }
+   ],
+   "expect": "theUnnamedStatementTheNextParseReplacedIsNotTheOneTheDescribeResolvesTo"
+  },
+  {
+   "id": "T162-F3-describe-ignores-connection",
+   "finding": "F3 (TASK-162)",
+   "layer": "Buchführung: das Describe muss nicht auf derselben Verbindung stehen",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "message.session() == parse.session() && message.instance() == parse.instance()",
+   "with": "message.instance() == parse.instance()",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "DescribeFlowTest",
+     "name": "theSameNameAndTextOnAnotherConnectionIsNotTheSameStatement"
+    }
+   ],
+   "expect": "theSameNameAndTextOnAnotherConnectionIsNotTheSameStatement"
+  },
+  {
+   "id": "T162-F3-describe-against-the-whole-text",
+   "finding": "F3 (TASK-162)",
+   "layer": "Buchführung: das Describe wird nur gegen den ganzen Text der vorbereiteten Anweisung geprüft, nicht gegen die Teile",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "partsOf(preparedSql).contains(text)",
+   "with": "text.equals(numbered(preparedSql).strip())",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "DescribeFlowTest",
+     "name": "theDriverParsesAndDescribesEachStatementOfATextWithSeveralStatementsOnItsOwn"
+    }
+   ],
+   "expect": "theDriverParsesAndDescribesEachStatementOfATextWithSeveralStatementsOnItsOwn"
   }
  ],
  "retired": [
@@ -5273,5 +5709,55 @@
   "T160-F2-plan-sideeffects-dropped",
   "T160-H4-describe-by-simple-query"
  ],
- "retired_note": "TASK-150: the two passes of TASK-149 (TicketAssist.stable, Retryable) are gone with the snapshot; their entries are replaced by the T150-F2 and T150-F3 entries, the auto insertion by T150-F1. TASK-153: the three compile failing catch entries of TASK-150 are replaced (the requirement one by T153-F3-requirement-catch, the others stand in the helper entries T153-F3-helper-*, because no route lets a port answer an unexpected 4xx at ticket and wiki), and the two isolation pairs H2-wiki-newest-draft and H2-requirement-split-pairing are retired: under one snapshot the separate reads see the same state by design, the protection is the snapshot itself (T150-F2-snapshot, T153-F2-join, T153-F2-weaker) and the count tests (H2-wiki-split-select, H2-requirement-split-select). TASK-158: the text reading of the reads report (T157-F2-reads-write-cte, T157-F2-reads-comma-list) and the wait proof of the sessions that wait for a holder (T157-H3-waiting-anyone) are replaced by the SQL reader and the proof bound to the labelled backend of the action: the T158-F2.3 and T158-F2.2 entries. TASK-159: T158-F2.3-unwrap-allowed is replaced by T159-F2-unwrap-allowed (the refusal of unwrap moved from the proxy into JdbcSurface.refusal); the entries T158-F2.3-statement-recording and T158-F2.3-result-set-statement keep their ID and test, their replaced text follows the rewrite of HeldStatements. TASK-159: T159-F1-requirement-record-before-state and T159-F1-wiki-record-before-state were equivalent mutants and are retired: a run that did not succeed carries no references (RunService.load returns Java null for it), so reading them before the state check in the route changes nothing; the answer of such a run rests on two layers (the early return in RunService.load and the order in the route), and the entry T159-F1-guard-for-unfinished-run weakens the layer that can be seen alone. TASK-159, recheck N1: the four entries T159-F2-lookup-any-table, -functions, -locking and -writes weakened the rule by what a text reads, which is replaced by the fixed texts of the type cache of the driver; their replacement are the T159-F2-lookup-* entries on the templates, the normalization and the list check, and the T159-F3-comment-* entries for N2. TASK-160: T160-F1-account-unknown-accepted (the explicit branch for a text the tap never saw only changes the wording: the text is no recorded one and the general branch names it a violation too), T160-H4-describe-by-simple-query (the type test and the test that the call runs no such text guard the same cases, so removing one alone changes nothing) and T160-F2-plan-sideeffects-dropped (the plan check of the list of side effects is replaced by the check of every volatile system function, entries T160-F2-plan-volatile-*) are retired. TASK-161 (rule 7, review of TASK-160 H4): for these three entries of TASK-160 the equivalence for the promise \"always\" is not proved. The reasons above are the author's reading, the complete changed texts were not named in the self review of TASK-160, and neither Codex nor a separate run has confirmed them; T161-F3-describe-unknown-skipped covers the branch for a describe of a text the tap never saw, as an entry that is not retired."
+ "retired_note": "TASK-150: the two passes of TASK-149 (TicketAssist.stable, Retryable) are gone with the snapshot; their entries are replaced by the T150-F2 and T150-F3 entries, the auto insertion by T150-F1. TASK-153: the three compile failing catch entries of TASK-150 are replaced (the requirement one by T153-F3-requirement-catch, the others stand in the helper entries T153-F3-helper-*, because no route lets a port answer an unexpected 4xx at ticket and wiki), and the two isolation pairs H2-wiki-newest-draft and H2-requirement-split-pairing are retired: under one snapshot the separate reads see the same state by design, the protection is the snapshot itself (T150-F2-snapshot, T153-F2-join, T153-F2-weaker) and the count tests (H2-wiki-split-select, H2-requirement-split-select). TASK-158: the text reading of the reads report (T157-F2-reads-write-cte, T157-F2-reads-comma-list) and the wait proof of the sessions that wait for a holder (T157-H3-waiting-anyone) are replaced by the SQL reader and the proof bound to the labelled backend of the action: the T158-F2.3 and T158-F2.2 entries. TASK-159: T158-F2.3-unwrap-allowed is replaced by T159-F2-unwrap-allowed (the refusal of unwrap moved from the proxy into JdbcSurface.refusal); the entries T158-F2.3-statement-recording and T158-F2.3-result-set-statement keep their ID and test, their replaced text follows the rewrite of HeldStatements. TASK-159: T159-F1-requirement-record-before-state and T159-F1-wiki-record-before-state were equivalent mutants and are retired: a run that did not succeed carries no references (RunService.load returns Java null for it), so reading them before the state check in the route changes nothing; the answer of such a run rests on two layers (the early return in RunService.load and the order in the route), and the entry T159-F1-guard-for-unfinished-run weakens the layer that can be seen alone. TASK-159, recheck N1: the four entries T159-F2-lookup-any-table, -functions, -locking and -writes weakened the rule by what a text reads, which is replaced by the fixed texts of the type cache of the driver; their replacement are the T159-F2-lookup-* entries on the templates, the normalization and the list check, and the T159-F3-comment-* entries for N2. TASK-160: T160-F1-account-unknown-accepted (the explicit branch for a text the tap never saw only changes the wording: the text is no recorded one and the general branch names it a violation too), T160-H4-describe-by-simple-query (the type test and the test that the call runs no such text guard the same cases, so removing one alone changes nothing) and T160-F2-plan-sideeffects-dropped (the plan check of the list of side effects is replaced by the check of every volatile system function, entries T160-F2-plan-volatile-*) are retired. TASK-161 (rule 7, review of TASK-160 H4): for these three entries of TASK-160 the equivalence for the promise \"always\" is not proved. The reasons above are the author's reading, the complete changed texts were not named in the self review of TASK-160, and neither Codex nor a separate run has confirmed them; T161-F3-describe-unknown-skipped covers the branch for a describe of a text the tap never saw, as an entry that is not retired. TASK-162 (rule 7, review of TASK-161 H4): the complete original texts of the three entries of TASK-160 are kept in \"retired_texts\" (file, replaced text, new text, tests); the equivalence for the promise \"always\" stays unproved for them. For T160-F1-account-unknown-accepted the described effect is observable (message and branch change); for T160-H4-describe-by-simple-query a Q is also added to runTexts, so the old entry is plausibly redundant only while the change softens the type condition alone; for T160-F2-plan-sideeffects-dropped the three catalog based cases carry the new intent, which replaces the proof and proves no equality of behaviour.",
+ "retired_texts": [
+  {
+   "id": "T160-F1-account-unknown-accepted",
+   "finding": "F1 (TASK-160)",
+   "layer": "Buchführung: ein Text, den die Messung nie gesehen hat, ist keine Verletzung",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "if (message.text().equals(WireTap.UNKNOWN)) {",
+   "with": "if (false) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "everyExecuteOfAPortalIsAccountedForByTheTextItsPortalWasBoundTo"
+    }
+   ],
+   "expect": "everyExecuteOfAPortalIsAccountedForByTheTextItsPortalWasBoundTo"
+  },
+  {
+   "id": "T160-H4-describe-by-simple-query",
+   "finding": "H4 (TASK-160)",
+   "layer": "Buchführung: auch eine einfache Abfrage mit dem Text der Anweisung gilt als Beschreibung",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "} else if (type == 'P' && describes && preparedSql != null",
+   "with": "} else if ((type == 'P' || type == 'Q') && describes && preparedSql != null",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "aDescribeIsGrantedFromTheFlowOfTheProtocolAndNeverFromTheFlagAndTheTextAlone"
+    }
+   ],
+   "expect": "aDescribeIsGrantedFromTheFlowOfTheProtocolAndNeverFromTheFlagAndTheTextAlone"
+  },
+  {
+   "id": "T160-F2-plan-sideeffects-dropped",
+   "finding": "F2 (TASK-160)",
+   "layer": "Plan Gegenprobe: eine Systemfunktion mit Nebenwirkung im Plan wird nicht gegen den Leser geprüft",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "                sideEffects.retainAll(ReadsSql.sideEffects());",
+   "with": "                sideEffects.clear();",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "thePlanCheckNamesASystemFunctionThatWritesInsideAViewTheTextDoesNotShow"
+    }
+   ],
+   "expect": "thePlanCheckNamesASystemFunctionThatWritesInsideAViewTheTextDoesNotShow"
+  }
+ ]
 }
