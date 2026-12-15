@@ -108,6 +108,8 @@ Alle Läufe in einem sauberen Arbeitsbaum des jeweiligen Commits, gegen PostgreS
 - Lauf 3 (Stand 4cb8c96, nach der getrennten Prüfung): 53 Einträge. Von den fünf neuen Einträgen waren vier beim ersten Lauf nicht in Ordnung: drei wurden von einem anderen als dem erwarteten ersten Test erkannt (Erwartung im Manifest korrigiert), einer (`check-ends-the-recording`) ließ sich nicht kompilieren (falscher Rückgabetyp der Mutation). Dabei zeigte sich außerdem, dass die Prüfung „die Aufzeichnung endet nicht“ nur die Liste verglich, nicht den Zustand der Aufzeichnung; `HeldStatements.isRecording()` und der Vergleich des Zustands vor und nach jeder Zelle kamen dazu.
 - Lauf 4 (Stand c0206c6, letzter Stand der Tests): `--ids T162-F1`, 12 Einträge, alle erkannt.
 
+Die Stände der Läufe sind lokale Zwischenstände vor dem Zusammenfassen zu einem Commit; die Tests und der Code entsprechen dem Endstand (nach Lauf 4 änderten sich nur Kommentare, die Erwartung zweier Manifesteinträge und Texte).
+
 Ausgegebene ID Liste von Lauf 3:
 
 | ID | Ergebnis | Erster roter Test |
