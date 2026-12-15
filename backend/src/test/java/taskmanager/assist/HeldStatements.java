@@ -151,10 +151,14 @@ public class HeldStatements implements BeanPostProcessor {
         }
     }
 
+    /** The number of the current recording; a result set remembers the recording it was opened under (TASK-160, F1). */
+    private static volatile int generation;
+
     /** Records the SQL of every executed query and update from now on. */
     public static void record() {
         RECORDED.clear();
         READS.clear();
+        generation++;
         recording = true;
     }
 
@@ -270,10 +274,10 @@ public class HeldStatements implements BeanPostProcessor {
             return proxy(java.sql.ConnectionBuilder.class, builder, null, (self, method, args, built) -> built == builder ? self : handedOut(built));
         }
         if (result instanceof java.sql.DatabaseMetaData metadata) {
-            return proxy(java.sql.DatabaseMetaData.class, metadata, null, (me, m, a, r) -> r instanceof java.sql.ResultSet rows ? resultSet(rows, null) : handedOut(r));
+            return proxy(java.sql.DatabaseMetaData.class, metadata, null, (me, m, a, r) -> r instanceof java.sql.ResultSet rows ? resultSet(rows, null, null) : handedOut(r));
         }
         if (result instanceof java.sql.ResultSet rows) {
-            return resultSet(rows, null);
+            return resultSet(rows, null, null);
         }
         if (result instanceof java.sql.ResultSetMetaData metadata) {
             return proxy(java.sql.ResultSetMetaData.class, metadata, null, (me, m, a, r) -> handedOut(r));
@@ -282,7 +286,7 @@ public class HeldStatements implements BeanPostProcessor {
             return proxy(java.sql.ParameterMetaData.class, metadata, null, (me, m, a, r) -> handedOut(r));
         }
         if (result instanceof java.sql.Array array) {
-            return proxy(java.sql.Array.class, array, null, (me, m, a, r) -> r instanceof java.sql.ResultSet rows ? resultSet(rows, null) : handedOut(r));
+            return proxy(java.sql.Array.class, array, null, (me, m, a, r) -> r instanceof java.sql.ResultSet rows ? resultSet(rows, null, null) : handedOut(r));
         }
         if (result instanceof java.sql.NClob lob) {
             return proxy(java.sql.NClob.class, lob, null, (me, m, a, r) -> handedOut(r));
@@ -341,12 +345,23 @@ public class HeldStatements implements BeanPostProcessor {
      * A cursor handed out as a value is fetched by a statement of the driver nobody observes: {@code getObject} of such a column is
      * refused before the driver is called (TASK-159, F2).
      */
-    private static java.sql.ResultSet resultSet(java.sql.ResultSet rows, Statement owner) {
+    private static java.sql.ResultSet resultSet(java.sql.ResultSet rows, Statement owner, Opening opening) {
+        // How and under which recording the cursor of this result set was opened belongs to the execution that made it and not to
+        // the proxy: the driver hands out the same result set again from getResultSet, and a proxy made then must not count as one
+        // opened under the recording that runs now (TASK-160, separate review C1). A result set no observed execution made (the
+        // ones of the metadata and of an array) counts as opened before every recording, and holds a cursor when its fetch size says so.
+        Opening opened = opening != null ? opening : new Opening(-1, mayContinue(rows));
+        int openedUnder = opened.recording();
+        boolean cursor = opened.cursor();
         return proxyOf(java.sql.ResultSet.class, rows, new Hook() {
             @Override
             public void before(Object self, java.lang.reflect.Method method, Object[] args) {
                 if (recording && "getObject".equals(method.getName()) && args != null && args.length > 0) {
                     refuseCursor(rows, args[0]);
+                }
+                if (recording && openedUnder != generation && JdbcSurface.POSITIONING.contains(method.getName()) && cursor) {
+                    throw new IllegalStateException("ResultSet." + method.getName() + " is refused while the statements are recorded: "
+                        + JdbcSurface.CONTINUATION);
                 }
             }
 
@@ -363,6 +378,35 @@ public class HeldStatements implements BeanPostProcessor {
                 return handedOut(result);
             }
         });
+    }
+
+    /**
+     * How the result sets of one execution were opened (TASK-160, F1): the number of the recording that was running when the
+     * statement was executed (-1: none) and whether a cursor can be open. The driver fetches a result in blocks only when a fetch
+     * size is set when the statement runs; a fetch size set later changes the size of the next block and nothing about the cursor,
+     * which the driver continues with an Execute whatever size is set then (own review S9). A statement with a fetch size is
+     * taken to hold a cursor also in autocommit, where the driver makes none: the refusal is strict, never lenient.
+     */
+    private record Opening(int recording, boolean cursor) {
+    }
+
+    private static Opening openingOf(Statement statement) {
+        boolean cursor;
+        try {
+            cursor = statement.getFetchSize() > 0;
+        } catch (java.sql.SQLException unreadable) {
+            cursor = true;
+        }
+        return new Opening(recording ? generation : -1, cursor);
+    }
+
+    /** Whether a result set that no observed execution made may hold a cursor, from its own fetch size. */
+    private static boolean mayContinue(java.sql.ResultSet rows) {
+        try {
+            return rows.getFetchSize() > 0;
+        } catch (java.sql.SQLException closed) {
+            return false;
+        }
     }
 
     private static void refuseCursor(java.sql.ResultSet rows, Object column) {
@@ -392,6 +436,9 @@ public class HeldStatements implements BeanPostProcessor {
     private static <T extends Statement> T statementOf(Class<T> type, T real, String sql) {
         java.util.concurrent.atomic.AtomicInteger added = new java.util.concurrent.atomic.AtomicInteger();
         java.util.List<String> batch = new java.util.ArrayList<>();
+        // the opening of the last execution of this statement: every result set it hands out afterwards, however often and through
+        // whatever proxy, belongs to that execution
+        java.util.concurrent.atomic.AtomicReference<Opening> opening = new java.util.concurrent.atomic.AtomicReference<>();
         Hook hook = new Hook() {
             @Override
             public void before(Object self, java.lang.reflect.Method method, Object[] args) {
@@ -425,6 +472,9 @@ public class HeldStatements implements BeanPostProcessor {
                         requireKnown(name);
                     }
                 }
+                if (EXECUTIONS.contains(name) || BATCHES.contains(name)) {
+                    opening.set(openingOf(real));
+                }
             }
 
             private void requireKnown(String name) {
@@ -446,7 +496,7 @@ public class HeldStatements implements BeanPostProcessor {
                     hold(given);
                 }
                 if (result instanceof java.sql.ResultSet rows) {
-                    return resultSet(rows, (Statement) self);
+                    return resultSet(rows, (Statement) self, opening.get());
                 }
                 return handedOut(result);
             }

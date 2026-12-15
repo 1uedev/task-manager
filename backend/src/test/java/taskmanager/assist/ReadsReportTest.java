@@ -251,4 +251,25 @@ class ReadsReportTest {
         batch.add(3, new HeldStatements.Read("with c as (select * from ai_run) select * into scratch from c", "repeatable read", "3/1"));
         assertTrue(ReadsReport.decided("select into", batch, SOURCES, true).toString().contains("a snapshot writes"));
     }
+
+    /**
+     * TASK-160, separate review H3, a named limit: which called system functions count as a write is decided by the list of
+     * {@code SIDE_EFFECTS} of the reading (the functions that write: sequences, notifications, the large object functions that
+     * create, change or delete). A system function that writes and that the list does not hold counts as a write only if the list is
+     * extended; the reading names the call (so the check against the plan sees it), but a statement with it is no write for the report.
+     * The statements the application records call none of them. The test keeps the boundary visible: a function moved into or out of the
+     * list changes the answer here.
+     */
+    @Test
+    void aSystemFunctionThatWritesIsAWriteOnlyWhenTheListOfSideEffectsHoldsItAndOthersAreNamedButNoWrite() {
+        for (String listed : List.of("nextval('s')", "setval('s', 1)", "pg_notify('c', 'p')", "lo_create(0)", "lo_creat(-1)", "lo_import('/x')", "lo_unlink(1)",
+                "lowrite(1, 'a')", "lo_put(1, 0, 'a')", "lo_from_bytea(0, 'a')", "lo_truncate(1, 0)", "lo_truncate64(1, 0)")) {
+            assertTrue(ReadsReport.writes("select " + listed), listed);
+        }
+        for (String unlisted : List.of("pg_logical_emit_message(true, 'a', 'b')", "lo_export(1, '/tmp/x')", "lo_open(1, 131072)", "pg_replication_origin_create('x')")) {
+            ReadsSql.Analysis analysis = ReadsSql.analyze("select " + unlisted);
+            assertTrue(analysis.calls().contains(unlisted.substring(0, unlisted.indexOf('('))), unlisted + " is named: " + analysis.calls());
+            assertEquals(false, analysis.writes(), unlisted + " is no write for the reading, a named limit of the list");
+        }
+    }
 }

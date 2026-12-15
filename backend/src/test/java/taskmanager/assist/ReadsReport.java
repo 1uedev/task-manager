@@ -110,6 +110,18 @@ final class ReadsReport {
                 if (!planned.plan().unreadable().isEmpty()) {
                     failures.add(name + ": a part of the plan cannot be read as SQL " + planned.plan().unreadable() + ": " + sql);
                 }
+                // TASK-160, F2: the same from the other side for the volatile functions of the system schemas. The check of application
+                // functions leaves them out, and a volatile system function writes or changes state (pg_notify, nextval, setval, the
+                // large object functions, set_config, query_to_xml, ...), so a spelling of the name the reading does not resolve
+                // would pass it. Every volatile function of pg_catalog and information_schema the plan calls must be named by the
+                // reading of the text too (the class from the catalog, not a list); a statement the reading sees as a write names the
+                // ones in its list of side effects wherever they stand.
+                List<String> hiddenSystem = new ArrayList<>(volatileSystemFunctions(planner, planned.plan().functions()));
+                hiddenSystem.removeAll(volatileSystemFunctions(planner, analysis.calls()));
+                if (!hiddenSystem.isEmpty()) {
+                    failures.add(name + ": the plan calls the volatile system function " + hiddenSystem
+                        + " that the reading of the text does not name: " + sql);
+                }
                 List<String> fromThePlan = new ArrayList<>(applicationFunctions(planner, planned.plan().functions()));
                 fromThePlan.removeAll(applicationFunctions);
                 if (!fromThePlan.isEmpty()) {
@@ -121,6 +133,28 @@ final class ReadsReport {
             failures.add(name + ": the planner connection failed: " + failed.getMessage());
         }
         return failures;
+    }
+
+    /**
+     * The volatile functions of the system schemas among the given names (TASK-160, F2), by their plain name: what the server says is
+     * volatile, not a list kept here.
+     */
+    static List<String> volatileSystemFunctions(java.sql.Connection connection, Set<String> names) throws java.sql.SQLException {
+        if (names.isEmpty()) {
+            return List.of();
+        }
+        try (java.sql.PreparedStatement statement = connection.prepareStatement("select distinct p.proname from pg_proc p "
+                + "join pg_namespace n on n.oid = p.pronamespace where p.proname = any(?) and p.provolatile = 'v' "
+                + "and n.nspname in ('pg_catalog', 'information_schema') order by 1")) {
+            statement.setArray(1, connection.createArrayOf("text", names.toArray()));
+            List<String> found = new ArrayList<>();
+            try (java.sql.ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    found.add(rows.getString(1));
+                }
+            }
+            return found;
+        }
     }
 
     /**

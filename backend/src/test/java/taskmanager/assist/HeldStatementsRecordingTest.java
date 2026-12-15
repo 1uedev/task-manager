@@ -298,4 +298,246 @@ class HeldStatementsRecordingTest {
         }
         assertEquals(List.of(), HeldStatements.recordedReads());
     }
+
+    private static final String CURSOR = "select g from generate_series(1, 4) g";
+
+    /**
+     * TASK-160, F1: a result set that holds a cursor (a fetch size inside a transaction) fetches its next block with an execution of
+     * its portal. When the statement that opened it was recorded under the recording that runs, that execution is of a recorded text
+     * and needs no entry of its own. When the cursor was opened before the recording, nobody recorded its text, so every call that
+     * moves the position (and so may fetch) is refused before the driver is called, like the other ways around the recording.
+     */
+    @Test
+    void aCursorOpenedBeforeTheRecordingIsRefusedAtEveryCallThatMovesItsPosition() throws Exception {
+        try (Connection connection = observed.getConnection(); Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            statement.setFetchSize(1);
+            java.sql.ResultSet rows = statement.executeQuery(CURSOR);
+            assertTrue(rows.next());
+            HeldStatements.record();
+            for (String name : JdbcSurface.POSITIONING) {
+                java.lang.reflect.Method method = java.util.Arrays.stream(java.sql.ResultSet.class.getMethods()).filter(each -> each.getName().equals(name))
+                    .findFirst().orElseThrow(() -> new AssertionError(name + " is no method of ResultSet"));
+                Object[] arguments = new Object[method.getParameterCount()];
+                for (int i = 0; i < arguments.length; i++) {
+                    arguments[i] = 1;
+                }
+                java.lang.reflect.InvocationTargetException refused = assertThrows(java.lang.reflect.InvocationTargetException.class, () -> method.invoke(rows, arguments), name);
+                assertTrue(refused.getCause() instanceof IllegalStateException && refused.getCause().getMessage().contains("refused while the statements are recorded")
+                    && refused.getCause().getMessage().contains("opened before"), name + ": " + refused.getCause());
+            }
+            // what reads the current row fetches nothing and stays allowed
+            assertEquals(1, rows.getInt(1));
+            assertTrue(HeldStatements.recordedReads().isEmpty(), "the refused calls recorded nothing");
+            // without a recording the same calls work as before
+            assertTrue(rows.next());
+            assertEquals(2, rows.getInt(1));
+            connection.rollback();
+        }
+    }
+
+    /**
+     * TASK-160, F1 (own review S9): whether a result set holds a cursor is decided when the driver makes it. A later
+     * {@code setFetchSize(0)} does not end the cursor (the driver continues it with an Execute for all remaining rows), so the
+     * refusal must not read the fetch size at the moment of the call; a fetch size set later on a result that holds no cursor
+     * makes none.
+     */
+    @Test
+    void whetherAResultSetHoldsACursorIsDecidedWhenItIsMadeAndNotByALaterFetchSize() throws Exception {
+        try (Connection connection = observed.getConnection(); Statement withCursor = connection.createStatement(); Statement without = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            withCursor.setFetchSize(1);
+            java.sql.ResultSet cursor = withCursor.executeQuery(CURSOR);
+            assertTrue(cursor.next());
+            java.sql.ResultSet whole = without.executeQuery(CURSOR);
+            assertTrue(whole.next());
+            HeldStatements.record();
+            cursor.setFetchSize(0);
+            IllegalStateException refused = assertThrows(IllegalStateException.class, cursor::next, "the cursor goes on whatever fetch size is set now");
+            assertTrue(refused.getMessage().contains("opened before"), refused.getMessage());
+            // a result without a cursor has all its rows: setting a fetch size makes no cursor
+            whole.setFetchSize(1);
+            assertTrue(whole.next());
+            assertEquals(2, whole.getInt(1));
+            HeldStatements.recordedReads();
+            connection.rollback();
+        }
+    }
+
+    @Test
+    void aCursorOpenedUnderTheRunningRecordingMayBeReadOnAndItsStatementIsRecordedOnce() throws Exception {
+        HeldStatements.record();
+        int rowCount = 0;
+        try (Connection connection = observed.getConnection(); Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            statement.setFetchSize(1);
+            try (java.sql.ResultSet rows = statement.executeQuery(CURSOR)) {
+                while (rows.next()) {
+                    rowCount++;
+                }
+            }
+            connection.rollback();
+        }
+        List<String> sql = HeldStatements.recordedReads().stream().map(HeldStatements.Read::sql).toList();
+        assertEquals(4, rowCount);
+        assertEquals(List.of(CURSOR), sql, "one execution of the text, however many blocks the cursor fetched");
+    }
+
+    @Test
+    void aCursorOpenedUnderAnEarlierRecordingIsRefusedUnderALaterOneAndAResultWithoutACursorIsNot() throws Exception {
+        try (Connection connection = observed.getConnection(); Statement cursor = connection.createStatement(); Statement plain = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            cursor.setFetchSize(1);
+            HeldStatements.record();
+            java.sql.ResultSet withCursor = cursor.executeQuery(CURSOR);
+            assertTrue(withCursor.next());
+            java.sql.ResultSet withoutCursor = plain.executeQuery(CURSOR);
+            assertTrue(withoutCursor.next());
+            HeldStatements.recordedReads();
+            // a new recording: the cursor belongs to the earlier one
+            HeldStatements.record();
+            IllegalStateException refused = assertThrows(IllegalStateException.class, withCursor::next);
+            assertTrue(refused.getMessage().contains("opened before"), refused.getMessage());
+            // a result that was read completely has no cursor to continue: its position moves without the wire
+            assertTrue(withoutCursor.next());
+            assertEquals(2, withoutCursor.getInt(1));
+            HeldStatements.recordedReads();
+            connection.rollback();
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------------------------------
+    // TASK-160, separate review C1: the opening of a cursor belongs to the execution of its statement and not to the proxy that
+    // happens to be handed out for it. The driver hands out the same result set again from getResultSet, so a second proxy for the
+    // same cursor must be refused like the first one.
+
+    /** The ways to reach the result set of an execution again, as the application can, all for the same cursor. */
+    private interface Again {
+        java.sql.ResultSet reach(Statement statement, java.sql.ResultSet rows) throws Exception;
+    }
+
+    private static void assertRefusedFurther(java.sql.ResultSet rows, String way) {
+        for (String name : List.of("next", "isLast")) {
+            IllegalStateException refused = assertThrows(IllegalStateException.class, () -> {
+                if ("next".equals(name)) {
+                    rows.next();
+                } else {
+                    rows.isLast();
+                }
+            }, way + ": " + name);
+            assertTrue(refused.getMessage().contains("refused while the statements are recorded") && refused.getMessage().contains("opened before"),
+                way + ": " + name + ": " + refused.getMessage());
+        }
+    }
+
+    @Test
+    void theCursorOfAnExecutionBeforeTheRecordingIsRefusedOnEveryResultSetItsStatementHandsOutAgain() throws Exception {
+        java.util.Map<String, Again> ways = new java.util.LinkedHashMap<>();
+        ways.put("the same result set", (statement, rows) -> rows);
+        ways.put("statement.getResultSet", (statement, rows) -> statement.getResultSet());
+        ways.put("rows.getStatement().getResultSet", (statement, rows) -> rows.getStatement().getResultSet());
+        ways.put("getResultSet after a later setFetchSize(0) of the result set", (statement, rows) -> {
+            rows.setFetchSize(0);
+            return statement.getResultSet();
+        });
+        ways.put("getResultSet after a later setFetchSize(0) of the statement", (statement, rows) -> {
+            statement.setFetchSize(0);
+            return statement.getResultSet();
+        });
+        for (java.util.Map.Entry<String, Again> way : ways.entrySet()) {
+            try (Connection connection = observed.getConnection(); Statement statement = connection.createStatement()) {
+                connection.setAutoCommit(false);
+                statement.setFetchSize(1);
+                java.sql.ResultSet rows = statement.executeQuery(CURSOR);
+                assertTrue(rows.next());
+                HeldStatements.record();
+                assertRefusedFurther(way.getValue().reach(statement, rows), way.getKey());
+                assertTrue(HeldStatements.recordedReads().isEmpty(), way.getKey() + ": the refused calls recorded nothing");
+                connection.rollback();
+            }
+        }
+    }
+
+    @Test
+    void theCursorOfAnExecuteBeforeTheRecordingIsRefusedWhenItsResultSetIsFirstFetchedUnderTheRecording() throws Exception {
+        try (Connection connection = observed.getConnection(); Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            statement.setFetchSize(1);
+            assertTrue(statement.execute(CURSOR));
+            HeldStatements.record();
+            // the first proxy of this result set is made now, under the recording, but the cursor was opened before it
+            assertRefusedFurther(statement.getResultSet(), "execute, then getResultSet");
+            HeldStatements.recordedReads();
+            connection.rollback();
+        }
+    }
+
+    @Test
+    void theCursorOfEveryKindOfStatementOpenedBeforeTheRecordingIsRefusedThroughItsGetResultSet() throws Exception {
+        try (Connection connection = observed.getConnection()) {
+            connection.setAutoCommit(false);
+            try (PreparedStatement prepared = connection.prepareStatement(CURSOR)) {
+                prepared.setFetchSize(1);
+                prepared.executeQuery().next();
+                HeldStatements.record();
+                assertRefusedFurther(prepared.getResultSet(), "PreparedStatement.getResultSet");
+                HeldStatements.recordedReads();
+            }
+            try (CallableStatement call = connection.prepareCall(CURSOR)) {
+                call.setFetchSize(1);
+                call.executeQuery().next();
+                HeldStatements.record();
+                assertRefusedFurther(call.getResultSet(), "CallableStatement.getResultSet");
+                HeldStatements.recordedReads();
+            }
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("create temp table gen_probe (id serial, v int)");
+                statement.setFetchSize(1);
+                statement.executeUpdate("insert into gen_probe (v) values (1), (2), (3)", Statement.RETURN_GENERATED_KEYS);
+                HeldStatements.record();
+                // the keys of an execution that ran before the recording are no new execution
+                assertRefusedFurther(statement.getGeneratedKeys(), "Statement.getGeneratedKeys");
+                HeldStatements.recordedReads();
+            }
+            connection.rollback();
+        }
+    }
+
+    @Test
+    void aStatementThatRunsAgainUnderTheRecordingHoldsAnOpeningOfItsOwnAndItsCursorIsReadable() throws Exception {
+        try (Connection connection = observed.getConnection(); Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            statement.setFetchSize(1);
+            statement.executeQuery(CURSOR).next();
+            HeldStatements.record();
+            // the execution under the recording is recorded once and its cursor, however it is reached, is readable
+            statement.execute(CURSOR);
+            java.sql.ResultSet rows = statement.getResultSet();
+            int count = 0;
+            while (rows.next()) {
+                count++;
+            }
+            assertEquals(4, count);
+            assertEquals(List.of(CURSOR), HeldStatements.recordedReads().stream().map(HeldStatements.Read::sql).toList());
+            connection.rollback();
+        }
+    }
+
+    @Test
+    void aCursorOpenedUnderTheRunningRecordingStaysReadableThroughItsStatementToo() throws Exception {
+        HeldStatements.record();
+        try (Connection connection = observed.getConnection(); Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            statement.setFetchSize(1);
+            statement.executeQuery(CURSOR).next();
+            java.sql.ResultSet again = statement.getResultSet();
+            int count = 1;
+            while (again.next()) {
+                count++;
+            }
+            assertEquals(4, count);
+            assertEquals(List.of(CURSOR), HeldStatements.recordedReads().stream().map(HeldStatements.Read::sql).toList());
+            connection.rollback();
+        }
+    }
 }

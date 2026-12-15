@@ -164,7 +164,7 @@ final class ReadsSql {
                     throw new UnknownForm("a comment that is not closed");
                 }
             } else if (c == '\'') {
-                i = string(sql, i, false);
+                i = string(sql, i, false, true);
                 out.add(new Token(Type.STRING, ""));
             } else if (c == '"') {
                 StringBuilder name = new StringBuilder();
@@ -229,13 +229,15 @@ final class ReadsSql {
                 }
                 String word = fold(sql.substring(i, j));
                 if (j < n && sql.charAt(j) == '\'' && (word.equals("e") || word.equals("b") || word.equals("x") || word.equals("n"))) {
-                    i = string(sql, j, word.equals("e"));
+                    // a quote is doubled in a plain, an E and a U& string, and in none of a B and an X string, where the first quote ends
+                    // the literal (xb and xh of the scanner have no xqdouble; the next quote then starts a literal of its own)
+                    i = string(sql, j, word.equals("e"), !word.equals("b") && !word.equals("x"));
                     out.add(new Token(Type.STRING, ""));
                 } else if (j + 1 < n && sql.charAt(j) == '&' && sql.charAt(j + 1) == '\'' && word.equals("u")) {
                     // TASK-159, F3: a backslash has no lexical meaning in a U& string (it is the escape of the second stage), so the
                     // string ends at the next quote that is not doubled; the old reading skipped the character behind a backslash and
                     // could swallow the text that follows a string such as U&'\'.
-                    i = string(sql, j + 1, false);
+                    i = string(sql, j + 1, false, true);
                     out.add(new Token(Type.STRING, ""));
                 } else if (j + 1 < n && sql.charAt(j) == '&' && sql.charAt(j + 1) == '"' && word.equals("u")) {
                     i = unicodeName(sql, j + 1, out);
@@ -254,26 +256,121 @@ final class ReadsSql {
         return out;
     }
 
-    /** The index behind the string literal that starts with a quote at {@code from}; a backslash escapes only in an {@code E} string. */
-    private static int string(String sql, int from, boolean backslash) {
+    /**
+     * The index behind the string literal that starts with a quote at {@code from}; a backslash escapes only in an {@code E} string,
+     * and a doubled quote stands for one quote in every kind of string but {@code B} and {@code X}.
+     * The literal ends at the first quote that is neither doubled nor followed by a continuation ({@link #continuation}): two pieces
+     * of the text are one literal for the server when only white space with a line break and comments between them stand there
+     * (TASK-160, F2).
+     */
+    private static int string(String sql, int from, boolean backslash, boolean doubled) {
+        return scan(sql, from, backslash, doubled, null);
+    }
+
+    /**
+     * The one reader of a string literal, for the end of the literal and for its value ({@code value} is {@code null} when only the
+     * end matters): every piece of a continued literal is read by this loop, so the end and the value cannot differ, and a rule of
+     * the scanner (the doubled quote, the backslash of an {@code E} string, the continuation) is written once.
+     */
+    private static int scan(String sql, int from, boolean backslash, boolean doubled, StringBuilder value) {
         int n = sql.length();
         int i = from + 1;
         while (i < n) {
             char c = sql.charAt(i);
             if (backslash && c == '\\') {
+                if (value != null) {
+                    value.append(c);
+                    if (i + 1 < n) {
+                        value.append(sql.charAt(i + 1));
+                    }
+                }
                 i += 2;
                 continue;
             }
             if (c == '\'') {
-                if (i + 1 < n && sql.charAt(i + 1) == '\'') {
+                if (doubled && i + 1 < n && sql.charAt(i + 1) == '\'') {
+                    if (value != null) {
+                        value.append('\'');
+                    }
                     i += 2;
                     continue;
                 }
-                return i + 1;
+                int next = continuation(sql, i + 1);
+                if (next < 0) {
+                    return i + 1;
+                }
+                i = next;
+                continue;
+            }
+            if (value != null) {
+                value.append(c);
             }
             i++;
         }
         throw new UnknownForm("a string that is not closed");
+    }
+
+    /**
+     * TASK-160, F2: the continuation of a string literal the way the scanner of the server reads it ({@code quotecontinue} in
+     * scan.l of PostgreSQL 18, the version of the tests). Behind the closing quote, at {@code from}: any number of blanks (space,
+     * tab, form feed, vertical tab) and line comments, then <strong>one line break</strong> (line feed or carriage return), then any
+     * number of white space characters (the six of {@link #space}) and line comments that each end in a line break, then a quote. The text between is dropped and the literal
+     * goes on behind that quote. Without a line break between (or with a block comment, or any other character) there is no
+     * continuation, and two literals stand side by side. A comment that runs to the end of the text without a line break is no
+     * continuation either. Returns the index behind the opening quote of the next piece, or {@code -1}. Linear: every character is
+     * looked at once, and a failed attempt costs what the white space behind the quote costs.
+     *
+     * <p>{@code non_newline_space [ \t\f\v]}, {@code newline [\n\r]}, {@code comment --[^\n\r]*},
+     * {@code quotecontinue ((non_newline_space | comment)* newline (space+ | comment newline)* ')}. <strong>Named difference:</strong>
+     * PostgreSQL 16 takes no vertical tab as white space at all (its {@code space} is {@code [ \t\n\r\f]}); the reading follows 18,
+     * and {@code ReadsContinuedLiteralsTest} asks the server it runs on and leaves the shapes with a vertical tab out where the
+     * server is older.
+     */
+    static int continuation(String sql, int from) {
+        int n = sql.length();
+        int i = from;
+        // before the line break: blanks and comments (a comment ends at the line break it runs into)
+        while (i < n) {
+            char c = sql.charAt(i);
+            if (c == ' ' || c == '\t' || c == '\f' || c == '\u000b') {
+                i++;
+            } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
+                i += 2;
+                while (i < n && !lineEnd(sql.charAt(i))) {
+                    i++;
+                }
+            } else {
+                break;
+            }
+        }
+        if (i >= n || !lineEnd(sql.charAt(i))) {
+            return -1;
+        }
+        i++;
+        // behind the line break: any white space, and comments that end in a line break
+        while (i < n) {
+            char c = sql.charAt(i);
+            if (space(c)) {
+                i++;
+            } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
+                int end = i + 2;
+                while (end < n && !lineEnd(sql.charAt(end))) {
+                    end++;
+                }
+                if (end >= n) {
+                    return -1;
+                }
+                i = end + 1;
+            } else {
+                break;
+            }
+        }
+        return i < n && sql.charAt(i) == '\'' ? i + 1 : -1;
+    }
+
+    /** The number of string literals the reading finds in the text: the scanner rules (doubled quote, continuation) are tested through it. */
+    static long literals(String sql) {
+        return tokenize(sql).stream().filter(token -> token.type() == Type.STRING).count();
     }
 
     /**
@@ -372,8 +469,10 @@ final class ReadsSql {
             if (open >= n || sql.charAt(open) != '\'') {
                 throw new UnknownForm("UESCAPE without the character that follows");
             }
-            int close = string(sql, open, false);
-            String given = sql.substring(open + 1, close - 1).replace("''", "'");
+            // TASK-160, F2: the value of the literal is that of all its pieces (a continued literal is one literal for the server)
+            StringBuilder value = new StringBuilder();
+            int close = scan(sql, open, false, true, value);
+            String given = value.toString();
             if (given.length() != 1 || given.charAt(0) > 0x7f || Character.digit(given.charAt(0), 16) >= 0 || "+'\"".indexOf(given.charAt(0)) >= 0
                 || space(given.charAt(0))) {
                 throw new UnknownForm("an invalid Unicode escape character");
