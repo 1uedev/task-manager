@@ -65,6 +65,8 @@ class ReadsContinuedLiteralsTest {
             statement.execute("create view " + SCHEMA + ".v_lo as select lo_creat(-1) as n");
             statement.execute("create view " + SCHEMA + ".v_plain as select now() as n");
             statement.execute("create view " + SCHEMA + ".v_random as select random() as n");
+            // TASK-161, F4: a stable function of the application that carries the plain name of a volatile one of the system
+            statement.execute("create function " + SCHEMA + ".random() returns double precision language sql stable as 'select 0.5::double precision'");
             statement.execute("create view " + SCHEMA + ".v_xml as select query_to_xml('select 1', true, true, '')::text as n");
             statement.execute("create view " + SCHEMA + ".v_config as select set_config('application_name', 'x', true) as n");
         }
@@ -352,6 +354,23 @@ class ReadsContinuedLiteralsTest {
         assertEquals(List.of(), ReadsReport.againstThePlanner("views", recorded("select * from " + SCHEMA + ".v_plain"), jdbc()), "a view of a stable function");
         assertEquals(List.of(), ReadsReport.againstThePlanner("named", recorded("select random()"), jdbc()), "a volatile function the text names");
         assertEquals(List.of(), ReadsReport.againstThePlanner("named", recorded("select set_config('application_name', 'x', true)"), jdbc()), "a volatile function the text names");
+    }
+
+    /**
+     * The named limit of the plan check (TASK-161, F4): it compares the functions of the plan with those of the reading by their
+     * plain name. A stable function of the application with the plain name of a volatile one of the system, named in the text next
+     * to a view that calls the system function, hides it: the plan shows both as {@code random}. The check is then silent. The test
+     * pins that state, so the limit stays a stated one (and a later fix has to change this test and the README with it); the same
+     * view alone is still reported, which is the proof that the view and the report themselves work.
+     */
+    @Test
+    void aStableApplicationFunctionWithTheNameOfAVolatileSystemFunctionHidesItFromThePlanCheckWhichIsANamedLimit() {
+        String alone = "select * from " + SCHEMA + ".v_random";
+        assertEquals(1, ReadsReport.againstThePlanner("limit", recorded(alone), jdbc()).size(), "the view alone is reported");
+        String hidden = "select " + SCHEMA + ".random(), * from " + SCHEMA + ".v_random";
+        assertTrue(ReadsSql.analyze(hidden).calls().contains("random"), "the reading names the plain name random");
+        assertEquals(List.of(), ReadsReport.againstThePlanner("limit", recorded(hidden), jdbc()),
+            "named limit: the plain name of the application function covers the system function behind the view");
     }
 
     /**

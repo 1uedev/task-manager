@@ -3315,8 +3315,8 @@
    "finding": "F2.3 (TASK-158)",
    "layer": "Aufzeichnung: eine Ausführung wird erst nach dem echten Aufruf aufgezeichnet, eine fehlgeschlagene fehlt (C3)",
    "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
-   "replace": "            hook.before(self, method, args);\n            Object result;\n            try {\n                result = method.invoke(real, args);\n            } catch (InvocationTargetException failure) {\n                throw failure.getCause();\n            }\n",
-   "with": "            Object result;\n            try {\n                result = method.invoke(real, args);\n            } catch (InvocationTargetException failure) {\n                throw failure.getCause();\n            }\n            hook.before(self, method, args);\n",
+   "replace": "            hook.before(self, method, args);\n            Object result;\n            try {\n                result = method.invoke(real, args);\n            } catch (InvocationTargetException failure) {\n                hook.failed(self, method, args, failure.getCause());\n                throw failure.getCause();\n            }\n",
+   "with": "            Object result;\n            try {\n                result = method.invoke(real, args);\n            } catch (InvocationTargetException failure) {\n                hook.failed(self, method, args, failure.getCause());\n                throw failure.getCause();\n            }\n            hook.before(self, method, args);\n",
    "runner": "backend",
    "tests": [
     {
@@ -4483,7 +4483,7 @@
    "finding": "H4 (TASK-160)",
    "layer": "Buchführung: die Beschreibung wird nach Flag und Text gewährt, ohne ein Describe dieser Anweisung",
    "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
-   "replace": " && describedTexts.contains(text) && !runTexts.contains(text)",
+   "replace": " && describedAfter(wire, index, message) && !runTexts.contains(text)",
    "with": "",
    "runner": "backend",
    "tests": [
@@ -4499,8 +4499,8 @@
    "finding": "H4 (TASK-160)",
    "layer": "Buchführung: ein Bind oder Execute desselben Textes im Aufruf hebt die Ausnahme der Beschreibung nicht auf",
    "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
-   "replace": " && describedTexts.contains(text) && !runTexts.contains(text)",
-   "with": " && describedTexts.contains(text)",
+   "replace": " && describedAfter(wire, index, message) && !runTexts.contains(text)",
+   "with": " && describedAfter(wire, index, message)",
    "runner": "backend",
    "tests": [
     {
@@ -4563,8 +4563,8 @@
    "finding": "F1 (TASK-160)",
    "layer": "Aufzeichnung: nur die erste Ausführung einer Anweisung hält eine Öffnung fest, eine Ausführung unter der Aufzeichnung erbt die alte",
    "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
-   "replace": "opening.set(openingOf(real));",
-   "with": "opening.compareAndSet(null, openingOf(real));",
+   "replace": "pending.set(openingOf(real));",
+   "with": "pending.compareAndSet(null, openingOf(real));",
    "runner": "backend",
    "tests": [
     {
@@ -4579,8 +4579,8 @@
    "finding": "F1 (TASK-160)",
    "layer": "Aufzeichnung: die Ausführung hält keine Öffnung fest, jede Ergebnismenge gilt als vor der Aufzeichnung geöffnet",
    "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
-   "replace": "opening.set(openingOf(real));",
-   "with": "opening.set(null);",
+   "replace": "pending.set(openingOf(real));",
+   "with": "pending.set(null);",
    "runner": "backend",
    "tests": [
     {
@@ -5017,6 +5017,234 @@
     }
    ],
    "expect": "thePlanCheckNamesEveryVolatileSystemFunctionInsideAViewTheTextDoesNotShow"
+  },
+  {
+   "id": "T161-F1-opening-before-the-driver",
+   "finding": "F1 (TASK-161)",
+   "layer": "Aufzeichnung: die Öffnung der Ausführung wird vor dem Aufruf des Treibers festgehalten, eine abgewiesene Ausführung ersetzt die Öffnung des alten Ergebnisses",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "pending.set(openingOf(real));",
+   "with": "opening.set(openingOf(real)); pending.set(openingOf(real));",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectedExecutionTest",
+     "name": "theCursorOfAPreparedStatementSurvivesTheRejectionOfExecuteQueryWithAText"
+    },
+    {
+     "class": "HeldStatementsRejectedExecutionTest",
+     "name": "everyRejectedOverloadOfEveryExecutionMethodLeavesTheOpeningOfTheCursorAsItWas"
+    }
+   ],
+   "expect": "theCursorOfAPreparedStatementSurvivesTheRejectionOfExecuteQueryWithAText"
+  },
+  {
+   "id": "T161-F1-opening-taken-only-once",
+   "finding": "F1 (TASK-161)",
+   "layer": "Aufzeichnung: die Öffnung wird nach einem angenommenen Aufruf nur beim ersten Mal übernommen, eine spätere gültige Ausführung erbt die alte",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "opening.set(pending.get());\n                }\n                if (\"executeQuery\"",
+   "with": "opening.compareAndSet(null, pending.get());\n                }\n                if (\"executeQuery\"",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRecordingTest",
+     "name": "aStatementThatRunsAgainUnderTheRecordingHoldsAnOpeningOfItsOwnAndItsCursorIsReadable"
+    }
+   ],
+   "expect": "aStatementThatRunsAgainUnderTheRecordingHoldsAnOpeningOfItsOwnAndItsCursorIsReadable"
+  },
+  {
+   "id": "T161-F1-opening-not-taken-after-batch",
+   "finding": "F1 (TASK-161)",
+   "layer": "Aufzeichnung: ein angenommener Aufruf von executeBatch übernimmt die ausstehende Öffnung nicht",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "if (EXECUTIONS.contains(name) || BATCHES.contains(name)) {\n                    // only a call the driver accepted",
+   "with": "if (EXECUTIONS.contains(name)) {\n                    // only a call the driver accepted",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectedExecutionTest",
+     "name": "anAcceptedBatchUnderTheRecordingTakesTheOpeningOfItsOwnAndNotTheOneOfTheEarlierCursor"
+    }
+   ],
+   "expect": "anAcceptedBatchUnderTheRecordingTakesTheOpeningOfItsOwnAndNotTheOneOfTheEarlierCursor"
+  },
+  {
+   "id": "T161-F1-sweep-prepared-family-dropped",
+   "finding": "F1 (TASK-161)",
+   "layer": "Durchlauf: die Familie mit der vor der Aufzeichnung geöffneten vorbereiteten Anweisung wird nicht durchlaufen",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "        sweep(sweep, \"PreparedStatement(cursor opened before recording)\", preparedStatementWithACursorOpenedBeforeTheRecording(), PreparedStatement.class);\n",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject"
+    }
+   ],
+   "expect": "noMethodOfAnyJdbcInterfaceRunsSqlUnseenOrHandsOutAnUnobservedObject"
+  },
+  {
+   "id": "T161-F3-describe-of-any-statement",
+   "finding": "F3 (TASK-161)",
+   "layer": "Buchführung: ein Describe irgendeiner Anweisung gleichen Textes gilt als Describe der geparsten Anweisung",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "message.target().equals(\"S:\" + parse.target())",
+   "with": "true",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "aDescribeIsGrantedOnlyForTheStatementItsParseNamesAndOnlyWhenTheDescribeFollowsTheParse"
+    }
+   ],
+   "expect": "aDescribeIsGrantedOnlyForTheStatementItsParseNamesAndOnlyWhenTheDescribeFollowsTheParse"
+  },
+  {
+   "id": "T161-F3-describe-text-unchecked",
+   "finding": "F3 (TASK-161)",
+   "layer": "Buchführung: der Text des Describe wird nicht mit dem des Parse verglichen",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": " && message.text().equals(parse.text())",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "aDescribeIsGrantedOnlyForTheStatementItsParseNamesAndOnlyWhenTheDescribeFollowsTheParse"
+    }
+   ],
+   "expect": "aDescribeIsGrantedOnlyForTheStatementItsParseNamesAndOnlyWhenTheDescribeFollowsTheParse"
+  },
+  {
+   "id": "T161-F3-describe-before-the-parse",
+   "finding": "F3 (TASK-161)",
+   "layer": "Buchführung: auch ein Describe vor dem Parse gilt als Describe der Anweisung",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "for (int next = index + 1; next < wire.size(); next++)",
+   "with": "for (int next = 0; next < wire.size(); next++)",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "aDescribeIsGrantedOnlyForTheStatementItsParseNamesAndOnlyWhenTheDescribeFollowsTheParse"
+    }
+   ],
+   "expect": "aDescribeIsGrantedOnlyForTheStatementItsParseNamesAndOnlyWhenTheDescribeFollowsTheParse"
+  },
+  {
+   "id": "T161-F3-describe-unknown-skipped",
+   "finding": "F3 (TASK-161)",
+   "layer": "Buchführung: ein Describe mit dem Text UNKNOWN ist keine Verletzung",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "if (type == 'D' && message.text().equals(WireTap.UNKNOWN)) {",
+   "with": "if (false) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "JdbcSurfaceTest",
+     "name": "aDescribeIsGrantedOnlyForTheStatementItsParseNamesAndOnlyWhenTheDescribeFollowsTheParse"
+    }
+   ],
+   "expect": "aDescribeIsGrantedOnlyForTheStatementItsParseNamesAndOnlyWhenTheDescribeFollowsTheParse"
+  },
+  {
+   "id": "T161-F2-model-first-parse-wins",
+   "finding": "F2 (TASK-161)",
+   "layer": "Sitzungsmodell: ein zweites Parse desselben Namens ändert den Text nicht, das Modell folgt dem Server statt dem Client",
+   "file": "backend/src/test/java/taskmanager/assist/WireTap.java",
+   "replace": "statements.put(name, text);",
+   "with": "statements.putIfAbsent(name, text);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "WireTapTest",
+     "name": "theSessionModelFollowsWhatTheClientSentAndNeverWhatTheServerAnswered"
+    }
+   ],
+   "expect": "theSessionModelFollowsWhatTheClientSentAndNeverWhatTheServerAnswered"
+  },
+  {
+   "id": "T161-F4-plan-check-removes-nothing",
+   "finding": "F4 (TASK-161)",
+   "layer": "Plan Vergleich: die im Text genannten Funktionen werden nicht abgezogen, auch die genannte Anwendungsfunktion wird gemeldet",
+   "file": "backend/src/test/java/taskmanager/assist/ReadsReport.java",
+   "replace": "hiddenSystem.removeAll(volatileSystemFunctions(planner, analysis.calls()));",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "ReadsContinuedLiteralsTest",
+     "name": "aStableApplicationFunctionWithTheNameOfAVolatileSystemFunctionHidesItFromThePlanCheckWhichIsANamedLimit"
+    }
+   ],
+   "expect": "aStableApplicationFunctionWithTheNameOfAVolatileSystemFunctionHidesItFromThePlanCheckWhichIsANamedLimit"
+  },
+  {
+   "id": "T161-F1-c1-failure-never-replaces",
+   "finding": "F1 (TASK-161)",
+   "layer": "Aufzeichnung: nach einer Ausnahme bleibt immer die alte Öffnung, auch wenn der Treiber die Ausführung durchgeführt und das Ergebnis ersetzt hat",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "!java.util.Arrays.equals(held.get(), resultsOf(real), (left, right) -> left == right ? 0 : 1)",
+   "with": "false",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    }
+   ],
+   "expect": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+  },
+  {
+   "id": "T161-F1-c1-failure-always-replaces",
+   "finding": "F1 (TASK-161)",
+   "layer": "Aufzeichnung: nach jeder Ausnahme gilt die Öffnung der abgewiesenen Ausführung, auch wenn der Treiber nichts angefasst hat",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "!java.util.Arrays.equals(held.get(), resultsOf(real), (left, right) -> left == right ? 0 : 1)",
+   "with": "true",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectedExecutionTest",
+     "name": "theCursorOfAPreparedStatementSurvivesTheRejectionOfExecuteQueryWithAText"
+    }
+   ],
+   "expect": "theCursorOfAPreparedStatementSurvivesTheRejectionOfExecuteQueryWithAText"
+  },
+  {
+   "id": "T161-F1-c1-failed-hook-not-called",
+   "finding": "F1 (TASK-161)",
+   "layer": "Aufzeichnung: der Haken für eine Ausnahme des Treibers wird nicht aufgerufen",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "hook.failed(self, method, args, failure.getCause());",
+   "with": "",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    }
+   ],
+   "expect": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+  },
+  {
+   "id": "T161-F1-c1-held-results-not-captured",
+   "finding": "F1 (TASK-161)",
+   "layer": "Aufzeichnung: die Ergebnisse vor der Ausführung werden nicht festgehalten, jede Ausnahme gilt als Ersatz",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "held.set(resultsOf(real));",
+   "with": "held.set(new Object[2]);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectedExecutionTest",
+     "name": "theCursorOfAPreparedStatementSurvivesTheRejectionOfExecuteQueryWithAText"
+    }
+   ],
+   "expect": "theCursorOfAPreparedStatementSurvivesTheRejectionOfExecuteQueryWithAText"
   }
  ],
  "retired": [
@@ -5045,5 +5273,5 @@
   "T160-F2-plan-sideeffects-dropped",
   "T160-H4-describe-by-simple-query"
  ],
- "retired_note": "TASK-150: the two passes of TASK-149 (TicketAssist.stable, Retryable) are gone with the snapshot; their entries are replaced by the T150-F2 and T150-F3 entries, the auto insertion by T150-F1. TASK-153: the three compile failing catch entries of TASK-150 are replaced (the requirement one by T153-F3-requirement-catch, the others stand in the helper entries T153-F3-helper-*, because no route lets a port answer an unexpected 4xx at ticket and wiki), and the two isolation pairs H2-wiki-newest-draft and H2-requirement-split-pairing are retired: under one snapshot the separate reads see the same state by design, the protection is the snapshot itself (T150-F2-snapshot, T153-F2-join, T153-F2-weaker) and the count tests (H2-wiki-split-select, H2-requirement-split-select). TASK-158: the text reading of the reads report (T157-F2-reads-write-cte, T157-F2-reads-comma-list) and the wait proof of the sessions that wait for a holder (T157-H3-waiting-anyone) are replaced by the SQL reader and the proof bound to the labelled backend of the action: the T158-F2.3 and T158-F2.2 entries. TASK-159: T158-F2.3-unwrap-allowed is replaced by T159-F2-unwrap-allowed (the refusal of unwrap moved from the proxy into JdbcSurface.refusal); the entries T158-F2.3-statement-recording and T158-F2.3-result-set-statement keep their ID and test, their replaced text follows the rewrite of HeldStatements. TASK-159: T159-F1-requirement-record-before-state and T159-F1-wiki-record-before-state were equivalent mutants and are retired: a run that did not succeed carries no references (RunService.load returns Java null for it), so reading them before the state check in the route changes nothing; the answer of such a run rests on two layers (the early return in RunService.load and the order in the route), and the entry T159-F1-guard-for-unfinished-run weakens the layer that can be seen alone. TASK-159, recheck N1: the four entries T159-F2-lookup-any-table, -functions, -locking and -writes weakened the rule by what a text reads, which is replaced by the fixed texts of the type cache of the driver; their replacement are the T159-F2-lookup-* entries on the templates, the normalization and the list check, and the T159-F3-comment-* entries for N2. TASK-160: T160-F1-account-unknown-accepted (the explicit branch for a text the tap never saw only changes the wording: the text is no recorded one and the general branch names it a violation too), T160-H4-describe-by-simple-query (the type test and the test that the call runs no such text guard the same cases, so removing one alone changes nothing) and T160-F2-plan-sideeffects-dropped (the plan check of the list of side effects is replaced by the check of every volatile system function, entries T160-F2-plan-volatile-*) are retired."
+ "retired_note": "TASK-150: the two passes of TASK-149 (TicketAssist.stable, Retryable) are gone with the snapshot; their entries are replaced by the T150-F2 and T150-F3 entries, the auto insertion by T150-F1. TASK-153: the three compile failing catch entries of TASK-150 are replaced (the requirement one by T153-F3-requirement-catch, the others stand in the helper entries T153-F3-helper-*, because no route lets a port answer an unexpected 4xx at ticket and wiki), and the two isolation pairs H2-wiki-newest-draft and H2-requirement-split-pairing are retired: under one snapshot the separate reads see the same state by design, the protection is the snapshot itself (T150-F2-snapshot, T153-F2-join, T153-F2-weaker) and the count tests (H2-wiki-split-select, H2-requirement-split-select). TASK-158: the text reading of the reads report (T157-F2-reads-write-cte, T157-F2-reads-comma-list) and the wait proof of the sessions that wait for a holder (T157-H3-waiting-anyone) are replaced by the SQL reader and the proof bound to the labelled backend of the action: the T158-F2.3 and T158-F2.2 entries. TASK-159: T158-F2.3-unwrap-allowed is replaced by T159-F2-unwrap-allowed (the refusal of unwrap moved from the proxy into JdbcSurface.refusal); the entries T158-F2.3-statement-recording and T158-F2.3-result-set-statement keep their ID and test, their replaced text follows the rewrite of HeldStatements. TASK-159: T159-F1-requirement-record-before-state and T159-F1-wiki-record-before-state were equivalent mutants and are retired: a run that did not succeed carries no references (RunService.load returns Java null for it), so reading them before the state check in the route changes nothing; the answer of such a run rests on two layers (the early return in RunService.load and the order in the route), and the entry T159-F1-guard-for-unfinished-run weakens the layer that can be seen alone. TASK-159, recheck N1: the four entries T159-F2-lookup-any-table, -functions, -locking and -writes weakened the rule by what a text reads, which is replaced by the fixed texts of the type cache of the driver; their replacement are the T159-F2-lookup-* entries on the templates, the normalization and the list check, and the T159-F3-comment-* entries for N2. TASK-160: T160-F1-account-unknown-accepted (the explicit branch for a text the tap never saw only changes the wording: the text is no recorded one and the general branch names it a violation too), T160-H4-describe-by-simple-query (the type test and the test that the call runs no such text guard the same cases, so removing one alone changes nothing) and T160-F2-plan-sideeffects-dropped (the plan check of the list of side effects is replaced by the check of every volatile system function, entries T160-F2-plan-volatile-*) are retired. TASK-161 (rule 7, review of TASK-160 H4): for these three entries of TASK-160 the equivalence for the promise \"always\" is not proved. The reasons above are the author's reading, the complete changed texts were not named in the self review of TASK-160, and neither Codex nor a separate run has confirmed them; T161-F3-describe-unknown-skipped covers the branch for a describe of a text the tap never saw, as an entry that is not retired."
 }

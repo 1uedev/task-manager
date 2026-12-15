@@ -333,8 +333,10 @@ paths:
         Fällen kommt es vor allen weiteren Prüfungen: Revision und Version (409, 412), Entwertung und Ablauf des Inhalts (409),
         `requirement.edit` und `wiki.edit` (403), archivierte Seite und verworfene Anforderung (409) und das Feldrecht (403). Ein
         Lauf, der nicht erfolgreich endete, liest den Bezug nicht und antwortet, wenn er zu dieser Anforderung (am Wiki zu Seite
-        und Sprachfassung) gehört, seinen eigenen Grund (409); ein Lauf einer anderen Anforderung, Seite oder Sprachfassung
-        antwortet in jedem Zustand 404 `ai.run_not_found` (TASK-160, H1).
+        und Sprachfassung) gehört, seinen eigenen Grund (409); ein Lauf einer anderen Anforderung, Seite oder Sprachfassung, der
+        nicht erfolgreich endete, antwortet in jedem Zustand 404 `ai.run_not_found` (TASK-160, H1; TASK-161, H1). Ein
+        erfolgreicher Lauf eines anderen Objekts mit beschädigtem, noch gültigem Vorschlag folgt der Reihenfolge oben: 500, wenn
+        die Prüfung der Quellen beim Lesen des Laufs erreicht wird, sonst 404.
         Nur eine fehlende oder abgelaufene Vorschlagszeile antwortet 409
         `ai.suggestion_expired`, und zwar unabhängig vom Zustand der Bezüge: Übernahme und Wiki Ergebnis an der Stelle, an der sonst
         der Bezug gelesen wird (nach dem Abgleich des Laufs mit Anforderung, Seite und Sprachfassung, also mit 404 für einen
@@ -451,8 +453,9 @@ paths:
         In dieser Reihenfolge (TASK-147, F7; TASK-148, F3): eine ungültige Sprache 400 mit `language.invalid`; eine Seite,
         die die Person nicht sehen darf, 404 `wiki.page_not_found`, auch für die Person, die die Ausführung begonnen hat;
         eine Ausführung einer anderen Person, eines anderen Anwendungsfalls, einer anderen Seite oder einer anderen
-        Sprachfassung als `language` (ohne Angabe die Ausgangssprache) 404 `ai.run_not_found`, in jedem Zustand der
-        Ausführung. Dann der Zustand: läuft sie noch, 409 `assist.not_ready`; fehlgeschlagen oder abgebrochen 409 mit ihrem
+        Sprachfassung als `language` (ohne Angabe die Ausgangssprache) 404 `ai.run_not_found`, bei einer nicht erfolgreich
+        beendeten Ausführung in jedem Zustand (eine erfolgreiche mit beschädigtem, noch gültigem Bezug folgt der Regel zu den
+        gespeicherten Bezügen weiter unten, TASK-161, H1). Dann der Zustand: läuft sie noch, 409 `assist.not_ready`; fehlgeschlagen oder abgebrochen 409 mit ihrem
         Code. Dann, gelesen nach der Ausführung, ohne `wiki.edit` 403 `auth.forbidden` und an einer archivierten Seite 409
         `wiki.page_archived`. Erst danach eine sonstige Entwertung 409 mit ihrem Grund. Die gespeicherten Bezüge der Ausführung
         liest die Route vor allem Weiteren streng (TASK-158, C1): jeder Bruch ist dort 500, auch wenn der Laufabruf wegen einer

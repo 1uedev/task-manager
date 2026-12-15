@@ -54,7 +54,10 @@ final class TypeLookup {
     private TypeLookup() {
     }
 
-    /** Whether the text is one of the lookups of the type cache of the driver. */
+    /**
+     * Whether the text matches one of the normalized templates of the type cache of the bound driver (pgjdbc 42.7): a pattern
+     * comparison of templates, no proof of where the SQL came from (TASK-161, H3).
+     */
     static boolean is(String text) {
         return text != null && NORMALIZED.contains(normalize(text));
     }
