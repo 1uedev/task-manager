@@ -2,7 +2,7 @@
 
 Gegenprüfung gegen den fertigen Stand, im Stil der Codex Berichte, gegen [REVIEW_TASK-161_PR-405.md](REVIEW_TASK-161_PR-405.md). Holgers Auftrag: alles beheben (F1 bis F3, H1 bis H5; H3 verlangt keine Änderung). Der Produktcode ändert sich nicht, es gibt keine Migration.
 
-Vorgehen nach Regel 1: Jeder behobene Befund wurde zuerst als Test geschrieben und auf dem Stand von main rot gesehen; die vollständigen Ausgaben stehen in [REVIEW_TASK-162_RED_RUNS.md](REVIEW_TASK-162_RED_RUNS.md). Je Befund ist die Klasse aufgezählt, bevor ein Satz mit „alle“, „nur“ oder „jede“ geschrieben wurde, und jede Aussage über den Treiber ist an einer Messung am Draht (PostgreSQL 16.15, pgjdbc 42.7.13) belegt, nicht aus der Erinnerung. Die Gegenproben sind in sauberen Arbeitsbäumen gelaufen.
+Vorgehen nach Regel 1 (berichtigt durch TASK-163): Auf dem Stand von main rot gesehen sind die Tests zu F3 (vier rote Tests mit Ausgaben in [REVIEW_TASK-162_RED_RUNS.md](REVIEW_TASK-162_RED_RUNS.md)); zu F1 steht dort ein grüner alter Test nach ausgelassenem `isLast` und ein roter auf dem neuen Stand, ein unmittelbarer roter Lauf auf main fehlte (die Reichweite der Zellen auf main misst TASK-163); zu F2 gab es keinen roten Lauf, weil das Verhalten schon stimmte (benannte Abweichung von Regel 1). Je Befund ist die Klasse aufgezählt, bevor ein Satz mit „alle“, „nur“ oder „jede“ geschrieben wurde, und jede Aussage über den Treiber ist an einer Messung am Draht (PostgreSQL 16.15, pgjdbc 42.7.13) belegt, nicht aus der Erinnerung. Die Gegenproben sind in sauberen Arbeitsbäumen gelaufen.
 
 ## Ergebnis
 
@@ -16,7 +16,7 @@ F1 bis F3 und H1 bis H5 sind behoben, ebenso die Befunde C1 bis C5 und die Hinwe
 
 ## F1: Drahtnachweis der Verweigerung
 
-Ursache: `moveIsSafe` ließ jedes `E` passieren, solange irgendeine Aufzeichnung bestand, leerte und beendete dabei die Aufzeichnung für die folgenden Rückwege, kehrte im 0100E Fall vor der Drahtabfrage zurück und prüfte keinen Rückgabewert. Neu: `HeldStatementsRejectionOnTheWireTest` ist eine Tabelle aus Fällen, Phasen, Rückwegen und Zügen; jede Zelle bekommt einen frischen Cursor an der Blockgrenze, der aufgelöste Text jedes `E` wird mit der Aufzeichnung verglichen (genau dieser Text, mit der benannten Umschreibung des Treibers für Callable Aufrufe und `UNKNOWN` einmal zugelassen), und bei Verweigerung sind es null `E`.
+Ursache: `moveIsSafe` ließ jedes `E` passieren, solange irgendeine Aufzeichnung bestand, leerte und beendete dabei die Aufzeichnung für die folgenden Rückwege, kehrte im 0100E Fall vor der Drahtabfrage zurück und prüfte keinen Rückgabewert. Neu: `HeldStatementsRejectionOnTheWireTest` ist eine Tabelle aus Fällen, Phasen, Rückwegen und Zügen; jede Zelle bekommt einen frischen Cursor an der Blockgrenze, der aufgelöste Text jedes `E` wird mit der Aufzeichnung verglichen (genau dieser Text, mit der benannten Umschreibung des Treibers für Callable Aufrufe und `UNKNOWN` immer als fremd, auch bei einem gleichlautenden Eintrag der Aufzeichnung; Berichtigung durch TASK-163), und bei Verweigerung sind es null `E`.
 
 | Variante der Klasse | Beleg |
 | --- | --- |
@@ -65,7 +65,7 @@ Ursache: Die Buchführung verglich Namen und Text, nicht die Instanz eines Parse
 | Kommentar zur gekreuzten Reihenfolge nennt die Namen richtig | `JdbcSurfaceTest`, Kommentar korrigiert |
 | Gegenproben | `T162-F3-instance-not-counted`, `-describe-instance-unresolved`, `-close-keeps-the-statement`, `-simple-query-keeps-the-unnamed-statement`, `-describe-ignores-instance`, `-describe-ignores-connection`, `-describe-against-the-whole-text` |
 
-Rot vorher: vier von sechs Tests der neuen Klasse scheitern auf dem Stand von main (RED_RUNS).
+Rot vorher (nur F3): vier von sechs Tests der neuen Klasse scheitern auf dem Stand von main (RED_RUNS). Für F1 und F2 siehe die Berichtigung im Vorgehen oben.
 
 ## Hinweise
 
@@ -83,7 +83,7 @@ Die getrennte Claude Prüfung (docs/REVIEW_TASK-162_CLAUDE.md) ergab nachbessern
 
 | Punkt | Behebung |
 | --- | --- |
-| C1 Lage BEFORE in drei Fällen nur ein Duplikat | Die Tabelle hat vier Lagen. `recordAt(phase, 0 bis 2)` legt fest, vor welchem Schritt die Aufzeichnung beginnt; UNRECORDED lässt den abgewiesenen Aufruf vor der Aufzeichnung laufen. Ein Fall hat nur die Lagen, die sich unterscheiden (kein BEFORE ohne frühere Ausführung). 22 Fälle, 81 Lagen, 1701 Zellen; die Zahlen in README, TODO und Klassendoku sind berichtigt. Gegenprobe `T162-F1-unrecorded-phase-records-early`. Gemessen: ohne Aufzeichnung abgewiesen, dann `record()`, ergibt `R` ohne `Execute` (so auch die Probe der Prüfung). |
+| C1 Lage BEFORE in drei Fällen nur ein Duplikat | Die Tabelle hat vier Lagen. `recordAt(phase, 0 bis 2)` legt fest, vor welchem Schritt die Aufzeichnung beginnt; UNRECORDED lässt den abgewiesenen Aufruf vor der Aufzeichnung laufen. Ein Fall hat nur die Lagen, die sich unterscheiden: BEFORE fehlt, wenn die frühere Ausführung keinen für die geprüfte Bewegung relevanten Cursor hinterlässt (fünf Fälle haben eine frühere Anweisung oder Ausführung im Aufbau und trotzdem kein BEFORE; die Begründung „keine frühere Ausführung“ war zu grob, berichtigt durch TASK-163). 22 Fälle, 81 Lagen, 1701 Zellen; die Zahlen in README, TODO und Klassendoku sind berichtigt. Gegenprobe `T162-F1-unrecorded-phase-records-early`. Gemessen: ohne Aufzeichnung abgewiesen, dann `record()`, ergibt `R` ohne `Execute` (so auch die Probe der Prüfung). |
 | C2 Fall `executeUpdate` fehlte | Zwei Fälle (`executeUpdate`, `executeLargeUpdate`, 0100E); Javadoc von `HeldStatements.failed` und Klassendoku nennen beide gleich. |
 | C3 Regel 3, Durchlauf | Benannte Abweichung vom Wortlaut (README, TODO, oben): die Folgen stehen in der Drahttabelle. |
 | C4 Teilregeln ohne Gegenprobe | Fünf neue Einträge (siehe F1); die Schicht von `T162-F2-callable-rewrite-unrecorded` heißt jetzt „Prüfstand“. Der Wert der lesbaren Kontrolle hat keinen Eintrag, Begründung bei F1. |
@@ -103,8 +103,8 @@ Die getrennte Claude Prüfung (docs/REVIEW_TASK-162_CLAUDE.md) ergab nachbessern
 
 Alle Läufe in einem sauberen Arbeitsbaum des jeweiligen Commits, gegen PostgreSQL 16.15 lokal. Der Selektor von Lauf 3 ist `python3 tools/mutations/run.py --ids T162- T161-F1 T161-F2 T161-F3 T160-F1-wire T160-F1-c1 T160-H4 T159-F2-wire T158-F2.3-record-after-call`; er wählt 53 Einträge (die 21 `T162-`, die 8 `T161-F1`, 1 `T161-F2`, 4 `T161-F3`, die berührten `T160-F1-wire`, `T160-F1-c1`, `T160-H4`, `T159-F2-wire` und `T158-F2.3-record-after-call`).
 
-- Lauf 1 (Stand 56ea00b): derselbe Selektor mit den damals 16 `T162` Einträgen, 48 Einträge. Drei nicht erkannt (`T161-F1-opening-before-the-driver`, `T162-F1-positioning-without-isLast`, `T162-F3-close-keeps-the-statement`), Behebung siehe S2.
-- Lauf 2 (Stand 711f012): `--ids T162- T161-F1`, 24 Einträge, alle erkannt.
+- Lauf 1 (Stand 56ea00b): derselbe Selektor mit den damals 16 `T162` Einträgen, 48 Einträge (16 + 8 + 1 + 4 + 8 + 5 + 2 + 3 + 1). Eine ausgegebene ID Liste von Lauf 1 und 2 liegt nicht mehr vor; der Erfolg steht in Lauf 3 (alle 53, mit den genannten Abweichungen) und Lauf 4 (die zwölf `T162-F1`), nicht in Lauf 1 und 2 allein. Drei nicht erkannt (`T161-F1-opening-before-the-driver`, `T162-F1-positioning-without-isLast`, `T162-F3-close-keeps-the-statement`), Behebung siehe S2.
+- Lauf 2 (Stand 711f012): `--ids T162- T161-F1`, 24 Einträge (16 + 8), alle erkannt.
 - Lauf 3 (Stand 4cb8c96, nach der getrennten Prüfung): 53 Einträge. Von den fünf neuen Einträgen waren vier beim ersten Lauf nicht in Ordnung: drei wurden von einem anderen als dem erwarteten ersten Test erkannt (Erwartung im Manifest korrigiert), einer (`check-ends-the-recording`) ließ sich nicht kompilieren (falscher Rückgabetyp der Mutation). Dabei zeigte sich außerdem, dass die Prüfung „die Aufzeichnung endet nicht“ nur die Liste verglich, nicht den Zustand der Aufzeichnung; `HeldStatements.isRecording()` und der Vergleich des Zustands vor und nach jeder Zelle kamen dazu.
 - Lauf 4 (Stand c0206c6, letzter Stand der Tests): `--ids T162-F1`, 12 Einträge, alle erkannt.
 

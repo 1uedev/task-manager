@@ -55,7 +55,7 @@ import taskmanager.TestDatabase;
  * allows it ({@code Subject#finish}). The result of a jump ({@code getMoreResults}) is identified by its return value and by the
  * first row it hands out. Window two covers the measured move alone. A cell whose preparatory move is itself refused cannot reach the
  * measured move after the first row: it is the letter {@code P}, there are exactly {@link #UNREACHED} such (way, phase, case) cells and
- * the number is asserted, so a cell that stops being reached is loud. On the state of TASK-162 the reach was not measured: 109 of 567
+ * the number is asserted, so a cell that stops being reached is loud. On the state of TASK-162 the reach was not measured: 115 of 567
  * {@code next} cells and 115 of 567 {@code isLast} cells after the first row never ran their measured move because the preparatory
  * {@code next} of the same {@code try} was refused first, and the table was green for them.
  *

@@ -5840,15 +5840,15 @@
      "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
     }
    ],
-   "expect": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+   "expect": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
   },
   {
-   "id": "T163-F1-close-all-read-as-keep",
+   "id": "T163-F1-first-after-close-all-read-as-open",
    "finding": "F1 (TASK-163)",
-   "layer": "Prüfstand: CLOSE_ALL_RESULTS wird mit dem Buchstaben des Weges KEEP_CURRENT_RESULT erwartet statt mit dem von CLOSE_CURRENT_RESULT",
+   "layer": "Prüfstand: das erste Ergebnis nach getMoreResults(CLOSE_ALL_RESULTS) wird als offen erwartet (der Treiber schließt es, gemessen)",
    "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
-   "replace": "return own + own.charAt(5) + first",
-   "with": "return own + own.charAt(6) + first",
+   "replace": "return own + own.charAt(5) + first + afterCurrent + closed;",
+   "with": "return own + own.charAt(5) + first + afterCurrent + first;",
    "runner": "backend",
    "tests": [
     {
@@ -5920,7 +5920,7 @@
      "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
     }
    ],
-   "expect": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+   "expect": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
   },
   {
    "id": "T163-F1-keys-rewrite-unnamed",
@@ -5960,7 +5960,7 @@
      "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
     }
    ],
-   "expect": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+   "expect": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
   },
   {
    "id": "T163-F1-keys-opening-dropped",

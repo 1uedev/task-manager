@@ -1,0 +1,55 @@
+# Eigene Gegenprüfung von TASK-163 vor dem Ergebnis PR
+
+Gegenprüfung gegen den fertigen Stand, im Stil der Codex Berichte, gegen [REVIEW_TASK-162_PR-407.md](REVIEW_TASK-162_PR-407.md). Holgers Wahl: F1 und F3 beheben, F2 als benannte Grenze. Der Produktcode ändert sich nicht, es gibt keine Migration. Rote Läufe und Gegenproben: [REVIEW_TASK-163_RED_RUNS.md](REVIEW_TASK-163_RED_RUNS.md).
+
+## Ergebnis
+
+| Befund | Stand |
+| --- | --- |
+| F1 vorbereitender Zug und Messzug | behoben im Prüfstand, Reichweite auf main gemessen (115 von 567 Zellen je Zug nie erreicht) |
+| F3 Mehrteiler und Literal | behoben, fünf Negativfälle, positive Assertion zum Leerraum im Literal |
+| F2 Ablehnungsklasse | benannte Grenze mit Tests je messbarer Grenze (Auswahl durch Holger) |
+| H4, H5 Texte | berichtigt (siehe unten) |
+
+## F1: Klasse und Belege
+
+Die Klasse: jeder Weg, auf dem eine Anweisung ein Ergebnis wieder herausgibt, mal jeder Zug, der einen Cursor fortsetzt, mal jede Lage der Aufzeichnung, mal jeder Fall. Aufgezählt vor jeder Aussage mit „alle“:
+
+| Achse | Elemente | Beleg |
+| --- | --- | --- |
+| Fälle | 29 (22 aus TASK-162, 7 neue Fälle mit altem Schlüsselcursor) | `cases()` |
+| Lagen | 109 (BEFORE, UNRECORDED, SAME, LATER je nach Fall) | `Phase`, `PHASES` im Breitentest |
+| Wege | 11 (7 aus TASK-162, dazu `getMoreResults(CLOSE_ALL_RESULTS)` und das erste Ergebnis nach `KEEP_CURRENT_RESULT`, `CLOSE_CURRENT_RESULT`, `CLOSE_ALL_RESULTS`) | `WAYS` |
+| Züge | 4 (`next` und `isLast` nach der ersten Zeile, beide ohne sie) | `MOVES` |
+| Zellen | 109 mal 11 mal 4 = 4796, davon 12 (Weg, Lage, Fall) mit dem Buchstaben `P` | Breitentest |
+
+Was ein Fenster belegt: Fenster eins deckt den Weg und den vorbereitenden Zug (Verweigerung benannt, null `E` bei Verweigerung, Aufzeichnung unverändert, jedes `E` gegen die Aufzeichnung verglichen), Fenster zwei nur den Messzug. Die erste Zeile wird vor dem Umschalten der Aufzeichnung geholt, wo der Fall es erlaubt (`Subject.finish`). Ergebnissprünge werden über den Rückgabewert von `getMoreResults` und den Wert der ersten Zeile des erreichten Ergebnisses erkannt (`identified`). Nicht erreichte Messzüge sind der Buchstabe `P` mit festgehaltener Zahl, nie stillschweigend grün. Fälle ohne Ergebnis (`n`) oder vom Treiber geschlossen (`x`, 55000) kehren nach Fenster eins zurück; sie sind in Fenster eins mit null `E` geprüft.
+
+Neu belegte Wege der Anforderung: das gehaltene erste Ergebnis nach `KEEP_CURRENT_RESULT` (Wege „the first result set after getMoreResults(...)“, eigener Zug), der alte Schlüsselcursor (sieben Fälle mit `execute`, `executeUpdate`, `executeLargeUpdate` und `int[]` 0A000 oder `99` 22023, und `executeQuery(String)` an einer vorbereiteten Anweisung 42809, je mit Schlüsselfenster) und `CLOSE_ALL_RESULTS`. Gemessen auf pgjdbc 42.7.13: `CLOSE_CURRENT_RESULT` lässt die Schlüssel offen, `CLOSE_ALL_RESULTS` schließt sie; der Treiber schreibt Callable Aufrufe um und hängt `RETURNING *` an, beides ist als benannte Umschreibung im Vergleich geführt.
+
+Gegenproben `T163-F1-*` (8): verweigerter vorbereitender Zug als gelesen, Messzug nach verweigerter Vorbereitung, erste Zeile nach dem Umschalten, Sprung zu weit, das erste Ergebnis nach `CLOSE_ALL_RESULTS` als offen, Schlüssel nach `CLOSE_CURRENT_RESULT` als geschlossen, `RETURNING *` unbenannt, Schlüsselöffnung im Aufzeichner verloren. Alle erkannt. `readable-control-is-any-move` und der Eintrag zu `getMoreResults` (nur die parameterlose Form) sind nachgeschärft.
+
+Benannte Grenzen von F1:
+- Die 12 `P` Zellen: das Ergebnis war vor der Aufzeichnung offen und der vorbereitende Zug bei Zeile 0 wird verweigert; ihr Messzug nach der ersten Zeile ist nicht erreichbar, die direkten Züge sagen `R`.
+- Die Folgen Ausführung, Abweisung, erneute Ausgabe, Positionierung stehen in der Drahttabelle und nicht im Durchlauf über alle JDBC Methoden (Abweichung von Regel 3 von TASK-162, angenommen in dieser Aufgabe).
+- Zu Regel 7: Identität und Leerzustand der Schlüssel nach 23505 und das erste `E` vor 22012 prüfen das Verhalten des Treibers, nicht eine Entscheidung des Aufzeichners; eine Gegenprobe wäre eine Veränderung des Treibers und entfällt, die Tests bleiben als Messung.
+- Nur Zeile 0: der Test fortgesetzter Cursor an einem späteren Blockübergang als dem ersten steht nicht in der Tabelle (die Blockgröße ist 1; jede weitere Fortsetzung ist ein weiteres `E` derselben Art).
+
+## F3
+
+Klasse: Zahl der Teile des Textes mal Zustand des Fensters. `pairProblems` verlangt genau ein `P` je erwartetem Text (gekürzt verglichen) mit einem `D` derselben Parse Instanz danach und kein weiteres. Negativfälle (getestet): leeres Fenster, einzelnes Paar, zwei Paare gleichen Textes, zweites Paar ohne eigenes `D`, dritter Text. Der echte Lauf verlangt `getMetaData() != null`, zwei Paare mit den Texten `select $1::int` und ` select $1::text` (mit dem Leerzeichen hinter dem Semikolon, gemessen) und genau zwei gewährte Teile. Literal: `select ' ; '::text` gegen `select ';'::text` ist ein angenommener Unterschied (zwei Teile, keine Verletzung), `select 'x'::text` eine Verletzung. Gegenproben `T163-F3-*` (3), alle erkannt.
+
+## F2 als Grenze
+
+Die Tabelle `OUTCOMES` gilt für die 26 Textsignaturen von `PreparedStatement` und `CallableStatement`. Nicht Teil der Zusage und je als Messung festgehalten (`PLAIN`, 18 Aufrufe): Überladungen von `Statement`, leere Listen, `null`, gültige Schlüsselwerte. Ein fehlgeschlagener Stapel ohne Schlüssel hat keine Drahtfolge in der Zusage. README und Javadoc des Hakens `failed` benennen die fünf Arten als beobachtete Fälle und trennen beim späten 0100E das offene Ergebnis vom leeren nach 22012. Die Aussagen zum Drahtbeleg verworfener Fenster gelten nur dort, wo die Tabelle ein Fenster hat. Gegenproben `T163-F2-*` (2).
+
+## H4, H5
+
+- Lauf 1 (48) und Lauf 2 (24) von TASK-162 haben jetzt Selektor und Summe, die fehlenden ID Listen sind benannt, der Erfolg ist auf Lauf 3 und 4 verteilt.
+- TASK-161 Selbstprüfung: „fünf“ `T160-F1-c1-*` an beiden Stellen. Der PR Text von #405 nennt weiterhin 17; richtig sind 14 (8 + 1 + 5), der gemergte Text wird nicht geändert.
+- Die Selbstprüfung von TASK-162 begründet BEFORE mit dem Aufbau, nennt `UNKNOWN` immer fremd und beschränkt die Aussage zum roten Vorlauf auf F3.
+- Die getrennte Prüfung von TASK-162 beschreibt ihre Probe so, dass keine Kopie im Projektordner nötig ist.
+
+## Gelaufen und nicht gelaufen
+
+Gelaufen (PostgreSQL 16.15, nur berührte Klassen): `HeldStatementsRejectionOnTheWireTest`, `HeldStatementsRejectedExecutionTest`, `DescribeFlowTest`, 13 `T163` und 4 ältere Gegenproben, `validate_repository.py`, `task_board.py --check`, die Python Tests, `run.py --check`. Nicht gelaufen: die Vollsuiten und der Browser (Holgers Regel zum Testaufwand, CI), die Gegenproben älterer Einträge außer den vier berührten.
