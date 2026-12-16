@@ -5805,7 +5805,7 @@
   {
    "id": "T163-F1-getmoreresults-stops-too-far",
    "finding": "F1 (TASK-163)",
-   "layer": "Prüfstand: ein Weg mit getMoreResults springt ein Ergebnis zu weit; erkannt am Rückgabewert und an der ersten Zeile des erreichten Ergebnisses",
+   "layer": "Prüfstand: ein Weg mit getMoreResults springt ein Ergebnis zu weit; erkannt am Rückgabewert (die erste Zeile bestätigt es, wo sie lesbar ist)",
    "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
    "replace": "        notes.add(\"more=\" + more);\n",
    "with": "        more = more && subject.statement().getMoreResults(Statement.CLOSE_CURRENT_RESULT);\n        notes.add(\"more=\" + more);\n",
@@ -6089,6 +6089,42 @@
     }
    ],
    "expect": "theOutcomeTableIsLimitedToTheTextSignaturesOfPreparedAndCallableAndTheCallsItLeavesOutAreMeasured"
+  },
+  {
+   "id": "T163-F1-window-starts-after-the-way",
+   "finding": "F1 (TASK-163)",
+   "layer": "Prüfstand: das Fenster einer Zelle beginnt erst nach dem Weg, ein Execute des Weges selbst bleibt unbemerkt",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "            rows = way.get(subject, notes);\n            wayLetter = rows == null ? 'n' : 'o';",
+   "with": "            rows = way.get(subject, notes);\n            from = tap.mark();\n            wayLetter = rows == null ? 'n' : 'o';",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aWayThatSendsAnExecuteBeforeItReturnsIsReportedBecauseTheWindowOpensBeforeTheWay"
+    }
+   ],
+   "expect": "aWayThatSendsAnExecuteBeforeItReturnsIsReportedBecauseTheWindowOpensBeforeTheWay"
+  },
+  {
+   "id": "T163-F1-getmoreresults-mode-not-called",
+   "finding": "F1 (TASK-163)",
+   "layer": "Prüfstand: der Weg getMoreResults(Schließmodus) ruft getMoreResults mit dem Modus nicht auf (der Rückgabewert wird erfunden), ein zweites Ergebnis wird nie erreicht",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "boolean more = mode == Integer.MIN_VALUE ? subject.statement().getMoreResults() : subject.statement().getMoreResults(mode);",
+   "with": "boolean more = mode == Integer.MIN_VALUE ? subject.statement().getMoreResults() : subject.more() != null;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+    }
+   ],
+   "expect": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
   }
  ],
  "retired": [

@@ -768,7 +768,43 @@ class HeldStatementsRejectionOnTheWireTest {
         assertEquals(UNREACHED, unreached.size(), unreached.toString());
     }
 
-    /** The phases of all cases (109), and with eleven ways and three moves each 3597 cells. */
+    /**
+     * The window of a cell opens before the way back (TASK-163, F1; Claude review C3): a way that sends a statement of its own before
+     * it returns is reported, in the phase where no recording runs yet (UNRECORDED) every Execute is foreign. A window that opened
+     * after the way would not see it. The control is the plain way, which sends nothing.
+     */
+    @Test
+    void aWayThatSendsAnExecuteBeforeItReturnsIsReportedBecauseTheWindowOpensBeforeTheWay() throws Exception {
+        Case current = cases().stream().filter(one -> one.expected(Phase.UNRECORDED) != null && one.name().equals("PreparedStatement.executeQuery(String)")).findFirst().orElseThrow();
+        for (boolean sends : new boolean[] {true, false}) {
+            List<String> problems = new ArrayList<>();
+            try (Connection connection = observed.getConnection()) {
+                for (String ddl : current.prepare()) {
+                    try (Statement statement = connection.createStatement()) {
+                        statement.execute(ddl);
+                    }
+                }
+                connection.setAutoCommit(false);
+                HeldStatements.recordedReads();
+                Subject subject = current.setup().run(connection, Phase.UNRECORDED);
+                Way way = (given, notes) -> {
+                    if (sends) {
+                        try (PreparedStatement foreign = given.statement().getConnection().prepareStatement("select 77")) {
+                            foreign.executeQuery();
+                        }
+                    }
+                    return given.statement().getResultSet();
+                };
+                observe(subject, "a way of its own", way, "next", problems, "window test");
+            } finally {
+                HeldStatements.recordedReads();
+            }
+            boolean reported = problems.stream().anyMatch(problem -> problem.contains("sent an Execute that the recording does not hold"));
+            assertEquals(sends, reported, "a way that sends an Execute is reported, one that does not is not: " + problems);
+        }
+    }
+
+    /** The phases of all cases (109), and with eleven ways and four moves each 4796 cells. */
     private static final int PHASES = 109;
     private static final int UNREACHED = 12;
 
@@ -835,6 +871,45 @@ class HeldStatementsRejectionOnTheWireTest {
                     int from = tap.mark();
                     assertFalse(replaced.next(), "no key was generated");
                     assertEquals(List.of(), tap.between(from, tap.mark()).stream().filter(message -> message.type() == 'E').toList());
+                }
+                HeldStatements.recordedReads();
+                connection.rollback();
+            }
+        }
+    }
+
+    /**
+     * The failing batch with a real key cursor (TASK-163, Claude review C1; rule 3): the earlier execution is an insert of four rows
+     * with its generated keys read in blocks of one, so the keys are an open cursor at a block boundary. The driver closes them when
+     * the batch fails (closeForNextExecution), the statement hands out a new empty keys object, and no way back sends an {@code Execute}:
+     * the old cursor is closed (or refused by the recorder before the driver is asked), whichever is reached first, for both batch methods.
+     */
+    @Test
+    void aFailedBatchWithKeysClosesTheRealKeyCursorOfTheEarlierExecutionAndNothingContinuesIt() throws Exception {
+        for (boolean large : new boolean[] {false, true}) {
+            try (Connection connection = observed.getConnection()) {
+                try (Statement ddl = connection.createStatement()) {
+                    ddl.execute("create temp table pr_kc(id int generated always as identity, v int unique)");
+                }
+                connection.setAutoCommit(false);
+                try (PreparedStatement statement = connection.prepareStatement("insert into pr_kc(v) select g from generate_series(10, 13) g", Statement.RETURN_GENERATED_KEYS)) {
+                    statement.setFetchSize(1);
+                    statement.execute();
+                    ResultSet earlier = statement.getGeneratedKeys();
+                    assertTrue(earlier.next(), "the first key of a cursor of four");
+                    HeldStatements.record();
+                    statement.addBatch();
+                    statement.addBatch();
+                    SQLException failure = assertThrows(SQLException.class, large ? statement::executeLargeBatch : statement::executeBatch);
+                    assertEquals("23505", failure.getSQLState());
+                    assertTrue(earlier.isClosed(), "the driver closed the key cursor of the earlier execution");
+                    ResultSet replaced = statement.getGeneratedKeys();
+                    assertNotSame(earlier, replaced);
+                    int from = tap.mark();
+                    assertThrows(Exception.class, earlier::next, "a closed or refused cursor cannot be continued");
+                    assertFalse(replaced.next(), "the keys of the failed batch hold no row");
+                    assertEquals(List.of(), tap.between(from, tap.mark()).stream().filter(message -> message.type() == 'E').toList(),
+                        "no way back sends an Execute");
                 }
                 HeldStatements.recordedReads();
                 connection.rollback();

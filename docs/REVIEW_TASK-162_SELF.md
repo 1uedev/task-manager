@@ -36,7 +36,7 @@ Rot vorher: die alte Klasse bleibt mit der Mutation „`isLast` aus `POSITIONING
 
 | Variante der Klasse | Beleg |
 | --- | --- |
-| Fehlschlagender Stapel mit Schlüsseln, 23505, `executeBatch` und `executeLargeBatch`, erste Anweisung am Draht ausgeführt | zwei Fälle der Tabelle von F1; `theKeysOfAFailedBatchAreANewObjectAndTheEarlierOneIsClosed` (Identitätswechsel von `getGeneratedKeys`, zwei Spalten) |
+| Fehlschlagender Stapel mit Schlüsseln, 23505, `executeBatch` und `executeLargeBatch`; die erste Anweisung wurde gesendet, aber nicht am Draht gemessen (das Fenster des Aufrufs wird in der Tabelle verworfen; berichtigt durch TASK-163, siehe dort zu F2) | zwei Fälle der Tabelle von F1; `theKeysOfAFailedBatchAreANewObjectAndTheEarlierOneIsClosed` (Identitätswechsel von `getGeneratedKeys`, zwei Spalten) |
 | Callable mit OUT Ergebnis und nachträglichem Treiberfehler 42821 | Fall „CallableStatement.execute with a changed OUT type“; Umschreibung des Treibers im Vergleich |
 | `getMoreResults` mit Schließmodus | drei Rückwege `getMoreResults()`, `(CLOSE_CURRENT_RESULT)`, `(KEEP_CURRENT_RESULT)` im Fall mit zwei Ergebnissen |
 | `Statement` Überladungen: `int[]` 0A000, `String[]` nimmt den Ausführungsweg, ungültiges `int` 22023 | je für `execute`, `executeUpdate`, `executeLargeUpdate` |
