@@ -663,6 +663,24 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-164 Wiki Editor über die volle Breite
+
+**Bezug:** REQ-DOC-001, REQ-DOC-002; DEC-123, DEC-195; frontend/src/styles.css, frontend/tests/browser/wiki.test.mjs. **Verantwortlich:** claude-20261216-wikiwidth-01. **Abgeschlossen:** 2026-12-16.
+
+**Abnahmekriterien:** (1) Im Bearbeitungsmodus ist die Breite des Editors in einem breiten Fenster gleich der Breite des Arbeitsbereichs abzüglich Rand; im Lesemodus steht der Baum links neben der Seite. (2) Der Browsertest der Wikiseiten läuft grün; die vorhandenen Fälle des Editors bleiben unverändert.
+
+**Umfang:** Holger schrieb am 16. Dezember 2026 mit einem Bild, die Breite zum Bearbeiten solle über die ganze Fläche gehen und nicht nur knapp rechts sein. Nur Stile und Layout der Wiki Oberfläche und ein Browsertest; keine Änderung an Server, Vertrag, Rechten, Texten oder Migration.
+
+**Ergebnis:** Ergebnis PR #411. Ursache: Der Editor ist ein `form` und fiel unter die allgemeine Regel `form:not(.inline-form)` mit `max-width: 40rem`, und die Seite endete für alle Bereiche bei 64 rem. Zu den Kriterien: 1 `main.page-wiki`, Kopfzeile mit Schnellsuche und Fußzeile haben keine Höchstbreite mehr, `.wiki-layout form.wiki-editor` hat keine Höchstbreite, und solange das Formular des Editors im Layout steht, ist das Layout einspaltig und der Seitenbaum ausgeblendet; beim Schließen des Editors ist er wieder da. 2 Neuer Browsertest „the wiki uses the width of the workspace and the open editor stands alone in it“, die ganze Datei läuft grün.
+
+**Prüfungen:** Der neue Test war ohne die Stiländerung rot („the page is wider than 64 rem, was 1024“) und ohne die Formularregel rot („640 of 1472“), mit ihr grün; `npm run verify`, ganze Datei `tests/browser/wiki.test.mjs` (43 von 43), Repository Prüfungen, `git diff --check`; CI des PR #411 mit allen fünf Prüfungen grün. Aufnahmen von Lese- und Bearbeitungsmodus bei 1600 Pixel Fensterbreite lagen dem Projektgespräch bei. Nicht gelaufen lokal: übrige Browserdateien und Backend, weil nicht berührt. Grenze: Der Lesetext des Wikis steht auf sehr großen Bildschirmen ebenfalls in voller Breite; eine Zeilenlänge für das Lesen ist nicht geregelt.
+
+**Review:** Keine getrennte KI Prüfung beauftragt; fachliche Abnahme durch Holger.
+
+**Abnahme:** Holger, 2026-12-16, im Projektgespräch mit „passt ist abgenommen“ nach Ansicht der Aufnahmen.
+
+**Referenz:** Reservierung #410, Ergebnis #411, Abschluss mit diesem PR; verknüpft mit TASK-093 und DEC-195.
+
 ## TASK-154 Anmeldeseite mit dem Beispiellogo neu aufnehmen
 
 **Bezug:** REQ-BRAND-001, REQ-UX-001; DEC-111, DEC-183, DEC-185; docs/screenshots/task-152, tools/screenshots/take.cjs. **Verantwortlich:** claude-20261208-loginlogo-01. **Abgeschlossen:** 2026-12-08.
