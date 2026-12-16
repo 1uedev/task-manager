@@ -122,6 +122,45 @@ describe('wiki', () => {
     });
   });
 
+  // TASK-164: the wiki is not held to the page width of 64 rem, and the open editor has the whole width of the workspace.
+  test('the wiki uses the width of the workspace and the open editor stands alone in it', async () => {
+    let wikiPage;
+    await withApp({
+      prepare: (backend) => {
+        grant(backend, [backend.anna], ['wiki.edit']);
+        wikiPage = backend.addWikiPage(backend.anna, 'Breite', doc('Inhalt'));
+      },
+      hash: (backend) => wikiHash(backend, wikiPage),
+    }, async (page) => {
+      await page.setViewportSize({ width: 1800, height: 900 });
+      const box = async (testId) => page.getByTestId(testId).boundingBox();
+      const main = () => page.locator('main').boundingBox();
+      const tree = page.getByTestId('wiki-tree');
+      await tree.waitFor();
+      const reading = await main();
+      assert.ok(reading.width > 1100, `the page is wider than 64 rem, was ${reading.width}`);
+      const treeBox = await box('wiki-tree');
+      const pageBox = await box('wiki-page');
+      assert.ok(treeBox.x + treeBox.width <= pageBox.x, 'reading: the tree stands beside the page');
+
+      await page.getByTestId('wiki-edit-open').click();
+      const editor = page.getByTestId('wiki-editor');
+      await editor.waitFor();
+      assert.equal(await tree.isVisible(), false, 'editing: the tree does not stand beside the editor');
+      const inner = await page.locator('main').evaluate((element) => {
+        const style = getComputedStyle(element);
+        return element.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      });
+      const form = await page.locator('form.wiki-editor').boundingBox();
+      assert.ok(Math.abs(form.width - inner) < 2, `the editor has the whole width of the workspace: ${form.width} of ${inner}`);
+      assert.ok((await editor.boundingBox()).width > 1000, 'the writing surface is wide');
+
+      await page.getByRole('button', { name: 'Bearbeiten beenden' }).click();
+      await tree.waitFor();
+      assert.equal(await tree.isVisible(), true, 'the tree is back when the editor is closed');
+    });
+  });
+
   test('a newer draft of someone else keeps the own input and shows the differences', async () => {
     let wikiPage;
     await withApp({
