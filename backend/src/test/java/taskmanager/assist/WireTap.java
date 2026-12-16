@@ -53,12 +53,25 @@ final class WireTap implements AutoCloseable {
      * statement they name, resolved by the tap) and the function OID ({@code F}). {@code target} is what the message names: the
      * statement of a parse, the portal of a bind or an execute, kind and name ({@code S:name}, {@code P:name}) of a describe or a
      * close; empty for the others.
+     *
+     * <p>{@code session} is the connection the message was sent on and {@code instance} the parse instance it belongs to (TASK-162,
+     * F3): every {@code P} makes a new instance, numbered from 1 on its connection, a {@code D} or {@code C} of a statement names the
+     * instance that statement has at that moment (0 when the tap never saw it parsed), and every other message carries 0. The identity
+     * of a statement is the pair of connection and instance, and its name is none: the unnamed statement is replaced by the next
+     * parse, a closed name can be parsed again, and two connections reuse the same names (and, being numbered per connection, the
+     * same instance numbers). A message built by hand without them has session 0 and instance 0.
      */
-    record Message(char type, String text, int function, String target) {
+    record Message(char type, String text, int function, String target, int session, long instance) {
+        Message(char type, String text, int function, String target) {
+            this(type, text, function, target, 0, 0L);
+        }
+
         Message(char type, String text, int function) {
             this(type, text, function, "");
         }
     }
+
+    private static final java.util.concurrent.atomic.AtomicInteger SESSIONS = new java.util.concurrent.atomic.AtomicInteger();
 
     /** The text of a {@code B}, {@code E} or {@code D} whose statement or portal the tap never saw parsed or bound. */
     static final String UNKNOWN = "<statement or portal the tap never saw parsed or bound>";
@@ -107,58 +120,71 @@ final class WireTap implements AutoCloseable {
         private record Bound(String statement, String text) {
         }
 
-        private final java.util.Map<String, String> statements = new java.util.HashMap<>();
+        private record Parsed(String text, long instance) {
+        }
+
+        /** The number of this connection (from 1), so that the messages of two connections are never taken for one flow. */
+        private final int id = SESSIONS.incrementAndGet();
+        /** The number of parses of this connection so far: the instance of a statement is its number on its connection. */
+        private long parses;
+        private final java.util.Map<String, Parsed> statements = new java.util.HashMap<>();
         private final java.util.Map<String, Bound> portals = new java.util.HashMap<>();
 
         List<Message> note(char type, byte[] payload) {
             Kind kind = FRONTEND.get(type);
             if (kind == null) {
-                return List.of(new Message('?', "a frontend message of the unknown type '" + type + "'", 0));
+                return List.of(new Message('?', "a frontend message of the unknown type '" + type + "'", 0, "", id, 0L));
             }
             return switch (type) {
                 case 'Q' -> {
                     // a simple query destroys the unnamed statement and the unnamed portal
                     statements.remove("");
                     portals.remove("");
-                    yield List.of(new Message('Q', cString(payload, 0), 0));
+                    yield List.of(new Message('Q', cString(payload, 0), 0, "", id, 0L));
                 }
                 case 'P' -> {
                     int nameEnd = indexOfZero(payload, 0);
                     String name = cString(payload, 0);
                     String text = cString(payload, nameEnd + 1);
-                    statements.put(name, text);
-                    yield List.of(new Message('P', text, 0, name));
+                    long instance = ++parses;
+                    statements.put(name, new Parsed(text, instance));
+                    yield List.of(new Message('P', text, 0, name, id, instance));
                 }
                 case 'B' -> {
                     int portalEnd = indexOfZero(payload, 0);
                     String portal = cString(payload, 0);
                     String statement = cString(payload, portalEnd + 1);
-                    String text = statements.get(statement);
+                    Parsed parsed = statements.get(statement);
+                    String text = parsed == null ? null : parsed.text();
                     portals.put(portal, new Bound(statement, text == null ? UNKNOWN : text));
-                    yield List.of(new Message('B', text == null ? UNKNOWN : text, 0, portal));
+                    yield List.of(new Message('B', text == null ? UNKNOWN : text, 0, portal, id, 0L));
                 }
                 case 'E' -> {
                     String portal = cString(payload, 0);
                     Bound bound = portals.get(portal);
-                    yield List.of(new Message('E', bound == null ? UNKNOWN : bound.text(), 0, portal));
+                    yield List.of(new Message('E', bound == null ? UNKNOWN : bound.text(), 0, portal, id, 0L));
                 }
                 case 'D' -> {
                     char what = payload.length > 0 ? (char) payload[0] : '?';
                     String name = cString(payload, 1);
-                    String text = what == 'S' ? statements.get(name) : what == 'P' && portals.get(name) != null ? portals.get(name).text() : null;
-                    yield List.of(new Message('D', text == null ? UNKNOWN : text, 0, what + ":" + name));
+                    Parsed parsed = what == 'S' ? statements.get(name) : null;
+                    String text = what == 'S' ? parsed == null ? null : parsed.text()
+                        : what == 'P' && portals.get(name) != null ? portals.get(name).text() : null;
+                    yield List.of(new Message('D', text == null ? UNKNOWN : text, 0, what + ":" + name, id, parsed == null ? 0L : parsed.instance()));
                 }
                 case 'C' -> {
                     char what = payload.length > 0 ? (char) payload[0] : '?';
                     String name = cString(payload, 1);
-                    String text = what == 'S' ? statements.remove(name) : what == 'P' && portals.get(name) != null ? portals.remove(name).text() : null;
+                    Parsed parsed = what == 'S' ? statements.remove(name) : null;
+                    String text = what == 'S' ? parsed == null ? null : parsed.text()
+                        : what == 'P' && portals.get(name) != null ? portals.remove(name).text() : null;
                     if (what == 'S') {
                         // closing a prepared statement closes the portals made from it
                         portals.values().removeIf(bound -> bound.statement().equals(name));
                     }
-                    yield List.of(new Message('C', text == null ? "" : text, 0, what + ":" + name));
+                    yield List.of(new Message('C', text == null ? "" : text, 0, what + ":" + name, id, parsed == null ? 0L : parsed.instance()));
                 }
-                case 'F' -> List.of(new Message('F', "", ByteBuffer.wrap(payload, 0, 4).getInt()));
+                case 'F' -> List.of(new Message('F', "", ByteBuffer.wrap(payload, 0, 4).getInt(), "", id, 0L));
                 default -> List.of();
             };
         }

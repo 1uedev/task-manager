@@ -1,6 +1,6 @@
 # Getrennte Claude Prüfung von TASK-161 vor dem Ergebnis PR
 
-**Prüfstand** · 15. Dezember 2026. Patch `/mnt/project-files/a16/task-161/work161.patch` (12 Dateien) auf `origin/main` a3acef0 (Claim PR #404 gemergt, Basis 2d11fe9) in einem eigenen Arbeitsbaum angewendet. Geprüft gegen den Codex Bericht `docs/REVIEW_TASK-160_PR-403.md`, die Regeln 1 bis 8 von TASK-161 in TODO.md und die eigene Gegenprüfung `docs/REVIEW_TASK-161_SELF.md`. Am Quelltext der Arbeit wurde nichts geändert; zwei Proben liefen als eigene, danach wieder entfernte Testdatei (Kopie: `/mnt/project-files/a16/task-161/ProbeT161ReviewTest.java`).
+**Prüfstand** · 15. Dezember 2026. Patch `task-161/work161.patch` (12 Dateien) auf `origin/main` a3acef0 (Claim PR #404 gemergt, Basis 2d11fe9) in einem eigenen Arbeitsbaum angewendet. Geprüft gegen den Codex Bericht `docs/REVIEW_TASK-160_PR-403.md`, die Regeln 1 bis 8 von TASK-161 in TODO.md und die eigene Gegenprüfung `docs/REVIEW_TASK-161_SELF.md`. Am Quelltext der Arbeit wurde nichts geändert; zwei Proben liefen als eigene, danach wieder entfernte Testdatei (Kopie: `task-161/ProbeT161ReviewTest.java`).
 
 **Ergebnis · Nachbessern vor dem Ergebnis PR.** F3 ist als Klasse behoben. F1 ist für Ablehnungen vor dem Treiberzugriff behoben, die Behebung öffnet aber eine neue Lücke derselben Klasse: Ein Aufruf, den der Treiber **ausführt und danach** mit einer Ausnahme beendet, hinterlässt ein neues Ergebnis mit offenem Cursor, das jetzt die Öffnung der vorigen Ausführung trägt. Auf main wurde dieser Fall verweigert, mit dem Patch läuft er unverweigert und unaufgezeichnet (C1, belegt am Draht). Dazu Lücken im Nachweis gegenüber Regel 1, 2 und 7 und ein überholter README Satz zu F2.
 
@@ -49,7 +49,7 @@ Regel 7 verlangt, dass die drei ausgemusterten Einträge von TASK-160 ihre Begr�
 
 ### C5 · Niedrig · Lokaler Pfad im öffentlichen README und offene Übergabe in TODO.md
 
-`backend/README.md:832` und `docs/REVIEW_TASK-161_SELF.md` nennen `/mnt/project-files/a16/task-161/red-f1.txt`. AGENTS.md (Boundaries) schließt lokale Maschinenpfade im öffentlichen Repository aus, und der Pfad ist für Leser des Repos nicht erreichbar. Vorschlag: den roten Lauf als Datei unter `docs/` ablegen oder im PR Text zitieren.
+`backend/README.md:832` und `docs/REVIEW_TASK-161_SELF.md` nennen `task-161/red-f1.txt`. AGENTS.md (Boundaries) schließt lokale Maschinenpfade im öffentlichen Repository aus, und der Pfad ist für Leser des Repos nicht erreichbar. Vorschlag: den roten Lauf als Datei unter `docs/` ablegen oder im PR Text zitieren.
 
 Außerdem fehlen im Patch die TODO.md Änderungen, die die Regeln selbst verlangen: Regel 4 und 5 sollen die Grenzen F2 und F4 auch in Regel 2 und Regel 4 von TASK-160 benennen, die Selbstprüfung verweist in H4 auf „Regel 7 und Abnahmekriterium 2“, und die Übergabe (BEREIT ZUR PRÜFUNG, `task_board.py --write`) steht aus. Vermutlich für den Ergebnis PR geplant; bitte dort mitnehmen.
 

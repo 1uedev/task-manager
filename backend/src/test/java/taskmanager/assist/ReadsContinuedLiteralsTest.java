@@ -359,9 +359,13 @@ class ReadsContinuedLiteralsTest {
     /**
      * The named limit of the plan check (TASK-161, F4): it compares the functions of the plan with those of the reading by their
      * plain name. A stable function of the application with the plain name of a volatile one of the system, named in the text next
-     * to a view that calls the system function, hides it: the plan shows both as {@code random}. The check is then silent. The test
-     * pins that state, so the limit stays a stated one (and a later fix has to change this test and the README with it); the same
-     * view alone is still reported, which is the proof that the view and the report themselves work.
+     * to a view that calls the system function, hides it. The plan does not show both as {@code random} (TASK-162, H2): it shows the
+     * stable function of the application as the constant {@code '0.5'::double precision} and the system function behind the view as
+     * {@code random()}. The collision comes from the two names that are compared: the reading of the text names the plain name
+     * {@code random} (the call of the application function), the plan shows the name {@code random} (the system function), and the
+     * comparison by plain name takes the plan's call for one the text already named. The check is then silent. The test pins the plan
+     * text it rests on and that state, so the limit stays a stated one (and a later fix has to change this test and the README with
+     * it); the same view alone is still reported, which is the proof that the view and the report themselves work.
      */
     @Test
     void aStableApplicationFunctionWithTheNameOfAVolatileSystemFunctionHidesItFromThePlanCheckWhichIsANamedLimit() {
@@ -369,6 +373,9 @@ class ReadsContinuedLiteralsTest {
         assertEquals(1, ReadsReport.againstThePlanner("limit", recorded(alone), jdbc()).size(), "the view alone is reported");
         String hidden = "select " + SCHEMA + ".random(), * from " + SCHEMA + ".v_random";
         assertTrue(ReadsSql.analyze(hidden).calls().contains("random"), "the reading names the plain name random");
+        String plan = String.join("\n", jdbc().queryForList("explain (verbose, costs off) " + hidden, String.class));
+        assertTrue(plan.contains("'0.5'::double precision"), "the plan shows the stable function of the application as a constant: " + plan);
+        assertTrue(plan.contains("random()"), "the plan shows the system function behind the view by its name: " + plan);
         assertEquals(List.of(), ReadsReport.againstThePlanner("limit", recorded(hidden), jdbc()),
             "named limit: the plain name of the application function covers the system function behind the view");
     }

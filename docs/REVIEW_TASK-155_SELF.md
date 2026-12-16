@@ -113,7 +113,7 @@ Der überholte Satz in der Beschreibung von TASK-150 im Backend README (`assist.
 
 ## Getrennte Prüfung: Punkte P1, P2 und H1 bis H4
 
-Ein getrennter Claude Faden hat den Stand (Kopf 3f8a204) gegen den Codex Bericht geprüft (Bericht `/mnt/project-files/a16/REVIEW_TASK-155_CLAUDE.md`). Er fand zwei offene Punkte und vier Hinweise; alle sind behoben und mit einem Test belegt, der vor der Behebung rot war, oder, wo es um Dokumentation geht, am Text.
+Ein getrennter Claude Faden hat den Stand (Kopf 3f8a204) gegen den Codex Bericht geprüft (Bericht `REVIEW_TASK-155_CLAUDE.md`). Er fand zwei offene Punkte und vier Hinweise; alle sind behoben und mit einem Test belegt, der vor der Behebung rot war, oder, wo es um Dokumentation geht, am Text.
 
 | Punkt | Behebung | Beleg |
 | --- | --- | --- |

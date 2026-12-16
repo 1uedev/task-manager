@@ -1,6 +1,6 @@
 # Getrennte Claude Prüfung von TASK-157 · PR #397
 
-Stand: Branch `claude/project-thread-1shuz2`, Commit 014ea5b, 9. Dezember 2026. Rein lesend gegen docs/REVIEW_TASK-155_PR-393.md (F2, F3, F4, F6, H2, H3), mit docs/REVIEW_TASK-157_SELF.md und dem Prüfauftrag /mnt/project-files/a16/codex-pruefauftrag-task-157.md. Am PR wurde nichts geändert. Zwei gezielte Proben liefen in einem getrennten Arbeitsbaum gegen PostgreSQL 16 (Abschnitt „Proben“), sonst keine Tests.
+Stand: Branch `claude/project-thread-1shuz2`, Commit 014ea5b, 9. Dezember 2026. Rein lesend gegen docs/REVIEW_TASK-155_PR-393.md (F2, F3, F4, F6, H2, H3), mit docs/REVIEW_TASK-157_SELF.md und dem Prüfauftrag codex-pruefauftrag-task-157.md. Am PR wurde nichts geändert. Zwei gezielte Proben liefen in einem getrennten Arbeitsbaum gegen PostgreSQL 16 (Abschnitt „Proben“), sonst keine Tests.
 
 ## Ergebnis
 

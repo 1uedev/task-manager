@@ -32,11 +32,13 @@ import taskmanager.TestDatabase;
  * must not let the rejected call stand for the execution that opened that cursor, or {@code next()} continues an old cursor with
  * an Execute nobody refused and nobody recorded.
  *
- * <p>The class is every overload of every execution method that takes a text of a prepared and a callable statement that the
- * driver rejects before it touches the statement, in every situation of the cursor (opened before any recording, under an earlier
- * recording, under the running one), reached through the way the matrix names ({@code getResultSet}; the others are in single
- * tests) and judged by the refusal of the recorder. What the driver runs and then rejects, the plain statement, every way a result
- * is handed out again and the evidence on the wire are in {@link HeldStatementsRejectionOnTheWireTest}.
+ * <p>The class is every overload of every execution method that takes a text of a prepared and a callable statement, in every
+ * situation of the cursor (opened before any recording, under an earlier recording, under the running one), with the outcome the
+ * bound driver gives it stated in {@link #OUTCOMES}: rejected before it touches the statement, run on the wire and then rejected,
+ * or taken as an execution of its own. A rejected one leaves the earlier cursor refused (or readable when it was opened under the
+ * running recording); one that ran or was taken hands out the result of that execution, and reading it sends only statements the
+ * recording holds. What else the driver runs and rejects, the plain statement, every way a result is handed out again and the
+ * evidence on the wire are in {@link HeldStatementsRejectionOnTheWireTest}.
  */
 class HeldStatementsRejectedExecutionTest {
     private static final String CURSOR = "select g from generate_series(1, 4) g";
@@ -54,17 +56,6 @@ class HeldStatementsRejectedExecutionTest {
     @AfterAll
     static void stop() {
         HeldStatements.recordedReads();
-    }
-
-    /** One way the cursor of an earlier result is reached once more: the result set itself or what the statement hands out. */
-    private interface Again {
-        ResultSet reach(Statement statement) throws Exception;
-    }
-
-    private static final Map<String, Again> RESULTS = new LinkedHashMap<>();
-
-    static {
-        RESULTS.put("getResultSet", Statement::getResultSet);
     }
 
     /** How one execution method with its arguments is called, for every overload the statement kinds have. */
@@ -192,9 +183,35 @@ class HeldStatementsRejectedExecutionTest {
         }
     }
 
+    /**
+     * The measured outcome of every overload, per kind of statement (TASK-162, F2): {@code rejected} (the driver refused before it
+     * touched the statement), {@code ran} (it executed the text on the wire and then threw), {@code taken} (it took the call as an
+     * execution of its own). Every overload has a stated outcome and the test compares the whole table, so a driver that changes
+     * one is loud and no overload is skipped for being accepted.
+     */
+    private static final Map<String, String> OUTCOMES = new LinkedHashMap<>();
+
+    static {
+        for (String kind : List.of("PreparedStatement", "CallableStatement")) {
+            for (String name : List.of("execute(String)", "executeQuery(String)", "executeUpdate(String)", "execute(String, int)", "executeUpdate(String, int)",
+                "execute(String, int[])", "executeUpdate(String, int[])", "executeLargeUpdate(String, int[])")) {
+                OUTCOMES.put(kind + "." + name, "rejected");
+            }
+            // the driver runs the text and then rejects it: a text that returns rows given to a large update
+            for (String name : List.of("executeLargeUpdate(String)", "executeLargeUpdate(String, int)")) {
+                OUTCOMES.put(kind + "." + name, "ran");
+            }
+            // a list of column names is no rejection for the driver: it runs the execution path
+            for (String name : List.of("execute(String, String[])", "executeUpdate(String, String[])", "executeLargeUpdate(String, String[])")) {
+                OUTCOMES.put(kind + "." + name, "taken");
+            }
+        }
+    }
+
     @Test
-    void everyRejectedOverloadOfEveryExecutionMethodLeavesTheOpeningOfTheCursorAsItWas() throws Exception {
-        List<String> rejectedSomewhere = new ArrayList<>();
+    void everyOverloadOfEveryExecutionMethodLeavesTheOpeningOfTheCursorAsTheDriverLeftTheResult() throws Exception {
+        Map<String, String> measured = new LinkedHashMap<>();
+        List<String> problems = new ArrayList<>();
         for (Class<? extends Statement> kind : List.of(PreparedStatement.class, CallableStatement.class)) {
             for (Call call : overloads(kind)) {
                 for (String situation : List.of("before any recording", "under an earlier recording", "under the running recording")) {
@@ -216,25 +233,38 @@ class HeldStatementsRejectedExecutionTest {
                         }
                         int wireFrom = tap.mark();
                         boolean accepted = call.accepted(statement);
-                        // some overloads the driver runs and then rejects (a text that returns rows given to executeLargeUpdate): the
-                        // text was recorded as an execution, and what the statement holds afterwards is the result of that execution
-                        boolean ran = tap.between(wireFrom, tap.mark()).stream().anyMatch(message -> CURSOR.equals(message.text()));
-                        if (accepted) {
-                            // the driver ran the text itself: a new execution, which the recorder sees and which closed the old cursor
-                            HeldStatements.recordedReads();
-                            connection.rollback();
-                            continue;
+                        // what ran is read from the wire: an Execute or a simple query of the text (a Parse or a Bind alone runs nothing)
+                        boolean ran = tap.between(wireFrom, tap.mark()).stream()
+                            .anyMatch(message -> (message.type() == 'E' || message.type() == 'Q') && message.text().strip().equals(CURSOR));
+                        String outcome = accepted ? "taken" : ran ? "ran" : "rejected";
+                        String key = kind.getSimpleName() + "." + call.name();
+                        String earlier = measured.put(key, outcome);
+                        if (earlier != null && !earlier.equals(outcome)) {
+                            problems.add(way + ": the outcome " + outcome + " differs from " + earlier + " in another situation");
                         }
-                        rejectedSomewhere.add(kind.getSimpleName() + "." + call.name());
-                        for (Map.Entry<String, Again> result : RESULTS.entrySet()) {
-                            ResultSet again = result.getValue().reach(statement);
-                            assertNotNull(again, way + ": " + result.getKey());
+                        ResultSet again = statement.getResultSet();
+                        if (accepted || ran) {
+                            // a new execution (or one the driver ran before it threw): the result it holds is of this recording, readable and
+                            // recorded, and every Execute of reading it is of a recorded statement
+                            if (again != null && !again.isClosed()) {
+                                int from = tap.mark();
+                                while (again.next()) {
+                                    // read to the end
+                                }
+                                List<String> foreign = HeldStatementsRejectionOnTheWireTest.unheld(tap.between(from, tap.mark()), HeldStatements.recordedSoFar());
+                                if (!foreign.isEmpty()) {
+                                    problems.add(way + ": reading the result of the new execution sent " + foreign);
+                                }
+                            }
+                            if (accepted && situation.equals("under the running recording") && !first.isClosed()) {
+                                problems.add(way + ": the earlier result of an accepted execution is still open");
+                            }
+                        } else {
+                            assertNotNull(again, way);
                             if (situation.equals("under the running recording")) {
-                                assertReadable(again, 1, way + ": " + result.getKey());
-                            } else if (ran) {
-                                assertReadable(again, 0, way + ": the driver ran the text, " + result.getKey());
+                                assertReadable(again, 1, way + ": getResultSet");
                             } else {
-                                assertRefused(again, way + ": " + result.getKey());
+                                assertRefused(again, way + ": getResultSet");
                             }
                         }
                         HeldStatements.recordedReads();
@@ -243,10 +273,8 @@ class HeldStatementsRejectedExecutionTest {
                 }
             }
         }
-        // the class is not empty: the driver rejects at least the four string overloads of a prepared statement
-        for (String name : List.of("execute(String)", "executeQuery(String)", "executeUpdate(String)", "executeLargeUpdate(String)")) {
-            assertTrue(rejectedSomewhere.contains("PreparedStatement." + name), name + " was rejected: " + rejectedSomewhere);
-        }
+        assertEquals(List.of(), problems);
+        assertEquals(OUTCOMES, measured, "the outcome of every overload, as measured against the bound driver");
     }
 
     @Test

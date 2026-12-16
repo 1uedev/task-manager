@@ -1,6 +1,6 @@
 # Getrennte Claude Prüfung von TASK-159 vor dem Ergebnis PR
 
-**Prüfstand** · 10. Dezember 2026, Patch `/mnt/project-files/a16/task-159/work159.patch` auf origin/main `e8dc320` (TASK-158), gegen den Codex Bericht `docs/REVIEW_TASK-158_PR-399.md` (F1 bis F3, H1 bis H3), die Regeln 1 bis 7 von TASK-159 und `docs/REVIEW_TASK-159_SELF.md`. Gelesen: Hauptcode (`StoredReferences`, `RequirementAssist`, `WikiAssist`, `TicketAssist`, `RunService`, `AiRuns`), Testwerkzeuge (`HeldStatements`, `JdbcSurface`, `ReadsSql`, `ReadsReport`, `PlannerTables`), neue und geänderte Tests, Vertrag, README, TODO.md, Selbstprüfungen, die 18 `T159-*` Gegenproben im Manifest.
+**Prüfstand** · 10. Dezember 2026, Patch `task-159/work159.patch` auf origin/main `e8dc320` (TASK-158), gegen den Codex Bericht `docs/REVIEW_TASK-158_PR-399.md` (F1 bis F3, H1 bis H3), die Regeln 1 bis 7 von TASK-159 und `docs/REVIEW_TASK-159_SELF.md`. Gelesen: Hauptcode (`StoredReferences`, `RequirementAssist`, `WikiAssist`, `TicketAssist`, `RunService`, `AiRuns`), Testwerkzeuge (`HeldStatements`, `JdbcSurface`, `ReadsSql`, `ReadsReport`, `PlannerTables`), neue und geänderte Tests, Vertrag, README, TODO.md, Selbstprüfungen, die 18 `T159-*` Gegenproben im Manifest.
 
 **Empfehlung · Vor dem Ergebnis PR nachbessern (C1, C2).** F1 ist als Klasse geschlossen. F3 ist geschlossen, mit sichtbaren Ablehnungen statt stiller Fehllesungen an den Rändern. F2 ist nicht geschlossen: es gibt einen schreibenden JDBC Weg, den die Aufzeichnung weder aufzeichnet noch verweigert, und der Vollständigkeitstest kann ihn aus drei methodischen Gründen nicht finden.
 
@@ -87,4 +87,4 @@ Lokal gegen PostgreSQL 16.15, nur gezielt: `JdbcSurfaceTest`, `ReadsReportNamesT
 
 ## Nachprüfung 2026-12-10
 
-Bericht: /mnt/project-files/a16/REVIEW_TASK-159_CLAUDE_RECHECK.md. C1 und H1 bis H5 geschlossen, C2 teilweise. Neu: N1 `TypeLookup.is` lässt sich mit fünf Texten täuschen (Kommentar mit \r, query_to_xml, set_config, pg_read_file, public.pg_type), N2 `--` Kommentar endet beim Server auch an \r. Empfehlung: kleines Nachbessern im Testwerkzeug.
+Bericht: REVIEW_TASK-159_CLAUDE_RECHECK.md. C1 und H1 bis H5 geschlossen, C2 teilweise. Neu: N1 `TypeLookup.is` lässt sich mit fünf Texten täuschen (Kommentar mit \r, query_to_xml, set_config, pg_read_file, public.pg_type), N2 `--` Kommentar endet beim Server auch an \r. Empfehlung: kleines Nachbessern im Testwerkzeug.

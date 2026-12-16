@@ -694,7 +694,19 @@ class JdbcSurfaceTest {
      * What the driver sent for one call, sorted into what is accounted for (counts) and what is not (violations). {@code
      * continuations} counts the {@code Execute} messages of portals that were bound before the call (a further block of a cursor).
      */
-    private record Accounted(List<String> violations, int recorded, int housekeeping, int typeLookups, int describes, int continuations) {
+    record Accounted(List<String> violations, int recorded, int housekeeping, int typeLookups, int describes, int continuations) {
+    }
+
+    /** The statements of a prepared text as the driver sends them, one per part (it parses and describes each part of a text with several statements on its own). */
+    private static Set<String> partsOf(String sql) {
+        Set<String> parts = new LinkedHashSet<>();
+        for (String part : sql.split(";")) {
+            if (!part.isBlank()) {
+                // the driver numbers the placeholders of each part from 1
+                parts.add(numbered(part).strip());
+            }
+        }
+        return parts;
     }
 
     /** Whether the text is one statement of what the call was given: the same text, or the text with the {@code RETURNING} the driver appends. */
@@ -724,7 +736,7 @@ class JdbcSurfaceTest {
      *       accounted for.</li>
      * </ul>
      */
-    private static Accounted account(List<WireTap.Message> wire, List<String> recordedSql, String key, String preparedSql, boolean describes) {
+    static Accounted account(List<WireTap.Message> wire, List<String> recordedSql, String key, String preparedSql, boolean describes) {
         List<String> violations = new ArrayList<>();
         int recorded = 0;
         int housekeeping = 0;
@@ -796,7 +808,7 @@ class JdbcSurfaceTest {
                     recorded++;
                 } else if (TRANSACTION_CONTROL.matcher(text).matches() || special != null && special.matcher(text).matches()) {
                     housekeeping++;
-                } else if (type == 'P' && describes && preparedSql != null && text.equals(numbered(preparedSql).strip())
+                } else if (type == 'P' && describes && preparedSql != null && partsOf(preparedSql).contains(text)
                     && describedAfter(wire, index, message) && !runTexts.contains(text)) {
                     // the flow is parse of the statement and the describe of that same statement after it, with no bind and no execution
                     // of that text in the call: nothing is read or written
@@ -812,14 +824,17 @@ class JdbcSurfaceTest {
     }
 
     /**
-     * Whether a {@code D} of the statement the {@code P} at {@code index} named follows that {@code P} in the call (TASK-161, F3): the
-     * identity of the statement is its name on the wire, the text it resolves to must be the text of the parse, and the order
-     * matters, so a describe before the parse, or of another statement that happens to hold the same text, is no describe of it.
+     * Whether a {@code D} of the very parse instance the {@code P} at {@code index} made follows that {@code P} in the call
+     * (TASK-162, F3). The identity of a statement is its parse instance on its connection, not its name: the unnamed statement is
+     * replaced by the next parse, a closed name can be parsed again, and two connections use the same names, so a {@code D} of the same
+     * name and the same text can describe another instance (the tap resolves a {@code D} to the instance the statement has at that
+     * moment). The describe must come after the parse, be on the same connection, name that instance and carry its text.
      */
     private static boolean describedAfter(List<WireTap.Message> wire, int index, WireTap.Message parse) {
         for (int next = index + 1; next < wire.size(); next++) {
             WireTap.Message message = wire.get(next);
-            if (message.type() == 'D' && message.target().equals("S:" + parse.target()) && message.text().equals(parse.text())) {
+            if (message.type() == 'D' && message.session() == parse.session() && message.instance() == parse.instance()
+                && message.target().equals("S:" + parse.target()) && message.text().equals(parse.text())) {
                 return true;
             }
         }
@@ -1081,7 +1096,7 @@ class JdbcSurfaceTest {
         assertEquals(2, both.describes());
         assertEquals(1, accountOf(method, true, sql, recorded, parse1, parse2, describe2).violations().size(), "P(S_1), P(S_2), D(S_2): S_1 is never described");
         assertEquals(1, accountOf(method, true, sql, recorded, parse1, describe2, parse2, describe1).violations().size(),
-            "P(S_1), D(S_2), P(S_2), D(S_1): S_1 is described before its parse only by the crossing, S_2 is described after its parse");
+            "P(S_1), D(S_2), P(S_2), D(S_1): S_1 is described after its parse, S_2 only before its parse, so the parse of S_2 is the one without a describe");
         // a describe the tap cannot resolve is a violation of its own and is never skipped (with and without a parse of the same call)
         WireTap.Message unknown = new WireTap.Message('D', WireTap.UNKNOWN, 0, "S:S_9");
         assertEquals(1, accountOf(method, false, sql, recorded, unknown).violations().size(), "a lone describe of a statement the tap never saw");

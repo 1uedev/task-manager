@@ -227,6 +227,16 @@ public class HeldStatements implements BeanPostProcessor {
         }
     }
 
+    /** The SQL recorded so far, in the order it ran, without ending the recording (TASK-162, F1: a wire proof reads it per move). */
+    static java.util.List<String> recordedSoFar() {
+        return java.util.List.copyOf(RECORDED);
+    }
+
+    /** Whether a recording runs (TASK-162, F1: a wire proof checks that the check of a move does not end it). */
+    static boolean isRecording() {
+        return recording;
+    }
+
     /** Stops recording and answers the SQL in the order it ran. */
     public static java.util.List<String> recorded() {
         recording = false;
@@ -486,9 +496,15 @@ public class HeldStatements implements BeanPostProcessor {
             }
 
             /**
-             * pgjdbc rejects some calls before it touches the statement (the earlier result stays) and throws after others when the
-             * execution has run ({@code Multiple ResultSets were returned}, a server error after the first statement): the new
-             * result then stands with an open cursor. Whether the driver replaced the results is read from the real statement
+             * pgjdbc handles a call in one of five ways (measured on the bound driver, {@code HeldStatementsRejectionOnTheWireTest}); the first four end with an
+             * exception and reach this hook, the fifth (the call is taken and runs) does not:
+             * it rejects it before it touches the statement and the earlier results stay ({@code executeQuery(String)} of a prepared
+             * statement 42809, a column index list of a plain statement 0A000, an invalid key flag 22023); it runs the call and
+             * throws after it has stored the new results ({@code Multiple ResultSets} 0100E, a callable statement whose OUT type does
+             * not match 42821, {@code executeUpdate} and {@code executeLargeUpdate} of a text that returns rows), so the open new cursor belongs to that late driver error and
+             * to the execution it ran; it fails on the server after the first statement of a text (22012) and the driver has closed the
+             * earlier results, leaving no result to continue or only a new empty keys object; or it fails a batch (23505), and the
+             * driver replaces the keys in a {@code finally}; the fifth way is a name list ({@code String[]}) of a plain statement and a plain run. Whether the driver replaced the results is read from the real statement
              * (neither call runs SQL): replaced means the opening of this execution, unchanged means the earlier one stays.
              */
             @Override

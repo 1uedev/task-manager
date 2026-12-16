@@ -261,6 +261,57 @@ class WireTapTest {
         assertEquals("select 4", only(session.note('E', execute(""))).text());
     }
 
+    /**
+     * The third flow of the Codex report on TASK-160, at the level of the model (TASK-162, H1): a transaction ends, the server
+     * destroys its named portals, and a portal of the same name appears again, made by SQL ({@code DECLARE "C_1" CURSOR ...}) and
+     * continued with an {@code Execute} of that name. The tap reads frontend messages only: it never sees the end of a transaction
+     * (it does not parse {@code COMMIT} or {@code ROLLBACK}), and it does not read a {@code DECLARE}, so the entry of the bound portal
+     * stays and the {@code Execute} names the text of the statement the earlier portal was bound to, which is not the text the server
+     * runs. That is the named limit: a stale text is possible for a portal name that something other than the driver's own binds
+     * makes again. The test pins the model, and the sweep does not cover this flow because the driver numbers its portals per
+     * connection and no test makes a portal by SQL (pgjdbc 42.7.13, {@code QueryExecutorImpl.sendParse}: {@code S_} and
+     * {@code C_} names from one counter of the connection, so a collision needs a name chosen by SQL or by another client).
+     */
+    @Test
+    void aPortalNameThatSqlMakesAgainAfterTheTransactionEndedKeepsTheStaleTextInTheModel() {
+        WireTap.Session session = new WireTap.Session();
+        session.note('P', parse("S_1", "select 1"));
+        session.note('B', bind("C_1", "S_1"));
+        // the end of the transaction and a cursor made by SQL under the same name: neither is a message the model follows
+        session.note('Q', cstrings("ROLLBACK"));
+        session.note('Q', cstrings("BEGIN"));
+        session.note('Q', cstrings("DECLARE \"C_1\" CURSOR FOR select 2"));
+        assertEquals("select 1", only(session.note('E', execute("C_1"))).text(),
+            "named limit: the model names the text of the bind, the server would run the cursor of the DECLARE");
+        // a statement name of the driver that the server reuses after a rejected Parse is the same limit for statements
+        session.note('P', parse("S_2", "select 3"));
+        session.note('P', parse("S_2", "select 4"));
+        session.note('B', bind("C_2", "S_2"));
+        assertEquals("select 4", only(session.note('E', execute("C_2"))).text(), "named limit: the text of the Parse the server rejected");
+    }
+
+    /** TASK-162, F3: a message carries the connection it was sent on and the parse instance it belongs to. */
+    @Test
+    void everyMessageNamesItsConnectionAndEveryParseMakesANewInstanceThatADescribeAndACloseResolve() {
+        WireTap.Session one = new WireTap.Session();
+        WireTap.Session two = new WireTap.Session();
+        WireTap.Message first = only(one.note('P', parse("", "select 1")));
+        WireTap.Message second = only(one.note('P', parse("", "select 1")));
+        assertTrue(first.instance() > 0 && second.instance() > first.instance(), "a parse makes a new instance: " + first + " " + second);
+        assertEquals(second.instance(), only(one.note('D', withKind('S', ""))).instance(), "the describe resolves to the statement as it is now");
+        WireTap.Message otherConnection = only(two.note('P', parse("", "select 1")));
+        assertTrue(otherConnection.session() != first.session() && first.session() == second.session(), "the connection of each message");
+        assertEquals(first.instance(), otherConnection.instance(), "instances are numbered per connection: the identity is the pair, never the number alone");
+        // a describe of a statement the connection never parsed resolves to no instance, and so does one after the close
+        assertEquals(0L, only(two.note('D', withKind('S', "S_9"))).instance());
+        assertEquals(otherConnection.instance(), only(two.note('C', withKind('S', ""))).instance(), "the close names the instance it closed");
+        assertEquals(0L, only(two.note('D', withKind('S', ""))).instance(), "the closed statement is gone");
+        // messages that name no statement carry the connection and no instance
+        WireTap.Message query = only(one.note('Q', cstrings("select 2")));
+        assertEquals(first.session(), query.session());
+        assertEquals(0L, query.instance());
+    }
+
     @Test
     void closingAPortalOrAStatementForgetsItAndClosingAStatementClosesItsPortals() {
         WireTap.Session session = new WireTap.Session();

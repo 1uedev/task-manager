@@ -65,7 +65,7 @@ Ursache: Die Ausnahme verglich nur den Text. Behebung: `describedAfter` verlangt
 
 ## Gegenproben
 
-Läufe: `tools/mutations/run.py --ids T161- T160-H4-describe-without-flow T160-H4-describe-ignores-bind T160-F1-c1-opening-set-once T160-F1-c1-opening-never-set` in einem sauberen Arbeitsbaum, PostgreSQL 16.15, danach die drei überlebenden Einträge mit nachgeschärften Tests einzeln; nach der getrennten Prüfung `--ids T161-F1 T158-F2.3-record-after-call T160-F1-c1` (alle Einträge der Öffnung, 17 Einträge). Manifest: **326 aktive, 24 ausgemusterte** Einträge (14 neue `T161-`, keine neu ausgemustert; vier ältere Einträge von TASK-160 und `T158-F2.3-record-after-call` sind auf den umgeschriebenen Code umgestellt). Quelle der Ergebnisse: dieser Lauf, kein CI Lauf (die CI prüft nur das Manifest).
+Läufe: `tools/mutations/run.py --ids T161- T160-H4-describe-without-flow T160-H4-describe-ignores-bind T160-F1-c1-opening-set-once T160-F1-c1-opening-never-set` in einem sauberen Arbeitsbaum, PostgreSQL 16.15, danach die drei überlebenden Einträge mit nachgeschärften Tests einzeln; nach der getrennten Prüfung `--ids T161-F1 T158-F2.3-record-after-call T160-F1-c1` (alle Einträge der Öffnung, 14 Einträge: 8 `T161-F1`, 1 `T158-F2.3-record-after-call`, 5 `T160-F1-c1`). Manifest: **326 aktive, 24 ausgemusterte** Einträge (14 neue `T161-`, keine neu ausgemustert; vier ältere Einträge von TASK-160 und `T158-F2.3-record-after-call` sind auf den umgeschriebenen Code umgestellt). Quelle der Ergebnisse: dieser Lauf, kein CI Lauf (die CI prüft nur das Manifest).
 
 | ID | erster fehlgeschlagener Test | Ergebnis |
 | --- | --- | --- |
@@ -93,8 +93,8 @@ Von den älteren Einträgen sind alle sechs `T160-F1-c1-*` der Öffnung mit gela
 
 ## Läufe
 
-Als Ganzes gelaufen (PostgreSQL 16.15): `HeldStatements*Test`, `JdbcSurface*Test`, `WireTapTest`, `TypeLookupTest`, `ReadsReport*Test`, `ReadsContinuedLiteralsTest`, `AssistContractTest`, alle grün. Dazu `python3 scripts/validate_repository.py`, `python3 scripts/task_board.py --check`, `python3 -m unittest discover -s tests`, `tools/mutations/run.py --check` und `git diff --check origin/main...HEAD`. Vollsuiten und der volle Lauf der älteren Gegenproben laufen in der CI und bei Codex.
+Als Ganzes gelaufen (PostgreSQL 16.15): `HeldStatements*Test`, `JdbcSurface*Test`, `WireTapTest`, `TypeLookupTest`, `ReadsReport*Test`, `ReadsContinuedLiteralsTest`, `AssistContractTest`, alle grün. Dazu `python3 scripts/validate_repository.py`, `python3 scripts/task_board.py --check`, `python3 -m unittest discover -s tests`, `tools/mutations/run.py --check` und `git diff --check origin/main...HEAD`. Die Vollsuiten laufen in der CI. Ein voller Lauf aller älteren Gegenproben ist nicht Teil dieses Nachweises und wurde für diese Aufgabe nicht ausgeführt; der Nachweis beschränkt sich auf die oben benannten Selektoren mit ihrer Ergebnisliste.
 
 ## Getrennte Prüfung
 
-Die getrennte Claude Prüfung (`/mnt/project-files/a16/REVIEW_TASK-161_CLAUDE.md`, als `docs/REVIEW_TASK-161_CLAUDE.md` im Repository) ergab nachbessern: C1 (hoch, Regression der ersten Behebung), C2, C3, C4, C5 und Hinweise N1 bis N4. Alle sind behoben (S5 bis S7; N1 unschädlich und in der README Formulierung korrekt, N2 im README Absatz zu F2 beantwortet, N3 durch den Verweis im TASK-160 Absatz, N4 durch die Gegenproben `T161-F1-c1-*`). Die TODO Änderungen, die Regel 4 und 5 verlangen, stehen im Ergebnis PR.
+Die getrennte Claude Prüfung (`REVIEW_TASK-161_CLAUDE.md`, als `docs/REVIEW_TASK-161_CLAUDE.md` im Repository) ergab nachbessern: C1 (hoch, Regression der ersten Behebung), C2, C3, C4, C5 und Hinweise N1 bis N4. Alle sind behoben (S5 bis S7; N1 unschädlich und in der README Formulierung korrekt, N2 im README Absatz zu F2 beantwortet, N3 durch den Verweis im TASK-160 Absatz, N4 durch die Gegenproben `T161-F1-c1-*`). Die TODO Änderungen, die Regel 4 und 5 verlangen, stehen im Ergebnis PR.

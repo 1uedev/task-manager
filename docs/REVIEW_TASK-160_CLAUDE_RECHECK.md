@@ -1,6 +1,6 @@
 # Nachprüfung der Behebungen der getrennten Claude Prüfung von TASK-160
 
-**Prüfstand** 14. Dezember 2026. Claim Stand `origin/claude/project-thread-1shuz2` (110a884) mit dem neuen `/mnt/project-files/a16/task-160/work160.patch` (Stand 6aad04e der lokalen Arbeit). Maßstab: `/mnt/project-files/a16/REVIEW_TASK-160_CLAUDE.md` (C1, C2, H1 bis H3) und der Auftrag `REVIEW_BRIEF_CLAUDE_RECHECK.md`.
+**Prüfstand** 14. Dezember 2026. Claim Stand `origin/claude/project-thread-1shuz2` (110a884) mit dem neuen `task-160/work160.patch` (Stand 6aad04e der lokalen Arbeit). Maßstab: `REVIEW_TASK-160_CLAUDE.md` (C1, C2, H1 bis H3) und der Auftrag `REVIEW_BRIEF_CLAUDE_RECHECK.md`.
 
 **Ergebnis: C1, C2 und H1 bis H3 sind behoben. Ich habe keinen neuen Befund. Empfehlung: Ergebnis PR stellen.** Eine benannte Grenze steht am Ende; sie gehört nicht zu C1.
 
