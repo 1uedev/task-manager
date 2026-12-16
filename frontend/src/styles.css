@@ -628,6 +628,12 @@ li.new-answer { border-left: 3px solid var(--brand-primary); padding-left: 0.6re
 /* Wiki (TASK-093) */
 .wiki-layout { display: grid; grid-template-columns: minmax(12rem, 17rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 @media (max-width: 52rem) { .wiki-layout { grid-template-columns: minmax(0, 1fr); } }
+/* TASK-164: the wiki uses the full width of the workspace, and while the editor of a page is open it stands alone in that width
+   (the tree comes back when the editor is closed). The general form width of 40 rem does not hold for the editor. */
+main.page-wiki, .workspace:has(main.page-wiki) .topbar, .page-wiki + footer { max-width: none; }
+.wiki-layout:has(form.wiki-editor) { grid-template-columns: minmax(0, 1fr); }
+.wiki-layout form.wiki-editor { max-width: none; }
+.wiki-layout:has(form.wiki-editor) > .wiki-tree { display: none; }
 .wiki-tree { display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem; overflow-wrap: anywhere; }
 .wiki-tree a { text-decoration: none; }
 .wiki-tree a[aria-current='page'] { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }

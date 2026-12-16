@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 29 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 30 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-164](#task-164-wiki-editor-über-die-volle-breite) | Wiki Editor über die volle Breite | claude-20261216-wikiwidth-01 | 2026-12-16 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -74,6 +72,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-161](#task-161-befunde-f1-und-f3-der-codex-prüfung-von-task-160-beheben) | Befunde F1 und F3 der Codex Prüfung von TASK-160 beheben | claude-20261215-aifix-19 | 2026-12-15 |
 | [TASK-162](#task-162-befunde-f1-bis-f3-und-hinweise-h1-bis-h5-der-codex-prüfung-von-task-161-beheben) | Befunde F1 bis F3 und Hinweise H1 bis H5 der Codex Prüfung von TASK-161 beheben | claude-20261215-aifix-20 | 2026-12-15 |
 | [TASK-163](#task-163-befunde-f1-und-f3-und-hinweise-h4-und-h5-der-codex-prüfung-von-task-162-beheben) | Befunde F1 und F3 und Hinweise H4 und H5 der Codex Prüfung von TASK-162 beheben | claude-20261216-aifix-21 | 2026-12-16 |
+| [TASK-164](#task-164-wiki-editor-über-die-volle-breite) | Wiki Editor über die volle Breite | claude-20261216-wikiwidth-01 | 2026-12-16 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -496,7 +495,7 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 
 ## TASK-164 Wiki Editor über die volle Breite
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261216-wikiwidth-01 · **Aktualisiert:** 2026-12-16
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261216-wikiwidth-01 · **Aktualisiert:** 2026-12-16
 
 **Bezug:** REQ-DOC-001, REQ-DOC-002; DEC-123, DEC-195. **Abhängigkeiten:** TASK-093 auf main (PR #277). **Arbeitsstand:** Holger schreibt am 16. Dezember 2026 mit einem Bild, die Breite zum Bearbeiten solle über die ganze Fläche gehen und nicht nur knapp rechts sein. Im Bild steht der Editor in der rechten Spalte neben dem Seitenbaum und die Seite endet bei 64 rem, links und rechts bleibt viel Fläche leer. Gelesen als Darstellungsänderung; die Wiki Oberfläche nutzt die volle Breite des Arbeitsbereichs, der Editor im Bearbeitungsmodus die ganze Breite.
 
@@ -511,9 +510,9 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 1. Im Bearbeitungsmodus ist die Breite des Editors in einem breiten Fenster gleich der Breite des Arbeitsbereichs abzüglich Rand; im Lesemodus steht der Baum links neben der Seite.
 2. Der Browsertest der Wikiseiten läuft grün; die vorhandenen Fälle des Editors bleiben unverändert.
 
-**Übergabe:** offen.
+**Übergabe:** Umgesetzt auf claude/project-thread-k842yp, ohne Migration und ohne Änderung an Server, Vertrag, Rechten und Texten. Ursache: Der Editor ist ein `form` und fiel unter die allgemeine Regel `form:not(.inline-form)` mit `max-width: 40rem`; deshalb war die Karte im Bild nur rund 600 Pixel breit, und die Seite selbst endet bei 64 rem. Änderung nur in `frontend/src/styles.css`: `main.page-wiki`, die Kopfzeile mit der Schnellsuche und die Fußzeile haben keine Höchstbreite mehr, `.wiki-layout form.wiki-editor` hat keine Höchstbreite, und solange das Formular des Editors im Layout steht, ist das Layout einspaltig und der Seitenbaum ausgeblendet (`:has`). Test: neuer Browsertest „the wiki uses the width of the workspace and the open editor stands alone in it“ in `frontend/tests/browser/wiki.test.mjs` (Fenster 1800 Pixel: Seite breiter als 64 rem, beim Lesen Baum links neben der Seite, beim Bearbeiten Editor so breit wie der Arbeitsbereich ohne Baum, nach „Bearbeiten beenden“ Baum wieder da). Rot auf main: Lauf des neuen Tests ohne die Stiländerung schlug fehl („the page is wider than 64 rem, was 1024“); danach ohne die Höchstbreite des Formulars mit „640 of 1472“. Gelaufen: `npm run verify` und die ganze Datei `tests/browser/wiki.test.mjs` (43 Tests grün), `python3 scripts/validate_repository.py`, `python3 scripts/task_board.py --check`, `git diff --check`. Nicht gelaufen: übrige Browserdateien und Backend (nicht berührt, laufen in der CI). Grenze: Die Wiki Seiten stehen nun auf großen Bildschirmen in voller Breite des Arbeitsbereichs; eine lesefreundliche Zeilenlänge für den Lesemodus ist nicht geregelt.
 
-**Nächster Schritt:** Claim durch Holger mergen, danach Umsetzung und Ergebnis PR.
+**Nächster Schritt:** Prüfung und Abnahme durch Holger (Ansehen der Wikiseite im Bearbeitungsmodus bei breitem Fenster).
 
 ## TASK-162 Befunde F1 bis F3 und Hinweise H1 bis H5 der Codex Prüfung von TASK-161 beheben
 
