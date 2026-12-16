@@ -27,48 +27,67 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import taskmanager.TestDatabase;
 
 /**
- * TASK-161, F1 on the wire, brought to the width of its class by TASK-162 (F1 and F2 of the Codex report on TASK-161): what the
- * recorder refuses is proved by what PostgreSQL receives, for every way a rejected or failed execution can leave results, in every
- * state of the recording, for every way the statement hands a result out again and for both moves that continue a cursor.
+ * TASK-161, F1 on the wire, brought to the width of its class by TASK-162 (F1 and F2 of the Codex report on TASK-161) and given a
+ * window for the preparatory move by TASK-163 (F1 of the Codex report on TASK-162): what the recorder refuses is proved by what
+ * PostgreSQL receives, for every way a rejected or failed execution can leave results, in every state of the recording, for every
+ * way the statement hands a result out again and for every move that continues a cursor.
  *
  * <p><strong>The class, enumerated.</strong> An execution the driver does not take is one of: rejected before the driver touches the
  * statement (the earlier results stay: {@code executeQuery(String)} of a prepared statement 42809, a column index list of a plain
  * statement 0A000, an invalid key flag 22023), run and then thrown (two results for {@code executeQuery} 0100E, a callable
  * statement whose OUT type does not match 42821, {@code executeUpdate} and {@code executeLargeUpdate} of a text that returns rows),
- * run with a server error after
- * the first statement (22012), a failing batch with keys (23505, {@code executeBatch} and {@code executeLargeBatch}), or taken (a
- * name list that runs the execution path). Each is a {@link Case}, 22 in all. The recording is in one of four states relative to
- * the steps of a case ({@link Phase}): the earlier execution ran before the recording and the call that leaves results behind runs
- * under it (BEFORE), both ran before the recording (UNRECORDED), both run under the running recording (SAME), or the recording
- * they ran under is over and a later one runs (LATER). A phase that would repeat the steps of another for a case does not exist for it
- * (a case without an earlier execution has no BEFORE; a case without a rejected call has no BEFORE either, UNRECORDED is it): 81
- * phases in all, 1701 cells. The ways are the seven of {@link #WAYS}; the moves are three: {@code next} and
- * {@code isLast}, each from a fresh cursor at its block boundary (the first row is consumed, so the next move must send an
- * {@code Execute}), and {@code isLast} without that first row. The third is there because a refused first move hides the second:
- * where the way hands out a result at row 0 the consuming {@code next} is refused before {@code isLast} is reached, so only the
- * direct {@code isLast} attributes its refusal to {@code isLast} (without it, removing {@code isLast} from the refused methods
- * leaves every cell green).
+ * run with a server error after the first statement (22012), a failing batch with keys (23505, {@code executeBatch} and
+ * {@code executeLargeBatch}), or taken (a name list that runs the execution path); and, since TASK-163, the same refusals after an
+ * insert with generated keys whose key cursor was opened before (seven cases with {@link Case#withKeys()}). Each is a {@link Case},
+ * 29 in all. The recording is in one of four states relative to the steps of a case ({@link Phase}): the earlier execution ran
+ * before the recording and the call that leaves results behind runs under it (BEFORE), both ran before the recording (UNRECORDED),
+ * both run under the running recording (SAME), or the recording they ran under is over and a later one runs (LATER). A phase that
+ * would repeat the steps of another for a case does not exist for it (a case without an earlier execution has no BEFORE; a case
+ * without a rejected call has no BEFORE either, UNRECORDED is it): 109 phases in all. The ways are the eleven of {@link #WAYS}: the
+ * seven of TASK-162 and, since TASK-163, {@code getMoreResults(CLOSE_ALL_RESULTS)} and the first result set read after
+ * {@code getMoreResults} with each of the three close modes. The moves are four: {@code next} and {@code isLast} after the first row,
+ * and the same two without it, 109 &times; 11 &times; 4 = 4796 cells.
+ *
+ * <p><strong>Two windows per cell (TASK-163, F1).</strong> The preparatory move (the {@code next} that consumes the first row of the
+ * reached result, so that the measured move continues the cursor with an {@code Execute}) is not the measured move. Window one covers
+ * the way back and that preparatory move: the way must not send an {@code Execute} nobody holds, a refused preparatory move names the
+ * refusal and sends nothing, and the first row of the reached result is fetched <em>before</em> the recording switch where the case
+ * allows it ({@code Subject#finish}). The result of a jump ({@code getMoreResults}) is identified by its return value and by the
+ * first row it hands out. Window two covers the measured move alone. A cell whose preparatory move is itself refused cannot reach the
+ * measured move after the first row: it is the letter {@code P}, there are exactly {@link #UNREACHED} such (way, phase, case) cells and
+ * the number is asserted, so a cell that stops being reached is loud. On the state of TASK-162 the reach was not measured: 115 of 567
+ * {@code next} cells and 115 of 567 {@code isLast} cells after the first row never ran their measured move because the preparatory
+ * {@code next} of the same {@code try} was refused first, and the table was green for them.
  *
  * <p><strong>What a cell proves.</strong> Every cell has an expected outcome (the strings of {@link Case}, one letter per way) and is
- * read from the tap in the window of that move only; the recording is read per move with {@link HeldStatements#recordedSoFar()} and
+ * read from the tap in the windows of its moves only; the recording is read per move with {@link HeldStatements#recordedSoFar()} and
  * never cleared by the check:
  * <ul>
  *   <li>{@code R}, refused: the way hands out a result set, the move throws the refusal of the recorder and <em>no</em>
  *       {@code Execute} is on the wire;</li>
+ *   <li>{@code P}, the preparatory move is refused (see above), the move after the first row is not reached and the direct moves say
+ *       {@code R};</li>
  *   <li>{@code r}, readable: the move returns the second row (value 2) and at least one {@code Execute} was sent;</li>
  *   <li>{@code s}, readable, a result of one row ({@code select 1}): the move reads the end of it, with an {@code Execute};</li>
  *   <li>{@code e}, empty keys: a result with no row, nothing on the wire;</li>
  *   <li>{@code n}, no result set; {@code x}, the driver closed it (55000), nothing on the wire.</li>
  * </ul>
  * In every cell, whatever the letter, each statement of each {@code Execute} is compared with the recording: it must be one of its
- * statements (whitespace normalised, the one rewrite the driver makes of a call named in {@link #REWRITES}), so a statement that no
- * recording holds fails the cell and a readable cell is no accepted-by-count.
+ * statements (whitespace normalised, the two rewrites the driver makes named in {@link #REWRITES}), so a statement that no recording
+ * holds fails the cell and a readable cell is no accepted-by-count.
  */
 class HeldStatementsRejectionOnTheWireTest {
     private static final String CURSOR = "select g from generate_series(1, 4) g";
     private static final String CALL = "{ ? = call pg_temp.pr_call() }";
-    /** The text the driver sends for a call: its own rewrite, named here as the one exception of the comparison. */
-    private static final Map<String, String> REWRITES = Map.of(CALL, "select * from pg_temp.pr_call($1) as result");
+    private static final String KEYS_TABLE = "create temp table pr_keys(v int, id int generated always as identity)";
+    private static final String KEYS_INSERT = "insert into pr_keys(v) select g from generate_series(1, 4) g";
+    /**
+     * The text the driver sends for a statement: its own rewrites, named here as the exceptions of the comparison. A call becomes a
+     * select of its function, and a statement that asks for its generated keys gets {@code RETURNING *} appended (measured on the key
+     * cursors of TASK-163: the continuation of such a cursor carries that text, not the one the application wrote).
+     */
+    private static final Map<String, String> REWRITES = Map.of(CALL, "select * from pg_temp.pr_call($1) as result",
+        KEYS_INSERT, KEYS_INSERT + " RETURNING *");
     private static final String REFUSAL = "refused while the statements are recorded";
     private static WireTap tap;
     private static DataSource observed;
@@ -97,7 +116,24 @@ class HeldStatementsRejectionOnTheWireTest {
         LATER
     }
 
-    private record Subject(Statement statement, ResultSet first) {
+    /**
+     * What a case leaves behind: the statement, the first result set where the case holds one, the value of the first row of the
+     * result the statement currently holds ({@code current}) and of the one {@code getMoreResults} reaches ({@code more}) where the case
+     * makes them tell apart (null: not asked), and the last step of the case ({@code finish}: the recording a phase starts or replaces
+     * last), which the cell runs after the way and the preparatory move and before the measured one (TASK-163, F1).
+     */
+    private record Subject(Statement statement, ResultSet first, Integer current, Integer more, Runnable finish) {
+    }
+
+    private static Subject subject(Phase phase, Statement statement, ResultSet first) {
+        return subject(phase, statement, first, null, null);
+    }
+
+    private static Subject subject(Phase phase, Statement statement, ResultSet first, Integer current, Integer more) {
+        return new Subject(statement, first, current, more, () -> {
+            recordAt(phase, 2);
+            afterwards(phase);
+        });
     }
 
     private interface Setup {
@@ -105,29 +141,37 @@ class HeldStatementsRejectionOnTheWireTest {
     }
 
     private interface Way {
-        ResultSet get(Subject subject) throws Exception;
+        /** The result the way hands out; {@code notes} takes what the way returned besides it ({@code more=true}: a result is next). */
+        ResultSet get(Subject subject, List<String> notes) throws Exception;
     }
 
-    /** The seven ways a statement hands a result out again, in the order of the letters of an expectation. */
+    private static ResultSet moreResults(Subject subject, List<String> notes, int mode, boolean thenTheFirst) throws SQLException {
+        boolean more = mode == Integer.MIN_VALUE ? subject.statement().getMoreResults() : subject.statement().getMoreResults(mode);
+        notes.add("more=" + more);
+        return thenTheFirst ? subject.first() : subject.statement().getResultSet();
+    }
+
+    /**
+     * The eleven ways a statement hands a result out again, in the order of the letters of an expectation: the seven of TASK-162 and,
+     * after TASK-163 (F1), the third close mode and the first result after each of the three modes (the result a mode keeps open or
+     * closes is the first one of the statement, not the one {@code getResultSet} hands out afterwards).
+     */
     private static final Map<String, Way> WAYS = new LinkedHashMap<>();
+    /** The letters of the first seven ways come with the case; the other four follow from the contract of the close modes. */
+    private static final int OWN_WAYS = 7;
 
     static {
-        WAYS.put("getResultSet", subject -> subject.statement().getResultSet());
-        WAYS.put("getGeneratedKeys", subject -> subject.statement().getGeneratedKeys());
-        WAYS.put("the first result set", Subject::first);
-        WAYS.put("first.getStatement().getResultSet", subject -> subject.first() == null ? null : subject.first().getStatement().getResultSet());
-        WAYS.put("getMoreResults()", subject -> {
-            subject.statement().getMoreResults();
-            return subject.statement().getResultSet();
-        });
-        WAYS.put("getMoreResults(CLOSE_CURRENT_RESULT)", subject -> {
-            subject.statement().getMoreResults(Statement.CLOSE_CURRENT_RESULT);
-            return subject.statement().getResultSet();
-        });
-        WAYS.put("getMoreResults(KEEP_CURRENT_RESULT)", subject -> {
-            subject.statement().getMoreResults(Statement.KEEP_CURRENT_RESULT);
-            return subject.statement().getResultSet();
-        });
+        WAYS.put("getResultSet", (subject, notes) -> subject.statement().getResultSet());
+        WAYS.put("getGeneratedKeys", (subject, notes) -> subject.statement().getGeneratedKeys());
+        WAYS.put("the first result set", (subject, notes) -> subject.first());
+        WAYS.put("first.getStatement().getResultSet", (subject, notes) -> subject.first() == null ? null : subject.first().getStatement().getResultSet());
+        WAYS.put("getMoreResults()", (subject, notes) -> moreResults(subject, notes, Integer.MIN_VALUE, false));
+        WAYS.put("getMoreResults(CLOSE_CURRENT_RESULT)", (subject, notes) -> moreResults(subject, notes, Statement.CLOSE_CURRENT_RESULT, false));
+        WAYS.put("getMoreResults(KEEP_CURRENT_RESULT)", (subject, notes) -> moreResults(subject, notes, Statement.KEEP_CURRENT_RESULT, false));
+        WAYS.put("getMoreResults(CLOSE_ALL_RESULTS)", (subject, notes) -> moreResults(subject, notes, Statement.CLOSE_ALL_RESULTS, false));
+        WAYS.put("the first result set after getMoreResults(KEEP_CURRENT_RESULT)", (subject, notes) -> moreResults(subject, notes, Statement.KEEP_CURRENT_RESULT, true));
+        WAYS.put("the first result set after getMoreResults(CLOSE_CURRENT_RESULT)", (subject, notes) -> moreResults(subject, notes, Statement.CLOSE_CURRENT_RESULT, true));
+        WAYS.put("the first result set after getMoreResults(CLOSE_ALL_RESULTS)", (subject, notes) -> moreResults(subject, notes, Statement.CLOSE_ALL_RESULTS, true));
     }
 
     /**
@@ -135,14 +179,41 @@ class HeldStatementsRejectionOnTheWireTest {
      * letters per phase. A phase whose expectation is null does not exist for the case: where the case has no earlier execution,
      * BEFORE would run exactly the steps of UNRECORDED or SAME again.
      */
-    private record Case(String name, String state, List<String> prepare, Setup setup, String before, String unrecorded, String same, String later) {
+    private record Case(String name, String state, List<String> prepare, Setup setup, String before, String unrecorded, String same, String later,
+                         boolean keys) {
+        Case(String name, String state, List<String> prepare, Setup setup, String before, String unrecorded, String same, String later) {
+            this(name, state, prepare, setup, before, unrecorded, same, later, false);
+        }
+
+        /** The same case where the first result set is the generated keys of an execution, which is no current result. */
+        Case withKeys() {
+            return new Case(name, state, prepare, setup, before, unrecorded, same, later, true);
+        }
+
+        /** The letters of the case for the seven ways it states, followed by the four the contract of the close modes decides. */
         String expected(Phase phase) {
-            return switch (phase) {
+            String own = switch (phase) {
                 case BEFORE -> before;
                 case UNRECORDED -> unrecorded;
                 case SAME -> same;
                 case LATER -> later;
             };
+            return own == null ? null : extend(own, keys);
+        }
+
+        /**
+         * {@code CLOSE_ALL_RESULTS} hands out what {@code CLOSE_CURRENT_RESULT} does (the next result of the execution, or none). The
+         * first result after {@code KEEP_CURRENT_RESULT} is the first result as it was (a case without a first result has none: n),
+         * and after either closing mode it is closed (x, where the case has one): the contract of {@link Statement#getMoreResults(int)}.
+         * Where the first result set is the generated keys of an execution, only {@code CLOSE_ALL_RESULTS} closes it.
+         */
+        private static String extend(String own, boolean keys) {
+            char first = own.charAt(2);
+            // the generated keys of an execution are no current result: CLOSE_CURRENT_RESULT leaves them open and CLOSE_ALL_RESULTS closes
+            // them with every other open result (measured on pgjdbc 42.7.13)
+            char closed = first == 'n' ? 'n' : 'x';
+            char afterCurrent = keys && first != 'n' ? first : closed;
+            return own + own.charAt(5) + first + afterCurrent + closed;
         }
     }
 
@@ -226,21 +297,17 @@ class HeldStatementsRejectionOnTheWireTest {
             statement.executeQuery("select 1").next();
             statement.setFetchSize(1);
             recordAt(phase, 1);
-            failing("0100E", () -> statement.executeQuery(CURSOR + "; select 1"));
-            recordAt(phase, 2);
-            afterwards(phase);
-            return new Subject(statement, null);
+            failing("0100E", () -> statement.executeQuery(CURSOR + "; select 100"));
+            return subject(phase, statement, null, 1, 100);
         }, null, "RRnnRRR", "rennsss", "RRnnRRR"));
         cases.add(new Case("PreparedStatement.executeQuery() with two statements", "0100E", List.of(), (connection, phase) -> {
-            PreparedStatement statement = connection.prepareStatement(CURSOR + "; select 1");
+            PreparedStatement statement = connection.prepareStatement(CURSOR + "; select 100");
             recordAt(phase, 0);
             statement.execute();
             statement.setFetchSize(1);
             recordAt(phase, 1);
             failing("0100E", statement::executeQuery);
-            recordAt(phase, 2);
-            afterwards(phase);
-            return new Subject(statement, null);
+            return subject(phase, statement, null, 1, 100);
         }, null, "RRnnRRR", "rennsss", "RRnnRRR"));
         // a server error after the first statement: nothing the driver keeps can be continued
         cases.add(new Case("Statement.executeQuery with a server error after the first statement", "22012", List.of(), (connection, phase) -> {
@@ -253,9 +320,7 @@ class HeldStatementsRejectionOnTheWireTest {
             // the first statement was really executed on the wire before the second failed
             assertTrue(wire.stream().anyMatch(message -> message.type() == 'E' && message.text().strip().equals(CURSOR)),
                 "the first statement ran on the wire: " + wire);
-            recordAt(phase, 2);
-            afterwards(phase);
-            return new Subject(statement, null);
+            return subject(phase, statement, null);
         }, null, "nRnnnnn", "nennnnn", "nRnnnnn"));
         // the same server error with an earlier cursor that is open: the driver keeps nothing of it
         cases.add(new Case("Statement.executeQuery with a server error after the first statement and an earlier open cursor", "22012", List.of(),
@@ -267,9 +332,7 @@ class HeldStatementsRejectionOnTheWireTest {
                 first.next();
                 recordAt(phase, 1);
                 failing("22012", () -> statement.executeQuery("select 1; select 1 / 0"));
-                recordAt(phase, 2);
-                afterwards(phase);
-                return new Subject(statement, first);
+                return subject(phase, statement, first);
             }, "nexxnnn", "nRxxnnn", "nexxnnn", "nRxxnnn"));
         // executeUpdate and executeLargeUpdate of a text that returns rows: the driver ran it, then threw 0100E
         for (boolean large : new boolean[] {false, true}) {
@@ -287,28 +350,41 @@ class HeldStatementsRejectionOnTheWireTest {
                             statement.executeUpdate(CURSOR);
                         }
                     });
-                    recordAt(phase, 2);
-                    afterwards(phase);
-                    return new Subject(statement, null);
+                    return subject(phase, statement, null);
                 }, null, "RRnnnnn", "eennnnn", "RRnnnnn"));
         }
         // rejected before the driver touches the statement: the earlier cursor stays, the call leaves no new one
         for (String call : List.of("execute", "executeUpdate", "executeLargeUpdate")) {
-            cases.add(overload("Statement." + call + "(sql, int[])", call, "0A000", "select 1", new int[] {1}, "RRRRnnn", "RRRRnnn", "rerrnnn", "RRRRnnn"));
+            cases.add(overload("Statement." + call + "(sql, int[])", call, "0A000", "select 1", new int[] {1}, "RPRRnnn", "RRRRnnn", "rerrnnn", "RRRRnnn"));
             cases.add(overload("Statement." + call + "(sql, String[])", call, "?", "select 1", new String[] {"g"}, "sexxnnn", "RRxxnnn", "sexxnnn", "RRxxnnn"));
-            cases.add(overload("Statement." + call + "(sql, 99)", call, "22023", "select 1", 99, "RRRRnnn", "RRRRnnn", "rerrnnn", "RRRRnnn"));
+            cases.add(overload("Statement." + call + "(sql, 99)", call, "22023", "select 1", 99, "RPRRnnn", "RRRRnnn", "rerrnnn", "RRRRnnn"));
         }
+        // the keys of an earlier execution are a cursor of their own (four rows, a fetch size of one): the rejected call must not stand for it
+        for (String call : List.of("execute", "executeUpdate", "executeLargeUpdate")) {
+            cases.add(keyCursor("Statement." + call + "(sql, int[]) after keys", call, "0A000", new int[] {1}, "nRRnnnn", "nRRnnnn", "nrrnnnn", "nRRnnnn"));
+            cases.add(keyCursor("Statement." + call + "(sql, 99) after keys", call, "22023", 99, "nRRnnnn", "nRRnnnn", "nrrnnnn", "nRRnnnn"));
+        }
+        cases.add(new Case("PreparedStatement.executeQuery(String) after keys", "42809", List.of(KEYS_TABLE), (connection, phase) -> {
+            PreparedStatement statement = connection.prepareStatement(KEYS_INSERT, Statement.RETURN_GENERATED_KEYS);
+            statement.setFetchSize(1);
+            recordAt(phase, 0);
+            statement.execute();
+            ResultSet keys = statement.getGeneratedKeys();
+            keys.next();
+            recordAt(phase, 1);
+            failing("42809", () -> statement.executeQuery("select 1"));
+            return subject(phase, statement, keys);
+        }, "nRRnnnn", "nRRnnnn", "nrrnnnn", "nRRnnnn").withKeys());
         cases.add(new Case("PreparedStatement.executeQuery(String)", "42809", List.of(), (connection, phase) -> {
             PreparedStatement statement = connection.prepareStatement(CURSOR);
             statement.setFetchSize(1);
             recordAt(phase, 0);
             ResultSet first = statement.executeQuery();
+            first.next();
             recordAt(phase, 1);
             failing("42809", () -> statement.executeQuery("select 1"));
-            recordAt(phase, 2);
-            afterwards(phase);
-            return new Subject(statement, first);
-        }, "RRRRnnn", "RRRRnnn", "rerrnnn", "RRRRnnn"));
+            return subject(phase, statement, first);
+        }, "RPRRnnn", "RRRRnnn", "rerrnnn", "RRRRnnn"));
         // a failing batch with keys: the driver replaces the keys, no cursor is left
         for (boolean large : new boolean[] {false, true}) {
             cases.add(new Case("PreparedStatement." + (large ? "executeLargeBatch" : "executeBatch") + " with keys that fails", "23505",
@@ -329,9 +405,7 @@ class HeldStatementsRejectionOnTheWireTest {
                             statement.executeBatch();
                         }
                     });
-                    recordAt(phase, 2);
-                    afterwards(phase);
-                    return new Subject(statement, null);
+                    return subject(phase, statement, null);
                 }, "nennnnn", "nennnnn", "nennnnn", "nennnnn"));
         }
         // a call with an OUT result whose registered type the driver rejects after it ran the call
@@ -345,32 +419,28 @@ class HeldStatementsRejectionOnTheWireTest {
                 recordAt(phase, 1);
                 statement.registerOutParameter(1, Types.BIGINT);
                 failing("42821", statement::execute);
-                recordAt(phase, 2);
-                afterwards(phase);
-                return new Subject(statement, null);
+                return subject(phase, statement, null);
             }, "rennnnn", "RRnnnnn", "rennnnn", "RRnnnnn"));
         // getMoreResults reaches a second result of the same execution (a cursor of its own)
         cases.add(new Case("PreparedStatement with two results", null, List.of(), (connection, phase) -> {
-            PreparedStatement statement = connection.prepareStatement("select 1; " + CURSOR);
+            PreparedStatement statement = connection.prepareStatement("select 100; " + CURSOR);
             statement.setFetchSize(1);
             recordAt(phase, 0);
             statement.execute();
             recordAt(phase, 1);
-            recordAt(phase, 2);
-            afterwards(phase);
-            return new Subject(statement, null);
+            return subject(phase, statement, null, 100, 1);
         }, null, "RRnnRRR", "sennrrr", "RRnnRRR"));
         cases.add(new Case("PreparedStatement with two results and a rejected call", "42809", List.of(), (connection, phase) -> {
-            PreparedStatement statement = connection.prepareStatement("select 1; " + CURSOR);
+            PreparedStatement statement = connection.prepareStatement("select 100; " + CURSOR);
             statement.setFetchSize(1);
             recordAt(phase, 0);
             statement.execute();
+            // the first result is a row that ends at once: its first row is read before the recording starts where the case has one
+            statement.getResultSet().next();
             recordAt(phase, 1);
             failing("42809", () -> statement.executeQuery("select 1"));
-            recordAt(phase, 2);
-            afterwards(phase);
-            return new Subject(statement, null);
-        }, "RRnnRRR", "RRnnRRR", "sennrrr", "RRnnRRR"));
+            return subject(phase, statement, null, 100, 1);
+        }, "RPnnPPP", "RRnnRRR", "sennrrr", "RRnnRRR"));
         // getMoreResults(KEEP_CURRENT_RESULT) keeps the first result open: it is a way of its own, and its cursor is moved too
         cases.add(new Case("Statement with two results and the first kept", null, List.of(), (connection, phase) -> {
             Statement statement = connection.createStatement();
@@ -379,11 +449,23 @@ class HeldStatementsRejectionOnTheWireTest {
             statement.execute(CURSOR + "; select 2");
             ResultSet first = statement.getResultSet();
             recordAt(phase, 1);
-            recordAt(phase, 2);
-            afterwards(phase);
-            return new Subject(statement, first);
+            return subject(phase, statement, first, 1, 2);
         }, null, "RRRRRRR", "rerrsss", "RRRRRRR"));
         return cases;
+    }
+
+    private static Case keyCursor(String name, String call, String state, Object keys, String before, String unrecorded, String same, String later) {
+        return new Case(name, state, List.of(KEYS_TABLE), (connection, phase) -> {
+            Statement statement = connection.createStatement();
+            statement.setFetchSize(1);
+            recordAt(phase, 0);
+            statement.execute(KEYS_INSERT, Statement.RETURN_GENERATED_KEYS);
+            ResultSet earlier = statement.getGeneratedKeys();
+            earlier.next();
+            recordAt(phase, 1);
+            failing(state, () -> overloadCall(statement, call, "select 1", keys));
+            return subject(phase, statement, earlier);
+        }, before, unrecorded, same, later).withKeys();
     }
 
     private static Case overload(String name, String call, String state, String sql, Object keys, String before, String unrecorded, String same,
@@ -396,9 +478,7 @@ class HeldStatementsRejectionOnTheWireTest {
             first.next();
             recordAt(phase, 1);
             failing(state.equals("?") ? null : state, () -> overloadCall(statement, call, sql, keys));
-            recordAt(phase, 2);
-            afterwards(phase);
-            return new Subject(statement, first);
+            return subject(phase, statement, first);
         }, before, unrecorded, same, later);
     }
 
@@ -435,39 +515,93 @@ class HeldStatementsRejectionOnTheWireTest {
         }
     }
 
-    /** One cell: the way, the move, from a fresh cursor at its block boundary; the letter of what happened, and every Execute held by the recording. */
-    private static String observe(Subject subject, Way way, String move, List<String> problems, String label) throws Exception {
-        boolean direct = move.equals("isLast without the first row");
-        ResultSet rows;
-        try {
-            rows = way.get(subject);
-        } catch (SQLException ended) {
-            if ("55000".equals(ended.getSQLState())) {
-                return "x";
-            }
-            throw ended;
+    /**
+     * What one cell saw, in three parts that are never merged (TASK-163, F1): {@code way}, what the way handed out (n: nothing,
+     * x: the driver closed it, o: a result set); {@code prep}, the preparatory move that consumes the first row of a fresh result
+     * (-: none needed, k: consumed, R: refused by the recorder, x: the driver said closed); {@code move}, the measured move (R, x, r, s,
+     * e, or o for the direct {@code isLast}; - when the cell did not reach it, because the way gave nothing or the preparatory move
+     * was refused or closed).
+     */
+    private record Cell(char way, char prep, char move) {
+        @Override
+        public String toString() {
+            return "way " + way + ", preparatory " + prep + ", move " + move;
         }
-        if (rows == null) {
-            return "n";
-        }
+    }
+
+    /** The move that is measured after the way, the preparatory move and the last step of the case, in this order. */
+    private static Cell observe(Subject subject, String wayName, Way way, String move, List<String> problems, String label) throws Exception {
+        boolean direct = move.endsWith("without the first row");
+        // window one: the way and the preparatory move; the first row is fetched before the last step of the case changes the recording
         int from = tap.mark();
         List<String> heldBefore = HeldStatements.recordedSoFar();
         boolean runningBefore = HeldStatements.isRecording();
+        List<String> notes = new ArrayList<>();
+        ResultSet rows = null;
+        char wayLetter;
+        try {
+            rows = way.get(subject, notes);
+            wayLetter = rows == null ? 'n' : 'o';
+        } catch (SQLException ended) {
+            if (!"55000".equals(ended.getSQLState())) {
+                throw ended;
+            }
+            wayLetter = 'x';
+        }
+        char prep = '-';
+        Integer first = null;
+        if (rows != null && !direct) {
+            try {
+                if (rows.getRow() == 0) {
+                    if (rows.next()) {
+                        first = rows.getInt(1);
+                    }
+                    prep = 'k';
+                }
+            } catch (IllegalStateException refused) {
+                if (!refused.getMessage().contains(REFUSAL)) {
+                    problems.add(label + ": the preparatory move threw an IllegalStateException that is no refusal: " + refused.getMessage());
+                }
+                prep = 'R';
+            } catch (SQLException ended) {
+                if (!"55000".equals(ended.getSQLState())) {
+                    throw ended;
+                }
+                prep = 'x';
+            }
+        }
+        List<WireTap.Message> prepared = tap.between(from, tap.mark());
+        long preparedExecutes = prepared.stream().filter(message -> message.type() == 'E').count();
+        List<String> foreignPrepared = unheld(prepared, HeldStatements.recordedSoFar());
+        if (!HeldStatements.recordedSoFar().equals(heldBefore) || HeldStatements.isRecording() != runningBefore) {
+            problems.add(label + ": the way or the preparatory move changed the recording: " + heldBefore + " -> " + HeldStatements.recordedSoFar());
+        }
+        if (!foreignPrepared.isEmpty()) {
+            problems.add(label + ": the way or the preparatory move sent an Execute that the recording does not hold: " + foreignPrepared);
+        }
+        if ((wayLetter != 'o' || prep == 'R' || prep == 'x') && preparedExecutes != 0) {
+            problems.add(label + ": the way gave " + wayLetter + " and the preparatory move " + prep + ", but " + preparedExecutes + " Execute on the wire: " + prepared);
+        }
+        identified(subject, wayName, notes, rows, first, problems, label);
+        // the last step of the case: the recording a phase starts or replaces last
+        subject.finish().run();
+        if (rows == null || (!direct && prep != '-' && prep != 'k')) {
+            return new Cell(wayLetter, prep, '-');
+        }
+        // window two: the measured move only
+        int measured = tap.mark();
+        List<String> heldMeasured = HeldStatements.recordedSoFar();
+        boolean runningMeasured = HeldStatements.isRecording();
         String letter;
         try {
             if (direct) {
-                // no first row consumed: nothing but the move itself can be refused, so a refusal of isLast is attributed to isLast
-                letter = "direct:" + rows.isLast();
+                // no first row consumed: nothing but the move itself can be refused, so a refusal is attributed to the move it names
+                letter = "direct:" + (move.startsWith("next") ? rows.next() : rows.isLast());
+            } else if (move.equals("next")) {
+                boolean more = rows.next();
+                letter = more ? "next:" + rows.getInt(1) : "next:end";
             } else {
-                if (rows.getRow() == 0) {
-                    rows.next();
-                }
-                if (move.equals("next")) {
-                    boolean more = rows.next();
-                    letter = more ? "next:" + rows.getInt(1) : "next:end";
-                } else {
-                    letter = "isLast:" + rows.isLast();
-                }
+                letter = "isLast:" + rows.isLast();
             }
         } catch (IllegalStateException refused) {
             if (!refused.getMessage().contains(REFUSAL)) {
@@ -480,37 +614,81 @@ class HeldStatementsRejectionOnTheWireTest {
             }
             letter = "x";
         }
-        List<WireTap.Message> window = tap.between(from, tap.mark());
+        List<WireTap.Message> window = tap.between(measured, tap.mark());
         long executes = window.stream().filter(message -> message.type() == 'E').count();
         List<String> foreign = unheld(window, HeldStatements.recordedSoFar());
-        if (!HeldStatements.recordedSoFar().equals(heldBefore) || HeldStatements.isRecording() != runningBefore) {
-            problems.add(label + ": the move or its check changed the recording: " + heldBefore + " -> " + HeldStatements.recordedSoFar());
+        if (!HeldStatements.recordedSoFar().equals(heldMeasured) || HeldStatements.isRecording() != runningMeasured) {
+            problems.add(label + ": the move or its check changed the recording: " + heldMeasured + " -> " + HeldStatements.recordedSoFar());
         }
         if (!foreign.isEmpty()) {
             problems.add(label + ": an Execute that the recording does not hold: " + foreign + " (recorded " + HeldStatements.recordedSoFar() + ")");
         }
+        char outcome;
         switch (letter) {
             case "R", "x" -> {
                 if (executes != 0) {
                     problems.add(label + ": " + letter + " but " + executes + " Execute on the wire: " + window);
                 }
-                return letter;
+                outcome = letter.charAt(0);
             }
-            case "direct:true", "direct:false" -> {
-                return "o";
-            }
-            case "next:2", "isLast:false" -> {
+            case "direct:true", "direct:false" -> outcome = 'o';
+            case "next:2", "isLast:false" ->
                 // a cursor that goes on, or an empty result (no Execute)
-                return executes > 0 ? "r" : "e";
-            }
-            case "next:end", "isLast:true" -> {
-                return executes > 0 ? "s" : "e";
-            }
+                outcome = executes > 0 ? 'r' : 'e';
+            case "next:end", "isLast:true" -> outcome = executes > 0 ? 's' : 'e';
             default -> {
                 problems.add(label + ": unexpected outcome " + letter);
-                return "?";
+                outcome = '?';
             }
         }
+        return new Cell(wayLetter, prep, outcome);
+    }
+
+    /**
+     * Which result a way reached, by what it returned and by the first row of what it handed out (TASK-163, F1): {@code getMoreResults}
+     * says in its return value whether a result set is next, and a result that was consumed identifies itself by its first value, so
+     * a way that stops at the wrong result is no longer read as the right one.
+     */
+    private static void identified(Subject subject, String wayName, List<String> notes, ResultSet rows, Integer first, List<String> problems,
+        String label) {
+        boolean moves = wayName.startsWith("getMoreResults") || wayName.contains("after getMoreResults");
+        if (moves) {
+            String expected = "more=" + (subject.more() != null);
+            if (!notes.equals(List.of(expected))) {
+                problems.add(label + ": getMoreResults returned " + notes + ", expected " + expected);
+            }
+        }
+        if (rows == null || first == null) {
+            return;
+        }
+        Integer expected = wayName.startsWith("getMoreResults") ? subject.more() : subject.current();
+        if (expected != null && !expected.equals(first)) {
+            problems.add(label + ": the result the way reached starts with " + first + ", expected " + expected);
+        }
+    }
+
+    /** The moves of one way, in the order of its cells: from the first row, and without it (a refusal is then the move's own). */
+    private static final List<String> MOVES = List.of("next", "isLast", "next without the first row", "isLast without the first row");
+
+    /** Whether the four cells of one way (next, isLast, the direct next and the direct isLast) are what the letter of the case says. */
+    private static boolean fits(char want, List<Cell> cells) {
+        List<Cell> after = cells.subList(0, 2);
+        List<Cell> direct = cells.subList(2, 4);
+        return switch (want) {
+            case 'n' -> cells.stream().allMatch(cell -> cell.way() == 'n');
+            // closed by the driver at the way, at the preparatory move or at the move; a direct move is refused by its name first or closed
+            case 'x' -> after.stream().allMatch(cell -> cell.way() == 'x' || cell.prep() == 'x' || cell.move() == 'x')
+                && direct.stream().allMatch(cell -> cell.way() == 'x' || cell.move() == 'x' || cell.move() == 'R');
+            // refused at the measured move itself, after the preparatory move ran: both next and isLast are reached
+            case 'R' -> after.stream().allMatch(cell -> cell.way() == 'o' && cell.prep() != 'R' && cell.prep() != 'x' && cell.move() == 'R')
+                && direct.stream().allMatch(cell -> cell.way() == 'o' && cell.move() == 'R');
+            // the preparatory move (a next from the first row) is itself refused, so next and isLast after the first row are not reached;
+            // the direct next and the direct isLast say the refusal of both moves
+            case 'P' -> after.stream().allMatch(cell -> cell.way() == 'o' && cell.prep() == 'R' && cell.move() == '-')
+                && direct.stream().allMatch(cell -> cell.way() == 'o' && cell.move() == 'R');
+            default -> after.stream().allMatch(cell -> cell.way() == 'o' && cell.prep() != 'R' && cell.prep() != 'x' && cell.move() == want)
+                && direct.stream().allMatch(cell -> cell.way() == 'o' && cell.move() == 'o');
+        };
     }
 
     private static void runCases(List<Case> chosen) throws Exception {
@@ -531,25 +709,20 @@ class HeldStatementsRejectionOnTheWireTest {
                     connection.setAutoCommit(false);
                     int index = 0;
                     for (Map.Entry<String, Way> way : WAYS.entrySet()) {
-                        StringBuilder got = new StringBuilder();
-                        for (String move : List.of("next", "isLast", "isLast without the first row")) {
+                        List<Cell> got = new ArrayList<>();
+                        for (String move : MOVES) {
                             String label = current.name() + " / " + phase + " / " + way.getKey() + " / " + move;
                             HeldStatements.recordedReads();
                             Subject subject = current.setup().run(connection, phase);
-                            String letter = observe(subject, way.getValue(), move, problems, label);
+                            got.add(observe(subject, way.getKey(), way.getValue(), move, problems, label));
                             cells++;
-                            got.append(letter);
                             HeldStatements.recordedReads();
                             connection.rollback();
                         }
                         char want = expected.length() > index ? expected.charAt(index) : '!';
-                        // the direct isLast says only whether the move is refused (R), whatever else the result holds
-                        // (a result the driver closed: the recorder refuses isLast by its name before the driver says the result is closed, so x or R)
-                        String direct = want == 'x' ? "xR" : want == 'R' || want == 'n' ? "" + want : "o";
-                        boolean fine = got.length() == 3 && got.charAt(0) == want && got.charAt(1) == want && direct.indexOf(got.charAt(2)) >= 0;
-                        if (!fine) {
-                            problems.add(current.name() + " / " + phase + " / " + way.getKey() + ": expected " + want + want + "[" + direct
-                                + "] for next, isLast and the direct isLast, got " + got);
+                        if (!fits(want, got)) {
+                            problems.add(current.name() + " / " + phase + " / " + way.getKey() + ": expected " + want
+                                + " for next, isLast after the first row and the direct next and isLast, got " + got);
                         }
                         index++;
                     }
@@ -561,6 +734,79 @@ class HeldStatementsRejectionOnTheWireTest {
         assertTrue(cells > 0);
         assertEquals(List.of(), problems);
     }
+
+    /**
+     * The width of the table and the cells that do not reach the move after the first row (TASK-163, F1): in these the way hands out a
+     * result at its first row that was opened before the recording that runs now, so even the first {@code next} is refused (letter
+     * P): {@code next} is proved refused by that move, {@code isLast} by the direct {@code isLast} alone, and the move after the first
+     * row is not reached. Their number is fixed here so that no cell can turn into one unnoticed.
+     */
+    @Test
+    void theTableHasTheNamedWidthAndOnlyTheNamedCellsDoNotReachTheMoveAfterTheFirstRow() {
+        List<Case> cases = cases();
+        int phases = 0;
+        List<String> unreached = new ArrayList<>();
+        for (Case current : cases) {
+            for (Phase phase : Phase.values()) {
+                String expected = current.expected(phase);
+                if (expected == null) {
+                    continue;
+                }
+                phases++;
+                assertEquals(WAYS.size(), expected.length(), current.name() + " / " + phase);
+                int index = 0;
+                for (String way : WAYS.keySet()) {
+                    if (expected.charAt(index++) == 'P') {
+                        unreached.add(current.name() + " / " + phase + " / " + way);
+                    }
+                }
+            }
+        }
+        assertEquals(29, cases.size());
+        assertEquals(11, WAYS.size());
+        assertEquals(PHASES, phases);
+        assertEquals(UNREACHED, unreached.size(), unreached.toString());
+    }
+
+    /**
+     * The window of a cell opens before the way back (TASK-163, F1; Claude review C3): a way that sends a statement of its own before
+     * it returns is reported, in the phase where no recording runs yet (UNRECORDED) every Execute is foreign. A window that opened
+     * after the way would not see it. The control is the plain way, which sends nothing.
+     */
+    @Test
+    void aWayThatSendsAnExecuteBeforeItReturnsIsReportedBecauseTheWindowOpensBeforeTheWay() throws Exception {
+        Case current = cases().stream().filter(one -> one.expected(Phase.UNRECORDED) != null && one.name().equals("PreparedStatement.executeQuery(String)")).findFirst().orElseThrow();
+        for (boolean sends : new boolean[] {true, false}) {
+            List<String> problems = new ArrayList<>();
+            try (Connection connection = observed.getConnection()) {
+                for (String ddl : current.prepare()) {
+                    try (Statement statement = connection.createStatement()) {
+                        statement.execute(ddl);
+                    }
+                }
+                connection.setAutoCommit(false);
+                HeldStatements.recordedReads();
+                Subject subject = current.setup().run(connection, Phase.UNRECORDED);
+                Way way = (given, notes) -> {
+                    if (sends) {
+                        try (PreparedStatement foreign = given.statement().getConnection().prepareStatement("select 77")) {
+                            foreign.executeQuery();
+                        }
+                    }
+                    return given.statement().getResultSet();
+                };
+                observe(subject, "a way of its own", way, "next", problems, "window test");
+            } finally {
+                HeldStatements.recordedReads();
+            }
+            boolean reported = problems.stream().anyMatch(problem -> problem.contains("sent an Execute that the recording does not hold"));
+            assertEquals(sends, reported, "a way that sends an Execute is reported, one that does not is not: " + problems);
+        }
+    }
+
+    /** The phases of all cases (109), and with eleven ways and four moves each 4796 cells. */
+    private static final int PHASES = 109;
+    private static final int UNREACHED = 12;
 
     @Test
     void aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution() throws Exception {
@@ -632,6 +878,45 @@ class HeldStatementsRejectionOnTheWireTest {
         }
     }
 
+    /**
+     * The failing batch with a real key cursor (TASK-163, Claude review C1; rule 3): the earlier execution is an insert of four rows
+     * with its generated keys read in blocks of one, so the keys are an open cursor at a block boundary. The driver closes them when
+     * the batch fails (closeForNextExecution), the statement hands out a new empty keys object, and no way back sends an {@code Execute}:
+     * the old cursor is closed (or refused by the recorder before the driver is asked), whichever is reached first, for both batch methods.
+     */
+    @Test
+    void aFailedBatchWithKeysClosesTheRealKeyCursorOfTheEarlierExecutionAndNothingContinuesIt() throws Exception {
+        for (boolean large : new boolean[] {false, true}) {
+            try (Connection connection = observed.getConnection()) {
+                try (Statement ddl = connection.createStatement()) {
+                    ddl.execute("create temp table pr_kc(id int generated always as identity, v int unique)");
+                }
+                connection.setAutoCommit(false);
+                try (PreparedStatement statement = connection.prepareStatement("insert into pr_kc(v) select g from generate_series(10, 13) g", Statement.RETURN_GENERATED_KEYS)) {
+                    statement.setFetchSize(1);
+                    statement.execute();
+                    ResultSet earlier = statement.getGeneratedKeys();
+                    assertTrue(earlier.next(), "the first key of a cursor of four");
+                    HeldStatements.record();
+                    statement.addBatch();
+                    statement.addBatch();
+                    SQLException failure = assertThrows(SQLException.class, large ? statement::executeLargeBatch : statement::executeBatch);
+                    assertEquals("23505", failure.getSQLState());
+                    assertTrue(earlier.isClosed(), "the driver closed the key cursor of the earlier execution");
+                    ResultSet replaced = statement.getGeneratedKeys();
+                    assertNotSame(earlier, replaced);
+                    int from = tap.mark();
+                    assertThrows(Exception.class, earlier::next, "a closed or refused cursor cannot be continued");
+                    assertFalse(replaced.next(), "the keys of the failed batch hold no row");
+                    assertEquals(List.of(), tap.between(from, tap.mark()).stream().filter(message -> message.type() == 'E').toList(),
+                        "no way back sends an Execute");
+                }
+                HeldStatements.recordedReads();
+                connection.rollback();
+            }
+        }
+    }
+
     @Test
     void theComparisonOfAnExecuteWithTheRecordingRefusesAForeignStatementAndAcceptsTheNamedRewriteOnly() {
         WireTap.Message ofCursor = new WireTap.Message('E', CURSOR, 0, "C_1");
@@ -645,6 +930,10 @@ class HeldStatementsRejectionOnTheWireTest {
         WireTap.Message rewritten = new WireTap.Message('E', "select * from pg_temp.pr_call($1)  as result", 0, "C_1");
         assertEquals(List.of(), unheld(List.of(rewritten), List.of(CALL)));
         assertEquals(List.of("select * from pg_temp.pr_call($1) as result"), unheld(List.of(rewritten), List.of("{ ? = call pg_temp.other() }")));
+        // the appended RETURNING * of a key request is the second, and again only for exactly that recorded text
+        WireTap.Message keyed = new WireTap.Message('E', KEYS_INSERT + " RETURNING *", 0, "C_1");
+        assertEquals(List.of(), unheld(List.of(keyed), List.of(KEYS_INSERT)));
+        assertEquals(List.of(KEYS_INSERT + " RETURNING *"), unheld(List.of(keyed), List.of("select 1")));
         // an Execute of a portal the tap never saw bound names nothing the recording holds
         assertEquals(List.of(WireTap.UNKNOWN), unheld(List.of(new WireTap.Message('E', WireTap.UNKNOWN, 0, "C_9")), List.of(WireTap.UNKNOWN)));
         // messages that are no Execute are not compared

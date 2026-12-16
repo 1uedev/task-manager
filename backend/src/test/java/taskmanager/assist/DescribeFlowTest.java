@@ -1,6 +1,7 @@
 package taskmanager.assist;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
@@ -168,9 +169,45 @@ class DescribeFlowTest {
         assertEquals(1, accounted(one.sent).describes());
     }
 
+    /**
+     * What a window of a text with several statements must show to prove "each part is parsed and described" (TASK-163, F3): exactly
+     * one {@code P} for each expected text, each followed by a {@code D} of that very parse instance, and no other {@code P} or {@code D}.
+     * Texts are compared stripped, like the accounting does per part: the driver sends the second part with the blank that followed the
+     * semicolon (measured, see the test of the driver). Returns the reasons it does not, empty when it does. A window with one pair, with none, or with two pairs of the same text is
+     * therefore a problem, whatever the counts of parses and describes say.
+     */
+    static List<String> pairProblems(List<WireTap.Message> wire, List<String> expectedTexts) {
+        List<String> problems = new ArrayList<>();
+        List<WireTap.Message> parses = wire.stream().filter(message -> message.type() == 'P').toList();
+        List<WireTap.Message> describes = wire.stream().filter(message -> message.type() == 'D').toList();
+        if (parses.size() != expectedTexts.size()) {
+            problems.add(parses.size() + " parses, expected " + expectedTexts.size() + ": " + wire);
+        }
+        if (describes.size() != expectedTexts.size()) {
+            problems.add(describes.size() + " describes, expected " + expectedTexts.size() + ": " + wire);
+        }
+        List<String> missing = new ArrayList<>(expectedTexts);
+        for (WireTap.Message parse : parses) {
+            boolean described = describes.stream().anyMatch(describe -> describe.session() == parse.session()
+                && describe.instance() == parse.instance() && describe.target().equals("S:" + parse.target())
+                && describe.text().equals(parse.text()) && wire.indexOf(describe) > wire.indexOf(parse));
+            if (!described) {
+                problems.add("the parse " + parse.text() + " has no describe of its own instance after it");
+            }
+            if (!missing.remove(parse.text().strip())) {
+                problems.add("the parse " + parse.text() + " is not an expected text, or its text came twice");
+            }
+        }
+        if (!missing.isEmpty()) {
+            problems.add("no parse of " + missing);
+        }
+        return problems;
+    }
+
     @Test
-    void theDriverParsesAndDescribesEachStatementOfATextWithSeveralStatementsOnItsOwn() throws Exception {
+    void theDriverParsesAndDescribesEachStatementOfATextWithSeveralStatementsAsTwoPairsWithTheirOwnTexts() throws Exception {
         String several = "select ?::int; select ?::text";
+        List<String> texts = List.of("select $1::int", "select $1::text");
         try (Connection connection = observed.getConnection(); PreparedStatement statement = connection.prepareStatement(several)) {
             int from = tap.mark();
             HeldStatements.record();
@@ -178,15 +215,41 @@ class DescribeFlowTest {
             int to = tap.mark();
             HeldStatements.recordedReads();
             List<WireTap.Message> wire = tap.between(from, to);
-            // measured: the flow of the driver is a P and a D for each statement of the text (or for none of them), each with its own text
-            long parses = wire.stream().filter(message -> message.type() == 'P').count();
-            long describes = wire.stream().filter(message -> message.type() == 'D').count();
-            assertEquals(parses, describes, "a describe for every parse: " + wire);
+            assertTrue(described != null, "the driver describes the statement: no null answer stands for a flow that never ran");
+            // measured: the flow of the driver is a P and a D for each statement of the text, each pair with its own text; the second one
+            // carries the blank that followed the semicolon, the accepted whitespace difference of the per part comparison
+            assertTrue(wire.stream().anyMatch(message -> message.type() == 'P' && message.text().equals(" select $1::text")), "the blank is on the wire: " + wire);
+            assertEquals(List.of(), pairProblems(wire, texts), "two pairs with the two texts of the parts: " + wire);
             JdbcSurfaceTest.Accounted accounted = JdbcSurfaceTest.account(wire, List.of(), "PreparedStatement.getMetaData", several, true);
             assertEquals(List.of(), accounted.violations(), "each part is granted as its own describe: " + wire);
-            assertEquals((int) parses, accounted.describes());
-            assertTrue(parses >= 1 || described == null, "the driver sent at least one parse for the metadata");
+            assertEquals(2, accounted.describes(), "exactly the two parts");
         }
+    }
+
+    /** The negative cases of the pair proof: a window it must refuse, built by a real session from frontend payloads. */
+    @Test
+    void theProofOfTwoPairsRefusesAnEmptyWindowASinglePairAndTwoPairsOfTheSameText() {
+        List<String> texts = List.of("select $1::int", "select $1::text");
+        // the control: two pairs with the two texts, in the order of the driver and with both parses before both describes
+        Connected both = new Connected().parse("S_1", texts.get(0)).describe("S_1").parse("S_2", texts.get(1)).describe("S_2");
+        assertEquals(List.of(), pairProblems(both.sent, texts));
+        Connected crossed = new Connected().parse("S_1", texts.get(0)).parse("S_2", texts.get(1)).describe("S_1").describe("S_2");
+        assertEquals(List.of(), pairProblems(crossed.sent, texts));
+        // an empty window (the case of a getMetaData that returned null or never reached the wire)
+        assertFalse(pairProblems(new Connected().sent, texts).isEmpty(), "an empty window proves nothing");
+        // a single pair
+        Connected single = new Connected().parse("S_1", texts.get(0)).describe("S_1");
+        assertFalse(pairProblems(single.sent, texts).isEmpty(), "one pair is one part");
+        // two pairs with the same text
+        Connected twice = new Connected().parse("S_1", texts.get(0)).describe("S_1").parse("S_2", texts.get(0)).describe("S_2");
+        assertFalse(pairProblems(twice.sent, texts).isEmpty(), "the second part has a text of its own");
+        // equal counts without a describe of the instance (a describe of a name the parse of that moment does not carry)
+        Connected otherName = new Connected().parse("S_1", texts.get(0)).parse("S_2", texts.get(1)).describe("S_1").describe("S_1");
+        assertFalse(pairProblems(otherName.sent, texts).isEmpty(), "the second parse is described by no D of its own");
+        // two parses and describes, but an extra parse of a foreign text
+        Connected extra = new Connected().parse("S_1", texts.get(0)).describe("S_1").parse("S_2", texts.get(1)).describe("S_2")
+            .parse("S_3", "select 1").describe("S_3");
+        assertFalse(pairProblems(extra.sent, texts).isEmpty(), "a third pair is no part of the text");
     }
 
     /**
@@ -216,6 +279,17 @@ class DescribeFlowTest {
             // the part "select '" is part of the prepared text but is not described, the part "'::int" is no part of it: two violations
             List<String> foreign = JdbcSurfaceTest.account(List.of(other), List.of(), "PreparedStatement.getMetaData", sql, true).violations();
             assertEquals(2, foreign.size(), "a parse of another text with a semicolon in a literal is no describe of this one: " + foreign);
+            // the accepted difference (TASK-163, F3; named limit N6 of TASK-162): the comparison is per part and each part is stripped, so a
+            // literal that differs from the prepared one only in the space around its semicolon gives the same two parts. It is accepted
+            // on purpose and counted per part: both parts are described, none is a violation
+            Connected spaced = new Connected().parse("S_1", "select ' ; '::text").describe("S_1");
+            JdbcSurfaceTest.Accounted accepted = JdbcSurfaceTest.account(spaced.sent, List.of(), "PreparedStatement.getMetaData", sql, true);
+            assertEquals(List.of(), accepted.violations(), "the space around the semicolon in the literal is accepted: " + accepted.violations());
+            assertEquals(2, accepted.describes(), "counted per part, two for one parse");
+            // a literal with other content is no accepted difference
+            Connected other2 = new Connected().parse("S_1", "select 'x'::text").describe("S_1");
+            assertFalse(JdbcSurfaceTest.account(other2.sent, List.of(), "PreparedStatement.getMetaData", sql, true).violations().isEmpty(),
+                "another literal is a violation");
         }
     }
 }

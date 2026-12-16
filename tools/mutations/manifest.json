@@ -5433,10 +5433,10 @@
   {
    "id": "T162-F1-readable-control-is-any-move",
    "finding": "F1 (TASK-162)",
-   "layer": "Prüfstand: ein lesbarer Cursor gilt auch ohne geholten Block als lesbar (Teilregel lesbare Kontrolle mit geholter Zeile)",
+   "layer": "Prüfstand: ein lesbarer Cursor gilt auch ohne geholten Block als lesbar (Teilregel lesbare Kontrolle mit geholter Zeile; seit TASK-163 gegen die Schreibweise der Zellen)",
    "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
-   "replace": "                // a cursor that goes on, or an empty result (no Execute)\n                return executes > 0 ? \"r\" : \"e\";",
-   "with": "                // a cursor that goes on, or an empty result (no Execute)\n                return \"r\";",
+   "replace": "                // a cursor that goes on, or an empty result (no Execute)\n                outcome = executes > 0 ? 'r' : 'e';",
+   "with": "                // a cursor that goes on, or an empty result (no Execute)\n                outcome = 'r';",
    "runner": "backend",
    "tests": [
     {
@@ -5469,10 +5469,10 @@
   {
    "id": "T162-F1-getmoreresults-not-called",
    "finding": "F1 (TASK-162)",
-   "layer": "Prüfstand: der Weg getMoreResults() ruft getMoreResults nicht auf, ein zweites Ergebnis wird nie erreicht (Teilregel getMoreResults erst nach erreichtem zweiten Ergebnis)",
+   "layer": "Prüfstand: der Weg getMoreResults() ohne Parameter ruft getMoreResults nicht auf (der Rückgabewert wird erfunden), ein zweites Ergebnis wird nie erreicht; nur die parameterlose Form, die mit Schließmodus bleibt (TASK-163, H5)",
    "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
-   "replace": "        WAYS.put(\"getMoreResults()\", subject -> {\n            subject.statement().getMoreResults();\n            return subject.statement().getResultSet();",
-   "with": "        WAYS.put(\"getMoreResults()\", subject -> {\n            return subject.statement().getResultSet();",
+   "replace": "boolean more = mode == Integer.MIN_VALUE ? subject.statement().getMoreResults() : subject.statement().getMoreResults(mode);",
+   "with": "boolean more = mode == Integer.MIN_VALUE ? subject.more() != null : subject.statement().getMoreResults(mode);",
    "runner": "backend",
    "tests": [
     {
@@ -5559,8 +5559,8 @@
    "finding": "F2 (TASK-162)",
    "layer": "Prüfstand: die Umschreibung eines Callable Aufrufs durch den Treiber ist im Vergleich der Execute falsch benannt (belegt, dass der Callable Fall wirklich ein E mit dem umgeschriebenen Text sendet)",
    "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
-   "replace": "private static final Map<String, String> REWRITES = Map.of(CALL, \"select * from pg_temp.pr_call($1) as result\");",
-   "with": "private static final Map<String, String> REWRITES = Map.of(CALL, \"select * from pg_temp.pr_call($1) as result2\");",
+   "replace": "private static final Map<String, String> REWRITES = Map.of(CALL, \"select * from pg_temp.pr_call($1) as result\",",
+   "with": "private static final Map<String, String> REWRITES = Map.of(CALL, \"select * from pg_temp.pr_call($1) as result2\",",
    "runner": "backend",
    "tests": [
     {
@@ -5677,10 +5677,454 @@
    "tests": [
     {
      "class": "DescribeFlowTest",
-     "name": "theDriverParsesAndDescribesEachStatementOfATextWithSeveralStatementsOnItsOwn"
+     "name": "theDriverParsesAndDescribesEachStatementOfATextWithSeveralStatementsAsTwoPairsWithTheirOwnTexts"
     }
    ],
-   "expect": "theDriverParsesAndDescribesEachStatementOfATextWithSeveralStatementsOnItsOwn"
+   "expect": "theDriverParsesAndDescribesEachStatementOfATextWithSeveralStatementsAsTwoPairsWithTheirOwnTexts"
+  },
+  {
+   "id": "T163-F1-prep-refusal-read-as-readable",
+   "finding": "F1 (TASK-163)",
+   "layer": "Prüfstand: ein verweigerter vorbereitender Zug gilt als gelesen (die Zelle meldet k statt R), der Messzug wird nach einer Verweigerung trotzdem versucht",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "                prep = 'R';\n",
+   "with": "                prep = 'k';\n",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theTableHasTheNamedWidthAndOnlyTheNamedCellsDoNotReachTheMoveAfterTheFirstRow"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aServerErrorAfterTheFirstStatementLeavesNothingToContinueOrOnlyARefusedCursor"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+    }
+   ],
+   "expect": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+  },
+  {
+   "id": "T163-F1-measured-move-after-refused-prep",
+   "finding": "F1 (TASK-163)",
+   "layer": "Prüfstand: der Messzug nach der ersten Zeile wird auch versucht, wenn der vorbereitende Zug verweigert wurde (Zug und Vorbereitung wieder vermischt)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "if (rows == null || (!direct && prep != '-' && prep != 'k')) {",
+   "with": "if (rows == null) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theTableHasTheNamedWidthAndOnlyTheNamedCellsDoNotReachTheMoveAfterTheFirstRow"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aServerErrorAfterTheFirstStatementLeavesNothingToContinueOrOnlyARefusedCursor"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+    }
+   ],
+   "expect": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+  },
+  {
+   "id": "T163-F1-first-row-after-the-recording-switch",
+   "finding": "F1 (TASK-163)",
+   "layer": "Prüfstand: die erste Zeile des erreichten Ergebnisses wird erst nach dem Umschalten der Aufzeichnung geholt (letzter Schritt des Falls vor dem vorbereitenden Zug)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "        char prep = '-';\n        Integer first = null;",
+   "with": "        subject.finish().run();\n        char prep = '-';\n        Integer first = null;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theTableHasTheNamedWidthAndOnlyTheNamedCellsDoNotReachTheMoveAfterTheFirstRow"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aServerErrorAfterTheFirstStatementLeavesNothingToContinueOrOnlyARefusedCursor"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+    }
+   ],
+   "expect": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+  },
+  {
+   "id": "T163-F1-getmoreresults-stops-too-far",
+   "finding": "F1 (TASK-163)",
+   "layer": "Prüfstand: ein Weg mit getMoreResults springt ein Ergebnis zu weit; erkannt am Rückgabewert (die erste Zeile bestätigt es, wo sie lesbar ist)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "        notes.add(\"more=\" + more);\n",
+   "with": "        more = more && subject.statement().getMoreResults(Statement.CLOSE_CURRENT_RESULT);\n        notes.add(\"more=\" + more);\n",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theTableHasTheNamedWidthAndOnlyTheNamedCellsDoNotReachTheMoveAfterTheFirstRow"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aServerErrorAfterTheFirstStatementLeavesNothingToContinueOrOnlyARefusedCursor"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+    }
+   ],
+   "expect": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+  },
+  {
+   "id": "T163-F1-first-after-close-all-read-as-open",
+   "finding": "F1 (TASK-163)",
+   "layer": "Prüfstand: das erste Ergebnis nach getMoreResults(CLOSE_ALL_RESULTS) wird als offen erwartet (der Treiber schließt es, gemessen)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "return own + own.charAt(5) + first + afterCurrent + closed;",
+   "with": "return own + own.charAt(5) + first + afterCurrent + first;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theTableHasTheNamedWidthAndOnlyTheNamedCellsDoNotReachTheMoveAfterTheFirstRow"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aServerErrorAfterTheFirstStatementLeavesNothingToContinueOrOnlyARefusedCursor"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+    }
+   ],
+   "expect": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+  },
+  {
+   "id": "T163-F1-keys-closed-by-close-current",
+   "finding": "F1 (TASK-163)",
+   "layer": "Prüfstand: der Schlüsselcursor gilt nach CLOSE_CURRENT_RESULT als geschlossen (gemessen: er bleibt offen)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "char afterCurrent = keys && first != 'n' ? first : closed;",
+   "with": "char afterCurrent = closed;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theTableHasTheNamedWidthAndOnlyTheNamedCellsDoNotReachTheMoveAfterTheFirstRow"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aServerErrorAfterTheFirstStatementLeavesNothingToContinueOrOnlyARefusedCursor"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+    }
+   ],
+   "expect": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+  },
+  {
+   "id": "T163-F1-keys-rewrite-unnamed",
+   "finding": "F1 (TASK-163)",
+   "layer": "Prüfstand: das angehängte RETURNING * des Treibers ist im Vergleich der Execute nicht benannt",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "        KEYS_INSERT, KEYS_INSERT + \" RETURNING *\");",
+   "with": "        KEYS_INSERT, KEYS_INSERT);",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theTableHasTheNamedWidthAndOnlyTheNamedCellsDoNotReachTheMoveAfterTheFirstRow"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aServerErrorAfterTheFirstStatementLeavesNothingToContinueOrOnlyARefusedCursor"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+    }
+   ],
+   "expect": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+  },
+  {
+   "id": "T163-F1-keys-opening-dropped",
+   "finding": "F1 (TASK-163)",
+   "layer": "Aufzeichnung: die mit getGeneratedKeys herausgegebenen Schlüssel tragen nicht die Öffnung ihrer Ausführung und gelten als vor jeder Aufzeichnung geöffnet",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "return resultSet(rows, (Statement) self, opening.get());",
+   "with": "return resultSet(rows, (Statement) self, name.equals(\"getGeneratedKeys\") ? null : opening.get());",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theTableHasTheNamedWidthAndOnlyTheNamedCellsDoNotReachTheMoveAfterTheFirstRow"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aServerErrorAfterTheFirstStatementLeavesNothingToContinueOrOnlyARefusedCursor"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+    }
+   ],
+   "expect": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+  },
+  {
+   "id": "T163-F3-pairs-by-count-only",
+   "finding": "F3 (TASK-163)",
+   "layer": "Prüfstand: die Mehrteiler Prüfung vergleicht nur die Zahl der Parse und Describe Nachrichten (Stand vor TASK-163)",
+   "file": "backend/src/test/java/taskmanager/assist/DescribeFlowTest.java",
+   "replace": "        if (!missing.isEmpty()) {\n            problems.add(\"no parse of \" + missing);\n        }\n        return problems;",
+   "with": "        return parses.size() == describes.size() ? new ArrayList<>() : problems;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "DescribeFlowTest",
+     "name": "theProofOfTwoPairsRefusesAnEmptyWindowASinglePairAndTwoPairsOfTheSameText"
+    },
+    {
+     "class": "DescribeFlowTest",
+     "name": "theDriverParsesAndDescribesEachStatementOfATextWithSeveralStatementsAsTwoPairsWithTheirOwnTexts"
+    }
+   ],
+   "expect": "theProofOfTwoPairsRefusesAnEmptyWindowASinglePairAndTwoPairsOfTheSameText"
+  },
+  {
+   "id": "T163-F3-parts-not-stripped",
+   "finding": "F3 (TASK-163)",
+   "layer": "Buchführung: die Teile des vorbereiteten Textes werden nicht gekürzt, der Leerraum hinter dem Semikolon ist kein angenommener Unterschied mehr",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "parts.add(numbered(part).strip());",
+   "with": "parts.add(numbered(part));",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "DescribeFlowTest",
+     "name": "theDriverParsesAndDescribesEachStatementOfATextWithSeveralStatementsAsTwoPairsWithTheirOwnTexts"
+    },
+    {
+     "class": "DescribeFlowTest",
+     "name": "aSemicolonInsideALiteralOfThePreparedTextSplitsBothSidesAlikeAndTheCountIsPerPart"
+    }
+   ],
+   "expect": "theDriverParsesAndDescribesEachStatementOfATextWithSeveralStatementsAsTwoPairsWithTheirOwnTexts"
+  },
+  {
+   "id": "T163-F3-literal-not-split-per-part",
+   "finding": "F3 (TASK-163)",
+   "layer": "Buchführung: der Text einer Nachricht mit Semikolon im Literal wird nicht je Teil verglichen, die Zählung je Teil entfällt",
+   "file": "backend/src/test/java/taskmanager/assist/JdbcSurfaceTest.java",
+   "replace": "            // A simple query may carry several statements: each one is accounted for on its own.\n            for (String part : message.text().split(\";\")) {",
+   "with": "            // A simple query may carry several statements: each one is accounted for on its own.\n            for (String part : new String[] {message.text()}) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "DescribeFlowTest",
+     "name": "aSemicolonInsideALiteralOfThePreparedTextSplitsBothSidesAlikeAndTheCountIsPerPart"
+    }
+   ],
+   "expect": "aSemicolonInsideALiteralOfThePreparedTextSplitsBothSidesAlikeAndTheCountIsPerPart"
+  },
+  {
+   "id": "T163-F2-outcome-table-widened-to-plain-statement",
+   "finding": "F2 (TASK-163)",
+   "layer": "Prüfstand: die Ergebnistabelle der Überladungen nennt auch eine Art Statement (die Grenze der 26 Textsignaturen fällt)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectedExecutionTest.java",
+   "replace": "for (String kind : List.of(\"PreparedStatement\", \"CallableStatement\")) {\n            for (String name : List.of(\"execute(String)\"",
+   "with": "for (String kind : List.of(\"PreparedStatement\", \"CallableStatement\", \"Statement\")) {\n            for (String name : List.of(\"execute(String)\"",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectedExecutionTest",
+     "name": "theOutcomeTableIsLimitedToTheTextSignaturesOfPreparedAndCallableAndTheCallsItLeavesOutAreMeasured"
+    }
+   ],
+   "expect": "theOutcomeTableIsLimitedToTheTextSignaturesOfPreparedAndCallableAndTheCallsItLeavesOutAreMeasured"
+  },
+  {
+   "id": "T163-F2-null-int-array-unified",
+   "finding": "F2 (TASK-163)",
+   "layer": "Prüfstand: die gemessene Grenze für null Listen nennt für execute und die Update Methoden denselben Ausgang",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectedExecutionTest.java",
+   "replace": "PLAIN.put(\"execute(String, int[] null)\", \"SQLSTATE 0A000\");",
+   "with": "PLAIN.put(\"execute(String, int[] null)\", \"SQLSTATE 0100E\");",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectedExecutionTest",
+     "name": "theOutcomeTableIsLimitedToTheTextSignaturesOfPreparedAndCallableAndTheCallsItLeavesOutAreMeasured"
+    }
+   ],
+   "expect": "theOutcomeTableIsLimitedToTheTextSignaturesOfPreparedAndCallableAndTheCallsItLeavesOutAreMeasured"
+  },
+  {
+   "id": "T163-F1-window-starts-after-the-way",
+   "finding": "F1 (TASK-163)",
+   "layer": "Prüfstand: das Fenster einer Zelle beginnt erst nach dem Weg, ein Execute des Weges selbst bleibt unbemerkt",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "            rows = way.get(subject, notes);\n            wayLetter = rows == null ? 'n' : 'o';",
+   "with": "            rows = way.get(subject, notes);\n            from = tap.mark();\n            wayLetter = rows == null ? 'n' : 'o';",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aWayThatSendsAnExecuteBeforeItReturnsIsReportedBecauseTheWindowOpensBeforeTheWay"
+    }
+   ],
+   "expect": "aWayThatSendsAnExecuteBeforeItReturnsIsReportedBecauseTheWindowOpensBeforeTheWay"
+  },
+  {
+   "id": "T163-F1-getmoreresults-mode-not-called",
+   "finding": "F1 (TASK-163)",
+   "layer": "Prüfstand: der Weg getMoreResults(Schließmodus) ruft getMoreResults mit dem Modus nicht auf (der Rückgabewert wird erfunden), ein zweites Ergebnis wird nie erreicht",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "replace": "boolean more = mode == Integer.MIN_VALUE ? subject.statement().getMoreResults() : subject.statement().getMoreResults(mode);",
+   "with": "boolean more = mode == Integer.MIN_VALUE ? subject.statement().getMoreResults() : subject.more() != null;",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+    }
+   ],
+   "expect": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
   }
  ],
  "retired": [

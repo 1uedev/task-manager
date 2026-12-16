@@ -89,7 +89,7 @@ Läufe: `tools/mutations/run.py --ids T161- T160-H4-describe-without-flow T160-H
 | T160-F1-c1-opening-set-once (umgestellt) | HeldStatementsRecordingTest#aStatementThatRunsAgainUnderTheRecordingHoldsAnOpeningOfItsOwnAndItsCursorIsReadable | gefangen |
 | T160-F1-c1-opening-never-set (umgestellt) | derselbe Test | gefangen |
 
-Von den älteren Einträgen sind alle sechs `T160-F1-c1-*` der Öffnung mit gelaufen und gefangen; die übrigen wurden nicht neu gelaufen; sie berühren die geänderten Zeilen nicht (`run.py --check` findet alle Ersatztexte genau einmal).
+Von den älteren Einträgen sind alle fünf `T160-F1-c1-*` der Öffnung mit gelaufen und gefangen; die übrigen wurden nicht neu gelaufen; sie berühren die geänderten Zeilen nicht (`run.py --check` findet alle Ersatztexte genau einmal).
 
 ## Läufe
 
