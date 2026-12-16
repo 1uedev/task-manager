@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 28 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 29 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-163](#task-163-befunde-f1-und-f3-und-hinweise-h4-und-h5-der-codex-prüfung-von-task-162-beheben) | Befunde F1 und F3 und Hinweise H4 und H5 der Codex Prüfung von TASK-162 beheben | claude-20261216-aifix-21 | 2026-12-16 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -73,6 +71,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-160](#task-160-befunde-der-codex-prüfung-von-task-159-beheben) | Befunde der Codex Prüfung von TASK-159 beheben | claude-20261214-aifix-18 | 2026-12-14 |
 | [TASK-161](#task-161-befunde-f1-und-f3-der-codex-prüfung-von-task-160-beheben) | Befunde F1 und F3 der Codex Prüfung von TASK-160 beheben | claude-20261215-aifix-19 | 2026-12-15 |
 | [TASK-162](#task-162-befunde-f1-bis-f3-und-hinweise-h1-bis-h5-der-codex-prüfung-von-task-161-beheben) | Befunde F1 bis F3 und Hinweise H1 bis H5 der Codex Prüfung von TASK-161 beheben | claude-20261215-aifix-20 | 2026-12-15 |
+| [TASK-163](#task-163-befunde-f1-und-f3-und-hinweise-h4-und-h5-der-codex-prüfung-von-task-162-beheben) | Befunde F1 und F3 und Hinweise H4 und H5 der Codex Prüfung von TASK-162 beheben | claude-20261216-aifix-21 | 2026-12-16 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -465,7 +464,7 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 
 ## TASK-163 Befunde F1 und F3 und Hinweise H4 und H5 der Codex Prüfung von TASK-162 beheben
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261216-aifix-21 · **Aktualisiert:** 2026-12-16
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261216-aifix-21 · **Aktualisiert:** 2026-12-16
 
 **Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-194; docs/REVIEW_TASK-162_PR-407.md; docs/REVIEW_TASK-162_SELF.md; docs/REVIEW_TASK-162_CLAUDE.md; docs/REVIEW_TASK-162_RED_RUNS.md. **Abhängigkeiten:** TASK-162 auf main (PR #407). **Arbeitsstand:** Die Codex Prüfung von TASK-162 (docs/REVIEW_TASK-162_PR-407.md) empfiehlt am 16. Dezember 2026 nachbessern; Holger wählt „F1 und F3 beheben, F2 als Grenze“. F1: in der Drahttabelle fängt dasselbe `try` die Verweigerung der vorbereitenden Bewegung (`rows.next()` in einer `R` Zelle bei Zeile 0) und der geprüften Bewegung, sodass „isLast nach der ersten Zeile“ grün sein kann, ohne erreicht zu sein; das Messfenster beginnt erst nach dem Rückweg, fehlendes Ergebnis und 55000 aus dem Rückweg liegen davor; die `getMoreResults` Wege bewegen nur das danach gelieferte Ergebnis, das nach `KEEP_CURRENT_RESULT` offene erste Ergebnis und ein echter Schlüsselcursor nach früher Ablehnung haben kein eigenes Drahtfenster, `CLOSE_ALL_RESULTS` fehlt; die Begründung der ausgelassenen `BEFORE` Lage und die Aussage „`UNKNOWN` einmal zugelassen“ in der Selbstprüfung sind zu grob oder falsch. F3: der Mehrteiler Test `select ?::int; select ?::text` verlangt nur gleiche Anzahlen und mindestens ein `P` oder `getMetaData() == null`; ein einziger geparster Teil bleibt grün; die Aussage zum Leerraum im Literal hat keine positive Assertion. F2 (Überladungstabelle nur für zwei Textschnittstellen vollständig, `Statement` ohne vollständigen Vergleich, leere Listen, gültige Schlüsselwerte, `null`, Drahtfolge fehlgeschlagener Stapel ohne Schlüssel, verworfene Ausführungsfenster) wird nach Holgers Wahl als benannte Grenze festgehalten. H4 und H5: Läufe 1 und 2 der Gegenproben ohne ID Listen, Zählung `T160-F1-c1` in TASK-161, Probe der getrennten Prüfung ohne Datei im Repository.
 
@@ -489,7 +488,9 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 3. F1 und F3 sind grundsätzlich geschlossen: Die Übergabe listet je Befund alle Züge, Rückwege, Schließmodi, Ergebnisse und Paare mit dem Beleg je Variante, und jede Aussage mit „alle“, „nur“ oder „jeder“ ist durch Aufzählung belegt; was nicht modelliert wird (F2), ist als Grenze benannt und getestet.
 4. Vor dem Ergebnis PR stehen eine eigene Gegenprüfung und die Prüfung durch eine getrennte Claude Prüfung gegen den Codex Bericht; deren Befunde sind behoben.
 
-**Nächster Schritt:** Reservierung durch Holger (Claim PR), danach Umsetzung nach den Regeln 1 bis 10 mit roten Tests vor der Behebung.
+**Übergabe:** Umgesetzt auf claude/project-thread-1shuz2, ohne Migration, ohne Änderung am Produktcode (Prüfwerkzeuge, Texte, Manifest). F1: `HeldStatementsRejectionOnTheWireTest` wertet je Zelle zwei Fenster aus (Weg mit vorbereitendem Zug, dann nur der Messzug), holt die erste Zeile vor dem Umschalten der Aufzeichnung, erkennt Ergebnissprünge am Rückgabewert von `getMoreResults`, hat 29 Fälle (sieben neue mit altem Schlüsselcursor), 109 Lagen, elf Wege (neu `getMoreResults(CLOSE_ALL_RESULTS)` und das erste Ergebnis nach den drei Modi), vier Züge und 4796 Zellen; zwölf (Weg, Lage, Fall) Zellen sind als Buchstabe `P` benannt und gezählt. Der fehlgeschlagene Stapel mit echtem Schlüsselcursor hat einen eigenen Test, das Fenster vor dem Weg einen Test des Prüfstands. F3: `DescribeFlowTest.pairProblems` verlangt zwei Paare mit den Texten der Teile (fünf Negativfälle), das Literal hat die positive Assertion zum Leerraum. F2: benannte Grenze in README, Javadoc des Hakens `failed` und Selbstprüfung, mit dem Test `theOutcomeTableIsLimitedToTheTextSignaturesOfPreparedAndCallableAndTheCallsItLeavesOutAreMeasured`. H4 und H5: Texte in den Selbstprüfungen von TASK-161 und TASK-162 berichtigt. **Rot auf main:** für F1 gibt es keinen roten Test, weil der Aufzeichner richtig war; der Nachweis ist die Messung der nicht erreichten Zellen auf main (115 von 567 je Zug, docs/REVIEW_TASK-163_RED_RUNS.md) und die Gegenproben `T163-F1-*`; für F3 zeigt `T163-F3-pairs-by-count-only` den alten, zu schwachen Maßstab; für F2 gibt es keinen roten Lauf (Grenze). Gegenproben: `python3 tools/mutations/run.py --ids T163-` (15 Einträge, alle erkannt, ID Liste in docs/REVIEW_TASK-163_RED_RUNS.md) und die vier berührten älteren Einträge (alle erkannt); Manifest 362 aktive und 24 ausgemusterte Einträge. Gelaufen lokal auf PostgreSQL 16.15: `HeldStatementsRejectionOnTheWireTest` (11), `HeldStatementsRejectedExecutionTest` (6), `DescribeFlowTest` (8), `HeldStatementsRecordingTest` (18), `JdbcSurfaceTest` (14), die Repository Prüfungen und die Python Tests. Eigene Prüfung: docs/REVIEW_TASK-163_SELF.md; getrennte Claude Prüfung: docs/REVIEW_TASK-163_CLAUDE.md (C1 bis C3 und H1 bis H6 behoben). Benannte Abweichungen und Grenzen: Platzierung der Folgen in der Drahttabelle (Regel 7), F2 als Grenze auf Holgers Wahl, die zwölf `P` Zellen. Codex Prüfauftrag: codex-pruefauftrag-task-163.md in der Projektablage.
+
+**Nächster Schritt:** Codex Prüfung des Ergebnis PR (Bericht als docs/REVIEW_TASK-163_PR-NNN.md), danach Abnahme durch Holger.
 
 ## TASK-162 Befunde F1 bis F3 und Hinweise H1 bis H5 der Codex Prüfung von TASK-161 beheben
 

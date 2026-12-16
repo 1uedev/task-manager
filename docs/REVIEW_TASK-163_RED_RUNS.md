@@ -35,7 +35,7 @@ Kein roter Lauf, weil das Verhalten stimmt; die Grenze steht als Test (`theOutco
 
 ## Gegenproben
 
-Selektor: `python3 tools/mutations/run.py --ids T163-`, aus mehreren Läufen im Arbeitsbaum von 7d5d224 (der erste durch den Neustart der Arbeitsumgebung unterbrochen und wiederholt). Ältere Einträge, die der Umbau berührt: `T162-F1-readable-control-is-any-move`, `T162-F1-getmoreresults-not-called` (jetzt nur die parameterlose Form), `T162-F2-callable-rewrite-unrecorded`, `T162-F3-describe-against-the-whole-text`, alle erkannt.
+Selektor: `python3 tools/mutations/run.py --ids T163-` wählt die 15 Einträge der Tabelle; gelaufen in mehreren Läufen in sauberen Arbeitsbäumen (7d5d224, die zwei Einträge nach der getrennten Prüfung in f0ab7f6) (der erste durch den Neustart der Arbeitsumgebung unterbrochen und wiederholt). Ältere Einträge, die der Umbau berührt: `T162-F1-readable-control-is-any-move`, `T162-F1-getmoreresults-not-called` (jetzt nur die parameterlose Form), `T162-F2-callable-rewrite-unrecorded`, `T162-F3-describe-against-the-whole-text`, alle erkannt.
 
 | ID | erster roter Test |
 | --- | --- |
@@ -52,5 +52,7 @@ Selektor: `python3 tools/mutations/run.py --ids T163-`, aus mehreren Läufen im 
 | `T163-F3-literal-not-split-per-part` | `aSemicolonInsideALiteralOfThePreparedTextSplitsBothSidesAlikeAndTheCountIsPerPart` |
 | `T163-F2-outcome-table-widened-to-plain-statement` | `theOutcomeTableIsLimitedToTheTextSignaturesOfPreparedAndCallableAndTheCallsItLeavesOutAreMeasured` |
 | `T163-F2-null-int-array-unified` | `theOutcomeTableIsLimitedToTheTextSignaturesOfPreparedAndCallableAndTheCallsItLeavesOutAreMeasured` |
+| `T163-F1-window-starts-after-the-way` | `aWayThatSendsAnExecuteBeforeItReturnsIsReportedBecauseTheWindowOpensBeforeTheWay` |
+| `T163-F1-getmoreresults-mode-not-called` | `aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused` |
 
-Alle 15 Einträge werden erkannt, ebenso die vier älteren. `T163-F1-close-all-read-as-keep` überlebte beim ersten Lauf (die Buchstaben der beiden Wege sind in allen Fällen gleich, die Probe war gleichwertig) und wurde durch `T163-F1-first-after-close-all-read-as-open` ersetzt. Beim ersten Eintrag wich der erste rote Test dreimal von der Erwartung ab (die Erwartung im Manifest ist berichtigt). Der Lauf der älteren Einträge wurde einmal durch den Neustart der Arbeitsumgebung unterbrochen, ein Zwischenstand der Mutation im Arbeitsbaum wurde mit `git checkout` zurückgenommen und der Lauf wiederholt.
+Alle 15 Einträge werden erkannt, ebenso die vier älteren (`T162-F1-getmoreresults-not-called` zuletzt in f0ab7f6). Nach der getrennten Prüfung kamen `T163-F1-window-starts-after-the-way` und `T163-F1-getmoreresults-mode-not-called` dazu (die Probemutanten M1 und M3 der Prüfung blieben ohne Eintrag). `T163-F1-close-all-read-as-keep` überlebte beim ersten Lauf (die Buchstaben der beiden Wege sind in allen Fällen gleich, die Probe war gleichwertig) und wurde durch `T163-F1-first-after-close-all-read-as-open` ersetzt. Beim ersten Eintrag wich der erste rote Test dreimal von der Erwartung ab (die Erwartung im Manifest ist berichtigt). Der Lauf der älteren Einträge wurde einmal durch den Neustart der Arbeitsumgebung unterbrochen, ein Zwischenstand der Mutation im Arbeitsbaum wurde mit `git checkout` zurückgenommen und der Lauf wiederholt.
