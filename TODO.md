@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 29 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-164](#task-164-wiki-editor-über-die-volle-breite) | Wiki Editor über die volle Breite | claude-20261216-wikiwidth-01 | 2026-12-16 |
 
 ### Blockiert – BLOCKIERT
 
@@ -491,6 +493,27 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 **Übergabe:** Umgesetzt auf claude/project-thread-1shuz2, ohne Migration, ohne Änderung am Produktcode (Prüfwerkzeuge, Texte, Manifest). F1: `HeldStatementsRejectionOnTheWireTest` wertet je Zelle zwei Fenster aus (Weg mit vorbereitendem Zug, dann nur der Messzug), holt die erste Zeile vor dem Umschalten der Aufzeichnung, erkennt Ergebnissprünge am Rückgabewert von `getMoreResults`, hat 29 Fälle (sieben neue mit altem Schlüsselcursor), 109 Lagen, elf Wege (neu `getMoreResults(CLOSE_ALL_RESULTS)` und das erste Ergebnis nach den drei Modi), vier Züge und 4796 Zellen; zwölf (Weg, Lage, Fall) Zellen sind als Buchstabe `P` benannt und gezählt. Der fehlgeschlagene Stapel mit echtem Schlüsselcursor hat einen eigenen Test, das Fenster vor dem Weg einen Test des Prüfstands. F3: `DescribeFlowTest.pairProblems` verlangt zwei Paare mit den Texten der Teile (fünf Negativfälle), das Literal hat die positive Assertion zum Leerraum. F2: benannte Grenze in README, Javadoc des Hakens `failed` und Selbstprüfung, mit dem Test `theOutcomeTableIsLimitedToTheTextSignaturesOfPreparedAndCallableAndTheCallsItLeavesOutAreMeasured`. H4 und H5: Texte in den Selbstprüfungen von TASK-161 und TASK-162 berichtigt. **Rot auf main:** für F1 gibt es keinen roten Test, weil der Aufzeichner richtig war; der Nachweis ist die Messung der nicht erreichten Zellen auf main (115 von 567 je Zug, docs/REVIEW_TASK-163_RED_RUNS.md) und die Gegenproben `T163-F1-*`; für F3 zeigt `T163-F3-pairs-by-count-only` den alten, zu schwachen Maßstab; für F2 gibt es keinen roten Lauf (Grenze). Gegenproben: `python3 tools/mutations/run.py --ids T163-` (15 Einträge, alle erkannt, ID Liste in docs/REVIEW_TASK-163_RED_RUNS.md) und die vier berührten älteren Einträge (alle erkannt); Manifest 362 aktive und 24 ausgemusterte Einträge. Gelaufen lokal auf PostgreSQL 16.15: `HeldStatementsRejectionOnTheWireTest` (11), `HeldStatementsRejectedExecutionTest` (6), `DescribeFlowTest` (8), `HeldStatementsRecordingTest` (18), `JdbcSurfaceTest` (14), die Repository Prüfungen und die Python Tests. Eigene Prüfung: docs/REVIEW_TASK-163_SELF.md; getrennte Claude Prüfung: docs/REVIEW_TASK-163_CLAUDE.md (C1 bis C3 und H1 bis H6 behoben). Benannte Abweichungen und Grenzen: Platzierung der Folgen in der Drahttabelle (Regel 7), F2 als Grenze auf Holgers Wahl, die zwölf `P` Zellen. Codex Prüfauftrag: codex-pruefauftrag-task-163.md in der Projektablage.
 
 **Nächster Schritt:** Codex Prüfung des Ergebnis PR (Bericht als docs/REVIEW_TASK-163_PR-NNN.md), danach Abnahme durch Holger.
+
+## TASK-164 Wiki Editor über die volle Breite
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261216-wikiwidth-01 · **Aktualisiert:** 2026-12-16
+
+**Bezug:** REQ-DOC-001, REQ-DOC-002; DEC-123, DEC-195. **Abhängigkeiten:** TASK-093 auf main (PR #277). **Arbeitsstand:** Holger schreibt am 16. Dezember 2026 mit einem Bild, die Breite zum Bearbeiten solle über die ganze Fläche gehen und nicht nur knapp rechts sein. Im Bild steht der Editor in der rechten Spalte neben dem Seitenbaum und die Seite endet bei 64 rem, links und rechts bleibt viel Fläche leer. Gelesen als Darstellungsänderung; die Wiki Oberfläche nutzt die volle Breite des Arbeitsbereichs, der Editor im Bearbeitungsmodus die ganze Breite.
+
+**Umfang:** Nur Stile und das Layout der Wiki Oberfläche in `frontend/` und ein Browsertest; keine Änderung an Server, Vertrag, Rechten, Texten oder Migration.
+
+**Fachliche Regeln** (Vorschlag, zur Bestätigung):
+1. Die Seite „Wiki“ (Route `wikiPage`) hat keine Höchstbreite von 64 rem mehr; Kopfzeile mit Suche und Fußzeile folgen der Breite.
+2. Solange der Editor einer Wikiseite offen ist, steht er allein in der vollen Breite des Arbeitsbereichs; der Seitenbaum steht nicht daneben (er ist beim Schließen des Editors wieder da). Lesen, Verlauf, Veröffentlichen und alle anderen Modi behalten Baum und Spalte.
+3. Auf schmalen Fenstern (unter 52 rem) bleibt das Verhalten einspaltig wie bisher.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Im Bearbeitungsmodus ist die Breite des Editors in einem breiten Fenster gleich der Breite des Arbeitsbereichs abzüglich Rand; im Lesemodus steht der Baum links neben der Seite.
+2. Der Browsertest der Wikiseiten läuft grün; die vorhandenen Fälle des Editors bleiben unverändert.
+
+**Übergabe:** offen.
+
+**Nächster Schritt:** Claim durch Holger mergen, danach Umsetzung und Ergebnis PR.
 
 ## TASK-162 Befunde F1 bis F3 und Hinweise H1 bis H5 der Codex Prüfung von TASK-161 beheben
 
