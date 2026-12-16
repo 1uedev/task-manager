@@ -506,6 +506,15 @@ public class HeldStatements implements BeanPostProcessor {
              * earlier results, leaving no result to continue or only a new empty keys object; or it fails a batch (23505), and the
              * driver replaces the keys in a {@code finally}; the fifth way is a name list ({@code String[]}) of a plain statement and a plain run. Whether the driver replaced the results is read from the real statement
              * (neither call runs SQL): replaced means the opening of this execution, unchanged means the earlier one stays.
+             *
+             * <p>The five are the cases observed, not a proof about every call (TASK-163, F2, a named limit with a test each). The outcome
+             * table of the call is that of the 26 text signatures of {@code PreparedStatement} and {@code CallableStatement}
+             * ({@code HeldStatementsRejectedExecutionTest.OUTCOMES}); the plain {@code Statement} overloads with a text, empty lists
+             * (they give the outcome of the call without a list), the key flags that are valid, {@code null} lists (an {@code int[]}
+             * that is {@code null} differs between {@code execute} and the update methods) and a failed batch without keys are measured
+             * as listed in {@code PLAIN} of that class and are not part of the promise. Which result the hook leaves open differs too: at a
+             * late 0100E the new result is a really open cursor (its rows are fetched and the cursor continues with {@code E}), after
+             * 22012 and a failed batch the driver leaves nothing to continue or a new empty keys object.
              */
             @Override
             public void failed(Object self, java.lang.reflect.Method method, Object[] args, Throwable thrown) {

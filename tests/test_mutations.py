@@ -39,6 +39,8 @@ FINDINGS_160 = {f"{name} (TASK-160)" for name in ("F1", "F2", "H2", "H4")}
 FINDINGS_161 = {f"{name} (TASK-161)" for name in ("F1", "F2", "F3", "F4")}
 # TASK-162: "T162-" in the id (F1 the wire proof per way, move and recording, F2 the class of rejection and return paths, F3 the describe by parse instance).
 FINDINGS_162 = {f"{name} (TASK-162)" for name in ("F1", "F2", "F3")}
+# TASK-163: "T163-" in the id (F1 the preparatory move apart from the measured move, F3 the two pairs of a text with several statements, F2 the pinned named limit).
+FINDINGS_163 = {f"{name} (TASK-163)" for name in ("F1", "F2", "F3")}
 
 
 class MutationListTest(unittest.TestCase):
@@ -52,10 +54,12 @@ class MutationListTest(unittest.TestCase):
     def test_ids_are_unique_and_every_finding_has_entries(self) -> None:
         counts = Counter(entry["id"] for entry in self.entries)
         self.assertEqual([], [name for name, number in counts.items() if number > 1])
-        self.assertEqual(FINDINGS | FINDINGS_150 | FINDINGS_153 | FINDINGS_155 | FINDINGS_157 | FINDINGS_158 | FINDINGS_159 | FINDINGS_160 | FINDINGS_161 | FINDINGS_162, {entry["finding"] for entry in self.entries})
+        self.assertEqual(FINDINGS | FINDINGS_150 | FINDINGS_153 | FINDINGS_155 | FINDINGS_157 | FINDINGS_158 | FINDINGS_159 | FINDINGS_160 | FINDINGS_161 | FINDINGS_162 | FINDINGS_163, {entry["finding"] for entry in self.entries})
         for entry in self.entries:
             finding = entry["finding"]
-            if finding in FINDINGS_162:
+            if finding in FINDINGS_163:
+                prefix = "T163-" + finding.split(" ")[0] + "-"
+            elif finding in FINDINGS_162:
                 prefix = "T162-" + finding.split(" ")[0] + "-"
             elif finding in FINDINGS_161:
                 prefix = "T161-" + finding.split(" ")[0] + "-"

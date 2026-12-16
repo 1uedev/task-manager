@@ -313,4 +313,92 @@ class HeldStatementsRejectedExecutionTest {
             connection.rollback();
         }
     }
+
+    /**
+     * Named limit (TASK-163, F2): the table {@link #OUTCOMES} is the one of the 26 text signatures of {@code PreparedStatement} and
+     * {@code CallableStatement} (13 each: {@code execute} 4, {@code executeQuery} 1, {@code executeUpdate} 4, {@code executeLargeUpdate}
+     * 4; 8 rejected before the statement is touched, 2 run and then rejected, 3 taken, per interface). It says nothing about the plain
+     * {@code Statement}, whose calls with a text take a list or a key flag as well, and the cases below pin what was measured for them
+     * on the bound driver (PostgreSQL 16.15, pgjdbc 42.7.13), so nobody reads the table as a promise about those calls. Empty lists and
+     * the key flags that are valid are no rejection for the driver (an empty list gives the outcome of the call without a list), and
+     * {@code null} differs: an {@code int[]} that is {@code null} is rejected by {@code execute} (0A000) but not by the update methods,
+     * whose 0100E comes from the text returning rows, and a {@code String[]} that is {@code null} is taken by all three. A failed batch
+     * without keys is not part of the promise: its wire sequence is not measured here.
+     */
+    @Test
+    void theOutcomeTableIsLimitedToTheTextSignaturesOfPreparedAndCallableAndTheCallsItLeavesOutAreMeasured() throws Exception {
+        assertEquals(26, OUTCOMES.size());
+        assertEquals(13, OUTCOMES.keySet().stream().filter(key -> key.startsWith("PreparedStatement.")).count());
+        assertEquals(13, OUTCOMES.keySet().stream().filter(key -> key.startsWith("CallableStatement.")).count());
+        assertEquals(8, OUTCOMES.values().stream().filter("rejected"::equals).count() / 2);
+        assertEquals(2, OUTCOMES.values().stream().filter("ran"::equals).count() / 2);
+        assertEquals(3, OUTCOMES.values().stream().filter("taken"::equals).count() / 2);
+        assertTrue(OUTCOMES.keySet().stream().noneMatch(key -> key.startsWith("Statement.")), "no plain Statement overload is in the table");
+        Map<String, Run> calls = new LinkedHashMap<>();
+        calls.put("execute(String, int[] empty)", statement -> statement.execute(CURSOR, new int[0]));
+        calls.put("executeUpdate(String, int[] empty)", statement -> statement.executeUpdate(CURSOR, new int[0]));
+        calls.put("executeLargeUpdate(String, int[] empty)", statement -> statement.executeLargeUpdate(CURSOR, new int[0]));
+        calls.put("execute(String, String[] empty)", statement -> statement.execute(CURSOR, new String[0]));
+        calls.put("executeUpdate(String, String[] empty)", statement -> statement.executeUpdate(CURSOR, new String[0]));
+        calls.put("executeLargeUpdate(String, String[] empty)", statement -> statement.executeLargeUpdate(CURSOR, new String[0]));
+        calls.put("execute(String, int[] null)", statement -> statement.execute(CURSOR, (int[]) null));
+        calls.put("executeUpdate(String, int[] null)", statement -> statement.executeUpdate(CURSOR, (int[]) null));
+        calls.put("executeLargeUpdate(String, int[] null)", statement -> statement.executeLargeUpdate(CURSOR, (int[]) null));
+        calls.put("execute(String, String[] null)", statement -> statement.execute(CURSOR, (String[]) null));
+        calls.put("executeUpdate(String, String[] null)", statement -> statement.executeUpdate(CURSOR, (String[]) null));
+        calls.put("executeLargeUpdate(String, String[] null)", statement -> statement.executeLargeUpdate(CURSOR, (String[]) null));
+        calls.put("execute(String, int NO_GENERATED_KEYS)", statement -> statement.execute(CURSOR, Statement.NO_GENERATED_KEYS));
+        calls.put("executeUpdate(String, int NO_GENERATED_KEYS)", statement -> statement.executeUpdate(CURSOR, Statement.NO_GENERATED_KEYS));
+        calls.put("executeLargeUpdate(String, int NO_GENERATED_KEYS)", statement -> statement.executeLargeUpdate(CURSOR, Statement.NO_GENERATED_KEYS));
+        calls.put("execute(String, int RETURN_GENERATED_KEYS)", statement -> statement.execute(CURSOR, Statement.RETURN_GENERATED_KEYS));
+        calls.put("executeUpdate(String, int RETURN_GENERATED_KEYS)", statement -> statement.executeUpdate(CURSOR, Statement.RETURN_GENERATED_KEYS));
+        calls.put("executeLargeUpdate(String, int RETURN_GENERATED_KEYS)", statement -> statement.executeLargeUpdate(CURSOR, Statement.RETURN_GENERATED_KEYS));
+        Map<String, String> measured = new LinkedHashMap<>();
+        for (Map.Entry<String, Run> call : calls.entrySet()) {
+            try (Connection connection = observed.getConnection(); Statement statement = connection.createStatement()) {
+                connection.setAutoCommit(false);
+                statement.setFetchSize(1);
+                String outcome;
+                try {
+                    call.getValue().run(statement);
+                    outcome = "taken";
+                } catch (SQLException failed) {
+                    outcome = "SQLSTATE " + failed.getSQLState();
+                }
+                measured.put(call.getKey(), outcome);
+                HeldStatements.recordedReads();
+                connection.rollback();
+            }
+        }
+        assertEquals(PLAIN, measured, "the calls of a plain Statement the outcome table does not cover, as measured against the bound driver");
+    }
+
+    @FunctionalInterface
+    private interface Run {
+        void run(Statement statement) throws SQLException;
+    }
+
+    private static final Map<String, String> PLAIN = new LinkedHashMap<>();
+
+    /** The measured outcome of the calls the outcome table leaves out ({@code taken}: no exception; the text returns rows, so an update method ends with 0100E). */
+    static {
+        PLAIN.put("execute(String, int[] empty)", "taken");
+        PLAIN.put("executeUpdate(String, int[] empty)", "SQLSTATE 0100E");
+        PLAIN.put("executeLargeUpdate(String, int[] empty)", "SQLSTATE 0100E");
+        PLAIN.put("execute(String, String[] empty)", "taken");
+        PLAIN.put("executeUpdate(String, String[] empty)", "SQLSTATE 0100E");
+        PLAIN.put("executeLargeUpdate(String, String[] empty)", "SQLSTATE 0100E");
+        PLAIN.put("execute(String, int[] null)", "SQLSTATE 0A000");
+        PLAIN.put("executeUpdate(String, int[] null)", "SQLSTATE 0100E");
+        PLAIN.put("executeLargeUpdate(String, int[] null)", "SQLSTATE 0100E");
+        PLAIN.put("execute(String, String[] null)", "taken");
+        PLAIN.put("executeUpdate(String, String[] null)", "taken");
+        PLAIN.put("executeLargeUpdate(String, String[] null)", "taken");
+        PLAIN.put("execute(String, int NO_GENERATED_KEYS)", "taken");
+        PLAIN.put("executeUpdate(String, int NO_GENERATED_KEYS)", "SQLSTATE 0100E");
+        PLAIN.put("executeLargeUpdate(String, int NO_GENERATED_KEYS)", "SQLSTATE 0100E");
+        PLAIN.put("execute(String, int RETURN_GENERATED_KEYS)", "taken");
+        PLAIN.put("executeUpdate(String, int RETURN_GENERATED_KEYS)", "taken");
+        PLAIN.put("executeLargeUpdate(String, int RETURN_GENERATED_KEYS)", "taken");
+    }
 }
