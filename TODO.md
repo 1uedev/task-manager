@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 29 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 30 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-165](#task-165-befunde-f1-bis-f3-und-hinweise-h1-bis-h3-der-codex-prüfung-von-task-163-beheben) | Befunde F1 bis F3 und Hinweise H1 bis H3 der Codex Prüfung von TASK-163 beheben | claude-20261216-aifix-22 | 2026-12-16 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -74,6 +72,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-161](#task-161-befunde-f1-und-f3-der-codex-prüfung-von-task-160-beheben) | Befunde F1 und F3 der Codex Prüfung von TASK-160 beheben | claude-20261215-aifix-19 | 2026-12-15 |
 | [TASK-162](#task-162-befunde-f1-bis-f3-und-hinweise-h1-bis-h5-der-codex-prüfung-von-task-161-beheben) | Befunde F1 bis F3 und Hinweise H1 bis H5 der Codex Prüfung von TASK-161 beheben | claude-20261215-aifix-20 | 2026-12-15 |
 | [TASK-163](#task-163-befunde-f1-und-f3-und-hinweise-h4-und-h5-der-codex-prüfung-von-task-162-beheben) | Befunde F1 und F3 und Hinweise H4 und H5 der Codex Prüfung von TASK-162 beheben | claude-20261216-aifix-21 | 2026-12-16 |
+| [TASK-165](#task-165-befunde-f1-bis-f3-und-hinweise-h1-bis-h3-der-codex-prüfung-von-task-163-beheben) | Befunde F1 bis F3 und Hinweise H1 bis H3 der Codex Prüfung von TASK-163 beheben | claude-20261216-aifix-22 | 2026-12-17 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -496,7 +495,7 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 
 ## TASK-165 Befunde F1 bis F3 und Hinweise H1 bis H3 der Codex Prüfung von TASK-163 beheben
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261216-aifix-22 · **Aktualisiert:** 2026-12-16
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261216-aifix-22 · **Aktualisiert:** 2026-12-17
 
 **Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-196; docs/REVIEW_TASK-163_PR-409.md; docs/REVIEW_TASK-163_SELF.md; docs/REVIEW_TASK-163_CLAUDE.md; docs/REVIEW_TASK-163_RED_RUNS.md. **Abhängigkeiten:** TASK-163 auf main (PR #409). **Arbeitsstand:** Die Codex Prüfung von TASK-163 (docs/REVIEW_TASK-163_PR-409.md) empfiehlt am 16. Dezember 2026 nachbessern; Holger wählt „Alles beheben als TASK-165“. F1: der neue Fall `PreparedStatement.executeQuery(String) after keys` wird von keiner Gruppe der Drahttabelle ausgeführt (28 Fälle, 4620 Zellen laufen, 176 fehlen), der Breitentest zählt nur; der Rückweg `getStatement().getResultSet()` ist nach `getMoreResults(int)` nicht nachgewiesen. F2: die Tabelle der Rotläufe nennt nur die acht größten Fälle (158 Zeilen) statt aller 230, und die tatsächlichen Ausgaben der Gegenproben stehen nicht in den Dokumenten. F3: Aussagen zur benannten Grenze F2 von TASK-162 reichen zu weit (Fortsetzung des Cursors bei späten Ablehnungen, Auswerter `e` ohne `E`, „Fall 22012“, Fenster der `String[]` Aufrufe). H1: Zählung der nicht erreichten Züge, Identität des Sprungs, Gegenproben, Javadoc zu BEFORE. H2: Einzelfälle von `pairProblems`. H3: „Erfolg alle 53“, Läufe 1 und 2, Probe von Claude.
 
@@ -520,7 +519,7 @@ Gelaufen: Backend Tests der Pakete ai, assist, wiki, requirements, tickets, help
 3. Die Klassen sind grundsätzlich geschlossen: die Übergabe listet je Befund alle Fälle, Rückwege, Modi und Zellen mit dem Beleg je Variante; jeder Fall der Drahttabelle wird nachweislich ausgeführt; jede Aussage mit „alle“, „nur“ oder „jeder“ ist durch Aufzählung belegt.
 4. Vor dem Ergebnis PR stehen eine eigene Gegenprüfung und die Prüfung durch eine getrennte Claude Prüfung gegen den Codex Bericht; deren Befunde sind behoben.
 
-**Nächster Schritt:** Reservierung durch Holger (Claim PR), danach Umsetzung nach den Regeln 1 bis 10 mit roten Tests vor der Behebung.
+**Nächster Schritt:** Codex Prüfung des Ergebnis PR (Prüfauftrag codex-pruefauftrag-task-165.md, erwarteter Bericht docs/REVIEW_TASK-165_PR-NNN.md), danach Holgers Abnahme zusammen mit TASK-160 bis TASK-163. Übergabe: F1 ist behoben (Partitionstest über sechs benannte ausführende Gruppen, der Fall `PreparedStatement.executeQuery(String) after keys` läuft, 30 Fälle, 112 Lagen, 14 Wege, 6272 Zellen ausgeführt, drei neue Wege über `first.getStatement()` je Schließmodus, Fall mit drei Ergebnissen), F2 ist behoben (volle Aufschlüsselung der 230 Zeilen in 20 Fällen und die Rohzeilen im Repository, die ausgegebenen Zeilen der Gegenproben), F3 ist behoben (Auswerter mit `z`, `q`, `b`, `e`; Aussagen zum späten `0100E`, zum ersten 22012 Aufbau und zu den verworfenen Fenstern auf die gemessene Reichweite begrenzt), H1 bis H3 sind erledigt (Wortlaut, Sprungidentität und offenes erstes Ergebnis mit Gegenproben, drei isolierte Negativfälle der Paarprüfung, Lauf 3 von TASK-162 erklärt, Proben als `docs/probes/*.txt` versioniert). Gegenproben: 12 neue `T165` (ein äquivalenter Mutant ersetzt) und 70 ältere an denselben Dateien, alle erkannt (docs/REVIEW_TASK-165_RED_RUNS.md); eigene Prüfung docs/REVIEW_TASK-165_SELF.md. Abweichung von Regel 4: die Zahl der nicht erreichten Zellen ist durch die drei neuen Wege von 12 auf 15 Zellen (30 Züge) gewachsen und steht als benannte Liste im Test. Kein Produktcode, keine Migration.
 
 ## TASK-162 Befunde F1 bis F3 und Hinweise H1 bis H5 der Codex Prüfung von TASK-161 beheben
 
