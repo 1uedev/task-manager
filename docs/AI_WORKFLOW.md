@@ -57,6 +57,10 @@ For interruption, set BLOCKIERT when a concrete blocker exists; otherwise docume
 
 Completion requires the acceptance described in the task. Keep it in TODO.md until that evidence exists. A completion PR moves the task to DONE.md with the original ID, criteria, result, checks, reviewer, acceptance evidence and date. The linked issue may be closed at that point. Do not use automatic closing keywords on an ordinary draft or result PR.
 
+## Fast lane for small changes
+
+Small changes that Holger ordered himself (presentation, texts, layout, small corrections without new business behavior, no migration, contract or rights change) use one pull request without a claim PR, acceptance PR, self review or Codex brief. The change, its targeted test and the finished DONE.md entry go into that PR, and Holger's merge is the acceptance. The exact conditions and procedure are in the section "Fast lane for small changes (DEC-197)" of [AGENTS.md](../AGENTS.md). Anything that does not clearly qualify follows the procedure of this document.
+
 ## Main branch and human review
 
 The initial policy requires pull requests, the successful repository-checks job on an up-to-date branch, resolved review conversations, and disallows force pushes and deletion of main. It applies to administrators too. Settings are verified during TASK-013; repository administrators can still change policy, so these controls are not an authorization system for individual AI sessions.
