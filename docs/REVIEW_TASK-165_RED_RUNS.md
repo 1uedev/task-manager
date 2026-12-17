@@ -146,3 +146,82 @@ T163-F3-parts-not-stripped: caught (DescribeFlowTest#theDriverParsesAndDescribes
 - Ein Eintrag zählt als erkannt, wenn der Baum ohne Änderung grün, der geänderte rot und der erwartete Test der erste rote ist. Die vier angepassten Erwartungen nennen den Test der Gruppe `PREPARED_TEXT`, weil die Gruppen jetzt in der Klasse stehen und JUnit die Methoden in einer festen, aber nicht der Quelltext Reihenfolge ausführt; der Test dieser Gruppe läuft deshalb vor den anderen, die dieselbe Zelle prüfen.
 - Auf dem Stand von main (ohne die Gruppen) sind die Einträge `T165-F1-case-without-group` und die `T165-F3` nicht sinnvoll ausführbar, weil die Tests, die sie nennen, dort nicht existieren; der rote Nachweis auf main steht oben im Partitionstest, für F3 im Auswertertest `aReadableRowWithoutTheWireIsNotAnEmptyResult`, dessen alter Auswerter `q` und `b` als `e` führte (die zwei Gegenproben erzeugen genau diesen alten Wortlaut).
 - Die Vollsuiten, die Browserdateien und die übrigen Gegenproben sind nicht ausgeführt; sie laufen in der CI und in der Codex Prüfung.
+
+## Nachbesserung nach der getrennten Claude Prüfung (Läufe auf dem geänderten Stand)
+
+### Ausgabe des roten Tests von `T163-F3-pairs-by-count-only` (F3 der Claude Prüfung, Regel 5)
+
+Eintrag in einem sauberen Arbeitsbaum angewendet, `DescribeFlowTest` ausgeführt (PostgreSQL 16.15):
+
+```
+org.opentest4j.AssertionFailedError: an empty window proves nothing ==> expected: <false> but was: <true>
+  DescribeFlowTest.theProofOfTwoPairsRefusesAnEmptyWindowASinglePairAndTwoPairsOfTheSameText:237
+```
+
+Dieselbe Ausgabe nannte die getrennte Prüfung unabhängig. Mit dem neuen Test der Paarprüfung scheitert der Lauf zusätzlich bei `theProofOfPairsRefusesAnOutOfOrderDescribeADescribeOfAnotherSessionAndOneOfAnotherParseInstanceEachOnItsOwn` (`[] ==> expected: <1> but was: <0>`).
+
+### Gegenprobe der Gruppenverdrahtung (F1 der Claude Prüfung)
+
+Probe der Prüfung, ohne den neuen Schutz: `runGroup(Group.PLAIN_OVERLOADS)` ersetzt durch `runGroup(Group.SERVER_ERROR)`, 13 Tests grün bei 3360 nicht ausgeführten Zellen. Mit dem Schutz (Stack Prüfung und Haken) ist derselbe Eingriff (`T165-F1-group-test-runs-another-group`) und die leere Methode (`T165-F1-group-test-runs-nothing`) rot, unter dem Namen des Tests der Gruppe.
+
+### Läufe
+
+Lauf der neuen und geänderten `T165` Einträge in zwei Teilen (15 Einträge in allen; der erste Teil wurde bei der Zeitgrenze von 590 Sekunden abgebrochen, die drei dort nicht mehr erreichten und der Eintrag `T165-F1-group-test-runs-nothing` mit seiner neuen Form des Hakens laufen im zweiten Teil; der Lauf `T165-F1-group-test-runs-nothing` des ersten Teils zeigt „other first failure“ mit leerem Testnamen, das war die erste Form des Hakens als `@AfterAll` und ist durch die Form unter dem Namen des Tests ersetzt):
+
+```
+T162-F1-readable-control-is-any-move: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T165-F1-case-without-group: caught (HeldStatementsRejectionOnTheWireTest#everyCaseOfTheTableBelongsToExactlyOneExecutingGroupAndEveryGroupHasItsTest)
+T165-F1-group-test-runs-another-group: caught (HeldStatementsRejectionOnTheWireTest#theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused)
+T165-F1-group-test-runs-nothing: other first failure (HeldStatementsRejectionOnTheWireTest#)
+T165-F1-group-cells-not-compared-with-the-width: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T165-F1-empty-result-without-first-row-read-as-consumed: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T165-F1-getstatement-of-a-result-set-returns-the-raw-statement: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T165-H1-jump-one-result-too-far-with-three-results: caught (HeldStatementsRejectionOnTheWireTest#getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded)
+```
+
+Zweiter Teil:
+
+```
+T165-F1-group-test-runs-nothing: caught (HeldStatementsRejectionOnTheWireTest#aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo)
+T165-H1-keep-closes-the-first-result: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T165-H1-unreached-cell-unnamed: caught (HeldStatementsRejectionOnTheWireTest#theTableHasTheNamedWidthAndOnlyTheNamedCellsDoNotReachTheMoveAfterTheFirstRow)
+T165-F3-readable-row-without-the-wire-read-as-empty: caught (HeldStatementsRejectionOnTheWireTest#theLetterOfAMoveFollowsTheWireAndTheStateOfTheFirstResultInEveryCombination)
+T165-F3-end-of-rows-without-the-wire-read-as-empty: caught (HeldStatementsRejectionOnTheWireTest#theLetterOfAMoveFollowsTheWireAndTheStateOfTheFirstResultInEveryCombination)
+T165-H1-row-after-an-empty-result-read-as-empty: caught (HeldStatementsRejectionOnTheWireTest#theLetterOfAMoveFollowsTheWireAndTheStateOfTheFirstResultInEveryCombination)
+T165-H2-pair-order-not-checked: caught (DescribeFlowTest#theProofOfPairsRefusesAnOutOfOrderDescribeADescribeOfAnotherSessionAndOneOfAnotherParseInstanceEachOnItsOwn)
+T165-H2-pair-session-not-checked: caught (DescribeFlowTest#theProofOfPairsRefusesAnOutOfOrderDescribeADescribeOfAnotherSessionAndOneOfAnotherParseInstanceEachOnItsOwn)
+T165-H2-pair-instance-not-checked: caught (DescribeFlowTest#theProofOfPairsRefusesAnOutOfOrderDescribeADescribeOfAnotherSessionAndOneOfAnotherParseInstanceEachOnItsOwn)
+```
+
+Wiederholung der älteren Einträge am geänderten Prüfstand (`T161-F1-c1`, `T162-F1`, `T163-F1`, `T163-F3-pairs`; 25 Einträge in 26 Zeilen, einer lief in zwei Blöcken, alle erkannt, drei Blöcke):
+
+```
+T163-F1-prep-refusal-read-as-readable: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T163-F1-measured-move-after-refused-prep: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T163-F1-first-row-after-the-recording-switch: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T163-F1-getmoreresults-stops-too-far: caught (HeldStatementsRejectionOnTheWireTest#aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution)
+T163-F1-first-after-close-all-read-as-open: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T163-F1-keys-closed-by-close-current: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T163-F1-keys-rewrite-unnamed: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T163-F1-keys-opening-dropped: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T163-F1-window-starts-after-the-way: caught (HeldStatementsRejectionOnTheWireTest#aWayThatSendsAnExecuteBeforeItReturnsIsReportedBecauseTheWindowOpensBeforeTheWay)
+T162-F1-positioning-without-isLast: caught (HeldStatementsRejectionOnTheWireTest#aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution)
+T162-F1-positioning-without-next: caught (HeldStatementsRejectionOnTheWireTest#aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution)
+T162-F1-getresultset-opening-dropped: caught (HeldStatementsRejectionOnTheWireTest#aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution)
+T162-F1-wire-execute-text-unresolved: caught (HeldStatementsRejectionOnTheWireTest#aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution)
+T162-F1-unheld-accepts-any-execute: caught (HeldStatementsRejectionOnTheWireTest#theComparisonOfAnExecuteWithTheRecordingRefusesAForeignStatementAndAcceptsTheNamedRewriteOnly)
+T162-F1-unheld-any-recording-suffices: caught (HeldStatementsRejectionOnTheWireTest#theComparisonOfAnExecuteWithTheRecordingRefusesAForeignStatementAndAcceptsTheNamedRewriteOnly)
+T162-F1-unheld-rewrite-unnamed: caught (HeldStatementsRejectionOnTheWireTest#theComparisonOfAnExecuteWithTheRecordingRefusesAForeignStatementAndAcceptsTheNamedRewriteOnly)
+T162-F1-refusal-after-the-driver-call: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T163-F1-getmoreresults-mode-not-called: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T161-F1-c1-failure-never-replaces: caught (HeldStatementsRejectionOnTheWireTest#aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution)
+T161-F1-c1-failed-hook-not-called: caught (HeldStatementsRejectionOnTheWireTest#aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution)
+T162-F1-check-ends-the-recording: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T162-F1-readable-control-is-any-move: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T162-F1-getmoreresults-not-called: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T162-F1-unrecorded-phase-records-early: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T163-F1-first-after-close-all-read-as-open: caught (HeldStatementsRejectionOnTheWireTest#aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused)
+T163-F3-pairs-by-count-only: caught (DescribeFlowTest#theProofOfTwoPairsRefusesAnEmptyWindowASinglePairAndTwoPairsOfTheSameText)
+```
+
+Die übrigen älteren Einträge (`T157` bis `T160`, `T161` an anderen Klassen, `T162-F2`, `T162-F3`, `T163-F2`) berühren Dateien, die dieser Schritt nicht geändert hat; ihr Lauf steht im Abschnitt davor und wurde nicht wiederholt.

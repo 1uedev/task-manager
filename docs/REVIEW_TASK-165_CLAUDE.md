@@ -54,7 +54,8 @@ Behebung: den einen Eintrag einmal ausführen (`python3 tools/mutations/run.py -
 - Backend gezielt, PostgreSQL 16.15, Java 21 (`-Djava.version=21`), pgjdbc 42.7.13: `HeldStatementsRejectionOnTheWireTest`, `DescribeFlowTest` und `HeldStatementsRejectedExecutionTest` grün (13, 9, 6 Tests).
 - Eigene Probe 1 (Zählzeile in `moreResults`, zurückgesetzt): 1344 Aufrufe der Wege über `first.getStatement()`, davon 744 über `first`, 408 ohne erstes Ergebnis, 192 mit geschlossenem.
 - Eigene Probe 2 (Gruppe vertauscht, zurückgesetzt): 13 Tests grün bei 3360 nicht ausgeführten Zellen (F1).
-- Nicht gelaufen: Vollsuiten, Browser, Gegenproben des Manifests, Docker basierte Tests.
+- Nachtrag am selben Tag, weil kein Codex Lauf zur Verfügung steht (Holgers Auftrag, selbst zu testen): `python3 -m unittest discover -s tests` 191 Tests grün. Alle zwölf Gegenproben `T165` plus `T163-F3-pairs-by-count-only` in einem sauberen Arbeitsbaum von `43b2147` im Vordergrund ausgeführt (`tools/mutations/run.py`, PostgreSQL 16.15): alle 13 erkannt, jeweils vom erwarteten Test als erstem (die Zeilen des Läufers: `T165-F1-case-without-group` durch den Partitionstest, die drei übrigen `T165-F1` und `T165-F3` wie im Manifest erwartet, `T165-H1` und `T165-H2` ebenso). Die Fehlerausgabe zu F3 oben: `T163-F3-pairs-by-count-only` rot mit `AssertionFailedError: an empty window proves nothing ==> expected: <false> but was: <true>` in `DescribeFlowTest.theProofOfTwoPairsRefusesAnEmptyWindowASinglePairAndTwoPairsOfTheSameText`; sie kann in RED_RUNS übernommen werden. Das schließt F3 inhaltlich, der Vermerk in RED_RUNS fehlt noch.
+- Nicht gelaufen: Vollsuite des Backends (Docker basierte Tests gehen hier nicht), Frontend und Browser (nicht berührt), die älteren 70 Gegenproben.
 
 ## Empfehlung
 

@@ -6,7 +6,7 @@ Gegenprüfung gegen den fertigen Stand, im Stil der Codex Berichte, gegen [REVIE
 
 | Befund | Stand |
 | --- | --- |
-| F1 Fall ohne Gruppe, Rückweg über `first.getStatement()` | behoben: Partitionstest, drei neue Wege, alle 6272 Zellen ausgeführt |
+| F1 Fall ohne Gruppe, Rückweg über `first.getStatement()` | behoben: Partitionstest, Gruppe läuft nur in ihrer Testmethode (Prüfung des Stack und Haken nach jedem Test), drei neue Wege, alle 6272 Zellen ausgeführt; Reichweite der Wege über `first` benannt (744 von 1344) |
 | F2 Aufschlüsselung 158 statt 230 | behoben im Text: volle Tabelle (20 Fälle, 115 je Zug) und die 230 Rohzeilen im Repository, tatsächliche Ausgaben der Gegenproben |
 | F3 Reichweite der Aussagen zur Grenze F2 | behoben: Auswerter unterscheidet `z`, `q`, `b`, die Aussagen sind auf die gemessenen Fenster begrenzt |
 | H1 Texte und Sprungidentität | behoben: Wortlaut berichtigt, Fall mit drei Ergebnissen, zwei Gegenproben |
@@ -26,9 +26,9 @@ Die Klasse: jeder Fall der Drahttabelle mal jede ausführende Gruppe, und jeder 
 | Züge | 4 | `MOVES` |
 | Zellen | 112 mal 14 mal 4 = 6272, jede Gruppe vergleicht ihre ausgeführten Zellen mit der Sollzahl | `runGroup` |
 
-Warum der Fall nicht lief: der Filter der Gruppe `PREPARED_TEXT` verlangte einen Text der Namen der Fälle und wählte `PreparedStatement.executeQuery(String) after keys` nicht. Der Partitionstest zeigt auf main (roter Lauf in der RED_RUNS Datei) „belongs to 0 groups“. Er prüft außerdem, dass jede Gruppe nicht leer ist, ihre Testmethode mit `@Test` existiert (Reflexion) und die Summe der Sollzellen die Breite der Tabelle ergibt. Gegenproben: `T165-F1-case-without-group` (der Filter wählt den Fall wieder nicht), `T165-F1-group-cells-not-compared-with-the-width` (eine Gruppe überspringt die Lage `LATER`, die Zählung meldet es), `T165-F1-empty-result-without-first-row-read-as-consumed` und `T165-F1-getstatement-of-a-result-set-returns-the-raw-statement`.
+Warum der Fall nicht lief: der Filter der Gruppe `PREPARED_TEXT` verlangte einen Text der Namen der Fälle und wählte `PreparedStatement.executeQuery(String) after keys` nicht. Der Partitionstest (erste Fassung: Gruppe zu Methode nur über Reflexion) zeigt auf main (roter Lauf in der RED_RUNS Datei) „belongs to 0 groups“. Er prüft außerdem, dass jede Gruppe nicht leer ist, ihre Testmethode mit `@Test` existiert (Reflexion) und die Summe der Sollzellen die Breite der Tabelle ergibt. Gegenproben: `T165-F1-case-without-group` (der Filter wählt den Fall wieder nicht), `T165-F1-group-cells-not-compared-with-the-width` (eine Gruppe überspringt die Lage `LATER`, die Zählung meldet es), `T165-F1-empty-result-without-first-row-read-as-consumed` und `T165-F1-getstatement-of-a-result-set-returns-the-raw-statement`.
 
-Rückweg `first.getStatement().getResultSet()` nach `getMoreResults(int)`: drei neue Wege (`CLOSE_CURRENT_RESULT`, `KEEP_CURRENT_RESULT`, `CLOSE_ALL_RESULTS` je über das Statement des ersten Ergebnisses, das vor dem Sprung geholt wird, weil ein Schließmodus das erste Ergebnis schließt). Die Erwartung je Modus ist gemessen. Eine Probe, die das Statement erst nach dem Sprung holt, ist ein äquivalenter Mutant (die beiden Anweisungen sind dasselbe beobachtete Objekt), der Eintrag wurde entfernt; der Weg ist über die Probe am Aufzeichner belegt (`getStatement` gibt die unbeobachtete Anweisung heraus, Fall wird rot).
+Rückweg `first.getStatement().getResultSet()` nach `getMoreResults(int)`: drei neue Wege (`CLOSE_CURRENT_RESULT`, `KEEP_CURRENT_RESULT`, `CLOSE_ALL_RESULTS` je über das Statement des ersten Ergebnisses, das vor dem Sprung geholt wird, weil ein Schließmodus das erste Ergebnis schließt). Die Erwartung je Modus ist gemessen. Reichweite (Messung der getrennten Claude Prüfung mit einer Zählzeile, zurückgesetzt): von 1344 Zellen dieser Wege (112 Lagen, 4 Züge, 3 Modi) laufen 744 über `first.getStatement()` (248 je Modus); in 408 hat der Fall kein erstes Ergebnis (136 je Modus) und in 192 hat der Treiber es schon geschlossen (64 je Modus), dort ist der Weg derselbe wie `getMoreResults(Modus)` über das Statement des Falls und beweist nichts Neues. Der Weg, das Statement erst nach dem Sprung über `first` zu holen, ist kein eigener Weg: ein Schließmodus schließt das erste Ergebnis (`getStatement()` wirft dann 55000), bei `KEEP` ist er gleichwertig, solange der Aufzeichner dasselbe beobachtete Objekt herausgibt; das belegt die Gegenprobe am Aufzeichner. Eine Probe, die das Statement erst nach dem Sprung holt, ist ein äquivalenter Mutant (die beiden Anweisungen sind dasselbe beobachtete Objekt), der Eintrag wurde entfernt; der Weg ist über die Probe am Aufzeichner belegt (`getStatement` gibt die unbeobachtete Anweisung heraus, Fall wird rot).
 
 Benannt und nicht erreicht: 15 Zellen nach der ersten Zeile (`UNREACHED`, acht `getGeneratedKeys()` ohne Schlüssel und sieben Sprünge des Falls mit zwei Ergebnissen und abgewiesenem Aufruf), 30 Züge, 30 einzeln beobachtete direkte Verweigerungen; der Breitentest vergleicht die Liste, nicht nur eine Zahl.
 
@@ -62,3 +62,20 @@ Der Auswerter hat jetzt vier Buchstaben für den Ausgang eines Zugs: `r`, `s` (Z
 3. Es gibt keine eigene Zählprobe für `getStatement` des Aufzeichners außerhalb der Drahttabelle; belegt ist sie über die Gegenprobe `T165-F1-getstatement-of-a-result-set-returns-the-raw-statement`.
 4. Die Vollsuiten und Browserdateien laufen nur in der CI und in der Codex Prüfung. Lokal liefen die berührten Klassen (`HeldStatementsRejectionOnTheWireTest` 13 Tests, `DescribeFlowTest` 9, `HeldStatementsRejectedExecutionTest` 6, `HeldStatementsRecordingTest` 18, `JdbcSurfaceTest` 14, `WireTapTest` 17).
 5. Der Produktcode ist unverändert; keine Migration.
+
+## Nachbesserung nach der getrennten Claude Prüfung
+
+Die getrennte Prüfung ([REVIEW_TASK-165_CLAUDE.md](REVIEW_TASK-165_CLAUDE.md), Empfehlung nachbessern) fand F1 (Mittel), F2 und F3 (niedrig) und H1 bis H5. Behebung:
+
+| Befund | Behebung |
+| --- | --- |
+| F1 Verdrahtung Gruppe zu Methode | `runGroup` prüft über den Stack, dass sie in der Methode läuft, die die Gruppe nennt (`group.test`); ein Haken nach jedem Test prüft unter dem Namen des Tests, dass seine Gruppe zu Ende gelaufen ist (leere Methode); `@Disabled` ist im Partitionstest ausgeschlossen. Gegenproben `T165-F1-group-test-runs-another-group` und `T165-F1-group-test-runs-nothing`. Die Sonderform „ein @ParameterizedTest“ wurde nicht gewählt, weil rund 70 ältere Einträge die sechs Methodennamen als erwarteten ersten roten Test tragen |
+| F2 Rückfall der Wege über `first` | Zahlen genannt (744 von 1344, 408 ohne erstes Ergebnis, 192 geschlossen) in README, Javadoc und Selbstprüfung; der Weg nach dem Sprung ist als gleichwertig begründet, kein vierter Weg |
+| F3 Ausgabe des roten Laufs | in REVIEW_TASK-165_RED_RUNS.md im Abschnitt „Ausgabe des roten Tests von T163-F3-pairs-by-count-only“ |
+| H1 `e` mit `next:2` | `outcomeOfMove` ist eine reine Funktion mit Wahrheitstabelle (`theLetterOfAMoveFollowsTheWireAndTheStateOfTheFirstResultInEveryCombination`); `next:2` nach `z` ist `?` und ein Fehler, `isLast:false` nach `z` ist `e` (der `isLast()` eines leeren Ergebnisses ist `false`, die Prüfung hat das beim ersten Versuch gezeigt: sonst scheiterten 16 Fälle). Gegenprobe `T165-H1-row-after-an-empty-result-read-as-empty` |
+| H2 Javadocs `WAYS`, `OWN_WAYS`, `Case.expected` | berichtigt (vierzehn Wege, sieben eigene und sieben abgeleitete) |
+| H3 BEFORE Begründung | Javadoc nennt für `PreparedStatement.executeQuery() with two statements` den `execute()` des Zweier Textes mit ungelesenen Ergebnissen |
+| H4 Zählung gegen Sollbreite | als nur gegen eine Änderung der Schleife wirksam benannt (README, Javadoc); unabhängig ist `PHASES = 112` |
+| H5 alte Tests | wie im Abschnitt „Grenzen der Beweise“ der RED_RUNS Datei |
+
+Die Gegenproben `T165-F3-*` ersetzen jetzt die Zeilen von `outcomeOfMove` und werden von der Wahrheitstabelle gefangen. Der Eintrag `T162-F1-readable-control-is-any-move` wurde auf die neue Stelle angepasst.
