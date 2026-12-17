@@ -663,6 +663,24 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-166 Schnellen Ablauf für kleine Änderungen einführen
+
+**Bezug:** Arbeitsverfahren (AGENTS.md, docs/AI_WORKFLOW.md); DEC-197; keine Produktanforderung. **Verantwortlich:** claude-20261217-fastlane-01. **Abgeschlossen:** 2026-12-17.
+
+**Abnahmekriterien:** (1) AGENTS.md beschreibt den schnellen Ablauf mit Voraussetzungen, Verfahren, Prüfungen und Rückfall auf den vollen Ablauf. (2) CLAUDE.md, docs/AI_WORKFLOW.md und die PR Vorlage verweisen darauf. (3) DEC-197 hält die Entscheidung fest. (4) Der Ablauf wird für diese Änderung selbst angewendet.
+
+**Umfang:** Holger stimmte am 17. Dezember 2026 dem Vorschlag zu, für kleine Änderungen einen schnellen Ablauf einzuführen, weil der feste Ablauf (Reservierung, Ergebnis PR, Abnahme PR, Selbstprüfung, Codex Auftrag) für Änderungen wie die Breite der Wiki Oberfläche viel Aufwand erzeugt. Nur Regeltexte; keine Änderung am Produkt, an Skripten, Workflows oder Migrationen.
+
+**Ergebnis:** Neuer Abschnitt „Fast lane for small changes (DEC-197)“ in AGENTS.md mit vier Voraussetzungen (eigener Auftrag Holgers, nur Oberfläche, Texte, Layout oder kleine Korrektur, keine Migration, kein Vertrag, keine Rechte, Anmeldung, Dateien, Mail, KI, Betrieb oder CI, eine in Minuten lesbare Änderung), dem Verfahren mit nächster freier TASK-ID ohne eigene DEC-ID, einem PR als Entwurf, dem fertigen DONE.md Eintrag und dem Merge durch Holger als Abnahme, den erlaubten Prüfungen und dem Rückfall auf den vollen Ablauf. Bezüge in CLAUDE.md, in der Liste der Beauftragungen von AGENTS.md, in docs/AI_WORKFLOW.md und in der PR Vorlage.
+
+**Prüfungen:** `python3 scripts/validate_repository.py`, `python3 scripts/task_board.py --check`, `git diff --check origin/main...HEAD`. Nicht gelaufen: `python3 -m unittest discover -s tests`, weil keine Skripte geändert wurden; die CI führt es aus. Grenze: Der Merge als Abnahme setzt voraus, dass Holger den PR selbst liest und mergt; der Ablauf ersetzt keine fachliche Entscheidung über die Einstufung „klein“, die im Zweifel zum vollen Ablauf führt. Der Reservierungs PR #413 (zeitgleich gemergt) hat dieselben Listen berührt; der Zusammenführungskonflikt wurde durch Nebeneinanderstellen beider Sätze gelöst.
+
+**Review:** Keine getrennte KI Prüfung beauftragt (Schnellablauf).
+
+**Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197); der Auftrag stammt aus seiner Zustimmung im Projektgespräch am 2026-12-17.
+
+**Referenz:** Dieser PR als einziger PR; verknüpft mit DEC-197.
+
 ## TASK-164 Wiki Editor über die volle Breite
 
 **Bezug:** REQ-DOC-001, REQ-DOC-002; DEC-123, DEC-195; frontend/src/styles.css, frontend/tests/browser/wiki.test.mjs. **Verantwortlich:** claude-20261216-wikiwidth-01. **Abgeschlossen:** 2026-12-16.
