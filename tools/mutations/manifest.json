@@ -6168,30 +6168,6 @@
      "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
     }
    ],
-   "expect": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
-  },
-  {
-   "id": "T165-F1-first-statement-taken-after-the-jump",
-   "finding": "F1 (TASK-165)",
-   "layer": "Prüfstand: der Weg über first.getStatement() holt das Statement erst nach dem Sprung (ein Schließmodus hat das erste Ergebnis dann schon geschlossen)",
-   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
-   "replace": "Statement statement = viaFirst && subject.first() != null && !subject.first().isClosed() ? subject.first().getStatement() : subject.statement();\n        boolean more = mode == Integer.MIN_VALUE ? statement.getMoreResults() : statement.getMoreResults(mode);",
-   "with": "boolean more = mode == Integer.MIN_VALUE ? subject.statement().getMoreResults() : subject.statement().getMoreResults(mode);\n        Statement statement = viaFirst && subject.first() != null && !subject.first().isClosed() ? subject.first().getStatement() : subject.statement();",
-   "runner": "backend",
-   "tests": [
-    {
-     "class": "HeldStatementsRejectionOnTheWireTest",
-     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
-    },
-    {
-     "class": "HeldStatementsRejectionOnTheWireTest",
-     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
-    },
-    {
-     "class": "HeldStatementsRejectionOnTheWireTest",
-     "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
-    }
-   ],
    "expect": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
   },
   {
@@ -6220,7 +6196,31 @@
      "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
     }
    ],
-   "expect": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+   "expect": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+  },
+  {
+   "id": "T165-F1-getstatement-of-a-result-set-returns-the-raw-statement",
+   "finding": "F1 (TASK-165)",
+   "layer": "Prüfstand: getStatement() eines beobachteten Ergebnisses gibt die unbeobachtete Anweisung des Treibers heraus; der Sprung über first.getStatement() läuft dann an der Aufzeichnung vorbei",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatements.java",
+   "replace": "                    if (owner != null) {\n                        return owner;\n                    }\n                    if (recording && result != null) {",
+   "with": "                    if (owner != null) {\n                        return result;\n                    }\n                    if (recording && result != null) {",
+   "runner": "backend",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+    }
+   ],
+   "expect": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
   },
   {
    "id": "T165-H1-jump-one-result-too-far-with-three-results",
