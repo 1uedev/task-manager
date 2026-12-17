@@ -1,0 +1,230 @@
+UNREACHED isLast CallableStatement.execute with a changed OUT type / LATER / getGeneratedKeys / isLast
+UNREACHED isLast CallableStatement.execute with a changed OUT type / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast PreparedStatement with two results / LATER / getGeneratedKeys / isLast
+UNREACHED isLast PreparedStatement with two results / LATER / getMoreResults() / isLast
+UNREACHED isLast PreparedStatement with two results / LATER / getMoreResults(CLOSE_CURRENT_RESULT) / isLast
+UNREACHED isLast PreparedStatement with two results / LATER / getMoreResults(KEEP_CURRENT_RESULT) / isLast
+UNREACHED isLast PreparedStatement with two results / LATER / getResultSet / isLast
+UNREACHED isLast PreparedStatement with two results / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast PreparedStatement with two results / UNRECORDED / getMoreResults() / isLast
+UNREACHED isLast PreparedStatement with two results / UNRECORDED / getMoreResults(CLOSE_CURRENT_RESULT) / isLast
+UNREACHED isLast PreparedStatement with two results / UNRECORDED / getMoreResults(KEEP_CURRENT_RESULT) / isLast
+UNREACHED isLast PreparedStatement with two results / UNRECORDED / getResultSet / isLast
+UNREACHED isLast PreparedStatement with two results and a rejected call / BEFORE / getGeneratedKeys / isLast
+UNREACHED isLast PreparedStatement with two results and a rejected call / BEFORE / getMoreResults() / isLast
+UNREACHED isLast PreparedStatement with two results and a rejected call / BEFORE / getMoreResults(CLOSE_CURRENT_RESULT) / isLast
+UNREACHED isLast PreparedStatement with two results and a rejected call / BEFORE / getMoreResults(KEEP_CURRENT_RESULT) / isLast
+UNREACHED isLast PreparedStatement with two results and a rejected call / BEFORE / getResultSet / isLast
+UNREACHED isLast PreparedStatement with two results and a rejected call / LATER / getGeneratedKeys / isLast
+UNREACHED isLast PreparedStatement with two results and a rejected call / LATER / getMoreResults() / isLast
+UNREACHED isLast PreparedStatement with two results and a rejected call / LATER / getMoreResults(CLOSE_CURRENT_RESULT) / isLast
+UNREACHED isLast PreparedStatement with two results and a rejected call / LATER / getMoreResults(KEEP_CURRENT_RESULT) / isLast
+UNREACHED isLast PreparedStatement with two results and a rejected call / LATER / getResultSet / isLast
+UNREACHED isLast PreparedStatement with two results and a rejected call / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast PreparedStatement with two results and a rejected call / UNRECORDED / getMoreResults() / isLast
+UNREACHED isLast PreparedStatement with two results and a rejected call / UNRECORDED / getMoreResults(CLOSE_CURRENT_RESULT) / isLast
+UNREACHED isLast PreparedStatement with two results and a rejected call / UNRECORDED / getMoreResults(KEEP_CURRENT_RESULT) / isLast
+UNREACHED isLast PreparedStatement with two results and a rejected call / UNRECORDED / getResultSet / isLast
+UNREACHED isLast PreparedStatement.executeQuery() with two statements / LATER / getGeneratedKeys / isLast
+UNREACHED isLast PreparedStatement.executeQuery() with two statements / LATER / getMoreResults() / isLast
+UNREACHED isLast PreparedStatement.executeQuery() with two statements / LATER / getMoreResults(CLOSE_CURRENT_RESULT) / isLast
+UNREACHED isLast PreparedStatement.executeQuery() with two statements / LATER / getMoreResults(KEEP_CURRENT_RESULT) / isLast
+UNREACHED isLast PreparedStatement.executeQuery() with two statements / LATER / getResultSet / isLast
+UNREACHED isLast PreparedStatement.executeQuery() with two statements / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast PreparedStatement.executeQuery() with two statements / UNRECORDED / getMoreResults() / isLast
+UNREACHED isLast PreparedStatement.executeQuery() with two statements / UNRECORDED / getMoreResults(CLOSE_CURRENT_RESULT) / isLast
+UNREACHED isLast PreparedStatement.executeQuery() with two statements / UNRECORDED / getMoreResults(KEEP_CURRENT_RESULT) / isLast
+UNREACHED isLast PreparedStatement.executeQuery() with two statements / UNRECORDED / getResultSet / isLast
+UNREACHED isLast PreparedStatement.executeQuery(String) / BEFORE / first.getStatement().getResultSet / isLast
+UNREACHED isLast PreparedStatement.executeQuery(String) / BEFORE / getGeneratedKeys / isLast
+UNREACHED isLast PreparedStatement.executeQuery(String) / BEFORE / getResultSet / isLast
+UNREACHED isLast PreparedStatement.executeQuery(String) / BEFORE / the first result set / isLast
+UNREACHED isLast PreparedStatement.executeQuery(String) / LATER / first.getStatement().getResultSet / isLast
+UNREACHED isLast PreparedStatement.executeQuery(String) / LATER / getGeneratedKeys / isLast
+UNREACHED isLast PreparedStatement.executeQuery(String) / LATER / getResultSet / isLast
+UNREACHED isLast PreparedStatement.executeQuery(String) / LATER / the first result set / isLast
+UNREACHED isLast PreparedStatement.executeQuery(String) / UNRECORDED / first.getStatement().getResultSet / isLast
+UNREACHED isLast PreparedStatement.executeQuery(String) / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast PreparedStatement.executeQuery(String) / UNRECORDED / getResultSet / isLast
+UNREACHED isLast PreparedStatement.executeQuery(String) / UNRECORDED / the first result set / isLast
+UNREACHED isLast Statement with two results and the first kept / LATER / first.getStatement().getResultSet / isLast
+UNREACHED isLast Statement with two results and the first kept / LATER / getGeneratedKeys / isLast
+UNREACHED isLast Statement with two results and the first kept / LATER / getMoreResults() / isLast
+UNREACHED isLast Statement with two results and the first kept / LATER / getMoreResults(CLOSE_CURRENT_RESULT) / isLast
+UNREACHED isLast Statement with two results and the first kept / LATER / getMoreResults(KEEP_CURRENT_RESULT) / isLast
+UNREACHED isLast Statement with two results and the first kept / LATER / getResultSet / isLast
+UNREACHED isLast Statement with two results and the first kept / LATER / the first result set / isLast
+UNREACHED isLast Statement with two results and the first kept / UNRECORDED / first.getStatement().getResultSet / isLast
+UNREACHED isLast Statement with two results and the first kept / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast Statement with two results and the first kept / UNRECORDED / getMoreResults() / isLast
+UNREACHED isLast Statement with two results and the first kept / UNRECORDED / getMoreResults(CLOSE_CURRENT_RESULT) / isLast
+UNREACHED isLast Statement with two results and the first kept / UNRECORDED / getMoreResults(KEEP_CURRENT_RESULT) / isLast
+UNREACHED isLast Statement with two results and the first kept / UNRECORDED / getResultSet / isLast
+UNREACHED isLast Statement with two results and the first kept / UNRECORDED / the first result set / isLast
+UNREACHED isLast Statement.execute(sql, 99) / BEFORE / getGeneratedKeys / isLast
+UNREACHED isLast Statement.execute(sql, 99) / LATER / getGeneratedKeys / isLast
+UNREACHED isLast Statement.execute(sql, 99) / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast Statement.execute(sql, String[]) / LATER / getGeneratedKeys / isLast
+UNREACHED isLast Statement.execute(sql, String[]) / LATER / getResultSet / isLast
+UNREACHED isLast Statement.execute(sql, String[]) / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast Statement.execute(sql, String[]) / UNRECORDED / getResultSet / isLast
+UNREACHED isLast Statement.execute(sql, int[]) / BEFORE / getGeneratedKeys / isLast
+UNREACHED isLast Statement.execute(sql, int[]) / LATER / getGeneratedKeys / isLast
+UNREACHED isLast Statement.execute(sql, int[]) / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeLargeUpdate of a text that returns rows / LATER / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeLargeUpdate of a text that returns rows / LATER / getResultSet / isLast
+UNREACHED isLast Statement.executeLargeUpdate of a text that returns rows / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeLargeUpdate of a text that returns rows / UNRECORDED / getResultSet / isLast
+UNREACHED isLast Statement.executeLargeUpdate(sql, 99) / BEFORE / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeLargeUpdate(sql, 99) / LATER / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeLargeUpdate(sql, 99) / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeLargeUpdate(sql, String[]) / LATER / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeLargeUpdate(sql, String[]) / LATER / getResultSet / isLast
+UNREACHED isLast Statement.executeLargeUpdate(sql, String[]) / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeLargeUpdate(sql, String[]) / UNRECORDED / getResultSet / isLast
+UNREACHED isLast Statement.executeLargeUpdate(sql, int[]) / BEFORE / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeLargeUpdate(sql, int[]) / LATER / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeLargeUpdate(sql, int[]) / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeQuery with a server error after the first statement / LATER / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeQuery with a server error after the first statement / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeQuery with a server error after the first statement and an earlier open cursor / LATER / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeQuery with a server error after the first statement and an earlier open cursor / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeQuery with two statements / LATER / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeQuery with two statements / LATER / getMoreResults() / isLast
+UNREACHED isLast Statement.executeQuery with two statements / LATER / getMoreResults(CLOSE_CURRENT_RESULT) / isLast
+UNREACHED isLast Statement.executeQuery with two statements / LATER / getMoreResults(KEEP_CURRENT_RESULT) / isLast
+UNREACHED isLast Statement.executeQuery with two statements / LATER / getResultSet / isLast
+UNREACHED isLast Statement.executeQuery with two statements / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeQuery with two statements / UNRECORDED / getMoreResults() / isLast
+UNREACHED isLast Statement.executeQuery with two statements / UNRECORDED / getMoreResults(CLOSE_CURRENT_RESULT) / isLast
+UNREACHED isLast Statement.executeQuery with two statements / UNRECORDED / getMoreResults(KEEP_CURRENT_RESULT) / isLast
+UNREACHED isLast Statement.executeQuery with two statements / UNRECORDED / getResultSet / isLast
+UNREACHED isLast Statement.executeUpdate of a text that returns rows / LATER / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeUpdate of a text that returns rows / LATER / getResultSet / isLast
+UNREACHED isLast Statement.executeUpdate of a text that returns rows / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeUpdate of a text that returns rows / UNRECORDED / getResultSet / isLast
+UNREACHED isLast Statement.executeUpdate(sql, 99) / BEFORE / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeUpdate(sql, 99) / LATER / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeUpdate(sql, 99) / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeUpdate(sql, String[]) / LATER / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeUpdate(sql, String[]) / LATER / getResultSet / isLast
+UNREACHED isLast Statement.executeUpdate(sql, String[]) / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeUpdate(sql, String[]) / UNRECORDED / getResultSet / isLast
+UNREACHED isLast Statement.executeUpdate(sql, int[]) / BEFORE / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeUpdate(sql, int[]) / LATER / getGeneratedKeys / isLast
+UNREACHED isLast Statement.executeUpdate(sql, int[]) / UNRECORDED / getGeneratedKeys / isLast
+UNREACHED next CallableStatement.execute with a changed OUT type / LATER / getGeneratedKeys / next
+UNREACHED next CallableStatement.execute with a changed OUT type / UNRECORDED / getGeneratedKeys / next
+UNREACHED next PreparedStatement with two results / LATER / getGeneratedKeys / next
+UNREACHED next PreparedStatement with two results / LATER / getMoreResults() / next
+UNREACHED next PreparedStatement with two results / LATER / getMoreResults(CLOSE_CURRENT_RESULT) / next
+UNREACHED next PreparedStatement with two results / LATER / getMoreResults(KEEP_CURRENT_RESULT) / next
+UNREACHED next PreparedStatement with two results / LATER / getResultSet / next
+UNREACHED next PreparedStatement with two results / UNRECORDED / getGeneratedKeys / next
+UNREACHED next PreparedStatement with two results / UNRECORDED / getMoreResults() / next
+UNREACHED next PreparedStatement with two results / UNRECORDED / getMoreResults(CLOSE_CURRENT_RESULT) / next
+UNREACHED next PreparedStatement with two results / UNRECORDED / getMoreResults(KEEP_CURRENT_RESULT) / next
+UNREACHED next PreparedStatement with two results / UNRECORDED / getResultSet / next
+UNREACHED next PreparedStatement with two results and a rejected call / BEFORE / getGeneratedKeys / next
+UNREACHED next PreparedStatement with two results and a rejected call / BEFORE / getMoreResults() / next
+UNREACHED next PreparedStatement with two results and a rejected call / BEFORE / getMoreResults(CLOSE_CURRENT_RESULT) / next
+UNREACHED next PreparedStatement with two results and a rejected call / BEFORE / getMoreResults(KEEP_CURRENT_RESULT) / next
+UNREACHED next PreparedStatement with two results and a rejected call / BEFORE / getResultSet / next
+UNREACHED next PreparedStatement with two results and a rejected call / LATER / getGeneratedKeys / next
+UNREACHED next PreparedStatement with two results and a rejected call / LATER / getMoreResults() / next
+UNREACHED next PreparedStatement with two results and a rejected call / LATER / getMoreResults(CLOSE_CURRENT_RESULT) / next
+UNREACHED next PreparedStatement with two results and a rejected call / LATER / getMoreResults(KEEP_CURRENT_RESULT) / next
+UNREACHED next PreparedStatement with two results and a rejected call / LATER / getResultSet / next
+UNREACHED next PreparedStatement with two results and a rejected call / UNRECORDED / getGeneratedKeys / next
+UNREACHED next PreparedStatement with two results and a rejected call / UNRECORDED / getMoreResults() / next
+UNREACHED next PreparedStatement with two results and a rejected call / UNRECORDED / getMoreResults(CLOSE_CURRENT_RESULT) / next
+UNREACHED next PreparedStatement with two results and a rejected call / UNRECORDED / getMoreResults(KEEP_CURRENT_RESULT) / next
+UNREACHED next PreparedStatement with two results and a rejected call / UNRECORDED / getResultSet / next
+UNREACHED next PreparedStatement.executeQuery() with two statements / LATER / getGeneratedKeys / next
+UNREACHED next PreparedStatement.executeQuery() with two statements / LATER / getMoreResults() / next
+UNREACHED next PreparedStatement.executeQuery() with two statements / LATER / getMoreResults(CLOSE_CURRENT_RESULT) / next
+UNREACHED next PreparedStatement.executeQuery() with two statements / LATER / getMoreResults(KEEP_CURRENT_RESULT) / next
+UNREACHED next PreparedStatement.executeQuery() with two statements / LATER / getResultSet / next
+UNREACHED next PreparedStatement.executeQuery() with two statements / UNRECORDED / getGeneratedKeys / next
+UNREACHED next PreparedStatement.executeQuery() with two statements / UNRECORDED / getMoreResults() / next
+UNREACHED next PreparedStatement.executeQuery() with two statements / UNRECORDED / getMoreResults(CLOSE_CURRENT_RESULT) / next
+UNREACHED next PreparedStatement.executeQuery() with two statements / UNRECORDED / getMoreResults(KEEP_CURRENT_RESULT) / next
+UNREACHED next PreparedStatement.executeQuery() with two statements / UNRECORDED / getResultSet / next
+UNREACHED next PreparedStatement.executeQuery(String) / BEFORE / first.getStatement().getResultSet / next
+UNREACHED next PreparedStatement.executeQuery(String) / BEFORE / getGeneratedKeys / next
+UNREACHED next PreparedStatement.executeQuery(String) / BEFORE / getResultSet / next
+UNREACHED next PreparedStatement.executeQuery(String) / BEFORE / the first result set / next
+UNREACHED next PreparedStatement.executeQuery(String) / LATER / first.getStatement().getResultSet / next
+UNREACHED next PreparedStatement.executeQuery(String) / LATER / getGeneratedKeys / next
+UNREACHED next PreparedStatement.executeQuery(String) / LATER / getResultSet / next
+UNREACHED next PreparedStatement.executeQuery(String) / LATER / the first result set / next
+UNREACHED next PreparedStatement.executeQuery(String) / UNRECORDED / first.getStatement().getResultSet / next
+UNREACHED next PreparedStatement.executeQuery(String) / UNRECORDED / getGeneratedKeys / next
+UNREACHED next PreparedStatement.executeQuery(String) / UNRECORDED / getResultSet / next
+UNREACHED next PreparedStatement.executeQuery(String) / UNRECORDED / the first result set / next
+UNREACHED next Statement with two results and the first kept / LATER / first.getStatement().getResultSet / next
+UNREACHED next Statement with two results and the first kept / LATER / getGeneratedKeys / next
+UNREACHED next Statement with two results and the first kept / LATER / getMoreResults() / next
+UNREACHED next Statement with two results and the first kept / LATER / getMoreResults(CLOSE_CURRENT_RESULT) / next
+UNREACHED next Statement with two results and the first kept / LATER / getMoreResults(KEEP_CURRENT_RESULT) / next
+UNREACHED next Statement with two results and the first kept / LATER / getResultSet / next
+UNREACHED next Statement with two results and the first kept / LATER / the first result set / next
+UNREACHED next Statement with two results and the first kept / UNRECORDED / first.getStatement().getResultSet / next
+UNREACHED next Statement with two results and the first kept / UNRECORDED / getGeneratedKeys / next
+UNREACHED next Statement with two results and the first kept / UNRECORDED / getMoreResults() / next
+UNREACHED next Statement with two results and the first kept / UNRECORDED / getMoreResults(CLOSE_CURRENT_RESULT) / next
+UNREACHED next Statement with two results and the first kept / UNRECORDED / getMoreResults(KEEP_CURRENT_RESULT) / next
+UNREACHED next Statement with two results and the first kept / UNRECORDED / getResultSet / next
+UNREACHED next Statement with two results and the first kept / UNRECORDED / the first result set / next
+UNREACHED next Statement.execute(sql, 99) / BEFORE / getGeneratedKeys / next
+UNREACHED next Statement.execute(sql, 99) / LATER / getGeneratedKeys / next
+UNREACHED next Statement.execute(sql, 99) / UNRECORDED / getGeneratedKeys / next
+UNREACHED next Statement.execute(sql, String[]) / LATER / getGeneratedKeys / next
+UNREACHED next Statement.execute(sql, String[]) / LATER / getResultSet / next
+UNREACHED next Statement.execute(sql, String[]) / UNRECORDED / getGeneratedKeys / next
+UNREACHED next Statement.execute(sql, String[]) / UNRECORDED / getResultSet / next
+UNREACHED next Statement.execute(sql, int[]) / BEFORE / getGeneratedKeys / next
+UNREACHED next Statement.execute(sql, int[]) / LATER / getGeneratedKeys / next
+UNREACHED next Statement.execute(sql, int[]) / UNRECORDED / getGeneratedKeys / next
+UNREACHED next Statement.executeLargeUpdate of a text that returns rows / LATER / getGeneratedKeys / next
+UNREACHED next Statement.executeLargeUpdate of a text that returns rows / LATER / getResultSet / next
+UNREACHED next Statement.executeLargeUpdate of a text that returns rows / UNRECORDED / getGeneratedKeys / next
+UNREACHED next Statement.executeLargeUpdate of a text that returns rows / UNRECORDED / getResultSet / next
+UNREACHED next Statement.executeLargeUpdate(sql, 99) / BEFORE / getGeneratedKeys / next
+UNREACHED next Statement.executeLargeUpdate(sql, 99) / LATER / getGeneratedKeys / next
+UNREACHED next Statement.executeLargeUpdate(sql, 99) / UNRECORDED / getGeneratedKeys / next
+UNREACHED next Statement.executeLargeUpdate(sql, String[]) / LATER / getGeneratedKeys / next
+UNREACHED next Statement.executeLargeUpdate(sql, String[]) / LATER / getResultSet / next
+UNREACHED next Statement.executeLargeUpdate(sql, String[]) / UNRECORDED / getGeneratedKeys / next
+UNREACHED next Statement.executeLargeUpdate(sql, String[]) / UNRECORDED / getResultSet / next
+UNREACHED next Statement.executeLargeUpdate(sql, int[]) / BEFORE / getGeneratedKeys / next
+UNREACHED next Statement.executeLargeUpdate(sql, int[]) / LATER / getGeneratedKeys / next
+UNREACHED next Statement.executeLargeUpdate(sql, int[]) / UNRECORDED / getGeneratedKeys / next
+UNREACHED next Statement.executeQuery with a server error after the first statement / LATER / getGeneratedKeys / next
+UNREACHED next Statement.executeQuery with a server error after the first statement / UNRECORDED / getGeneratedKeys / next
+UNREACHED next Statement.executeQuery with a server error after the first statement and an earlier open cursor / LATER / getGeneratedKeys / next
+UNREACHED next Statement.executeQuery with a server error after the first statement and an earlier open cursor / UNRECORDED / getGeneratedKeys / next
+UNREACHED next Statement.executeQuery with two statements / LATER / getGeneratedKeys / next
+UNREACHED next Statement.executeQuery with two statements / LATER / getMoreResults() / next
+UNREACHED next Statement.executeQuery with two statements / LATER / getMoreResults(CLOSE_CURRENT_RESULT) / next
+UNREACHED next Statement.executeQuery with two statements / LATER / getMoreResults(KEEP_CURRENT_RESULT) / next
+UNREACHED next Statement.executeQuery with two statements / LATER / getResultSet / next
+UNREACHED next Statement.executeQuery with two statements / UNRECORDED / getGeneratedKeys / next
+UNREACHED next Statement.executeQuery with two statements / UNRECORDED / getMoreResults() / next
+UNREACHED next Statement.executeQuery with two statements / UNRECORDED / getMoreResults(CLOSE_CURRENT_RESULT) / next
+UNREACHED next Statement.executeQuery with two statements / UNRECORDED / getMoreResults(KEEP_CURRENT_RESULT) / next
+UNREACHED next Statement.executeQuery with two statements / UNRECORDED / getResultSet / next
+UNREACHED next Statement.executeUpdate of a text that returns rows / LATER / getGeneratedKeys / next
+UNREACHED next Statement.executeUpdate of a text that returns rows / LATER / getResultSet / next
+UNREACHED next Statement.executeUpdate of a text that returns rows / UNRECORDED / getGeneratedKeys / next
+UNREACHED next Statement.executeUpdate of a text that returns rows / UNRECORDED / getResultSet / next
+UNREACHED next Statement.executeUpdate(sql, 99) / BEFORE / getGeneratedKeys / next
+UNREACHED next Statement.executeUpdate(sql, 99) / LATER / getGeneratedKeys / next
+UNREACHED next Statement.executeUpdate(sql, 99) / UNRECORDED / getGeneratedKeys / next
+UNREACHED next Statement.executeUpdate(sql, String[]) / LATER / getGeneratedKeys / next
+UNREACHED next Statement.executeUpdate(sql, String[]) / LATER / getResultSet / next
+UNREACHED next Statement.executeUpdate(sql, String[]) / UNRECORDED / getGeneratedKeys / next
+UNREACHED next Statement.executeUpdate(sql, String[]) / UNRECORDED / getResultSet / next
+UNREACHED next Statement.executeUpdate(sql, int[]) / BEFORE / getGeneratedKeys / next
+UNREACHED next Statement.executeUpdate(sql, int[]) / LATER / getGeneratedKeys / next
+UNREACHED next Statement.executeUpdate(sql, int[]) / UNRECORDED / getGeneratedKeys / next

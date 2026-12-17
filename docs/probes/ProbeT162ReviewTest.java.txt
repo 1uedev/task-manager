@@ -1,0 +1,124 @@
+package taskmanager.assist;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.sql.*;
+import java.util.*;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.*;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import taskmanager.TestDatabase;
+
+class ProbeT162ReviewTest {
+    static final String CURSOR = "select g from generate_series(1, 4) g";
+    static WireTap tap;
+    static DataSource observed;
+
+    @BeforeAll
+    static void connect() throws Exception {
+        tap = WireTap.to(TestDatabase.createEmptyDatabase());
+        observed = (DataSource) new HeldStatements().postProcessAfterInitialization(
+            new DriverManagerDataSource(tap.url(), TestDatabase.username(), TestDatabase.password()), "dataSource");
+    }
+
+    @AfterAll
+    static void close() throws Exception { HeldStatements.recordedReads(); tap.close(); }
+
+    static String move(ResultSet rows) throws Exception {
+        int from = tap.mark();
+        String out;
+        try {
+            out = "next=" + rows.next() + (rows.getRow() > 0 ? ":" + rows.getInt(1) : "");
+            boolean more = rows.next();
+            out += " next=" + more + (more ? ":" + rows.getInt(1) : "");
+        } catch (IllegalStateException refused) {
+            out = "REFUSED";
+        } catch (SQLException e) {
+            out = "SQL " + e.getSQLState();
+        }
+        List<WireTap.Message> w = tap.between(from, tap.mark());
+        return out + " E=" + w.stream().filter(m -> m.type() == 'E').map(WireTap.Message::text).toList()
+            + " unheld=" + HeldStatementsRejectionOnTheWireTest.unheld(w, HeldStatements.recordedSoFar());
+    }
+
+    @Test
+    void p1_0100E_failingCallBeforeAnyRecording() throws Exception {
+        try (Connection c = observed.getConnection()) {
+            c.setAutoCommit(false);
+            Statement s = c.createStatement();
+            s.executeQuery("select 1").next();
+            s.setFetchSize(1);
+            SQLException e = assertThrows(SQLException.class, () -> s.executeQuery(CURSOR + "; select 1"));
+            HeldStatements.record();
+            System.out.println("PROBE p1 Statement: state=" + e.getSQLState() + " " + move(s.getResultSet()));
+            HeldStatements.recordedReads();
+            c.rollback();
+            PreparedStatement p = c.prepareStatement(CURSOR + "; select 1");
+            p.execute();
+            p.setFetchSize(1);
+            SQLException e2 = assertThrows(SQLException.class, p::executeQuery);
+            HeldStatements.record();
+            System.out.println("PROBE p1 Prepared: state=" + e2.getSQLState() + " " + move(p.getResultSet()));
+            HeldStatements.recordedReads();
+            c.rollback();
+        }
+    }
+
+    @Test
+    void p2_serverErrorWithEarlierOpenCursor() throws Exception {
+        for (String phase : List.of("SAME", "LATER")) {
+            try (Connection c = observed.getConnection()) {
+                c.setAutoCommit(false);
+                Statement s = c.createStatement();
+                s.setFetchSize(1);
+                HeldStatements.record();
+                ResultSet first = s.executeQuery(CURSOR);
+                first.next();
+                SQLException e = assertThrows(SQLException.class, () -> s.executeQuery(CURSOR + "; select 1 / 0"));
+                if (phase.equals("LATER")) { HeldStatements.recordedReads(); HeldStatements.record(); }
+                System.out.println("PROBE p2 " + phase + ": state=" + e.getSQLState() + " first: " + move(first) + " | getResultSet=" + s.getResultSet());
+                HeldStatements.recordedReads();
+                c.rollback();
+            }
+        }
+    }
+
+    @Test
+    void p3_keptFirstResultAfterGetMoreResultsKeep() throws Exception {
+        for (String phase : List.of("BEFORE", "SAME", "LATER")) {
+            try (Connection c = observed.getConnection()) {
+                c.setAutoCommit(false);
+                PreparedStatement p = c.prepareStatement(CURSOR + "; select 2");
+                p.setFetchSize(1);
+                if (phase.equals("BEFORE")) { p.execute(); HeldStatements.record(); } else { HeldStatements.record(); p.execute(); }
+                ResultSet kept = p.getResultSet();
+                boolean more = p.getMoreResults(Statement.KEEP_CURRENT_RESULT);
+                if (phase.equals("LATER")) { HeldStatements.recordedReads(); HeldStatements.record(); }
+                System.out.println("PROBE p3 " + phase + ": more=" + more + " kept: " + move(kept));
+                HeldStatements.recordedReads();
+                c.rollback();
+            }
+        }
+    }
+
+    @Test
+    void p4_updateOfARowText() throws Exception {
+        for (String call : List.of("executeUpdate", "executeLargeUpdate")) {
+            for (String phase : List.of("SAME", "LATER")) {
+                try (Connection c = observed.getConnection()) {
+                    c.setAutoCommit(false);
+                    Statement s = c.createStatement();
+                    s.setFetchSize(1);
+                    s.executeQuery("select 1").next();
+                    HeldStatements.record();
+                    SQLException e = assertThrows(SQLException.class, () -> { if (call.equals("executeUpdate")) s.executeUpdate(CURSOR); else s.executeLargeUpdate(CURSOR); });
+                    if (phase.equals("LATER")) { HeldStatements.recordedReads(); HeldStatements.record(); }
+                    ResultSet rs = s.getResultSet();
+                    System.out.println("PROBE p4 " + call + " " + phase + ": state=" + e.getSQLState() + " rs=" + (rs == null ? "null" : move(rs)));
+                    HeldStatements.recordedReads();
+                    c.rollback();
+                }
+            }
+        }
+    }
+}
