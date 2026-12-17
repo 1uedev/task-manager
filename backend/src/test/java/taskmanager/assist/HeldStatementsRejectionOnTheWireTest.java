@@ -108,25 +108,25 @@ class HeldStatementsRejectionOnTheWireTest {
             new DriverManagerDataSource(tap.url(), TestDatabase.username(), TestDatabase.password()), "dataSource");
     }
 
-    /** The groups a test has really run to the end, and the tests that started (TASK-165, review F1). */
+    /** The groups a test has really run to the end (TASK-165, review F1). */
     private static final java.util.Set<Group> RAN = java.util.EnumSet.noneOf(Group.class);
-    private static final java.util.Set<String> STARTED = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-    @org.junit.jupiter.api.BeforeEach
-    void rememberTheTest(org.junit.jupiter.api.TestInfo info) {
-        info.getTestMethod().ifPresent(method -> STARTED.add(method.getName()));
+    @org.junit.jupiter.api.AfterEach
+    void aGroupTestHasRunItsOwnGroup(org.junit.jupiter.api.TestInfo info) {
+        // an empty test, or a test that runs another group, fails under its own name here (the other group fails in runGroup)
+        info.getTestMethod().ifPresent(method -> {
+            for (Group group : Group.values()) {
+                if (group.test.equals(method.getName())) {
+                    assertTrue(RAN.contains(group), "the test " + group.test + " did not run its group " + group);
+                }
+            }
+        });
     }
 
     @AfterAll
     static void close() throws Exception {
         HeldStatements.recordedReads();
         tap.close();
-        // a test of a group that started must have run that group to the end: an empty test or a test that runs another group fails here
-        for (Group group : Group.values()) {
-            if (STARTED.contains(group.test)) {
-                assertTrue(RAN.contains(group), "the test " + group.test + " started but did not run its group " + group);
-            }
-        }
     }
 
     private enum Phase {
