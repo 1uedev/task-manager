@@ -6220,7 +6220,7 @@
      "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
     }
    ],
-   "expect": "getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded"
+   "expect": "aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused"
   },
   {
    "id": "T165-H1-jump-one-result-too-far-with-three-results",
