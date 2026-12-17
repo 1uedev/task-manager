@@ -4,7 +4,7 @@
 - REQ-IDs:
 - Related issue (do not close before acceptance):
 - AI session / author:
-- PR type: reservation / planning result / infrastructure / accepted completion
+- PR type: reservation / planning result / infrastructure / accepted completion / fast lane small change (DEC-197, DONE.md entry included, merge is the acceptance)
 
 ## Change
 
