@@ -44,7 +44,7 @@ import taskmanager.TestDatabase;
  * ran before the recording (UNRECORDED), both run under the running recording (SAME), or the recording they ran under is over and a
  * later one runs (LATER). BEFORE is absent from 8 cases: three have no earlier execution at all (the two with two results and the
  * one with three), and five have an earlier statement that leaves no cursor relevant to the move (a {@code select 1} read to its end
- * before the call that leaves the results behind), so BEFORE would repeat UNRECORDED for them: 112 phases in all. The ways are the fourteen of {@link #WAYS}: the seven of TASK-162, since TASK-163
+ * before the call that leaves the results behind; for {@code PreparedStatement.executeQuery() with two statements} an {@code execute()} of the text with two statements whose results stay unread), so BEFORE would repeat UNRECORDED for them: 112 phases in all. The ways are the fourteen of {@link #WAYS}: the seven of TASK-162, since TASK-163
  * {@code getMoreResults(CLOSE_ALL_RESULTS)} and the first result set read after {@code getMoreResults} with each of the three close
  * modes, and since TASK-165 the three jumps run through {@code first.getStatement()} (the statement the result set returns, taken
  * before the move because a close mode closes the first result). The moves are four: {@code next} and {@code isLast} after the first
@@ -108,10 +108,25 @@ class HeldStatementsRejectionOnTheWireTest {
             new DriverManagerDataSource(tap.url(), TestDatabase.username(), TestDatabase.password()), "dataSource");
     }
 
+    /** The groups a test has really run to the end, and the tests that started (TASK-165, review F1). */
+    private static final java.util.Set<Group> RAN = java.util.EnumSet.noneOf(Group.class);
+    private static final java.util.Set<String> STARTED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    @org.junit.jupiter.api.BeforeEach
+    void rememberTheTest(org.junit.jupiter.api.TestInfo info) {
+        info.getTestMethod().ifPresent(method -> STARTED.add(method.getName()));
+    }
+
     @AfterAll
     static void close() throws Exception {
         HeldStatements.recordedReads();
         tap.close();
+        // a test of a group that started must have run that group to the end: an empty test or a test that runs another group fails here
+        for (Group group : Group.values()) {
+            if (STARTED.contains(group.test)) {
+                assertTrue(RAN.contains(group), "the test " + group.test + " started but did not run its group " + group);
+            }
+        }
     }
 
     private enum Phase {
@@ -171,12 +186,12 @@ class HeldStatementsRejectionOnTheWireTest {
     }
 
     /**
-     * The eleven ways a statement hands a result out again, in the order of the letters of an expectation: the seven of TASK-162 and,
+     * The fourteen ways a statement hands a result out again, in the order of the letters of an expectation: the seven of TASK-162, the three of TASK-163 (the third close mode and the first result after each mode, four with {@code KEEP}) and,
      * after TASK-163 (F1), the third close mode and the first result after each of the three modes (the result a mode keeps open or
      * closes is the first one of the statement, not the one {@code getResultSet} hands out afterwards).
      */
     private static final Map<String, Way> WAYS = new LinkedHashMap<>();
-    /** The letters of the first seven ways come with the case; the other four follow from the contract of the close modes. */
+    /** The letters of the first seven ways come with the case; the other seven follow from the contract of the close modes (TASK-165: fourteen ways). */
     private static final int OWN_WAYS = 7;
 
     static {
@@ -212,7 +227,7 @@ class HeldStatementsRejectionOnTheWireTest {
             return new Case(name, state, prepare, setup, before, unrecorded, same, later, true);
         }
 
-        /** The letters of the case for the seven ways it states, followed by the four the contract of the close modes decides. */
+        /** The letters of the case for the seven ways it states, followed by the seven the contract of the close modes decides. */
         String expected(Phase phase) {
             String own = switch (phase) {
                 case BEFORE -> before;
@@ -668,17 +683,36 @@ class HeldStatementsRejectionOnTheWireTest {
                 outcome = letter.charAt(0);
             }
             case "direct:true", "direct:false" -> outcome = 'o';
-            case "next:2", "isLast:false" ->
-                // a cursor that goes on (an Execute), a result that never had a row (z, nothing on the wire), or rows the driver already
-                // held in memory: a readable row without an Execute is q, never an empty result (TASK-165, F3)
-                outcome = executes > 0 ? 'r' : prep == 'z' ? 'e' : 'q';
-            case "next:end", "isLast:true" -> outcome = executes > 0 ? 's' : prep == 'z' ? 'e' : 'b';
+            case "next:2", "isLast:false", "next:end", "isLast:true" -> {
+                outcome = outcomeOfMove(letter, executes, prep);
+                if (outcome == '?') {
+                    problems.add(label + ": " + letter + " after a result that never had a row (z)");
+                }
+            }
             default -> {
                 problems.add(label + ": unexpected outcome " + letter);
                 outcome = '?';
             }
         }
         return new Cell(wayLetter, prep, outcome);
+    }
+
+    /**
+     * The letter of a move that read a row or the end (TASK-165, F3 and review H1): a cursor that goes on (an {@code Execute}) is
+     * {@code r} (a row) or {@code s} (the end), rows the driver already held in memory are {@code q} (a readable row) and {@code b}
+     * (the end), a result that never had a row ({@code prep == 'z'}) is {@code e} (its {@code isLast()} is {@code false} as well,
+     * there is no last row), and a {@code next()} that reads a row after it is {@code ?} and a problem, never an empty result.
+     */
+    static char outcomeOfMove(String letter, long executes, char prep) {
+        boolean row = letter.equals("next:2") || letter.equals("isLast:false");
+        if (executes > 0) {
+            return row ? 'r' : 's';
+        }
+        if (prep == 'z') {
+            // next() that reads a row after a result without one cannot be; isLast() of an empty result is false (there is no last row)
+            return letter.equals("next:2") ? '?' : 'e';
+        }
+        return row ? 'q' : 'b';
     }
 
     /**
@@ -776,8 +810,11 @@ class HeldStatementsRejectionOnTheWireTest {
 
     /** Runs every case of the group and requires that every nominal cell was really executed, not only counted (TASK-165, F1). */
     private static void runGroup(Group group) throws Exception {
+        String caller = StackWalker.getInstance().walk(frames -> frames.skip(1).findFirst().orElseThrow().getMethodName());
+        assertEquals(group.test, caller, "a group runs only in the test that names it");
         List<Case> chosen = group.cases();
         assertEquals(nominalCells(chosen), runCases(chosen), "the cells the group executed and the cells its cases promise: " + group);
+        RAN.add(group);
     }
 
     private static int runCases(List<Case> chosen) throws Exception {
@@ -913,7 +950,9 @@ class HeldStatementsRejectionOnTheWireTest {
             if (group.cases().isEmpty()) {
                 problems.add(group + " selects no case");
             }
-            assertNotNull(HeldStatementsRejectionOnTheWireTest.class.getDeclaredMethod(group.test).getAnnotation(Test.class), group.test);
+            java.lang.reflect.Method method = HeldStatementsRejectionOnTheWireTest.class.getDeclaredMethod(group.test);
+            assertNotNull(method.getAnnotation(Test.class), group.test);
+            assertNull(method.getAnnotation(org.junit.jupiter.api.Disabled.class), group.test + " is disabled");
         }
         assertEquals(List.of(), problems);
         int nominal = 0;
@@ -962,6 +1001,25 @@ class HeldStatementsRejectionOnTheWireTest {
             } finally {
                 HeldStatements.recordedReads();
             }
+        }
+    }
+
+    @Test
+    void theLetterOfAMoveFollowsTheWireAndTheStateOfTheFirstResultInEveryCombination() {
+        // wire, first result had a row (k) or none (z): the letter of a row and of the end (TASK-165, review H1)
+        for (String row : List.of("next:2", "isLast:false")) {
+            assertEquals('r', outcomeOfMove(row, 1, 'k'), row);
+            assertEquals('r', outcomeOfMove(row, 2, 'z'), row);
+            assertEquals('q', outcomeOfMove(row, 0, 'k'), row);
+            assertEquals('q', outcomeOfMove(row, 0, '-'), row);
+        }
+        assertEquals('?', outcomeOfMove("next:2", 0, 'z'));
+        assertEquals('e', outcomeOfMove("isLast:false", 0, 'z'));
+        for (String end : List.of("next:end", "isLast:true")) {
+            assertEquals('s', outcomeOfMove(end, 1, 'k'), end);
+            assertEquals('b', outcomeOfMove(end, 0, 'k'), end);
+            assertEquals('b', outcomeOfMove(end, 0, '-'), end);
+            assertEquals('e', outcomeOfMove(end, 0, 'z'), end);
         }
     }
 

@@ -5435,8 +5435,8 @@
    "finding": "F1 (TASK-162)",
    "layer": "Prüfstand: ein lesbarer Cursor gilt auch ohne geholten Block als lesbar (Teilregel lesbare Kontrolle mit geholter Zeile; seit TASK-163 gegen die Schreibweise der Zellen)",
    "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
-   "replace": "outcome = executes > 0 ? 'r' : prep == 'z' ? 'e' : 'q';",
-   "with": "outcome = 'r';",
+   "replace": "        if (executes > 0) {\n            return row ? 'r' : 's';\n        }",
+   "with": "        if (executes > 0 || row) {\n            return 'r';\n        }",
    "runner": "backend",
    "tests": [
     {
@@ -6143,6 +6143,38 @@
    "expect": "everyCaseOfTheTableBelongsToExactlyOneExecutingGroupAndEveryGroupHasItsTest"
   },
   {
+   "id": "T165-F1-group-test-runs-another-group",
+   "layer": "Prüfstand: die Testmethode einer Gruppe führt eine andere Gruppe aus (Gruppe PLAIN_OVERLOADS bliebe unausgeführt, der Partitionstest sieht nur, dass die Methode existiert)",
+   "replace": "        runGroup(Group.PLAIN_OVERLOADS);",
+   "with": "        runGroup(Group.SERVER_ERROR);",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused"
+    }
+   ],
+   "expect": "theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused",
+   "finding": "F1 (TASK-165)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "runner": "backend"
+  },
+  {
+   "id": "T165-F1-group-test-runs-nothing",
+   "layer": "Prüfstand: die Testmethode einer Gruppe ist leer; ohne die Prüfung nach dem Klassenlauf bliebe die Gruppe unausgeführt",
+   "replace": "        runGroup(Group.BATCH_AND_CALL);",
+   "with": "        ",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo"
+    }
+   ],
+   "expect": "aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo",
+   "finding": "F1 (TASK-165)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "runner": "backend"
+  },
+  {
    "id": "T165-F1-group-cells-not-compared-with-the-width",
    "finding": "F1 (TASK-165)",
    "layer": "Prüfstand: eine Gruppe führt weniger Zellen aus, als ihre Fälle versprechen (die Lage LATER wird übersprungen); die Zählung gegen die Sollbreite meldet es",
@@ -6283,32 +6315,56 @@
    "finding": "F3 (TASK-165)",
    "layer": "Prüfstand: ein lesbares zweites Ergebnis ohne Execute wird als leeres Ergebnis (e) geführt (Stand von TASK-163)",
    "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
-   "replace": "outcome = executes > 0 ? 'r' : prep == 'z' ? 'e' : 'q';",
-   "with": "outcome = executes > 0 ? 'r' : 'e';",
+   "replace": "        return row ? 'q' : 'b';\n",
+   "with": "        return row ? 'e' : 'b';\n",
    "runner": "backend",
    "tests": [
     {
      "class": "HeldStatementsRejectionOnTheWireTest",
      "name": "aReadableRowWithoutTheWireIsNotAnEmptyResult"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theLetterOfAMoveFollowsTheWireAndTheStateOfTheFirstResultInEveryCombination"
     }
    ],
-   "expect": "aReadableRowWithoutTheWireIsNotAnEmptyResult"
+   "expect": "theLetterOfAMoveFollowsTheWireAndTheStateOfTheFirstResultInEveryCombination"
   },
   {
    "id": "T165-F3-end-of-rows-without-the-wire-read-as-empty",
    "finding": "F3 (TASK-165)",
    "layer": "Prüfstand: das Ende vorhandener Zeilen ohne Execute wird als leeres Ergebnis (e) geführt (Stand von TASK-163)",
    "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
-   "replace": "outcome = executes > 0 ? 's' : prep == 'z' ? 'e' : 'b';",
-   "with": "outcome = executes > 0 ? 's' : 'e';",
+   "replace": "        return row ? 'q' : 'b';\n",
+   "with": "        return row ? 'q' : 'e';\n",
    "runner": "backend",
    "tests": [
     {
      "class": "HeldStatementsRejectionOnTheWireTest",
      "name": "aReadableRowWithoutTheWireIsNotAnEmptyResult"
+    },
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theLetterOfAMoveFollowsTheWireAndTheStateOfTheFirstResultInEveryCombination"
     }
    ],
-   "expect": "aReadableRowWithoutTheWireIsNotAnEmptyResult"
+   "expect": "theLetterOfAMoveFollowsTheWireAndTheStateOfTheFirstResultInEveryCombination"
+  },
+  {
+   "id": "T165-H1-row-after-an-empty-result-read-as-empty",
+   "layer": "Prüfstand: ein next(), das nach einem Ergebnis ohne Zeile eine Zeile liest, wird als leeres Ergebnis (e) statt als unmögliches ? geführt",
+   "replace": "            return letter.equals(\"next:2\") ? '?' : 'e';",
+   "with": "            return 'e';",
+   "tests": [
+    {
+     "class": "HeldStatementsRejectionOnTheWireTest",
+     "name": "theLetterOfAMoveFollowsTheWireAndTheStateOfTheFirstResultInEveryCombination"
+    }
+   ],
+   "expect": "theLetterOfAMoveFollowsTheWireAndTheStateOfTheFirstResultInEveryCombination",
+   "finding": "H1 (TASK-165)",
+   "file": "backend/src/test/java/taskmanager/assist/HeldStatementsRejectionOnTheWireTest.java",
+   "runner": "backend"
   },
   {
    "id": "T165-H2-pair-order-not-checked",
