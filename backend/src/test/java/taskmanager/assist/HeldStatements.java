@@ -512,9 +512,17 @@ public class HeldStatements implements BeanPostProcessor {
              * ({@code HeldStatementsRejectedExecutionTest.OUTCOMES}); the plain {@code Statement} overloads with a text, empty lists
              * (they give the outcome of the call without a list), the key flags that are valid, {@code null} lists (an {@code int[]}
              * that is {@code null} differs between {@code execute} and the update methods) and a failed batch without keys are measured
-             * as listed in {@code PLAIN} of that class and are not part of the promise. Which result the hook leaves open differs too: at a
-             * late 0100E the new result is a really open cursor (its rows are fetched and the cursor continues with {@code E}), after
-             * 22012 and a failed batch the driver leaves nothing to continue or a new empty keys object.
+             * as listed in {@code PLAIN} of that class and are not part of the promise. Which result the hook leaves open differs too, and
+             * each statement is limited to the window the wire table observes for it (TASK-165, F3): at a late 0100E of
+             * {@code executeQuery} with two statements (plain and prepared) the new result is a really open cursor (letter {@code r}: its
+             * rows are fetched and the cursor continues with {@code E}); at a late 0100E of {@code executeUpdate} and
+             * {@code executeLargeUpdate} of a text that returns rows the new result has no row (letter {@code e}, the preparatory
+             * {@code next} returns false and nothing is on the wire), so no continuation is claimed for it; after 22012 the table observes
+             * the missing regular result and, with an earlier open cursor, the closed old one (the first of the two 22012 set ups also
+             * requires the first statement as an {@code E} in its execution window; the window of the second is not measured), and after a
+             * failed batch the driver leaves a new empty keys object (the two 23505 execution windows are not measured, the {@code next}
+             * after the call is); the three calls with a name list ({@code String[]}) are taken, and their execution windows are not
+             * measured either.
              */
             @Override
             public void failed(Object self, java.lang.reflect.Method method, Object[] args, Throwable thrown) {

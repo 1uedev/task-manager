@@ -41,6 +41,8 @@ FINDINGS_161 = {f"{name} (TASK-161)" for name in ("F1", "F2", "F3", "F4")}
 FINDINGS_162 = {f"{name} (TASK-162)" for name in ("F1", "F2", "F3")}
 # TASK-163: "T163-" in the id (F1 the preparatory move apart from the measured move, F3 the two pairs of a text with several statements, F2 the pinned named limit).
 FINDINGS_163 = {f"{name} (TASK-163)" for name in ("F1", "F2", "F3")}
+# TASK-165: "T165-" in the id (F1 the cases of the wire table that every executing group runs, F3 the letter e only for a result without a row, H1 the identity of a jump and the named unreached cells, H2 the isolated conditions of the pair proof).
+FINDINGS_165 = {f"{name} (TASK-165)" for name in ("F1", "F3", "H1", "H2")}
 
 
 class MutationListTest(unittest.TestCase):
@@ -54,10 +56,12 @@ class MutationListTest(unittest.TestCase):
     def test_ids_are_unique_and_every_finding_has_entries(self) -> None:
         counts = Counter(entry["id"] for entry in self.entries)
         self.assertEqual([], [name for name, number in counts.items() if number > 1])
-        self.assertEqual(FINDINGS | FINDINGS_150 | FINDINGS_153 | FINDINGS_155 | FINDINGS_157 | FINDINGS_158 | FINDINGS_159 | FINDINGS_160 | FINDINGS_161 | FINDINGS_162 | FINDINGS_163, {entry["finding"] for entry in self.entries})
+        self.assertEqual(FINDINGS | FINDINGS_150 | FINDINGS_153 | FINDINGS_155 | FINDINGS_157 | FINDINGS_158 | FINDINGS_159 | FINDINGS_160 | FINDINGS_161 | FINDINGS_162 | FINDINGS_163 | FINDINGS_165, {entry["finding"] for entry in self.entries})
         for entry in self.entries:
             finding = entry["finding"]
-            if finding in FINDINGS_163:
+            if finding in FINDINGS_165:
+                prefix = "T165-" + finding.split(" ")[0] + "-"
+            elif finding in FINDINGS_163:
                 prefix = "T163-" + finding.split(" ")[0] + "-"
             elif finding in FINDINGS_162:
                 prefix = "T162-" + finding.split(" ")[0] + "-"
