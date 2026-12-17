@@ -773,6 +773,400 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #402 (8bca182), Ergebnis #403, Abschluss mit diesem PR; DEC-191; Folgeaufgabe TASK-161 (DEC-192).
 
+## TASK-159 Befunde der Codex Prüfung von TASK-158 beheben
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-190; docs/REVIEW_TASK-158_PR-399.md; docs/REVIEW_TASK-158_SELF.md; docs/REVIEW_TASK-158_CLAUDE.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Verantwortlich:** claude-20261210-aifix-17. **Abgeschlossen:** 2026-12-14.
+
+**Abnahmekriterien:**
+1. Jeder Befund ist nach seiner Regel behoben; zu jedem steht in der Übergabe der Lauf, der vorher rot war, und der Lauf, der jetzt grün ist.
+2. Die Tests der berührten Klassen laufen lokal; die Vollsuiten und Browserdateien laufen in der CI und in der Codex Prüfung. Die neuen Gegenproben `T159` sind in sauberen Arbeitsbäumen ausgeführt, ihr Ergebnis steht in docs/REVIEW_TASK-159_SELF.md; der volle Lauf der älteren aktiven Einträge des Manifests ist nicht Teil dieses Nachweises, in der CI läuft nur die Manifestprüfung und Codex wendet keine Änderungen an Quelldateien an (Codex Prüfung von TASK-159, H3, und getrennte Claude Prüfung von TASK-160, C2).
+3. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Zustände, Schreibweisen und Einstiegspunkte der Klasse mit dem Beleg je Variante, und jede Aussage mit „alle“, „nur“ oder „jeder“ ist durch Aufzählung belegt.
+4. Vor dem Ergebnis PR stehen eine eigene Gegenprüfung (docs/REVIEW_TASK-159_SELF.md) und die Prüfung durch eine getrennte Claude Prüfung gegen den Codex Bericht; deren Befunde sind behoben.
+
+**Umfang:** Behebung aller Befunde und Hinweise aus docs/REVIEW_TASK-158_PR-399.md an den Anwendungsfällen der KI Unterstützung: Modul `assist` (gespeicherte Bezüge von Anforderungsübernahme und Wiki Ergebnis), Modul `ai` (Laufabruf), Testwerkzeuge (Aufzeichner `HeldStatements`, Lesebericht `ReadsSql` und `ReadsReport`, Planleser), Vertrag, README, Aufgabenboard und Selbstprüfung von TASK-158. Keine neuen Anwendungsfälle, keine Freigabe oder Veröffentlichung durch KI, keine Migration; H1 der Prüfung von TASK-153 bleibt bei TASK-151.
+
+**Ergebnis:** Ergebnis PR #401 (Reservierung #400). Im Hauptcode ändern sich nur `StoredReferences.absent` und Kommentare der beiden Leser; alles andere betrifft Prüfwerkzeuge, Vertrag, README und Berichte; ohne Migration. F1: `StoredReferences.absent` ist nur noch `node == null`; fehlender Schlüssel, JSON null, jeder andere Typ und ein falsches `sources` sind 500, nur eine fehlende oder abgelaufene Zeile bleibt 409 (19 Zustände an beiden Routen für drei Läufe). F2: `JdbcSurface` leitet Verweigerung und Beobachtung aus allen JDBC Schnittstellen ab, gemessen wird am Draht (`WireTap`), `JdbcSurfaceTest` ruft jede öffentliche Methode auf. F3: `ReadsSql` löst `U&"..."` mit `UESCAPE`, Ersatzpaaren und 63 Byte Kürzung wie der Server, Plan Gegenprobe für flüchtige Funktionen. H1 bis H3: Regeltexte, Richtung der Cursorfälle, Zählungen. Eigene Gegenprüfung docs/REVIEW_TASK-159_SELF.md, getrennte Claude Prüfung mit Nachprüfung (C1, C2, H1 bis H5, N1, N2 behoben). Die Codex Prüfung (docs/REVIEW_TASK-159_PR-401.md) empfahl nachbessern; Behebung in TASK-160.
+
+**Prüfungen:** Lokal: Repository Prüfungen, `python3 -m unittest discover -s tests -v` (191 Tests), `git diff --check origin/main...HEAD`; die berührten Backend Klassen als Ganzes auf PostgreSQL 16 (unter anderem `JdbcSurfaceTest` 11, `WireTapTest` 6, `ReadsReportTest` 15, `StoredReferencesTest` 8, `AssistDocumentsApiTest` 38, `AssistApiTest` 26, `AiApiTest` 44). Gegenproben: 54 neue `T159-*` in sauberen Worktrees, alle zuletzt gefangen; `tools/mutations/run.py --check` bestätigt 268 aktive Einträge; die älteren Gegenproben wurden nicht erneut ausgeführt. Nicht gelaufen: Vollsuiten, übrige Browserdateien und der volle Lauf der älteren Gegenproben (CI und Codex Prüfung).
+
+**Review:** Eigene Gegenprüfung docs/REVIEW_TASK-159_SELF.md; getrennte Claude Prüfung docs/REVIEW_TASK-159_CLAUDE.md mit Nachprüfung docs/REVIEW_TASK-159_CLAUDE_RECHECK.md; Codex Prüfung docs/REVIEW_TASK-159_PR-401.md (nachbessern F1, F2, H1 bis H4; Behebung in TASK-160).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #400, Ergebnis #401 (e584e98), Abschluss mit diesem PR; DEC-190; Folgeaufgabe TASK-160 (DEC-191).
+
+## TASK-158 Befunde der Codex Prüfung von TASK-157 beheben
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-189; docs/REVIEW_TASK-157_PR-397.md; docs/REVIEW_TASK-157_SELF.md; docs/REVIEW_TASK-157_CLAUDE.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Verantwortlich:** claude-20261209-aifix-16. **Abgeschlossen:** 2026-12-10.
+
+**Abnahmekriterien:**
+1. Jeder Befund ist nach seiner Regel behoben; zu jedem steht in der Übergabe der Lauf, der vorher rot war (oder die ausgeführte Gegenprobe, wo main grün war), und der Lauf, der jetzt grün ist.
+2. Die Tests der geänderten Klassen und Browserdateien und die Repository Prüfungen laufen, dazu die ausgeführten Gegenproben der betroffenen Bereiche; die Vollsuiten laufen in der CI und in der Codex Prüfung.
+3. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Wege der Klasse mit dem Beleg je Variante.
+4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung (docs/REVIEW_TASK-158_SELF.md) und die Prüfung durch eine getrennte Claude Prüfung gegen den Codex Bericht; deren Befunde sind behoben.
+
+**Umfang:** Behebung aller offenen Befunde und Hinweise aus docs/REVIEW_TASK-157_PR-397.md an den Anwendungsfällen der KI Unterstützung: Modul `ai` (Konfigurationsvektor, Statistik, Zeitgrundlage), Modul `assist` (gespeicherte Bezüge, Fehlerpriorität der Anforderungsübernahme), Testwerkzeuge (Lesebericht, Sperrgraph, Entzugsmatrix, Testersatz und Binder, Rohfälle), Vertrag, README und Gegenproben. Keine neuen Anwendungsfälle, keine Freigabe oder Veröffentlichung durch KI, keine Migration; H1 der Prüfung von TASK-153 bleibt bei TASK-151.
+
+**Ergebnis:** Ergebnis PR #399 (Reservierung #398). Im Hauptcode ändert sich nur die Beschreibung von `AiStore.configurationVector`; die Befunde betrafen Nachweise, Prüfwerkzeuge, Testersatz und Textaussagen; ohne Migration. F2.1: Katalog `ConfigurationChanges` (fünf Änderungsarten, sechs Haltepunkte) für Ticket (90 Fälle) und Dokumente (60 Fälle), Verwaltungstest mit Entfernen des Zugangs und erneutem Speichern. F2.2: Sperrgraph an die geprüfte Aktion gebunden, später Inhalt aller sieben Pfade. F2.3: `ReadsSql` als Leser mit Gegenprobe am Plan und Formenkatalog in sechs Schreibweisen, Aufzeichnung beobachtet oder verweigert jedes JDBC Objekt. F3: Fehlerpriorität bei vorgezogener Entwertung. F4: UTC Tageswechsel mit verstellter Prozessuhr. F6: `before` rundet wie der Treiber, exakte `long`, Vertrag wie README. H2: Ergebnisliste der Gegenproben mit IDs. Getrennte Claude Prüfung docs/REVIEW_TASK-158_CLAUDE.md (C1 bis C4, H1 bis H6 behoben, 17 neue Gegenproben). Die Codex Prüfung (docs/REVIEW_TASK-158_PR-399.md) empfahl nachbessern; Behebung in TASK-159.
+
+**Prüfungen:** Lokal: Repository Prüfungen, `python3 -m unittest discover -s tests -v` (191 Tests), `git diff --check origin/main...HEAD`; ganze Klassen `AiApiTest` 44, `AssistApiTest` 26, `AssistDocumentsApiTest` 34, `ReadsReportTest` 15, `ReadsReportFormsTest` 3, `HeldStatementsRecordingTest` 9, `HeldStatementsLockTest` 2; Browserdatei assist-cases (14), `npm run verify`; `python3 tools/mutations/run.py --check` (215 Einträge). Gegenproben in sauberen Worktrees: 48 `T158-*` und 116 ältere Einträge, alle gefangen. Nicht gelaufen lokal: Vollsuiten (CI und Codex), echte Anbieter (TASK-128).
+
+**Review:** Eigene Gegenprüfung docs/REVIEW_TASK-158_SELF.md; getrennte Claude Prüfung docs/REVIEW_TASK-158_CLAUDE.md; Codex Prüfung docs/REVIEW_TASK-158_PR-399.md (nachbessern F1 bis F3, H1 bis H3; Behebung in TASK-159).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #398, Ergebnis #399 (e8dc320), Abschluss mit diesem PR; DEC-189; Folgeaufgabe TASK-159 (DEC-190).
+
+## TASK-157 Befunde der Codex Prüfung von TASK-155 beheben
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-188; docs/REVIEW_TASK-155_PR-393.md; docs/REVIEW_TASK-155_SELF.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Verantwortlich:** claude-20261208-aifix-15. **Abgeschlossen:** 2026-12-09.
+
+**Abnahmekriterien:**
+1. Jeder Befund ist nach seiner Regel behoben; zu jedem steht in der Übergabe der Lauf, der vorher rot war (oder die ausgeführte Gegenprobe, wo main grün war), und der Lauf, der jetzt grün ist.
+2. Die Tests der geänderten Klassen und Browserdateien und die Repository Prüfungen laufen, dazu die ausgeführten Gegenproben der betroffenen Bereiche; die Vollsuiten laufen in der CI und in der Codex Prüfung.
+3. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Wege dieser Klasse mit dem Beleg je Variante.
+4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung (docs/REVIEW_TASK-157_SELF.md) und die Prüfung durch eine getrennte Claude Prüfung gegen den Codex Bericht; deren Befunde sind behoben.
+
+**Umfang:** Behebung aller Befunde und Hinweise aus docs/REVIEW_TASK-155_PR-393.md an den Anwendungsfällen der KI Unterstützung: Modul `ai` (Eintrag und Vergleich der Konfiguration beim Start, Altersregel, Abbruch, Deaktivierung, Statistik), Modul `assist` (gespeicherte Bezüge, Anforderungsprüfung), Testwerkzeuge (Lesebericht, Entzugsmatrix, Testersatz und Binder, Rohfälle), Vertrag, README und Gegenproben. Keine neuen Anwendungsfälle, keine Freigabe oder Veröffentlichung durch KI, keine Migration; H1 der Prüfung von TASK-153 bleibt bei TASK-151.
+
+**Ergebnis:** Ergebnis PR #397 (Reservierung #395), ohne Migration. F2: Die Konfigurationsgrenze des Starts ist eine letzte Abfrage über alle Versionen und Zähler (`AiStore.configurationVector`), die Entzugsmatrix prüft Sperrgraph, Zeilenzahl und Inhalt der späten Antworten, `ReadsReport` liest SQL als Text. F3: `null` bei `version` einer aktuellen Revision ist an Laufabruf und Übernahme ein technischer Fehler, mit vollständiger Nullmatrix. F4: Alter und alle Zeiten von `ai_run` kommen aus der Datenbankuhr, `failOpenOf` rechnet nach der Zeilensperre, der Abbruch eines alten wartenden Laufs schreibt das Ende. F6: Jahr null und Endpunkte des Cursors, Grenzen von `limit`, Zahlentoken im Testersatz wie am Server, README und Vertrag. H2, H3: Schichtname und 503 Codes. Benannte Grenzen: Die Konfigurationsgrenze setzt voraus, dass jede Änderung einen gelesenen Zähler erhöht; die Ablaufzeit eines Vorschlags kommt aus der Uhr des Prozesses; der Lesebericht prüft Text und Stapel, nicht den Inhalt einer Datenbankfunktion. Eigene Gegenprüfung docs/REVIEW_TASK-157_SELF.md, getrennte Claude Prüfung docs/REVIEW_TASK-157_CLAUDE.md (C1 bis C3, H1 bis H3 behoben). Die Codex Prüfung (docs/REVIEW_TASK-157_PR-397.md) empfahl nachbessern; Behebung in TASK-158.
+
+**Prüfungen:** Lokal: Repository Prüfungen, `git diff --check`; ganze Klassen `AiApiTest` 43, `AssistDocumentsApiTest` 34, `AssistApiTest` 26, `ReadsReportTest` 12, `HeldStatementsLockTest` 1, `StoredReferencesTest` 8, `PortAnswersAtTheCheckTest` 3; Browserdateien assist-cases, ai, ai-assist, ai-documents (124); `npm run verify`. Gegenproben: 22 neue Einträge (21 gefangen, einer überlebte und wurde durch einen Test gefangen), 68 nachgeführte und 14 zur Claude Prüfung (alle zuletzt gefangen). Nicht gelaufen lokal: Vollsuiten (CI und Codex), echte Anbieter (TASK-128).
+
+**Review:** Eigene Gegenprüfung docs/REVIEW_TASK-157_SELF.md; getrennte Claude Prüfung docs/REVIEW_TASK-157_CLAUDE.md; Codex Prüfung docs/REVIEW_TASK-157_PR-397.md (nachbessern; Behebung in TASK-158).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #395, Ergebnis #397 (54b623d), Abschluss mit diesem PR; DEC-188; Folgeaufgabe TASK-158 (DEC-189).
+
+## TASK-155 Befunde F2 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-153 beheben
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-186; docs/REVIEW_TASK-153_PR-391.md; docs/REVIEW_TASK-153_SELF.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Verantwortlich:** claude-20261208-aifix-14. **Abgeschlossen:** 2026-12-08.
+
+**Abnahmekriterien:**
+1. Jeder Befund ist nach seiner Regel behoben; zu jedem steht in der Übergabe der Lauf, der vorher rot war, und der Lauf, der jetzt grün ist.
+2. Die Tests der geänderten Klassen und Browserdateien und die Repository Prüfungen laufen, dazu die ausgeführten Gegenproben der betroffenen Bereiche; die Vollsuiten laufen in der CI und in der Codex Prüfung.
+3. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Wege dieser Klasse mit dem Beleg je Variante.
+4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung (docs/REVIEW_TASK-155_SELF.md) und die Prüfung durch eine getrennte Claude Prüfung gegen den Codex Bericht; deren Befunde sind behoben.
+
+**Umfang:** Behebung der Befunde F2 bis F6 und der Hinweise H2 und H3 sowie des fehlenden Browserfalls zu F1 aus docs/REVIEW_TASK-153_PR-391.md an den vier Anwendungsfällen der KI Unterstützung: Modul `ai` (Eintrag und Plan des Starts, Altlauf und Abbruch), Modul `assist` (gespeicherte Bezüge), die Test Hilfen (`ReadsReport`, `HeldStatements`), Vertrag contracts/assist.openapi.yaml und contracts/ai.openapi.yaml, die Kataloge unter contracts/cases/, der Testersatz (Paginierung der Läufe, Binder), Oberfläche (Browserfall zu F1), backend/README.md, tools/mutations/, die eigene Gegenprüfung. Nicht Teil: neue Anwendungsfälle, Freigabe, Statuswechsel oder Veröffentlichung durch KI, eine Migration, die serverseitige Idempotenz der Bestätigung (benannte Grenze von A11), H1 (TASK-151).
+
+**Ergebnis:** Ergebnis PR #393 (Reservierung #392). Jeder Befund und jede wirkungslose Gegenprobe wurde zuerst als Test geschrieben und auf main rot gesehen, danach behoben; der fehlende Browserfall zu F1 ist geliefert. Zwei Funde der eigenen Prüfung gehen über den Bericht hinaus und sind behoben: S1 (500 statt „Vorschlag ungültig“ bei der Prüfung nach einer abgefangenen Ablehnung eines Anschlusses, behoben in `Snapshots.execute`, das jetzt im Rollback endet) und S2 (`GET /api/v1/ai/admin/runs?before=` mit einem Jahr außerhalb des Bereichs von PostgreSQL antwortete 500, jetzt 400). Eine getrennte Claude Prüfung fand P1 (Entzug beim Deaktivieren ohne Altersregel), P2 (Entzug zwischen Schnappschuss und Sperre) und vier Hinweise, alle behoben. Ohne Migration; H1 der Prüfung von TASK-153 bleibt bei TASK-151. Die Codex Prüfung (docs/REVIEW_TASK-155_PR-393.md) empfahl nachbessern; Behebung in TASK-157.
+
+**Prüfungen:** Lokal: Repository Prüfungen, `python3 -m unittest discover -s tests -v` (172 Tests), `git diff --check origin/main...HEAD`; ganze Backend Klassen `AssistApiTest` (26), `AssistDocumentsApiTest` (33), `AiApiTest` (35), `StoredReferencesTest`, `ReadsReportTest`, `PortAnswersAtTheCheckTest`, `AssistContractTest`, `AssistInputsCoverageTest`, `UnicodeConversionSourceTest`; `npm run verify`; Browserdateien ai, ai-assist, assist-cases (85 Fälle), ai-documents (37). Gegenproben: 36 Einträge mit TASK-155 im Namen, alle gefangen. Nicht gelaufen: Backend und Browser Vollsuiten (CI und Codex Prüfung).
+
+**Review:** Eigene Gegenprüfung docs/REVIEW_TASK-155_SELF.md; getrennte Claude Prüfung (P1, P2, H1 bis H4 behoben); Codex Prüfung docs/REVIEW_TASK-155_PR-393.md (nachbessern F2, F3, F4, F6, H3; Behebung in TASK-157).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #392, Ergebnis #393 (f66af8e), Abschluss mit diesem PR; DEC-186; Folgeaufgabe TASK-157 (DEC-188).
+
+## TASK-153 Befunde F1 bis F6 und Hinweise H2 und H3 der Codex Prüfung von TASK-150 beheben
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-184; docs/REVIEW_TASK-150_PR-385.md; docs/REVIEW_TASK-150_SELF.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Verantwortlich:** claude-20261208-aifix-13. **Abgeschlossen:** 2026-12-08.
+
+**Abnahmekriterien:**
+1. Jeder Befund ist nach seiner Regel behoben und durch einen Test belegt, auch die im Bericht beschriebenen Szenarien (Titel und Kriterien nach Wechsel des Editors, Entzug der Sitzungszeile in beiden Reihenfolgen, beschädigter Bezug je Anwendungsfall, offener Alt Lauf, CA Leerraum, Transportfälle der Verwaltung, `Infinity`).
+2. Gezielt gelaufen sind die Tests der geänderten Klassen und Browserdateien und die Repository Prüfungen; die Vollsuiten, die Browsertests aller Dateien und die Gegenproben laufen in der CI und in der Codex Prüfung (Holgers Vorgabe vom 2. Dezember 2026).
+3. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Wege dieser Klasse in allen vier Anwendungsfällen mit dem Test, der ihn belegt.
+4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte gegen den fertigen Stand (docs/REVIEW_TASK-153_SELF.md); ihre Befunde sind behoben, und der Bericht liegt dem PR bei.
+
+**Umfang:** Behebung der Befunde F1 bis F6 und der Hinweise H2 und H3 aus docs/REVIEW_TASK-150_PR-385.md an den vier Anwendungsfällen der KI Unterstützung: Oberfläche (Anforderungseditor und Übergabe, Schreibstelleninventar), Modul `assist`, Modul `ai` (Planung des Laufs, Vorschlagsprüfung, Bereinigung, Abbruch), die Quellports von `requirements` und Wiki, die Rechteprüfung mit ihren Tests, Vertrag contracts/assist.openapi.yaml, die Kataloge unter contracts/cases/, der Testersatz (KI Verwaltung, Status, Binder), Backend, Einheiten und Browsertests, backend/README.md, backend/PERMISSIONS.md, tools/mutations/, die eigene Gegenprüfung. Nicht Teil: neue Anwendungsfälle, Freigabe, Statuswechsel oder Veröffentlichung durch KI, eine Migration, eine serverseitige Idempotenz der Bestätigung (benannte Grenze von A11), das erneute Abfragen beim Kopieren eines Befunds an der Anforderung (benannte Grenze von TASK-147), die Behebung der Laufzeit der Suche (TASK-151), der reihenfolgeabhängige Tagtest „Beschreibung und Farbe“ (bereits am Basisstand vorhanden).
+
+**Ergebnis:** Ergebnis PR #391 (Reservierung #389), ohne Migration. F1: Der Vorschlag der Anforderungsübernahme trägt Revision, Version und Rohwerte bis zum Schreibort in den Editor und wird nur bei genau diesem Stand geschrieben. F2: `platform.Snapshots`, ein Datenbankstand je Entscheidung bei Start, Vorschlagsprüfung, Übernahme und Wiki Ergebnis aller Anwendungsfälle, Entzug von Sitzung, Konto und Gruppe an den echten Adaptern in beiden Reihenfolgen, vollständige Lesetabellen; benannte Grenze beim Start (409 `ai.configuration_changed`). F3: `StoredReferences` liest gespeicherte Bezüge streng, nur erwartete fachliche Ablehnungen entwerten. F4: Offene Alt Läufe lesen sich unabhängig von der Bereinigung als `ai.interrupted`. F5: CA Eingabe des Testersatzes wie `ConfigService` mit zwölf CA Fällen. F6: 89 Rohfälle für die KI Verwaltung und den Status, nicht endliche Zahlen im Binder, Grenzen je Route in backend/README.md. H2, H3: 19 neue wirksame Gegenproben (5 ausgemustert), tiefere Schreibstellenprüfung. Eigene Gegenprüfung docs/REVIEW_TASK-153_SELF.md. Die Codex Prüfung (docs/REVIEW_TASK-153_PR-391.md) empfahl nachbessern; Behebung in TASK-155.
+
+**Prüfungen:** Lokal: Repository Prüfungen, `python3 -m unittest discover -s tests -v` (172 Tests), `git diff --check origin/main...HEAD`; gezielt die ganzen Klassen `AssistApiTest` (25), `AssistDocumentsApiTest` (30), `StoredReferencesTest`, `AiApiTest` (31), Einheiten und Typprüfung der Oberfläche, Browserdateien ai, ai-documents, assist-cases. Nicht gelaufen: Vollsuiten, übrige Browserdateien, Gegenproben (`tools/mutations`), Image und GitLab Läufe (CI und Codex Prüfung).
+
+**Review:** Eigene Gegenprüfung docs/REVIEW_TASK-153_SELF.md; Codex Prüfung docs/REVIEW_TASK-153_PR-391.md (nachbessern; Behebung in TASK-155).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #389, Ergebnis #391 (86530bb), Abschluss mit diesem PR; DEC-184; Folgeaufgabe TASK-155 (DEC-186).
+
+## TASK-150 Befunde F1 bis F6 und Hinweise H1 bis H3 der Codex Prüfung von TASK-149 beheben
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-182; docs/REVIEW_TASK-149_PR-382.md; docs/REVIEW_TASK-149_SELF.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Verantwortlich:** claude-20261203-aifix-12. **Abgeschlossen:** 2026-12-07.
+
+**Abnahmekriterien:**
+1. Jeder Befund ist nach seiner Regel behoben und durch einen Test belegt; jedes Szenario des Berichts (Leeren und Leerraum während der Generierung in Mail und Portal, Kontakt A und B mit getrennt angehaltenen Abfragen, `XX000` in allen Anwendungsfällen, Ablauf zwischen Lesen der Zeile und Uhr mit beiden Reihenfolgen der Bereinigung, U+00A0 und U+001C im Probelauf, 20.000 Zeichen mit führendem Leerraum, ungültige UUID der Laufroute, `HEAD`, `OPTIONS`, `revision[]`, Hex Minima, kaputtes JSON) ist als Test nachgestellt.
+2. Gezielt gelaufen sind die Tests der geänderten Klassen und Browserdateien und die Repository Prüfungen; die Vollsuiten, die Browsertests aller Dateien und die Gegenproben laufen in der CI und in der Codex Prüfung (Holgers Vorgabe vom 2. Dezember 2026). Die Tests von TASK-126, TASK-127 und TASK-141 bis TASK-149 bleiben grün und aussagekräftig.
+3. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Wege dieser Klasse in allen vier Anwendungsfällen mit dem Test, der ihn belegt.
+4. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte gegen den fertigen Stand (lesend, alle Reihenfolgen, Pfade und Randfälle); ihre Befunde sind behoben, und der Bericht liegt dem PR bei.
+
+**Umfang:** Behebung der Befunde F1 bis F6 und der Hinweise H1 bis H3 aus docs/REVIEW_TASK-149_PR-382.md an den vier Anwendungsfällen der KI Unterstützung: Oberfläche (Antwortformulare von Mail und Portal, gemeinsame Schreibhilfen, Anforderung und Wiki), Modul `assist`, Modul `ai` (Lesen der Vorschläge, Bereinigung), die Lesewege der Ports in `tickets`, `helpdesk` und `sla`, die Zulassung von `REPEATABLE READ` in der Rechteprüfung (`JdbcPermissions.bounded`) mit ihren Tests, Vertrag contracts/assist.openapi.yaml, die Kataloge unter contracts/cases/, der Testersatz (auch die KI Verwaltung), Backend, Einheiten und Browsertests, backend/README.md, backend/PERMISSIONS.md, tools/mutations/, die eigene Gegenprüfung und der Eintrag einer Folgeaufgabe für die Laufzeit der Suche (H1). Nicht Teil: neue Anwendungsfälle, Freigabe, Statuswechsel oder Veröffentlichung durch KI, eine Migration, eine serverseitige Idempotenz der Bestätigung (benannte Grenze von A11), das erneute Abfragen beim Kopieren eines Befunds an der Anforderung (benannte Grenze von TASK-147), die Behebung der Laufzeit der Suche selbst.
+
+**Ergebnis:** Ergebnis PR #385 (Reservierung #384), ohne Migration. F1: Automatisches Einsetzen des Entwurfs nur in ein beim Klick leeres und zeichengenau unverändertes Antwortfeld (`draftArrival`, Wahrheitstafel). F2: Start, Prüfung und Übernahme aller vier Anwendungsfälle lesen in einer `REPEATABLE READ` Transaktion (`assist.internal.Snapshot`); `JdbcPermissions` lässt sie zu, weil jede Sperre der Prüfung auf einer Zeile liegt, die jeder Entzug ändert (Abweichung von TASK-043, beschrieben in backend/PERMISSIONS.md). F3: nur fachliche Ablehnungen entwerten, Datenbankfehler und unlesbare Bezüge sind technische Fehler. F4: Uhr nach der Vorschlagszeile, Bereinigung 60 Sekunden nach Ablauf. F5: kein `trim` in Oberfläche und Testersatz, Katalog `contracts/cases/ai-admin-inputs.json`. F6: 110 rohe Anfragen im Abschnitt `raw` von `contracts/cases/assist-inputs.json`. H1: Folgeaufgabe TASK-151; H2: Läufer verlangt den ersten Fehlschlag, Schreibstellen syntaktisch erfasst; H3: Reihenfolge des Vertrags. Eigene Gegenprüfung docs/REVIEW_TASK-150_SELF.md (S1 bis S5). Die Codex Prüfung (docs/REVIEW_TASK-150_PR-385.md) empfahl nachbessern; Behebung in TASK-153.
+
+**Prüfungen:** Lokal: Repository Prüfungen, `python3 -m unittest discover -s tests` (auch `tests/test_mutations.py`, `run.py --check` 85 Einträge), `git diff --check origin/main...HEAD`; gezielt `AiApiTest`, `AssistApiTest`, `AssistDocumentsApiTest`, `AssistInputsCoverageTest`, `AssistContractTest`, ganz `PermissionsIntegrationTest`; `npm run verify` (157 Einheitentests); Browserdateien ai, ai-assist, ai-documents, assist-cases, accounts, ldap, git, helpdesk, portal, tags, configuration, app, requirements. Nicht gelaufen: Vollsuiten, übrige Browserdateien, Gegenproben (CI und Codex).
+
+**Review:** Eigene Gegenprüfung docs/REVIEW_TASK-150_SELF.md; Codex Prüfung docs/REVIEW_TASK-150_PR-385.md (nachbessern F1 bis F6, H2 und H3; Behebung in TASK-153).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #384, Ergebnis #385 (68bffb8), Abschluss mit diesem PR; DEC-182; Folgeaufgabe TASK-153 (DEC-184).
+
+## TASK-149 Befunde F1 bis F6 und Hinweise H1 und H2 der Codex Prüfung von TASK-148 beheben
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002, REQ-HD-001; ACC-010; DEC-173, DEC-179, DEC-180, DEC-181; docs/REVIEW_TASK-148_PR-380.md; docs/REVIEW_TASK-148_SELF.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Verantwortlich:** claude-20261202-aifix-11. **Abgeschlossen:** 2026-12-02.
+
+**Abnahmekriterien:**
+1. Jeder Befund ist nach seiner Regel behoben und durch einen Test belegt, der ohne die Korrektur scheitert; jedes Szenario des Berichts (Mail und Portal mit einem einzigen verzögerten GET, Titel A mit neuer Priorität, abgelaufener Vorschlag nach Löschen der Zeile, U+00A0 an der Textstelle, große Sigma im Codezaun und im Link, U+00A0 und U+001C im Wiki Ziel, 999.950 Byte plus 50.000 Zeichen am Testersatz, fehlendes `revision`) ist als Test nachgestellt.
+2. Die Tests von TASK-126, TASK-127 und TASK-141 bis TASK-148 bleiben grün und aussagekräftig; die Browsertests helpdesk, portal und sla laufen ebenfalls grün.
+3. Die Backendtests der KI, des Assist Moduls, des Wikis, der Anforderungen, der Tickets und des Helpdesks mit Vertragstest und ModuleStructureTest, `npm run verify`, die Browsertests ai-documents, ai-assist, assist-cases, ai, wiki, requirements, requirementLinks und app und die Repository Prüfungen laufen grün.
+4. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Wege dieser Klasse in allen vier Anwendungsfällen (jede Schreibstelle der Oberfläche; jedes Lesen aus mehreren Abfragen für Start, Prüfung oder Übernahme; jede Antwort, die vom Zeitpunkt der Bereinigung abhängen könnte; jede Stelle mit `trim` oder `strip`; jede Unicode abhängige Umwandlung unbegrenzter Werte; jede Eingabe jeder Route des Testersatzes) mit dem Test, der ihn belegt, und der Gegenprobe.
+5. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte gegen den fertigen Stand, die ausdrücklich auch die Schreibstellen und Zeitfenster der Oberfläche ab dem Klick, den Datenbankstand jedes Lesens der Ticketläufe, die Abhängigkeit von der Bereinigung, die Unterschiede zwischen JavaScript und Java bei Leerraum und Groß und Kleinschreibung, die Laufzeit bei langen Unicode Zeilen und den Abgleich des Testersatzes über die Kataloge prüft; ihre Befunde sind behoben, bevor der PR zur Prüfung geht, und der Bericht liegt dem PR bei.
+
+**Umfang:** Behebung der Befunde F1 bis F6 und der Hinweise H1 und H2 aus docs/REVIEW_TASK-148_PR-380.md an den vier Anwendungsfällen der KI Unterstützung: Oberfläche (Antwortformulare von Mail und Portal, Suche der Textstelle an der Anforderung, gemeinsame Hilfen), Modul `assist` (Ticketzusammenfassung und Antwortentwurf), Modul `ai` (Lesen der Vorschläge), Modul `wiki` (Umwandlung `WikiMarkdown`, `WikiDocument`) und die Formate der KI (`AiFormats`); Vertrag contracts/assist.openapi.yaml, die gemeinsamen Kataloge unter contracts/cases/, der Testersatz, Backend, Einheiten und Browsertests, backend/README.md, ein Werkzeug für die Gegenproben unter tools/mutations/, die eigene Gegenprüfung. Nicht Teil: neue Anwendungsfälle, Freigabe, Statuswechsel oder Veröffentlichung durch KI, Übersetzung, eine Migration, eine serverseitige Idempotenz der Bestätigung (benannte Grenze von A11), das erneute Abfragen beim Kopieren eines Befunds an der Anforderung (benannte Grenze von TASK-147).
+
+**Ergebnis:** Ergebnis PR #382 (Reservierung #381), ohne Migration. Jede Befundklasse ist über alle vier Anwendungsfälle geschlossen. F1: jeder Schreibweg in Feld, Editor oder Zwischenablage hängt am Stand des Klicks (reine Funktionen `clickState.ts`, `wikiTakeOver.ts`, Test `writeSites.test.ts` gegen unbelegte Schreibstellen). F2: stabiler Stand für Zusammenfassung, Entwürfe und Vorschlagsprüfung, Sperrkonflikte sind 503 (`ai.db_busy`, `assist.busy`) statt „Quelle geändert“, umgesetzt als zwei übereinstimmende Durchläufe statt `REPEATABLE READ` (Abweichung, siehe unten). F3: abgelaufener Vorschlag antwortet unabhängig von der Bereinigung 409 `ai.suggestion_expired`. F4: `javaStrip` überall, Katalog `contracts/cases/strip-whitespace.json`. F5: Unicode Umwandlungen erst nach Länge und Zeichenvorrat. F6: Katalog `contracts/cases/assist-inputs.json` (510 Fälle) gegen Server und Testersatz. H1: Bytezahl im Positivfall. H2: ausführbare Liste `tools/mutations/` mit 70 Einträgen. Eigene Gegenprüfung docs/REVIEW_TASK-149_SELF.md (S1 bis S8). Zwei benannte Abweichungen: F2 ohne `REPEATABLE READ`, weil `JdbcPermissions.bounded()` es verweigerte (in TASK-150 behoben), und die quadratische Zeit von `SearchText.terms` bei langen Folgen großer Sigma (Folgeaufgabe TASK-151). Die Codex Prüfung (docs/REVIEW_TASK-149_PR-382.md) empfahl nachbessern; Behebung in TASK-150.
+
+**Prüfungen:** Lokal: Repository Prüfungen, `python3 -m unittest discover -s tests -v` (172 Tests), `git diff --check`; Backend Pakete ai, assist, wiki, requirements mit Vertragstests, `ModuleStructureTest`, `MigrationConventionTest`, `DatabaseFoundationTest` und `ApplicationLifecycleTest` (170 Tests) sowie tickets, helpdesk, search, sla, projects, files und `PermissionsContractTest` (278 Tests) gegen PostgreSQL 16; `npm run verify` (153 Einheitentests); alle 424 Browsertests (23 Dateien). Gegenproben: alle 70 Einträge in sauberen Worktrees gefangen. Nicht getestet: echte KI Anbieter (TASK-128).
+
+**Review:** Eigene Gegenprüfung docs/REVIEW_TASK-149_SELF.md; Codex Prüfung docs/REVIEW_TASK-149_PR-382.md (nachbessern F1 bis F6, H1 bis H3; Behebung in TASK-150).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #381, Ergebnis #382 (a1b621e), Abschluss mit diesem PR; DEC-181; Folgeaufgabe TASK-150 (DEC-182).
+
+## TASK-148 Befunde F1 bis F6 und Hinweise H1 und H2 der Codex Prüfung von TASK-147 beheben
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002, REQ-HD-001; ACC-010; DEC-173, DEC-179, DEC-180; docs/REVIEW_TASK-147_PR-378.md; docs/REVIEW_TASK-147_SELF.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Verantwortlich:** claude-20261201-aifix-10. **Abgeschlossen:** 2026-12-01.
+
+**Abnahmekriterien:**
+1. Jeder Befund ist nach seiner Regel behoben und durch einen Test belegt, der ohne die Korrektur scheitert; jedes Szenario des Berichts ist als Test nachgestellt.
+2. Die Tests von TASK-126, TASK-127 und TASK-141 bis TASK-147 bleiben grün und aussagekräftig; die Browsertests helpdesk, portal und sla laufen ebenfalls grün.
+3. Die Backendtests der KI, des Assist Moduls, des Wikis und der Anforderungen mit Vertragstest, `npm run verify`, die Browsertests ai-documents, ai-assist, ai, wiki, requirements, requirementLinks und app und die Repository Prüfungen laufen grün.
+4. Jede Befundklasse ist grundsätzlich geschlossen: Die Übergabe listet je Befund alle Wege dieser Klasse in allen vier Anwendungsfällen (jede Eingabe, an die eine Ausführung gebunden ist, und jedes Zeitfenster ab dem Klick; jedes Lesen aus mehreren Abfragen für Start, Prüfung oder Übernahme; jeder reguläre Ausdruck und jede Schleife der Umwandlung; jede Stelle, an der sichtbarer Text gebildet oder durchsucht wird; jede Route des Testersatzes; jede Art der Änderung mit ihrem Code) mit dem Test, der ihn belegt, und der Gegenprobe.
+5. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte gegen den fertigen Stand, die ausdrücklich auch Nebenläufigkeit beim Lesen in der Datenbank, Laufzeit und Stapeltiefe bei langen Eingaben, Zeitfenster der Oberfläche ab dem Klick und den Abgleich des Testersatzes über die gemeinsamen Kataloge prüft; ihre Befunde sind behoben, bevor der PR zur Prüfung geht, und der Bericht liegt dem PR bei.
+
+**Umfang:** Behebung der Befunde F1 bis F6 und der Hinweise H1 und H2 aus docs/REVIEW_TASK-147_PR-378.md an der KI Wiki Überarbeitung, der KI Anforderungsprüfung und, soweit dieselbe Klasse dort besteht, am Antwortentwurf und an der Ticketzusammenfassung: Module `assist`, `wiki` (Umwandlung `WikiMarkdown`, sichtbarer Text `WikiDocument`), `requirements` (Port `RequirementReviews`, Lesen für die Prüfung) und, soweit für F3 nötig, der Port `AiRuns`; Vertrag contracts/assist.openapi.yaml, Oberfläche, Testersatz, Backend, Einheiten und Browsertests, backend/README.md, die eigene Gegenprüfung. Nicht Teil: neue Anwendungsfälle, Freigabe, Statuswechsel oder Veröffentlichung durch KI, Übersetzung, eine serverseitige Idempotenz der Bestätigung (benannte Grenze von A11), das erneute Abfragen beim Kopieren eines Befunds an der Anforderung (benannte Grenze von TASK-147).
+
+**Ergebnis:** Ergebnis PR #380 (Reservierung #379), ohne Migration. F1: Phase `starting` der gemeinsamen Laufsteuerung vom Klick bis zur Antwort des Starts, gesperrte Eingaben, Verwerfen bei jeder Änderung und Vergleich vor jedem Einsetzen in allen vier Anwendungsfällen. F2: Anforderung und Revision, Wikifassung und Entwurfsrevision je in einer Abfrage gelesen. F3: Reihenfolge der Übernahme und Ergebnisrouten (Revision und Version vor der allgemeinen Entwertung, dann Rechte), Fallkatalog `contracts/cases/assist-routes.json`. F4: Eindeutigkeit im sichtbaren Text über Block und Listengrenzen. F5: lineare Umwandlung der Zeilenformen. F6: Testersatz wie der Server mit gemeinsamem Katalog `contracts/cases/visible-text.json`. H1: benannte Größengrenze der zusammengeführten Version beim Abruf. H2: Gegenproben je Schutzschicht. Vertrag `contracts/assist.openapi.yaml` 0.2.0. Eigene Gegenprüfung docs/REVIEW_TASK-148_SELF.md (sieben weitere Punkte S1 bis S7 behoben). Die Codex Prüfung (docs/REVIEW_TASK-148_PR-380.md) empfahl nachbessern; Behebung in TASK-149.
+
+**Prüfungen:** Lokal: Repository Prüfungen, `python3 -m unittest discover -s tests -v`, `git diff --check`; Backend Pakete ai, assist, wiki und requirements mit Vertragstests und `ModuleStructureTest` gegen PostgreSQL 16 (133 Tests); `npx tsc --noEmit`, 129 Einheitentests, `npm run verify`; Browsertests ai-documents 36, ai-assist 51, ai 9, wiki 42, requirements 24, requirementLinks 4, app 31, helpdesk 23, portal 21, sla 8, assist-cases 4. 26 Gegenproben des Autors. Nicht gelaufen: echte KI Anbieter (TASK-128).
+
+**Review:** Eigene Gegenprüfung docs/REVIEW_TASK-148_SELF.md; Codex Prüfung docs/REVIEW_TASK-148_PR-380.md (nachbessern F1 bis F6, H1, H2; Behebung in TASK-149).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #379, Ergebnis #380 (0d36562), Abschluss mit diesem PR; DEC-180; Folgeaufgabe TASK-149 (DEC-181).
+
+## TASK-147 Befunde der Codex Prüfung von TASK-127 und der Nachprüfung von TASK-145 beheben
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002, REQ-HD-001; ACC-010; DEC-173, DEC-177, DEC-179; docs/REVIEW_TASK-127_PR-366.md; docs/REVIEW_TASK-145_PR-374.md; docs/AI_USE_CASES.md (Prüffälle A04, A05, A09, A15). **Verantwortlich:** claude-20261201-aifix-09. **Abgeschlossen:** 2026-12-01.
+
+**Abnahmekriterien:**
+1. Jeder Befund ist nach seiner Regel behoben und durch einen Test belegt, der ohne die Korrektur scheitert; jedes Szenario des Berichts ist als Test nachgestellt.
+2. Die Tests von TASK-127 und TASK-141 bis TASK-145 bleiben grün und aussagekräftig; die Browsertests helpdesk, portal und sla laufen ebenfalls grün.
+3. Die Backendtests der KI, des Assist Moduls, des Wikis und der Anforderungen mit Vertragstest, `npm run verify`, die Browsertests ai-documents, ai-assist, ai, wiki, requirements, requirementLinks und app und die Repository Prüfungen laufen grün.
+4. Jede Befundklasse ist grundsätzlich geschlossen, nicht nur das genannte Szenario: Die Übergabe listet je Befund alle Wege dieser Klasse in beiden Anwendungsfällen (etwa jeder Weg, auf dem ein Ergebnis der KI in Editor oder Zwischenablage gelangt, jede Stelle, an der Platzhalter geschrieben oder gelesen werden, jede Route mit Sprachfassung) mit dem Test, der ihn belegt, und der Gegenprobe.
+5. Vor dem Ergebnis PR steht eine eigene Gegenprüfung im Stil der Codex Berichte mit Gegenproben, Mutationen und Randfällen gegen den fertigen Stand; ihre Befunde sind behoben, bevor der PR zur Prüfung geht, und der Bericht liegt dem PR bei.
+
+**Umfang:** Behebung der Befunde F1 bis F9 und der Hinweise H1 und H2 aus docs/REVIEW_TASK-127_PR-366.md an der KI Anforderungsprüfung und der KI Wiki Überarbeitung sowie des Befunds F1 und des Hinweises H1 aus docs/REVIEW_TASK-145_PR-374.md am Kopieren der KI Ticketzusammenfassung: Module `assist`, `wiki` (Umwandlung `WikiMarkdown`, Port `WikiDrafts`), `requirements` (Port `RequirementReviews`) und, soweit für F7 nötig, der Port `AiRuns`; Vertrag contracts/assist.openapi.yaml, Oberfläche, Testersatz, Backend, Einheiten und Browsertests, backend/README.md. Nicht Teil: neue Anwendungsfälle, Freigabe, Statuswechsel oder Veröffentlichung durch KI, Übersetzung, weitere Änderungen an der Ticketzusammenfassung und am Antwortentwurf, eine serverseitige Idempotenz der Bestätigung (benannte Grenze von A11).
+
+**Ergebnis:** Ergebnis PR #378 (Reservierung #376), ohne Migration. Wiki Übernahme nur, wenn der Editor unmittelbar vor dem Einsetzen noch den Stand des Klicks zeigt (F1, F9); Start der Anforderungsprüfung mit der gezeigten Version (428 ohne, 412 bei anderer), ältere Revisionen nur lesend (F2); serverseitig geprüfte Übernahmeroute `GET /requirements/{id}/ai/review/{runId}?field=` (F3); Stelle eines Vorschlags nur bei genau einem sichtbaren Vorkommen (F4); verlustfreie Umwandlung `WikiMarkdown.write`, Platzhalter in der ganzen Antwort, Prüfung beim Laufende und Abruf (F5, F6, F8); Ergebnisroute mit Sprache, Sichtbarkeit und Laufdatensatz vor dem Zustand (F7); Testersatz wie der Server und genaues Warten im A04 Test (H1, H2); außerdem F1 und H1 der Nachprüfung von TASK-145 (Kopierversuch als reines Zustandsmodell `copyAttempt.ts`, Wartezeit von 5 s mit kontrollierter Uhr). Eigene Gegenprüfung docs/REVIEW_TASK-147_SELF.md (Befunde S1 und S4 behoben). Die Codex Prüfung (docs/REVIEW_TASK-147_PR-378.md) empfahl nachbessern; Behebung in TASK-148.
+
+**Prüfungen:** Lokal: Repository Prüfungen, `python3 -m unittest discover -s tests -v`, `git diff --check`; Backend Module ai, assist, wiki, requirements, tickets, helpdesk und portal mit Vertragstests und `ModuleStructureTest` (37 Klassen, 258 Tests); `npm run verify` (119 Einheitentests); Browsertests ai-documents 30, ai-assist 47, ai 9, wiki 42, requirements 24, requirementLinks 4, app 31, helpdesk 23, portal 21, sla 8. Gegenproben je Befund am fertigen Stand (Tabelle im Bericht). Nicht gelaufen: echte KI Anbieter (TASK-128).
+
+**Review:** Eigene Gegenprüfung docs/REVIEW_TASK-147_SELF.md; Codex Prüfung docs/REVIEW_TASK-147_PR-378.md (nachbessern F1 bis F6, H1, H2; Behebung in TASK-148).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #376, Ergebnis #378 (e3b9504), Abschluss mit diesem PR; DEC-179; Folgeaufgabe TASK-148 (DEC-180).
+
+## TASK-145 Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-144 beheben
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-HD-001; ACC-010; DEC-157, DEC-173, DEC-174, DEC-175, DEC-176, DEC-177; docs/REVIEW_TASK-144_PR-372.md; docs/AI_USE_CASES.md (Prüffall A09). **Verantwortlich:** claude-20261130-aifix-08. **Abgeschlossen:** 2026-11-30.
+
+**Abnahmekriterien:**
+1. Jeder Befund ist nach seiner Regel behoben und durch einen Test belegt, der ohne die Korrektur scheitert; jedes Szenario des Berichts ist als Test nachgestellt.
+2. Die Tests von TASK-142 bis TASK-144 bleiben grün und aussagekräftig.
+3. `npm run verify`, die Browsertests der KI, des Helpdesk, des Portals, der Servicefristen, der Anforderungen, des Wikis und der Anwendung und die Repository Prüfungen laufen grün.
+
+**Umfang:** Behebung der Befunde F1 bis F3 und des Hinweises H1 aus docs/REVIEW_TASK-144_PR-372.md an der KI Zusammenfassung des Tickets, einer gemeinsamen Hilfe für die Zwischenablage, die auch das Kopieren eines Vorschlags an der Anforderung nutzt, den Texten, einem Unit Test und den Browsertests. Nicht Teil: eine serverseitige Idempotenz der Bestätigung (benannte Grenze von A11) und jede weitere Änderung an der Anforderungsprüfung.
+
+**Ergebnis:** Ergebnis PR #374 (Reservierung #373), ohne Migration. F1: Neue Hilfe `frontend/src/app/clipboard.ts` mit einer Sperre für die ganze Seite: höchstens ein Schreiben der KI Unterstützung in die Zwischenablage ist offen, auch über den Neuaufbau nach einer Ablehnung (403) und den Wechsel des Tickets hinweg; das Kopieren eines Vorschlags an der Anforderung nutzt dieselbe Hilfe. F2: Wartet nach einer Änderung noch eine Quelle auf ihre Antwort, prüft `TicketAiSummary` die Zusammenfassung spätestens nach `SOURCES_WAIT_MS` (5 Sekunden) und kennzeichnet die Vorschau bis dahin (`assist-checking`). F3: Der Hinweis zum erneuten Kopieren erscheint erst, wenn die neueste Prüfung desselben Laufs verwendbaren Inhalt bestätigt hat. H1: Der Sperrtest löst zwei Klicks unmittelbar nacheinander aus. Die Codex Nachprüfung (docs/REVIEW_TASK-145_PR-374.md) empfahl nachbessern; F1 und H1 behob TASK-147.
+
+**Prüfungen:** Lokal: Repository Prüfungen, `python3 -m unittest discover -s tests -v` (112 Tests), `git diff --check`; `npm run verify` (109 Einheitentests); Browsertests ai-assist 44 (zweimal), ai-documents 11, ai 9, helpdesk 23, portal 21, sla 8, requirements 24, app 31, wiki 42; neu sieben Browsertests in ai-assist, einer in ai-documents und der Einheitentest `tests/clipboard.test.ts`. Gegenproben: jeweils ohne die Korrektur scheitern genau die zugehörigen Tests.
+
+**Review:** Codex Nachprüfung docs/REVIEW_TASK-145_PR-374.md (nachbessern F1, H1; Behebung in TASK-147).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #373, Ergebnis #374 (2402679), Abschluss mit diesem PR; DEC-177; Folgeaufgabe TASK-147 (DEC-179).
+
+## TASK-144 Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-143 beheben
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-HD-001; ACC-010; DEC-157, DEC-172, DEC-174, DEC-175, DEC-176; docs/REVIEW_TASK-143_PR-370.md; docs/AI_USE_CASES.md (Prüffall A09). **Verantwortlich:** claude-20261130-aifix-07. **Abgeschlossen:** 2026-11-30.
+
+**Abnahmekriterien:**
+1. Jeder Befund ist nach seiner Regel behoben und durch einen Test belegt, der ohne die Korrektur scheitert.
+2. Die Tests von TASK-142 und TASK-143 bleiben aussagekräftig oder sind mit Begründung angepasst.
+3. `npm run verify`, die Browsertests der KI, des Helpdesk, des Portals, der Servicefristen, der Anforderungen, des Wikis und der Anwendung und die Repository Prüfungen laufen grün.
+
+**Umfang:** Behebung der Befunde F1 bis F3 und des Hinweises H1 aus docs/REVIEW_TASK-143_PR-370.md in der Ticketseite, den Teilen Helpdesk, Servicefristen und Portalverlauf, der KI Zusammenfassung am Ticket, den Ladehilfen der Oberfläche und den Browsertests. Nicht Teil: eine serverseitige Idempotenz der Bestätigung; sie bleibt eine benannte Grenze von A11. Anhänge bleiben ohne eigene Quellenmeldung, weil sie keine Quelle der Zusammenfassung sind.
+
+**Ergebnis:** Ergebnis PR #372 (Reservierung #371), ohne Migration und ohne Backend Änderung außer einem Absatz in backend/README.md. F2: `useLoad` meldet jede Ladung einem Beobachter (Beginn, Ende mit `adopted` bei übernommener Erfolgsantwort); `useLoadWatch` fasst Helpdesk Angaben, Servicefristen und Portalverlauf in `TicketPage` zusammen, `useReloadNotice` entfällt. F1: `TicketAiSummary` prüft einmal für alle Änderungen zusammen, sobald nichts mehr wartet. F3: „Kopieren“ ist bis zum Ende des Schreibens gesperrt, nur die noch neueste Prüfung zeigt Erfolg oder Fehler. H1: Hat eine automatische Prüfung das Kopieren abgelöst, bittet die Oberfläche in Deutsch und Englisch, noch einmal zu kopieren. Die Codex Nachprüfung (docs/REVIEW_TASK-144_PR-372.md) empfahl nachbessern; Behebung in TASK-145.
+
+**Prüfungen:** Lokal: Repository Prüfungen, `python3 -m unittest discover -s tests`, `git diff --check`; `npm run verify` (107 Einheitentests); Browsertests ai-assist 37 (zweimal), ai-documents 10, ai 9, helpdesk 23, portal 21, sla 8, requirements 24, app 31, wiki 42. Gegenproben: jeder neue Test scheitert ohne seine Korrektur. Backend Tests nicht erneut (Backend unverändert).
+
+**Review:** Codex Nachprüfung docs/REVIEW_TASK-144_PR-372.md (nachbessern F1 bis F3, H1; Behebung in TASK-145).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #371, Ergebnis #372 (5aa3e76), Abschluss mit diesem PR; DEC-176; Folgeaufgabe TASK-145 (DEC-177).
+
+## TASK-143 Befunde F1 bis F3 und Hinweis H1 der Codex Nachprüfung von TASK-142 beheben
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-HD-001; ACC-010; DEC-157, DEC-172, DEC-173, DEC-174, DEC-175; docs/REVIEW_TASK-142_PR-368.md; docs/AI_USE_CASES.md (Prüffall A09). **Verantwortlich:** claude-20261130-aifix-06. **Abgeschlossen:** 2026-11-30.
+
+**Abnahmekriterien:**
+1. Jeder Befund ist nach seiner Regel behoben und durch einen Test belegt, der ohne die Korrektur scheitert.
+2. Testersatz und Server stimmen für die Leseregel eigener Felder im Assist Kontext überein.
+3. `npm run verify`, die Browsertests der KI, des Helpdesk, des Portals, der Anforderungen und des Wikis und die Repository Prüfungen laufen grün.
+
+**Umfang:** Behebung der Befunde F1 bis F3 und des Hinweises H1 aus docs/REVIEW_TASK-142_PR-368.md in der Oberfläche der KI am Ticket und an der Anforderung, in der gemeinsamen Laufsteuerung der KI Vorschläge, im Testersatz der Browsertests und in der Übergabe. Nicht Teil: eine serverseitige Idempotenz der Bestätigung; sie bleibt eine benannte Grenze von A11. Die grobe Abbildung eigener Felder an anderen Stellen des Testersatzes bleibt unverändert.
+
+**Ergebnis:** Ergebnis PR #370 (Reservierung #369), ohne Migration und ohne Backend Code. F1: Neuer Hook `useReloadNotice`; Helpdesk und Servicefristen melden jedes erfolgreiche Neuladen genau einmal, die Zusammenfassung wird danach erneut geprüft. F2: `recheck()` liefert `overtaken`, wenn eine neuere Prüfung, ein späterer Start, das Zurücksetzen oder das Verlassen der Seite zuvorkam, sonst `checked` mit `valid()` direkt vor der Wirkung; Kopieren, Text ersetzen und Übernehmen an der Anforderung wirken nur bei der neuesten Prüfung. F3: `customFieldReadable` im Testersatz folgt der strengen Feldregel des Servers. H1: Übergabe benennt den eigenen Weg der Wiki Übernahme über `readWikiAiResult()`. Die Codex Nachprüfung (docs/REVIEW_TASK-143_PR-370.md) empfahl nachbessern; Behebung in TASK-144.
+
+**Prüfungen:** Lokal: Repository Prüfungen, `python3 -m unittest discover -s tests -v`, `git diff --check`; `npm run verify` (107 Einheitentests); Browsertests ai-assist 29, ai-documents 10, ai 9, helpdesk 23, portal 21, sla 8, requirements 24, app 31, wiki 42. Gegenproben: F2 mit der Logik von TASK-142 (alle sechs neuen Tests scheitern), F1 ohne die Meldung von `useReloadNotice` (beide neuen Tests scheitern), F3 mit der Rückfallregel des Titels (die Proben scheitern). Backend Tests nicht lokal, Backend Code unverändert.
+
+**Review:** Codex Nachprüfung docs/REVIEW_TASK-142_PR-368.md ist die Grundlage; Codex Nachprüfung docs/REVIEW_TASK-143_PR-370.md (nachbessern F1 bis F3, H1; Behebung in TASK-144).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #369, Ergebnis #370 (bb24fae), Abschluss mit diesem PR; DEC-175; Folgeaufgabe TASK-144 (DEC-176).
+
+## TASK-142 Befunde F1 bis F4 und Hinweis H1 der Codex Nachprüfung von TASK-141 beheben
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-HD-001; ACC-010; DEC-157, DEC-172, DEC-174; docs/REVIEW_TASK-141_PR-363.md; docs/AI_USE_CASES.md (Prüffall A09). **Verantwortlich:** claude-20261127-aifix-05. **Abgeschlossen:** 2026-11-30.
+
+**Abnahmekriterien:**
+1. Jeder Befund und der Hinweis ist nach seiner Regel behoben und durch einen Test belegt, der ohne die Korrektur scheitert.
+2. Testersatz und Server stimmen für die Assist Routen in Rechten, Feldregeln und Antworten überein.
+3. `npm run verify`, die Browsertests der KI, des Helpdesk und des Portals, die betroffenen Backend Tests und die Repository Prüfungen laufen grün.
+
+**Umfang:** Behebung der Befunde F1 bis F4 und des Hinweises H1 aus docs/REVIEW_TASK-141_PR-363.md in der Oberfläche der KI am Ticket, in der gemeinsamen Laufsteuerung der KI Vorschläge und im Testersatz der Browsertests. Nicht Teil: eine serverseitige Idempotenz der Bestätigung (H1 der Prüfung von TASK-126); sie bleibt eine benannte Grenze von A11.
+
+**Ergebnis:** Ergebnis PR #368 (Reservierung #367), ohne Migration, Backend unverändert. F1: `TicketAiSummary` prüft eine angezeigte Zusammenfassung erneut, wenn sich die Änderungsrunde oder das geladene Ticket ändert, auch nach einem Konflikt 412. F2: `useAssistRun` nummeriert jede Gültigkeitsprüfung, eine überholte Antwort ändert nichts mehr (Kopieren und Text ersetzen am Ticket, Übernehmen an Anforderung und Wikiseite). F3: Der Testersatz lehnt Portalkonten an den Assist Routen vor jeder Suche mit 403 ab. F4: Eigene Felder kommen im Testersatz nur nach ihrer Leseregel in den Kontext. H1: dauerhafte Proben für fehlende Sprache, eigene Felder, Standardpriorität und Kontakt ohne Adresse. Die Codex Nachprüfung (docs/REVIEW_TASK-142_PR-368.md) empfahl nachbessern; Behebung in TASK-143.
+
+**Prüfungen:** Lokal: Repository Prüfungen, `python3 -m unittest discover -s tests -v` (88 Tests), `git diff --check`; `npm run verify` (107 Einheitentests); Browsertests ai-assist 21 (8 neu), ai-documents 8, ai 9, helpdesk 23, portal 21, requirements 24, wiki 42 und app 31. Gegenproben: jede Korrektur einzeln zurückgenommen, der zugehörige Test scheitert. Backend Tests nicht erneut (Backend unverändert), sie laufen in der CI.
+
+**Review:** Codex Nachprüfung docs/REVIEW_TASK-142_PR-368.md (nachbessern F1 bis F3, H1; Behebung in TASK-143).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #367, Ergebnis #368 (6fd9eae), Abschluss mit diesem PR; DEC-174; Folgeaufgabe TASK-143 (DEC-175).
+
+## TASK-141 Befunde F1 bis F4 und Hinweise H2 und H3 der Codex Prüfung von TASK-126 beheben
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-HD-001; ACC-010; DEC-106, DEC-157, DEC-172; docs/REVIEW_TASK-126_PR-359.md; docs/AI_USE_CASES.md (Prüffälle A02, A09, A11). **Verantwortlich:** claude-20261126-aifix-04. **Abgeschlossen:** 2026-11-27.
+
+**Abnahmekriterien:**
+1. Jeder Befund und jeder gewählte Hinweis ist nach seiner Regel behoben und durch einen Test belegt, der ohne die Korrektur scheitert.
+2. Vertrag, README, Testersatz und Server stimmen für die Assist Routen überein.
+3. Backend Tests, `npm run verify`, die Browsertests der KI, des Helpdesk und des Portals sowie die Repository Prüfungen laufen grün.
+
+**Umfang:** Behebung der Befunde F1 bis F4 und der Hinweise H2 und H3 aus docs/REVIEW_TASK-126_PR-359.md im Modul `assist`, in den Ports `helpdesk.TicketConversation` und `tickets.TicketReader`, in der Oberfläche der KI am Ticket, im Vertrag contracts/assist.openapi.yaml, im Testersatz und in backend/README.md. Nicht Teil: eine serverseitige Idempotenz der Bestätigung (H1); sie bleibt als benannte Grenze von A11 bestehen.
+
+**Ergebnis:** Ergebnis PR #363 (Reservierung #362), ohne Migration. F1: Der Fingerabdruck eines Vorschlags enthält das Ticket, jede Quelle mit Art und echter Eintragskennung und beim Entwurf eine Bindung aus Kunde, Kontakt und Empfängerdaten. F2: `AiDraft` entscheidet nach dem aktuellen Feldinhalt bei Ankunft des Ergebnisses; zwischenzeitlich geschriebener Text bleibt stehen. F3: `TicketAiSummary` liest eine angezeigte Zusammenfassung nach jeder Änderungsrunde der Ticketseite erneut, „Kopieren“ und „Text ersetzen“ prüfen vorher neu. F4: Portalkonten an allen Assist Routen mit 403 `auth.forbidden` vor jedem Objektzugriff. H2: Testersatz baut den Kontext wie der Server (Sprache, Felder, Standardpriorität, Kontakt mit Adresse, Grenze von 500 Quellen). H3: `truncated` bei weggelassenen Einträgen, mit Hinweis im Modell und in der Oberfläche. H1 (serverseitige Idempotenz der Bestätigung) bleibt benannte Grenze von A11. Die Codex Nachprüfung (docs/REVIEW_TASK-141_PR-363.md) empfahl nachbessern; Behebung in TASK-142.
+
+**Prüfungen:** Lokal: Repository Prüfungen, `python3 -m unittest discover -s tests -v`, `git diff --check`; volle Backend Suite gegen PostgreSQL 16 (787 Tests, 0 Fehler, `AssistApiTest` mit 11 Tests, davon 4 neu und einer verschärft); `npm run verify`; Browsertests `ai-assist`, `ai`, `helpdesk`, `portal` und `app` (97 von 97, 5 neue). Gegenproben: Korrekturen zurückgenommen, alle 5 betroffenen Backend Tests und alle 5 neuen Browsertests scheitern. Keine Aufrufe gegen echte Anbieter.
+
+**Review:** Codex Nachprüfung docs/REVIEW_TASK-141_PR-363.md (nachbessern F1 bis F4, H1; Behebung in TASK-142).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #362, Ergebnis #363 (92003b8), Abschluss mit diesem PR; DEC-172; Folgeaufgabe TASK-142 (DEC-174).
+
+## TASK-127 KI Anforderungsprüfung und Wiki Überarbeitung (A16 Teil 3)
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-REQ-002; DEC-030, DEC-033, DEC-034; ACC-010; docs/AI_USE_CASES.md (AI-UC-03, AI-UC-04, Prüffälle A04, A05, A09, A15). **Verantwortlich:** claude-20261117-ai-01. **Abgeschlossen:** 2026-11-27.
+
+**Abnahmekriterien:**
+1. Eine Prüfung liefert Befunde mit Textstelle; übernommene Änderungen an einer freigegebenen Anforderung erzeugen beim Speichern eine neue Revision zur erneuten Freigabe (A04).
+2. Eine Wiki Überarbeitung zeigt den Vergleich, die Übernahme ändert nur den Entwurf, Bilder und Links bleiben erhalten oder das Ergebnis wird abgelehnt (A05).
+3. Ändert sich die Quelle oder das Recht vor der Übernahme, ist der Vorschlag ungültig (A09); eine Ausgabe mit Skript wird nicht ausgeführt (A15).
+4. Vertrag gegen Routen, Backend Tests, Browser Tests für Anforderung und Wiki.
+
+**Umfang:** Die Funktionen Anforderungsprüfung und Wiki Überarbeitung mit Kontext, Validierung, Vergleich, Übernahme in den Editor, Vertrag, Oberfläche und Tests. Nicht Teil: Freigabe oder Statuswechsel durch KI, Veröffentlichung durch KI, Übersetzung, Bearbeitung mehrerer Seiten oder Anforderungen auf einmal.
+
+**Ergebnis:** Ergebnis PR #366 (Reservierung #365), ohne Migration. Anforderungsprüfung: `POST /api/v1/requirements/{id}/ai/review` prüft genau die gezeigte Revision und liefert Befunde mit Textstelle, Begründung und optionaler Änderung; eine Änderung geht nur in den Editor und wird mit dem normalen Speichern mit If-Match gesichert, ein Vorschlag lässt sich nur übernehmen, wenn seine Stelle genau einmal vorkommt und das Feld beschreibbar ist. Wiki Überarbeitung: `POST /api/v1/wiki/pages/{id}/ai/revision` für einen Abschnitt oder die ganze Fassung des Entwurfs mit Ziel, Bilder, Seitenlinks und nicht abbildbare Blöcke als Platzhalter (`ai.placeholders_changed` bei Abweichung), Vergleich alt und neu, Übernahme nur in den Editor. Beide Vorschläge werden ungültig, sobald sich die Quelle ändert oder ein Recht entfällt (A09); Ausgabe nie als HTML, das Dokument prüft der Server wie beim Speichern. Grundlage: `AiRuns.suggestion` und `AiSuggestionGuard.contentProblem`. Keine Freigabe, kein Statuswechsel, keine Veröffentlichung durch KI. Die Codex Prüfung (docs/REVIEW_TASK-127_PR-366.md) empfahl nachbessern, F1 bis F9 und H1 und H2 behob TASK-147.
+
+**Prüfungen:** Lokal: Repository Prüfungen, `python3 -m unittest discover -s tests -v` (88 Tests), `git diff --check`; Backend `AssistDocumentsApiTest` (8), `WikiMarkdownTest` (6), `AssistContractTest`, Einheitentest `requirementProposal` (5) und Browsertests `ai-documents` (8). Nicht gelaufen: echte KI Anbieter (TASK-128). Vollsuiten in der CI.
+
+**Review:** Codex Prüfung docs/REVIEW_TASK-127_PR-366.md (nachbessern F1 bis F9, H1, H2; Behebung in TASK-147).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #365, Ergebnis #366 (694aa4f), Abschluss mit diesem PR; DEC-173; Folgeaufgabe TASK-147 (DEC-179).
+
+## TASK-126 KI Ticketzusammenfassung und Antwortentwurf (A16 Teil 2)
+
+**Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-HD-001; DEC-034, DEC-035; ACC-010; docs/AI_USE_CASES.md (AI-UC-01, AI-UC-02, Prüffälle A01 bis A03, A08 bis A11). **Verantwortlich:** claude-20261117-ai-01. **Abgeschlossen:** 2026-11-25.
+
+**Abnahmekriterien:**
+1. Die Zusammenfassung trennt belegten Stand von offenen Punkten und verweist nur auf übergebene Einträge; unbekannte Quellen werden abgelehnt (A01, A03, A15).
+2. Der Kontext des Antwortentwurfs enthält keine internen Felder und keine für die Person verbotenen Felder (A02); Anweisungen in einer Kundenmail ändern nichts (A08).
+3. Ein Entwurf wird nur nach Prüfen und Bestätigen versendet; geänderter Text braucht eine neue Prüfung, doppelte Bestätigung erzeugt höchstens einen Versand (A10, A11).
+4. Vertrag gegen Routen, Backend Tests, Browser Tests für Ticket, Antwortdialog und Portalantwort.
+
+**Umfang:** Die Funktionen Ticketzusammenfassung und Antwortentwurf mit Kontext, Validierung, Vorschau, Vertrag, Oberfläche und Tests. Nicht Teil: Speichern der Zusammenfassung am Ticket, Wikiseiten als Quelle, automatischer Versand.
+
+**Ergebnis:** Ergebnis PR #359 (Reservierung #356). Neues Modul `assist` („KI Assistenz“) mit drei Routen (Vertrag contracts/assist.openapi.yaml) und neuen öffentlichen Ports `tickets.TicketReader`, `sla.TicketPriorities`, `helpdesk.TicketConversation`; ohne Migration. Die Ticketzusammenfassung nutzt die lesbaren Felder, Mails, gesendete Antworten und Portalbeiträge, der Antwortentwurf (Mail oder Portal) nur Titel und die Einträge des aktuellen Kunden in der Sprache des Kontakts. Prüfer je Anwendungsfall und Objektart bauen den Kontext mit den heutigen Rechten neu und vergleichen einen SHA-256 Fingerabdruck der Quellen (`ai.source_changed`). Oberfläche: Panel „KI Zusammenfassung“ mit Quellen und „Kopieren“ (nichts wird gespeichert), „Entwurf mit KI“ im Dialog „Dem Kunden antworten“ und in der Portalantwort, eigener Text bleibt bis „Text ersetzen“, Schutz gegen doppelte Bestätigung. Auslegung: Der Support antwortet im Portal mit `helpdesk.reply` (DEC-106), nicht mit `portal.answer`; festgehalten in DEC-157 und im README. Die Codex Prüfung (docs/REVIEW_TASK-126_PR-359.md) empfahl nachbessern, F1 bis F4 und H2 und H3 behob TASK-141; H1 (serverseitige Idempotenz der Bestätigung) blieb eine benannte Grenze von A11.
+
+**Prüfungen:** Lokal: `python3 scripts/validate_repository.py`, `python3 scripts/task_board.py --check`, `python3 -m unittest discover -s tests -v` (77 Tests), `git diff --check`; Backend gegen PostgreSQL 16 für `Ai*`, `Assist*`, `Helpdesk*`, `PortalConversation*`, `Sla*`, `Ticket*` und `ModuleStructureTest` (170 Tests, neu `AssistApiTest` mit 7 und `AssistContractTest`); `npm run verify`; Browsertests `ai-assist` (8 neue) mit `ai`, `helpdesk`, `portal`, `app` und `sla` (92 Tests). Nicht gelaufen: echte KI Anbieter (TASK-128). Vollsuiten in der CI.
+
+**Review:** Codex Prüfung docs/REVIEW_TASK-126_PR-359.md (nachbessern F1 bis F4, H1 bis H3; Behebung in TASK-141).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #356, Ergebnis #359 (9ed6b50), Abschluss mit diesem PR; DEC-157; Folgeaufgabe TASK-141 (DEC-172).
+
+## TASK-135 Befunde F1 bis F11 und Hinweise H1 bis H3 der Codex Prüfung von TASK-131 beheben
+
+**Bezug:** REQ-OPS-004, REQ-OPS-006, REQ-DATA-003, REQ-SEC-001; ACC-008; DEC-161, DEC-165; docs/REVIEW_TASK-131_PR-345.md; docs/OPERATIONS.md (Prüffälle O06 bis O10). **Verantwortlich:** claude-20261123-opsfix-01. **Abgeschlossen:** 2026-11-23.
+
+**Abnahmekriterien:**
+1. F1 bis F11 und H1 bis H3 sind nach den Regeln behoben, mit den Gegenproben.
+2. Backend Tests, Lebenszyklusprüfung und der Workflow „Restore“ mit den neuen Fehlerfällen sind grün.
+3. docs/BACKUP_RESTORE.md, TODO.md und DEC-165 entsprechen dem Code.
+
+**Umfang:** Behebung der Befunde F1 bis F11 und der Hinweise H1 bis H3 aus docs/REVIEW_TASK-131_PR-345.md im Sicherungsdienst `deploy/backup`, im Modul `operations` und seinen Zugängen, in der Probe `tools/restore`, im Workflow „Restore“ und in docs/BACKUP_RESTORE.md. Nicht Teil: Betriebsübersicht (TASK-133), Messung mit vollem Bestand und Freigabe (TASK-134), Hochverfügbarkeit, weitere Sicherungsziele.
+
+**Ergebnis:** Ergebnis PR #348 (Reservierung #346), Migration V0071 (`files_purge_hold`). F1: Dauerbetrieb prüft jeden kritischen Schritt, ein Lauf wird erst nach erfolgreichem Snapshot als Punkt markiert, verwaiste restic Sperren werden unter `flock` aufgelöst. F2: Die Grenze ist ein benannter Wiederherstellungspunkt (`pg_create_restore_point`) mit archiviertem Segment, die Rücksicherung nutzt `recovery_target_name`. F3: `deploy/archive-wal.sh` archiviert atomar, die Segmentkette wird vor dem Punkt geprüft. F4: Während einer Sicherung löscht das Aufräumen keine Inhalte (`files_purge_hold`). F5: Ein Punkt gilt erst als erfolgreich, wenn eine abgeschottete Instanz isoliert gestartet ist und die Inhalte nach Prüfsumme und Größe geprüft sind (`restore-place`). F6: `ContainerCommand` bindet den Prozesstyp an den Anwendungstyp. F7: `after-restore` läuft in einer Transaktion mit `for update skip locked`. F8 bis F11: Probe über ssh auf ein synthetisches SFTP Ziel, neun ausführbare Schritte in docs/BACKUP_RESTORE.md, Probe mit Ausführer, Mail Senke, Antworten, Dateien und KI Lauf, stabile Messgrenzen. H1 bis H3: Pfadfilter, Passwörter nicht in Prozessargumenten, Aufräumen des lokalen WAL Archivs. Neu nötig: Inhalte des Dateispeichers sind 0640, der Sicherungsdienst liest über die Gruppe 10001. Gemessen: Datenverlust 77 s, Wiederanlauf 128 s (Ziele 3600 s und 14400 s). Bekannte Grenzen: Der KI Lauf entsteht in der Probe per SQL, eine verlangsamte Archivkopie ist nur durch den Aufbau von `archive-wal.sh` abgedeckt. Eine Codex Nachprüfung von TASK-135 liegt nicht vor; ein Bericht dazu ist im Repository nicht vorhanden.
+
+**Prüfungen:** `python3 scripts/validate_repository.py`, `python3 scripts/task_board.py --check`, `python3 -m unittest discover -s tests`, `git diff --check`; Backend `./mvnw -Djava.version=21 verify` grün; `backend/scripts/lifecycle-check.sh` gegen ein leeres PostgreSQL 18.6 mit 68 Migrationen bestanden; vollständiger lokaler Lauf von `tools/restore/restore-check.sh` gegen das SFTP Ziel bestanden (beschädigte Punkte P5, P4, P3 verworfen, P2 zurückgesichert). Das Sicherungsimage wurde lokal gebaut, weil Paketquellen nicht erreichbar waren; der Workflow baut es wie geliefert. CI des Ergebnis PR beim Merge grün.
+
+**Review:** Keine Codex Nachprüfung von TASK-135 vorhanden; Holger nimmt auf eigene Entscheidung ab. Die Befunde der Codex Prüfung von TASK-131 (docs/REVIEW_TASK-131_PR-345.md) sind in dieser Aufgabe behoben.
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #346, Ergebnis #348 (a667ef5), Abschluss mit diesem PR; DEC-165.
+
+## TASK-131 Sicherung und Wiederherstellung mit praktischem Nachweis (A18 Teil 1)
+
+**Bezug:** REQ-OPS-004, REQ-OPS-006, REQ-DATA-003, REQ-SEC-001; DEC-038; OPEN-012; ACC-008; docs/OPERATIONS.md (Sicherungsziel und vollständige Wiederherstellung, Prüffälle O06 bis O10). **Verantwortlich:** claude-20261123-ops-01. **Abgeschlossen:** 2026-11-23.
+
+**Abnahmekriterien:**
+1. Der Dienst `backup` legt alle 15 Minuten einen vollständigen Punkt auf dem Ziel an; eine fehlende Datei oder ein gescheiterter Upload ergibt keinen vollständigen Punkt (O06).
+2. Die Rücksicherung auf einer frischen Umgebung stellt Datenbank bis T und passende Dateien wieder her; der Workflow weist Datenverlust unter 60 Minuten und Wiederanlauf unter 240 Minuten für den dokumentierten Bestand aus (O07).
+3. Ein beschädigter Punkt oder fehlender Schlüssel führt zum Rückfall auf den älteren Punkt mit Meldung, nie zu einem falschen Erfolg (O08).
+4. `after-restore` hält offene Mailantworten an, beendet Sitzungen, verwirft KI Vorschläge und meldet fehlende Inhalte (O09, O10); Tests dafür.
+5. Anleitung mit Einrichtung, Schlüsselablage, Zielen, Rücksicherung und Vorlage für Zuständigkeiten.
+
+**Umfang:** Dienst `backup` mit `pg_basebackup`, fortlaufender Archivierung der Schreibprotokolle und restic, gemeinsame Sicherungspunkte von Datenbank und Dateispeicher, Rücksicherung genau bis zum Zeitpunkt eines Punkts, der Befehl `after-restore`, die Prüfung der Dateiinhalte, die Anleitung und ein Workflow, der den vollständigen Ausfall durchspielt und Datenverlust und Wiederanlaufzeit misst. Nicht Teil: Betriebsvorlage mit TLS und Updates (TASK-132), Betriebsübersicht (TASK-133), Messung und Freigabe (TASK-134), Hochverfügbarkeit, automatischer Abgleich von Rechten nach dem Sicherungspunkt, Aufbewahrungsregeln mit Löschung von Fachdaten.
+
+**Ergebnis:** Ergebnis PR #345 (Reservierung #344), Migration V0070 (Sicht `operations_backup_content`, Tabellen `operations_restore_pending` und `operations_audit_event`), Modul `operations`. Eigener Dienst `deploy/backup` (restic 0.18.1 im PostgreSQL 18.6 Image, unprivilegiertes Konto) mit `pg_basebackup`, fortlaufender Archivierung der Schreibprotokolle und je Sicherungspunkt einem restic Stand mit Beschreibung (`manifest.json` mit T, Schreibposition, Basissicherung, Schemaversion und Zahl der Inhalte). `restore.sh points|restore|mark` spielt einen Punkt in eine frische Umgebung zurück und prüft dabei Beschreibung, Basissicherung und Inhalte; ist der neueste Punkt unlesbar, wird der nächstältere genommen und das gesagt. Der Containerbefehl `after-restore <Name>` beendet alle Sitzungen, hält offene Mailantworten als `uncertain` mit `helpdesk.restored` an, verwirft die KI Vorschläge, prüft jeden Inhalt des Dateispeichers über Größe und SHA-256, nennt die Konten mit Rechten für das ganze Unternehmen und schreibt `restore.released`; Webserver und Ausführer verweigern den Start, solange die Vormerkung besteht. Dazu die Probe `tools/restore/`, der Workflow `Restore` und die Anleitung docs/BACKUP_RESTORE.md. Gemessen auf dem Entwicklungsrechner: Datenverlust 11 s, wieder nutzbar nach 105 s (Ziele 3600 s und 14400 s). Die Codex Prüfung (docs/REVIEW_TASK-131_PR-345.md) empfahl nachbessern; Behebung in TASK-135. Benannte Grenzen: Der Nachweis auf der Referenzumgebung mit vollem Bestand bleibt nach DEC-038 Teil von TASK-134; nicht Teil sind Hochverfügbarkeit, Aufbewahrungsregeln mit Löschung (OPEN-016), die Betriebsvorlage (TASK-132) und die Betriebsübersicht (TASK-133).
+
+**Prüfungen:** Probe vollständig lokal: Punkt mit fehlendem Inhalt abgelehnt, beschädigter neuester Punkt übersprungen, `after-restore` beendete 7 Sitzungen und gab die Rechteliste aus, Anmeldung, Ticketliste und Suche danach in Ordnung. `backend/scripts/lifecycle-check.sh` bestanden (67 Migrationen angewendet), Backend `./mvnw test` mit Java 21 (736 Tests, neu `AfterRestoreCommandTest` mit 6), `python3 scripts/validate_repository.py`, `python3 scripts/task_board.py --check`, `python3 -m unittest discover -s tests`, `npm run verify`, `git diff --check`. CI des Ergebnis PR beim Merge grün. Grenze: Der Workflow `Restore` lief lokal, der erste Lauf auf GitHub erfolgte mit dem Pull Request.
+
+**Review:** Codex Prüfung docs/REVIEW_TASK-131_PR-345.md (nachbessern F1 bis F11, H1 bis H3; Behebung in TASK-135).
+
+**Abnahme:** Holger, 2026-12-17, im Projektgespräch mit „ja“ auf die Frage, ob die älteren Aufgaben mit Status BEREIT ZUR PRÜFUNG gemeinsam abgenommen werden, und mit der Vorgabe, nur Aufgaben ohne offene Fremddienst Integration und ohne offene rote Tests abzunehmen; bestätigt durch Merge dieses Abschluss PR.
+
+**Referenz:** Reservierung #344, Ergebnis #345 (2da1e79), Abschluss mit diesem PR; DEC-161; Folgeaufgabe TASK-135 (DEC-165).
+
 ## TASK-166 Schnellen Ablauf für kleine Änderungen einführen
 
 **Bezug:** Arbeitsverfahren (AGENTS.md, docs/AI_WORKFLOW.md); DEC-197; keine Produktanforderung. **Verantwortlich:** claude-20261217-fastlane-01. **Abgeschlossen:** 2026-12-17.
