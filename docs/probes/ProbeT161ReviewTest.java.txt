@@ -1,0 +1,153 @@
+package taskmanager.assist;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.sql.*;
+import java.util.List;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.*;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import taskmanager.TestDatabase;
+
+/** Review probe only, not part of the work. */
+class ProbeT161ReviewTest {
+    static WireTap tap;
+    static DataSource observed;
+    static final String CURSOR = "select g from generate_series(1, 4) g";
+
+    @BeforeAll
+    static void connect() throws Exception {
+        String url = TestDatabase.createEmptyDatabase();
+        tap = WireTap.to(url);
+        DataSource real = new DriverManagerDataSource(tap.url(), TestDatabase.username(), TestDatabase.password());
+        observed = (DataSource) new HeldStatements().postProcessAfterInitialization(real, "dataSource");
+    }
+
+    @AfterEach
+    void clear() { HeldStatements.recordedReads(); }
+
+    private static String outcome(ResultSet rows) {
+        int from = tap.mark();
+        try {
+            boolean has = rows.next();
+            List<WireTap.Message> wire = tap.between(from, tap.mark());
+            return "moved=" + has + " wire=" + wire;
+        } catch (IllegalStateException refused) {
+            return "refused";
+        } catch (SQLException failed) {
+            return "sql:" + failed.getMessage();
+        }
+    }
+
+    /** A: driver runs a two statement text and then throws (Multiple ResultSets); the new cursor is handed out later. */
+    @Test
+    void multipleResultsThenLaterRecording() throws Exception {
+        try (Connection c = observed.getConnection(); Statement s = c.createStatement()) {
+            c.setAutoCommit(false);
+            s.executeQuery("select 1").next();            // opening (-1, cursor=false)
+            s.setFetchSize(1);
+            HeldStatements.record();
+            SQLException e = assertThrows(SQLException.class, () -> s.executeQuery(CURSOR + "; select 1"));
+            System.out.println("PROBE A rejection: " + e.getSQLState() + " " + e.getMessage());
+            ResultSet rows = s.getResultSet();
+            System.out.println("PROBE A first under running: " + outcome(rows));
+            HeldStatements.recordedReads();
+            HeldStatements.record();
+            System.out.println("PROBE A under a later recording: " + outcome(rows) + " recorded=" + HeldStatements.recordedReads());
+            c.rollback();
+        }
+    }
+
+    /** A2: the same with a prepared statement of two statements. */
+    @Test
+    void preparedMultipleResults() throws Exception {
+        try (Connection c = observed.getConnection(); PreparedStatement s = c.prepareStatement(CURSOR + "; select 1")) {
+            c.setAutoCommit(false);
+            HeldStatements.record();
+            HeldStatements.recordedReads();
+            s.setFetchSize(1);
+            HeldStatements.record();
+            SQLException e = assertThrows(SQLException.class, () -> s.executeQuery());
+            System.out.println("PROBE A2 rejection: " + e.getSQLState() + " " + e.getMessage());
+            ResultSet rows = s.getResultSet();
+            System.out.println("PROBE A2 first: " + outcome(rows));
+            HeldStatements.recordedReads();
+            HeldStatements.record();
+            System.out.println("PROBE A2 later recording: " + outcome(rows));
+            c.rollback();
+        }
+    }
+
+    /** B: getMoreResults path after a rejected call on a statement that held two results opened before the recording. */
+    @Test
+    void moreResultsAfterRejection() throws Exception {
+        try (Connection c = observed.getConnection(); PreparedStatement s = c.prepareStatement("select 1; " + CURSOR)) {
+            c.setAutoCommit(false);
+            s.setFetchSize(1);
+            s.execute();
+            HeldStatements.record();
+            assertThrows(SQLException.class, () -> s.executeQuery("select 1"));
+            boolean more = s.getMoreResults();
+            ResultSet rows = s.getResultSet();
+            rows.next();
+            System.out.println("PROBE B more=" + more + " second next: " + outcome(rows));
+            c.rollback();
+        }
+    }
+
+    /** C: a callable statement rejected after execution. */
+    @Test
+    void callableRejectedAfterExecution() throws Exception {
+        try (Connection c = observed.getConnection(); CallableStatement s = c.prepareCall(CURSOR)) {
+            c.setAutoCommit(false);
+            s.executeQuery().next();
+            s.setFetchSize(1);
+            HeldStatements.record();
+            try { s.registerOutParameter(1, Types.INTEGER); s.execute(); System.out.println("PROBE C accepted"); }
+            catch (SQLException e) { System.out.println("PROBE C rejection: " + e.getSQLState() + " " + e.getMessage()); }
+            ResultSet rows = s.getResultSet();
+            System.out.println("PROBE C result " + (rows == null ? "null" : outcome(rows)));
+            c.rollback();
+        }
+    }
+
+    /** D: plain Statement, overload with column indexes the driver does not support. */
+    @Test
+    void plainStatementIndexOverload() throws Exception {
+        try (Connection c = observed.getConnection(); Statement s = c.createStatement()) {
+            c.setAutoCommit(false);
+            s.setFetchSize(1);
+            s.executeQuery(CURSOR).next();
+            HeldStatements.record();
+            for (String m : List.of("execute", "executeUpdate", "executeLargeUpdate")) {
+                try {
+                    if (m.equals("execute")) s.execute("select 1", new int[] {1});
+                    else if (m.equals("executeUpdate")) s.executeUpdate("select 1", new int[] {1});
+                    else s.executeLargeUpdate("select 1", new int[] {1});
+                    System.out.println("PROBE D " + m + " accepted");
+                } catch (SQLException e) { System.out.println("PROBE D " + m + " rejection: " + e.getSQLState() + " " + e.getMessage()); }
+                ResultSet rows = s.getResultSet();
+                System.out.println("PROBE D " + m + " after: " + (rows == null ? "null" : outcome(rows)));
+            }
+            c.rollback();
+        }
+    }
+
+    /** E: prepared statement, earlier execution without fetch size, then a two statement text run and rejected. */
+    @Test
+    void preparedEarlierNoCursor() throws Exception {
+        try (Connection c = observed.getConnection(); PreparedStatement s = c.prepareStatement(CURSOR + "; select 1")) {
+            c.setAutoCommit(false);
+            s.execute();
+            s.setFetchSize(1);
+            HeldStatements.record();
+            SQLException e = assertThrows(SQLException.class, () -> s.executeQuery());
+            ResultSet rows = s.getResultSet();
+            System.out.println("PROBE E first: " + outcome(rows));
+            HeldStatements.recordedReads();
+            HeldStatements.record();
+            System.out.println("PROBE E later recording: " + outcome(rows) + " recorded=" + HeldStatements.recordedReads());
+            c.rollback();
+        }
+    }
+}

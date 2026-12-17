@@ -2,6 +2,7 @@ package taskmanager.assist;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
@@ -250,6 +251,52 @@ class DescribeFlowTest {
         Connected extra = new Connected().parse("S_1", texts.get(0)).describe("S_1").parse("S_2", texts.get(1)).describe("S_2")
             .parse("S_3", "select 1").describe("S_3");
         assertFalse(pairProblems(extra.sent, texts).isEmpty(), "a third pair is no part of the text");
+    }
+
+    /**
+     * Each condition of the pair proof refused on its own (TASK-165, H2): a window that satisfies every condition but one is refused for
+     * that one, and the window with the condition restored is accepted. The order of the window (a {@code D} listed before its
+     * {@code P}), the session (a {@code D} of another connection with the same name, text and instance number) and the parse instance
+     * (a {@code D} of the first parse of a name that the window's parse of the same name replaced).
+     */
+    @Test
+    void theProofOfPairsRefusesAnOutOfOrderDescribeADescribeOfAnotherSessionAndOneOfAnotherParseInstanceEachOnItsOwn() {
+        String text = "select $1::int";
+        List<String> expected = List.of(text);
+        // the order alone: the same messages of one valid flow, the describe listed first
+        Connected ordered = new Connected().parse("S_1", text).describe("S_1");
+        assertEquals(List.of(), pairProblems(ordered.sent, expected), "control: the describe after its parse");
+        List<String> outOfOrder = pairProblems(List.of(ordered.sent.get(1), ordered.sent.get(0)), expected);
+        assertEquals(1, outOfOrder.size(), outOfOrder.toString());
+        assertTrue(outOfOrder.get(0).contains("has no describe of its own instance after it"), outOfOrder.toString());
+        // the session alone: the describe is of another connection that parsed the same name and text (the same instance number)
+        Connected here = new Connected().parse("S_1", text);
+        Connected there = new Connected().parse("S_1", text).describe("S_1");
+        WireTap.Message parseHere = here.sent.get(0);
+        WireTap.Message parseThere = there.sent.get(0);
+        WireTap.Message describeThere = there.sent.get(1);
+        assertEquals(parseHere.instance(), describeThere.instance(), "the same instance number");
+        assertEquals(parseHere.text(), describeThere.text(), "the same text");
+        assertEquals("S:" + parseHere.target(), describeThere.target(), "the same name");
+        assertNotEquals(parseHere.session(), describeThere.session(), "only the connection differs");
+        assertEquals(List.of(), pairProblems(List.of(parseThere, describeThere), expected), "control: the describe of the connection of the parse");
+        List<String> foreignSession = pairProblems(List.of(parseHere, describeThere), expected);
+        assertEquals(1, foreignSession.size(), foreignSession.toString());
+        assertTrue(foreignSession.get(0).contains("has no describe of its own instance after it"), foreignSession.toString());
+        // the parse instance alone: the window holds the second parse of S_1 and the describe of the first one
+        Connected replaced = new Connected().parse("S_1", text).describe("S_1").close("S_1").parse("S_1", text).describe("S_1");
+        List<WireTap.Message> parses = replaced.sent.stream().filter(message -> message.type() == 'P').toList();
+        List<WireTap.Message> describes = replaced.sent.stream().filter(message -> message.type() == 'D').toList();
+        assertEquals(2, parses.size());
+        assertEquals(2, describes.size());
+        assertNotEquals(parses.get(1).instance(), describes.get(0).instance(), "two parse instances of one name and text");
+        assertEquals(parses.get(1).session(), describes.get(0).session());
+        assertEquals("S:" + parses.get(1).target(), describes.get(0).target());
+        assertEquals(parses.get(1).text(), describes.get(0).text());
+        assertEquals(List.of(), pairProblems(List.of(parses.get(1), describes.get(1)), expected), "control: the describe of the second instance");
+        List<String> otherInstance = pairProblems(List.of(parses.get(1), describes.get(0)), expected);
+        assertEquals(1, otherInstance.size(), otherInstance.toString());
+        assertTrue(otherInstance.get(0).contains("has no describe of its own instance after it"), otherInstance.toString());
     }
 
     /**

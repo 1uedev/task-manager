@@ -39,14 +39,17 @@ import taskmanager.TestDatabase;
  * run with a server error after the first statement (22012), a failing batch with keys (23505, {@code executeBatch} and
  * {@code executeLargeBatch}), or taken (a name list that runs the execution path); and, since TASK-163, the same refusals after an
  * insert with generated keys whose key cursor was opened before (seven cases with {@link Case#withKeys()}). Each is a {@link Case},
- * 29 in all. The recording is in one of four states relative to the steps of a case ({@link Phase}): the earlier execution ran
- * before the recording and the call that leaves results behind runs under it (BEFORE), both ran before the recording (UNRECORDED),
- * both run under the running recording (SAME), or the recording they ran under is over and a later one runs (LATER). A phase that
- * would repeat the steps of another for a case does not exist for it (a case without an earlier execution has no BEFORE; a case
- * without a rejected call has no BEFORE either, UNRECORDED is it): 109 phases in all. The ways are the eleven of {@link #WAYS}: the
- * seven of TASK-162 and, since TASK-163, {@code getMoreResults(CLOSE_ALL_RESULTS)} and the first result set read after
- * {@code getMoreResults} with each of the three close modes. The moves are four: {@code next} and {@code isLast} after the first row,
- * and the same two without it, 109 &times; 11 &times; 4 = 4796 cells.
+ * 30 in all (TASK-165 added a statement with three results). The recording is in one of four states relative to the steps of a case
+ * ({@link Phase}): the earlier execution ran before the recording and the call that leaves results behind runs under it (BEFORE), both
+ * ran before the recording (UNRECORDED), both run under the running recording (SAME), or the recording they ran under is over and a
+ * later one runs (LATER). BEFORE is absent from 8 cases: three have no earlier execution at all (the two with two results and the
+ * one with three), and five have an earlier statement that leaves no cursor relevant to the move (a {@code select 1} read to its end
+ * before the call that leaves the results behind; for {@code PreparedStatement.executeQuery() with two statements} an {@code execute()} of the text with two statements whose results stay unread), so BEFORE would repeat UNRECORDED for them: 112 phases in all. The ways are the fourteen of {@link #WAYS}: the seven of TASK-162, since TASK-163
+ * {@code getMoreResults(CLOSE_ALL_RESULTS)} and the first result set read after {@code getMoreResults} with each of the three close
+ * modes, and since TASK-165 the three jumps run through {@code first.getStatement()} (the statement the result set returns, taken
+ * before the move because a close mode closes the first result). The moves are four: {@code next} and {@code isLast} after the first
+ * row, and the same two without it, 112 &times; 14 &times; 4 = 6272 cells, every one executed: each of the {@link Group}s counts the
+ * cells it ran and compares them with its nominal width, and every case belongs to exactly one group (TASK-165, F1).
  *
  * <p><strong>Two windows per cell (TASK-163, F1).</strong> The preparatory move (the {@code next} that consumes the first row of the
  * reached result, so that the measured move continues the cursor with an {@code Execute}) is not the measured move. Window one covers
@@ -54,10 +57,12 @@ import taskmanager.TestDatabase;
  * refusal and sends nothing, and the first row of the reached result is fetched <em>before</em> the recording switch where the case
  * allows it ({@code Subject#finish}). The result of a jump ({@code getMoreResults}) is identified by its return value and by the
  * first row it hands out. Window two covers the measured move alone. A cell whose preparatory move is itself refused cannot reach the
- * measured move after the first row: it is the letter {@code P}, there are exactly {@link #UNREACHED} such (way, phase, case) cells and
- * the number is asserted, so a cell that stops being reached is loud. On the state of TASK-162 the reach was not measured: 115 of 567
+ * measured move after the first row: it is the letter {@code P}, the cells that are such are named in {@link #UNREACHED} and
+ * compared as a list, so a cell that stops being reached or starts to be reached is loud. On the state of TASK-162 the reach was not measured: 115 of 567
  * {@code next} cells and 115 of 567 {@code isLast} cells after the first row never ran their measured move because the preparatory
- * {@code next} of the same {@code try} was refused first, and the table was green for them.
+ * {@code next} of the same {@code try} was refused first, and the table was green for them. The 15 cells are named in
+ * {@link #UNREACHED} (8 {@code getGeneratedKeys()} of a statement without keys, 7 jumps to the real second cursor of one case: 30 moves
+ * after the first row not reached, and the same 30 moves observed directly as refused).
  *
  * <p><strong>What a cell proves.</strong> Every cell has an expected outcome (the strings of {@link Case}, one letter per way) and is
  * read from the tap in the windows of its moves only; the recording is read per move with {@link HeldStatements#recordedSoFar()} and
@@ -69,7 +74,11 @@ import taskmanager.TestDatabase;
  *       {@code R};</li>
  *   <li>{@code r}, readable: the move returns the second row (value 2) and at least one {@code Execute} was sent;</li>
  *   <li>{@code s}, readable, a result of one row ({@code select 1}): the move reads the end of it, with an {@code Execute};</li>
- *   <li>{@code e}, empty keys: a result with no row, nothing on the wire;</li>
+ *   <li>{@code e}, empty: a result that never had a row (the preparatory {@code next} returned false, letter {@code z} of the cell)
+ *       and a measured move that reads nothing and sends nothing; a readable row without an {@code Execute} is not {@code e}: it is
+ *       {@code q} (rows the driver already held in memory) and the end of rows without an {@code Execute} after a first row is
+ *       {@code b}; both are outcomes no expectation of the table names, so a cell that reads a row without the wire where an empty
+ *       result is promised fails (TASK-165, F3);</li>
  *   <li>{@code n}, no result set; {@code x}, the driver closed it (55000), nothing on the wire.</li>
  * </ul>
  * In every cell, whatever the letter, each statement of each {@code Execute} is compared with the recording: it must be one of its
@@ -97,6 +106,21 @@ class HeldStatementsRejectionOnTheWireTest {
         tap = WireTap.to(TestDatabase.createEmptyDatabase());
         observed = (DataSource) new HeldStatements().postProcessAfterInitialization(
             new DriverManagerDataSource(tap.url(), TestDatabase.username(), TestDatabase.password()), "dataSource");
+    }
+
+    /** The groups a test has really run to the end (TASK-165, review F1). */
+    private static final java.util.Set<Group> RAN = java.util.EnumSet.noneOf(Group.class);
+
+    @org.junit.jupiter.api.AfterEach
+    void aGroupTestHasRunItsOwnGroup(org.junit.jupiter.api.TestInfo info) {
+        // an empty test, or a test that runs another group, fails under its own name here (the other group fails in runGroup)
+        info.getTestMethod().ifPresent(method -> {
+            for (Group group : Group.values()) {
+                if (group.test.equals(method.getName())) {
+                    assertTrue(RAN.contains(group), "the test " + group.test + " did not run its group " + group);
+                }
+            }
+        });
     }
 
     @AfterAll
@@ -146,18 +170,28 @@ class HeldStatementsRejectionOnTheWireTest {
     }
 
     private static ResultSet moreResults(Subject subject, List<String> notes, int mode, boolean thenTheFirst) throws SQLException {
-        boolean more = mode == Integer.MIN_VALUE ? subject.statement().getMoreResults() : subject.statement().getMoreResults(mode);
-        notes.add("more=" + more);
-        return thenTheFirst ? subject.first() : subject.statement().getResultSet();
+        return moreResults(subject, notes, mode, thenTheFirst, false);
     }
 
     /**
-     * The eleven ways a statement hands a result out again, in the order of the letters of an expectation: the seven of TASK-162 and,
+     * {@code viaFirst}: the statement is taken from the first result set ({@code first.getStatement()}, before the move, because a close
+     * mode closes the first result) and not from the subject, so the jump and the result handed out after it run through the object the
+     * result set returns (TASK-165, F1). Where the case has no open first result set, the subject's statement is used.
+     */
+    private static ResultSet moreResults(Subject subject, List<String> notes, int mode, boolean thenTheFirst, boolean viaFirst) throws SQLException {
+        Statement statement = viaFirst && subject.first() != null && !subject.first().isClosed() ? subject.first().getStatement() : subject.statement();
+        boolean more = mode == Integer.MIN_VALUE ? statement.getMoreResults() : statement.getMoreResults(mode);
+        notes.add("more=" + more);
+        return thenTheFirst ? subject.first() : statement.getResultSet();
+    }
+
+    /**
+     * The fourteen ways a statement hands a result out again, in the order of the letters of an expectation: the seven of TASK-162, the three of TASK-163 (the third close mode and the first result after each mode, four with {@code KEEP}) and,
      * after TASK-163 (F1), the third close mode and the first result after each of the three modes (the result a mode keeps open or
      * closes is the first one of the statement, not the one {@code getResultSet} hands out afterwards).
      */
     private static final Map<String, Way> WAYS = new LinkedHashMap<>();
-    /** The letters of the first seven ways come with the case; the other four follow from the contract of the close modes. */
+    /** The letters of the first seven ways come with the case; the other seven follow from the contract of the close modes (TASK-165: fourteen ways). */
     private static final int OWN_WAYS = 7;
 
     static {
@@ -172,6 +206,9 @@ class HeldStatementsRejectionOnTheWireTest {
         WAYS.put("the first result set after getMoreResults(KEEP_CURRENT_RESULT)", (subject, notes) -> moreResults(subject, notes, Statement.KEEP_CURRENT_RESULT, true));
         WAYS.put("the first result set after getMoreResults(CLOSE_CURRENT_RESULT)", (subject, notes) -> moreResults(subject, notes, Statement.CLOSE_CURRENT_RESULT, true));
         WAYS.put("the first result set after getMoreResults(CLOSE_ALL_RESULTS)", (subject, notes) -> moreResults(subject, notes, Statement.CLOSE_ALL_RESULTS, true));
+        WAYS.put("getMoreResults(CLOSE_CURRENT_RESULT) through first.getStatement()", (subject, notes) -> moreResults(subject, notes, Statement.CLOSE_CURRENT_RESULT, false, true));
+        WAYS.put("getMoreResults(KEEP_CURRENT_RESULT) through first.getStatement()", (subject, notes) -> moreResults(subject, notes, Statement.KEEP_CURRENT_RESULT, false, true));
+        WAYS.put("getMoreResults(CLOSE_ALL_RESULTS) through first.getStatement()", (subject, notes) -> moreResults(subject, notes, Statement.CLOSE_ALL_RESULTS, false, true));
     }
 
     /**
@@ -190,7 +227,7 @@ class HeldStatementsRejectionOnTheWireTest {
             return new Case(name, state, prepare, setup, before, unrecorded, same, later, true);
         }
 
-        /** The letters of the case for the seven ways it states, followed by the four the contract of the close modes decides. */
+        /** The letters of the case for the seven ways it states, followed by the seven the contract of the close modes decides. */
         String expected(Phase phase) {
             String own = switch (phase) {
                 case BEFORE -> before;
@@ -213,7 +250,8 @@ class HeldStatementsRejectionOnTheWireTest {
             // them with every other open result (measured on pgjdbc 42.7.13)
             char closed = first == 'n' ? 'n' : 'x';
             char afterCurrent = keys && first != 'n' ? first : closed;
-            return own + own.charAt(5) + first + afterCurrent + closed;
+            // the three jumps through first.getStatement() reach what the same mode reaches through the statement itself
+            return own + own.charAt(5) + first + afterCurrent + closed + own.charAt(5) + own.charAt(6) + own.charAt(5);
         }
     }
 
@@ -451,6 +489,16 @@ class HeldStatementsRejectionOnTheWireTest {
             recordAt(phase, 1);
             return subject(phase, statement, first, 1, 2);
         }, null, "RRRRRRR", "rerrsss", "RRRRRRR"));
+        // three results: the jump reaches the second, and only its first value tells it from the third (TASK-165, H1)
+        cases.add(new Case("Statement with three results and the first kept", null, List.of(), (connection, phase) -> {
+            Statement statement = connection.createStatement();
+            statement.setFetchSize(1);
+            recordAt(phase, 0);
+            statement.execute(CURSOR + "; select 200; select 300");
+            ResultSet first = statement.getResultSet();
+            recordAt(phase, 1);
+            return subject(phase, statement, first, 1, 200);
+        }, null, "RRRRRRR", "rerrsss", "RRRRRRR"));
         return cases;
     }
 
@@ -555,8 +603,11 @@ class HeldStatementsRejectionOnTheWireTest {
                 if (rows.getRow() == 0) {
                     if (rows.next()) {
                         first = rows.getInt(1);
+                        prep = 'k';
+                    } else {
+                        // consumed, and there was no first row: the measured move runs on a result that never had one
+                        prep = 'z';
                     }
-                    prep = 'k';
                 }
             } catch (IllegalStateException refused) {
                 if (!refused.getMessage().contains(REFUSAL)) {
@@ -585,7 +636,7 @@ class HeldStatementsRejectionOnTheWireTest {
         identified(subject, wayName, notes, rows, first, problems, label);
         // the last step of the case: the recording a phase starts or replaces last
         subject.finish().run();
-        if (rows == null || (!direct && prep != '-' && prep != 'k')) {
+        if (rows == null || (!direct && prep != '-' && prep != 'k' && prep != 'z')) {
             return new Cell(wayLetter, prep, '-');
         }
         // window two: the measured move only
@@ -632,16 +683,36 @@ class HeldStatementsRejectionOnTheWireTest {
                 outcome = letter.charAt(0);
             }
             case "direct:true", "direct:false" -> outcome = 'o';
-            case "next:2", "isLast:false" ->
-                // a cursor that goes on, or an empty result (no Execute)
-                outcome = executes > 0 ? 'r' : 'e';
-            case "next:end", "isLast:true" -> outcome = executes > 0 ? 's' : 'e';
+            case "next:2", "isLast:false", "next:end", "isLast:true" -> {
+                outcome = outcomeOfMove(letter, executes, prep);
+                if (outcome == '?') {
+                    problems.add(label + ": " + letter + " after a result that never had a row (z)");
+                }
+            }
             default -> {
                 problems.add(label + ": unexpected outcome " + letter);
                 outcome = '?';
             }
         }
         return new Cell(wayLetter, prep, outcome);
+    }
+
+    /**
+     * The letter of a move that read a row or the end (TASK-165, F3 and review H1): a cursor that goes on (an {@code Execute}) is
+     * {@code r} (a row) or {@code s} (the end), rows the driver already held in memory are {@code q} (a readable row) and {@code b}
+     * (the end), a result that never had a row ({@code prep == 'z'}) is {@code e} (its {@code isLast()} is {@code false} as well,
+     * there is no last row), and a {@code next()} that reads a row after it is {@code ?} and a problem, never an empty result.
+     */
+    static char outcomeOfMove(String letter, long executes, char prep) {
+        boolean row = letter.equals("next:2") || letter.equals("isLast:false");
+        if (executes > 0) {
+            return row ? 'r' : 's';
+        }
+        if (prep == 'z') {
+            // next() that reads a row after a result without one cannot be; isLast() of an empty result is false (there is no last row)
+            return letter.equals("next:2") ? '?' : 'e';
+        }
+        return row ? 'q' : 'b';
     }
 
     /**
@@ -691,7 +762,62 @@ class HeldStatementsRejectionOnTheWireTest {
         };
     }
 
-    private static void runCases(List<Case> chosen) throws Exception {
+    /**
+     * The executing groups of the table (TASK-165, F1): every case of {@link #cases()} belongs to exactly one of them, and a test
+     * runs each group, so a case that no group selects cannot be defined and stay unexecuted (TASK-163 added a case that no test
+     * selected, 176 cells never ran, and the width test only counted it).
+     */
+    private enum Group {
+        TWO_STATEMENTS("aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution",
+            one -> one.name().contains("two statements") || one.name().contains("returns rows")),
+        SERVER_ERROR("aServerErrorAfterTheFirstStatementLeavesNothingToContinueOrOnlyARefusedCursor",
+            one -> one.name().contains("server error")),
+        PLAIN_OVERLOADS("theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused",
+            one -> one.name().startsWith("Statement.execute") && !one.name().contains("two statements")
+                && !one.name().contains("returns rows") && !one.name().contains("server error")),
+        PREPARED_TEXT("aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused",
+            one -> one.name().equals("PreparedStatement.executeQuery(String)") || one.name().equals("PreparedStatement.executeQuery(String) after keys")),
+        BATCH_AND_CALL("aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo",
+            one -> one.name().contains("Batch") || one.name().startsWith("CallableStatement")),
+        TWO_RESULTS("getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded",
+            one -> one.name().contains("two results") || one.name().contains("three results"));
+
+        private final String test;
+        private final java.util.function.Predicate<Case> selects;
+
+        Group(String test, java.util.function.Predicate<Case> selects) {
+            this.test = test;
+            this.selects = selects;
+        }
+
+        List<Case> cases() {
+            return HeldStatementsRejectionOnTheWireTest.cases().stream().filter(selects).toList();
+        }
+    }
+
+    /** The cells of a group as the table promises them: its phases times the ways times the moves. */
+    private static int nominalCells(List<Case> chosen) {
+        int cells = 0;
+        for (Case current : chosen) {
+            for (Phase phase : Phase.values()) {
+                if (current.expected(phase) != null) {
+                    cells += WAYS.size() * MOVES.size();
+                }
+            }
+        }
+        return cells;
+    }
+
+    /** Runs every case of the group and requires that every nominal cell was really executed, not only counted (TASK-165, F1). */
+    private static void runGroup(Group group) throws Exception {
+        String caller = StackWalker.getInstance().walk(frames -> frames.skip(1).findFirst().orElseThrow().getMethodName());
+        assertEquals(group.test, caller, "a group runs only in the test that names it");
+        List<Case> chosen = group.cases();
+        assertEquals(nominalCells(chosen), runCases(chosen), "the cells the group executed and the cells its cases promise: " + group);
+        RAN.add(group);
+    }
+
+    private static int runCases(List<Case> chosen) throws Exception {
         List<String> problems = new ArrayList<>();
         int cells = 0;
         for (Case current : chosen) {
@@ -733,6 +859,7 @@ class HeldStatementsRejectionOnTheWireTest {
         }
         assertTrue(cells > 0);
         assertEquals(List.of(), problems);
+        return cells;
     }
 
     /**
@@ -762,10 +889,11 @@ class HeldStatementsRejectionOnTheWireTest {
                 }
             }
         }
-        assertEquals(29, cases.size());
-        assertEquals(11, WAYS.size());
+        assertEquals(30, cases.size());
+        assertEquals(8, cases.stream().filter(one -> one.expected(Phase.BEFORE) == null).count(), "the cases without a BEFORE phase");
+        assertEquals(14, WAYS.size());
         assertEquals(PHASES, phases);
-        assertEquals(UNREACHED, unreached.size(), unreached.toString());
+        assertEquals(UNREACHED, unreached, "the (case, phase, way) cells whose preparatory move is refused and that never reach the move after the first row");
     }
 
     /**
@@ -804,39 +932,152 @@ class HeldStatementsRejectionOnTheWireTest {
         }
     }
 
-    /** The phases of all cases (109), and with eleven ways and four moves each 4796 cells. */
-    private static final int PHASES = 109;
-    private static final int UNREACHED = 12;
+
+    /**
+     * Every case of the table is executed by exactly one group (TASK-165, F1): complete and without overlap, every group selects
+     * something, and the test a group names exists. A case that no group selects fails here by name.
+     */
+    @Test
+    void everyCaseOfTheTableBelongsToExactlyOneExecutingGroupAndEveryGroupHasItsTest() throws Exception {
+        List<String> problems = new ArrayList<>();
+        for (Case current : cases()) {
+            List<Group> owners = java.util.Arrays.stream(Group.values()).filter(group -> group.selects.test(current)).toList();
+            if (owners.size() != 1) {
+                problems.add(current.name() + " belongs to " + owners.size() + " groups: " + owners);
+            }
+        }
+        for (Group group : Group.values()) {
+            if (group.cases().isEmpty()) {
+                problems.add(group + " selects no case");
+            }
+            java.lang.reflect.Method method = HeldStatementsRejectionOnTheWireTest.class.getDeclaredMethod(group.test);
+            assertNotNull(method.getAnnotation(Test.class), group.test);
+            assertNull(method.getAnnotation(org.junit.jupiter.api.Disabled.class), group.test + " is disabled");
+        }
+        assertEquals(List.of(), problems);
+        int nominal = 0;
+        for (Group group : Group.values()) {
+            nominal += nominalCells(group.cases());
+        }
+        assertEquals(PHASES * WAYS.size() * MOVES.size(), nominal, "the groups together promise every cell of the table");
+        assertEquals(6272, nominal);
+    }
+
+    /**
+     * What the letter {@code e} means (TASK-165, F3): a result that never had a row. A result the driver already holds in memory reads
+     * its second row without an {@code Execute}: that is {@code q}, and its end without an {@code Execute} is {@code b}, so a cell that
+     * promises an empty result and meets such a result fails. The controls are a result without a row (z, then e) and a cursor that
+     * continues with an {@code Execute} (r).
+     */
+    @Test
+    void aReadableRowWithoutTheWireIsNotAnEmptyResult() throws Exception {
+        record Sample(String sql, int fetch, String move, String prep, char outcome) {
+        }
+        List<Sample> samples = List.of(
+            new Sample("select g from generate_series(1, 3) g", 0, "next", "k", 'q'),
+            new Sample("select g from generate_series(1, 3) g", 0, "isLast", "k", 'q'),
+            new Sample("select 1", 0, "next", "k", 'b'),
+            new Sample("select 1", 0, "isLast", "k", 'b'),
+            new Sample("select 1 where false", 0, "next", "z", 'e'),
+            new Sample("select 1 where false", 0, "isLast", "z", 'e'),
+            new Sample(CURSOR, 1, "next", "k", 'r'),
+            new Sample(CURSOR, 1, "isLast", "k", 'r'));
+        for (Sample sample : samples) {
+            List<String> problems = new ArrayList<>();
+            try (Connection connection = observed.getConnection()) {
+                connection.setAutoCommit(false);
+                try (Statement statement = connection.createStatement()) {
+                    statement.setFetchSize(sample.fetch());
+                    HeldStatements.record();
+                    ResultSet rows = statement.executeQuery(sample.sql());
+                    Subject subject = new Subject(statement, rows, null, null, () -> {
+                    });
+                    Cell cell = observe(subject, "the first result set", (given, notes) -> given.first(), sample.move(), problems, sample.toString());
+                    assertEquals(List.of(), problems);
+                    assertEquals(sample.prep().charAt(0), cell.prep(), sample.toString());
+                    assertEquals(sample.outcome(), cell.move(), sample.toString());
+                }
+                connection.rollback();
+            } finally {
+                HeldStatements.recordedReads();
+            }
+        }
+    }
+
+    @Test
+    void theLetterOfAMoveFollowsTheWireAndTheStateOfTheFirstResultInEveryCombination() {
+        // wire, first result had a row (k) or none (z): the letter of a row and of the end (TASK-165, review H1)
+        for (String row : List.of("next:2", "isLast:false")) {
+            assertEquals('r', outcomeOfMove(row, 1, 'k'), row);
+            assertEquals('r', outcomeOfMove(row, 2, 'z'), row);
+            assertEquals('q', outcomeOfMove(row, 0, 'k'), row);
+            assertEquals('q', outcomeOfMove(row, 0, '-'), row);
+        }
+        assertEquals('?', outcomeOfMove("next:2", 0, 'z'));
+        assertEquals('e', outcomeOfMove("isLast:false", 0, 'z'));
+        for (String end : List.of("next:end", "isLast:true")) {
+            assertEquals('s', outcomeOfMove(end, 1, 'k'), end);
+            assertEquals('b', outcomeOfMove(end, 0, 'k'), end);
+            assertEquals('b', outcomeOfMove(end, 0, '-'), end);
+            assertEquals('e', outcomeOfMove(end, 0, 'z'), end);
+        }
+    }
+
+    /** The phases of all cases (112), and with fourteen ways and four moves each 6272 cells. */
+    private static final int PHASES = 112;
+    /**
+     * The named cells whose measured move after the first row is not reached (TASK-165, H1): 15 (case, phase, way) cells, each with two
+     * unreached moves ({@code next} and {@code isLast} after the first row, 30 in all) and the same two moves observed directly, without
+     * a first row, as refused (30 more observed refusals). Eight are {@code getGeneratedKeys()} of a statement that has no keys, in the
+     * phase BEFORE: the six plain overloads that the driver rejects, the prepared 42809 case and the prepared case with two results and
+     * a rejected call; seven are the jumps of that last case to its second result, a real cursor opened before the recording that runs
+     * now ({@code getMoreResults()}, the three close modes, and the three close modes through {@code first.getStatement()}).
+     */
+    private static final List<String> UNREACHED = List.of(
+        "Statement.execute(sql, int[]) / BEFORE / getGeneratedKeys",
+        "Statement.execute(sql, 99) / BEFORE / getGeneratedKeys",
+        "Statement.executeUpdate(sql, int[]) / BEFORE / getGeneratedKeys",
+        "Statement.executeUpdate(sql, 99) / BEFORE / getGeneratedKeys",
+        "Statement.executeLargeUpdate(sql, int[]) / BEFORE / getGeneratedKeys",
+        "Statement.executeLargeUpdate(sql, 99) / BEFORE / getGeneratedKeys",
+        "PreparedStatement.executeQuery(String) / BEFORE / getGeneratedKeys",
+        "PreparedStatement with two results and a rejected call / BEFORE / getGeneratedKeys",
+        "PreparedStatement with two results and a rejected call / BEFORE / getMoreResults()",
+        "PreparedStatement with two results and a rejected call / BEFORE / getMoreResults(CLOSE_CURRENT_RESULT)",
+        "PreparedStatement with two results and a rejected call / BEFORE / getMoreResults(KEEP_CURRENT_RESULT)",
+        "PreparedStatement with two results and a rejected call / BEFORE / getMoreResults(CLOSE_ALL_RESULTS)",
+        "PreparedStatement with two results and a rejected call / BEFORE / getMoreResults(CLOSE_CURRENT_RESULT) through first.getStatement()",
+        "PreparedStatement with two results and a rejected call / BEFORE / getMoreResults(KEEP_CURRENT_RESULT) through first.getStatement()",
+        "PreparedStatement with two results and a rejected call / BEFORE / getMoreResults(CLOSE_ALL_RESULTS) through first.getStatement()");
 
     @Test
     void aTextOfTwoStatementsThatTheDriverRunsAndThenRejectsHandsOutTheCursorOfThatExecution() throws Exception {
-        runCases(cases().stream().filter(one -> one.name().contains("two statements") || one.name().contains("returns rows")).toList());
+        runGroup(Group.TWO_STATEMENTS);
     }
 
     @Test
     void aServerErrorAfterTheFirstStatementLeavesNothingToContinueOrOnlyARefusedCursor() throws Exception {
-        runCases(cases().stream().filter(one -> one.name().contains("server error")).toList());
+        runGroup(Group.SERVER_ERROR);
     }
 
     @Test
     void theOverloadsOfAPlainStatementThatTheDriverRejectsBeforeItTouchesTheStatementLeaveTheEarlierCursorRefused() throws Exception {
-        runCases(cases().stream().filter(one -> one.name().startsWith("Statement.execute") && !one.name().contains("two statements")
-            && !one.name().contains("returns rows") && !one.name().contains("server error")).toList());
+        runGroup(Group.PLAIN_OVERLOADS);
     }
 
     @Test
     void aPreparedStatementThatRejectsATextOverloadKeepsItsEarlierCursorRefused() throws Exception {
-        runCases(cases().stream().filter(one -> one.name().equals("PreparedStatement.executeQuery(String)")).toList());
+        runGroup(Group.PREPARED_TEXT);
     }
 
     @Test
     void aFailingBatchWithKeysAndACallableWithAChangedOutTypeAreSafeToo() throws Exception {
-        runCases(cases().stream().filter(one -> one.name().contains("Batch") || one.name().startsWith("CallableStatement")).toList());
+        runGroup(Group.BATCH_AND_CALL);
     }
 
     @Test
     void getMoreResultsReachesTheSecondResultOfTheExecutionAndItsCursorIsRefusedOrRecorded() throws Exception {
-        runCases(cases().stream().filter(one -> one.name().contains("two results")).toList());
+        runGroup(Group.TWO_RESULTS);
     }
 
     @Test
