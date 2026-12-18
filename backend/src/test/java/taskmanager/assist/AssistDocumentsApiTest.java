@@ -1549,6 +1549,16 @@ class AssistDocumentsApiTest {
         assertTrue(ran > catalog().get("takeover").get("requirement").size(), "the cases of an expired suggestion ran for both row states");
     }
 
+    /**
+     * TASK-167: a case about a run that is still running starts only when the run really is: the request of the run stands at the
+     * model and the gate holds it. Before that the worker has not yet made the comparison of the configuration right before the
+     * send, which ends a run whose configuration changed meanwhile with {@code ai.configuration_changed} (RunService.execute); a
+     * change made right after the start then answered that reason instead of {@code assist.not_ready} on a slow runner.
+     */
+    private static void awaitHeldRequest() throws InterruptedException {
+        assertTrue(MODEL.entered.await(15, TimeUnit.SECONDS), "the request of the running execution stands at the model");
+    }
+
     private Response requirementTakeover(String name) throws InterruptedException {
         Setup setup = setup();
         Response created = requirement(setup.editor(), setup);
@@ -1567,14 +1577,19 @@ class AssistDocumentsApiTest {
                 assertEquals(200, discarded.status(), discarded.body());
                 shown = discarded;
             }
-            case "running" -> MODEL.gate = new CountDownLatch(1);
+            case "running" -> {
+                MODEL.entered = new CountDownLatch(1);
+                MODEL.gate = new CountDownLatch(1);
+            }
             case "failed" -> MODEL.answer = "kein JSON";
             default -> {
             }
         }
         boolean current = revision == shown.json().get("revision").asInt();
         UUID run = runId(reviewWith(p, shown, revision, current ? shown.json().get("version").asLong() : null));
-        if (!"running".equals(name)) {
+        if ("running".equals(name)) {
+            awaitHeldRequest();
+        } else {
             finished(p, run);
         }
         switch (name) {
@@ -1692,11 +1707,15 @@ class AssistDocumentsApiTest {
         }
         MODEL.answer = answer("## Einleitung\n\nEine kurze Einleitung.\n");
         if ("running".equals(name)) {
+            MODEL.entered = new CountDownLatch(1);
             MODEL.gate = new CountDownLatch(1);
         } else if ("failed".equals(name)) {
             MODEL.answer = "kein JSON";
         }
         UUID run = runId(revise(p, page, 2, 1, "shorter", null));
+        if ("running".equals(name)) {
+            awaitHeldRequest();
+        }
         if (!"running".equals(name)) {
             finished(p, run);
         }
