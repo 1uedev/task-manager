@@ -663,6 +663,37 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-156 Befunde F1, F3, F4 und F7 der Codex Nachprüfung von TASK-146 beheben
+
+**Bezug:** REQ-OPS-004, REQ-OPS-005, REQ-OPS-006, REQ-SEC-001; ACC-008; DEC-162, DEC-166, DEC-167, DEC-170, DEC-171, DEC-178, DEC-187; docs/REVIEW_TASK-146_PR-377.md; docs/OPERATIONS.md (Prüffälle O01 und O11). **Verantwortlich:** claude-20261208-opsfix-07. **Abgeschlossen:** 2026-12-18.
+
+**Abnahmekriterien:**
+1. Jeder Befund ist nach seiner Regel behoben; zu jedem steht in der Übergabe der vorher rote und jetzt grüne Lauf.
+2. Die Workflows Backend, Update, Restore und Repository Prüfungen sind grün.
+3. Die Übergabe listet je Befund alle Wege der Klasse mit Beleg; die eigene Gegenprüfung und die getrennte Claude Prüfung liegen vor, ihre Befunde sind behoben.
+4. docs/INSTALL.md, docs/BACKUP_RESTORE.md, TODO.md und DEC-187 entsprechen dem Code.
+
+**Umfang:** Rückkehr der Anleitung (docs/INSTALL.md) mit tests/test_return_blocks.py und tools/update/update-check.sh, Tagprüfung (tools/release/check-tag.sh) und der Block vor dem Tag Push, Workflow „Release“ mit tests/test_release_tools.py, Sicherungsdienst (deploy/backup/backup.sh, lib.sh) mit tests/test_backup_service.py und tests/test_backup_names.py, SchemaGuard und SchemaGuardSettingsTest, docs/BACKUP_RESTORE.md, die eigene Gegenprüfung. Nicht Teil: Betriebsübersicht (TASK-133), Messung und Freigabe (TASK-134), die Einrichtung der Release Einstellungen durch Holger. Ohne Migration.
+
+**Ergebnis:** Je Befund zuerst ein Test, der auf main (d1778bb) rot war, dann die Behebung; Läufe, Klassen und Mutationen in docs/REVIEW_TASK-156_SELF.md.
+- F1: Jeder Sicherungsversuch entfernt gleich nach der Projektprüfung die Eintragung `sicherung-neueste`, legt ein neues Verzeichnis `gescheitert-ZEIT-ZUFALL` an und trägt nur dieses ein; der Löschblock gibt nur den eingetragenen Versuch frei, unabhängig von Uhr, Name und Fehlerstelle. Rot: 18 Fälle; grün: 20 Tests in tests/test_return_blocks.py.
+- F3: Der Block vor dem Tag Push liest den Prüfer in eine Datei und pusht nur bei Erfolg und genau `VERSION COMMIT`; check-tag.sh liest die Rechte aller anderen Workflows mit einem strengen YAML Leser (nur Standardbibliothek) auf Workflow und Jobebene und lehnt vor beiden Lesern jedes Zeichen ab, das andere YAML Parser anders lesen (K1, 44 Teilfälle). Rot: 19 Fälle; grün: 20 Tests.
+- F7: Jede JSON Antwort von restic und das Manifest werden mit `jq` als ein vollständiger Wert ohne doppelte Schlüssel in jeder Tiefe (K2) gelesen und je Sicherung geprüft; Form von Basis und Rücksicherungspunkt (H3). Rot: 18 Fälle; grün: 19 Tests.
+- F4: Tagvergleich nach der Anmeldung und vor jedem Push; Rückweg mit Paketversionen über Digest oder Tag (`users/` zuerst, H2) und Releases mit Nummer über alle Seiten, auch als Entwurf. Rot: 4 Fälle; grün: 5 Tests in ReleaseFlowTest.
+- F2: tools/update/update-check.sh führt alle zehn Blöcke ohne Vorlage aus und vergleicht Container und Volumes.
+- F5: SchemaGuard nimmt genau `getCachedDataSources` und `getCachedResolvedEnvironments` nach Namen aus.
+- Getrennte Claude Prüfung: K1 bis K3 und H1 bis H4 jeweils erst rot, dann behoben (K3: Löschfreigabe gleich nach der Projektprüfung entzogen).
+
+**Prüfungen:** Lokal gezielt: `python3 -m unittest tests.test_return_blocks tests.test_release_tools tests.test_backup_service tests.test_backup_names` (76 Tests grün, 1 übersprungen, weil der früheste freigebbare Stand im flachen Klon fehlt), Repository Prüfungen, `git diff --check`. CI des Ergebnis PR #396 auf dem Kopf 2baad60: Backend, Frontend, Image, Restore, Repository Prüfungen und Update grün; der Lauf „Update“ auf main nach dem Merge (ec68422) scheiterte an einem 429 von Maven Central, nicht am Code. Am echten Release Lauf vom 2026-12-18 (Lauf 50246180126, Tag v0.1.0 auf d5de230, enthält diesen Code): Tagprüfung mit allen echten Workflows, Tagvergleich vor jedem Push und Veröffentlichung grün; der Schritt „Way back after a failure“ lief nicht, weil nichts scheiterte, seine Fälle sind nur durch Tests belegt. Nicht gelaufen: Vollsuiten, Mutationsläufe, die Datenbanktests von SchemaGuard lokal.
+
+**Review:** Eigene Gegenprüfung docs/REVIEW_TASK-156_SELF.md (20 Mutationen, 18 erkannt, 2 gleichwertig). Getrennte Claude Prüfung (K1 bis K3, H1 bis H4, alle behoben). Codex stand wegen fehlenden Guthabens nicht zur Verfügung; auf Holgers Wunsch prüfte eine getrennte Claude Instanz den fertigen Stand: docs/REVIEW_TASK-156_PR-396.md (PR #420), Empfehlung annehmen, kein Befund, drei Hinweise ohne Pflicht (H1 YAML Leser liest Blockwerte und leere Einträge in Flow Listen großzügiger als die Spezifikation, H2 `$` statt `\z` in den jq Ausdrücken, H3 TypeError statt Meldung bei einem Mapping als Rechtewert). Diese Prüfungen ersetzen Codex und sind keine unabhängige Instanz im Sinne von DEC-040.
+
+**Abnahme:** Holger, 2026-12-18, im Projektgespräch mit „ja ist abgenommen“ auf die Frage, ob er TASK-156 abnimmt; bestätigt durch Merge dieses PR.
+
+**Offen und Folgeaufgaben:** Die Hinweise H1 bis H3 der Schlussprüfung sind ohne Pflicht und nicht beauftragt; sie eignen sich für eine kleine Folgeaufgabe, wenn Holger sie will. Der Rückweg des Workflows „Release“ ist im echten Lauf noch nicht ausgeführt worden.
+
+**Referenz:** Reservierung #394 (d1778bb), Ergebnis #396 (ec68422), Schlussprüfung und Abschluss mit PR #420; DEC-187.
+
 ## TASK-167 Wettlauf im Test der Fälle „Lauf läuft noch“ der KI Übernahmerouten beheben
 
 **Bezug:** REQ-AI-001, REQ-AI-004; DEC-197 (Schnellablauf); Lauf 50033867539 (Backend auf main nach PR #415, 2026-12-17). **Verantwortlich:** claude-20261218-testfix-01. **Abgeschlossen:** 2026-12-18.
