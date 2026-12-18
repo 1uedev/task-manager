@@ -27,6 +27,44 @@ interface FileStorage {
     void prepare() throws IOException;
 
     /**
+     * The volume of the file store as {@code df} shows it (TASK-133, DEC-163): {@code usedBytes} is what is allocated, and
+     * {@code availableBytes} is what this process may still write, which can be less than what is free because file systems
+     * keep a reserve. {@code percentUsed} is {@code used / (used + available)} rounded up to a whole percent, so 89.1 percent
+     * counts as 90 and never hides a volume that is nearly full.
+     */
+    record Usage(long usedBytes, long availableBytes) {
+        public int percentUsed() {
+            long total = usedBytes + availableBytes;
+            if (total <= 0) {
+                return 100;
+            }
+            return (int) Math.min(100, Math.ceil(usedBytes * 100.0 / total));
+        }
+    }
+
+    /** The use of the volume right now; fails when the store cannot be read. */
+    Usage usage() throws IOException;
+
+    /**
+     * The store holds so much that it takes no new upload (TASK-133, DEC-163, rule 2): the volume is at least as full as the
+     * limit says. It is thrown before the body of the upload is read, so nothing is staged and no false success is possible.
+     */
+    final class StorageFull extends IOException {
+        private static final long serialVersionUID = 1L;
+        private final int percentUsed;
+
+        StorageFull(int percentUsed, int limit) {
+            super("The file store is " + percentUsed + " percent full; uploads are refused from " + limit + " percent");
+            this.percentUsed = percentUsed;
+        }
+
+        /** How full the volume was when the upload was refused. */
+        public int percentUsed() {
+            return percentUsed;
+        }
+    }
+
+    /**
      * The stream of an upload could not be read to its end, for example because the client broke the transfer off. It is
      * told apart from a failure of the store itself, which the operation has to look at (review F7 of TASK-051).
      */

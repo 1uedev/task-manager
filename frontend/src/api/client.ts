@@ -9,6 +9,7 @@ import type { paths as AiPaths } from './generated/ai';
 import type { paths as AssistPaths } from './generated/assist';
 import type { paths as HelpdeskPaths } from './generated/helpdesk';
 import type { paths as JobsPaths } from './generated/jobs';
+import type { paths as OperationsPaths } from './generated/operations';
 import type { paths as SlaPaths } from './generated/sla';
 import type { paths as TimePaths } from './generated/time';
 import type { paths as WikiPaths } from './generated/wiki';
@@ -149,6 +150,7 @@ export function createServerApi(fetcher: typeof fetch = (...args) => globalThis.
     permissions: createClient<PermissionsPaths>({ baseUrl, fetch }),
     files: createClient<FilesPaths>({ baseUrl, fetch }),
     jobs: createClient<JobsPaths>({ baseUrl, fetch }),
+    operations: createClient<OperationsPaths>({ baseUrl, fetch }),
     helpdesk: createClient<HelpdeskPaths>({ baseUrl, fetch }),
     sla: createClient<SlaPaths>({ baseUrl, fetch }),
     time: createClient<TimePaths>({ baseUrl, fetch }),

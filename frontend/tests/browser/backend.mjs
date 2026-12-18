@@ -20,7 +20,7 @@ export const MAIL_INTAKE = '00000000-0000-0000-0000-00004d41494c';
 // The rule of the name, the same as AppearanceService on the server and frontend/src/api/client.ts (TASK-087).
 const NAME_EDGES = /^[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+|[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+$/gu;
 const NAME_FORBIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\u{110bd}\u{110cd}\u{13430}-\u{1343f}\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0001}\u{e0020}-\u{e007f}\ud800-\udfff]/u;
-const COMPANY_ACTIONS = ['accounts.manage', 'appearance.manage', 'helpdesk.manage', 'jobs.manage', 'permissions.audit.read', 'permissions.manage', 'projects.manage', 'session_duration.manage', 'sla.manage', 'git.manage', 'ai.manage'];
+const COMPANY_ACTIONS = ['accounts.manage', 'appearance.manage', 'helpdesk.manage', 'jobs.manage', 'operations.read', 'permissions.audit.read', 'permissions.manage', 'projects.manage', 'session_duration.manage', 'sla.manage', 'git.manage', 'ai.manage'];
 const PROJECT_ACTIONS = ['ai.use', 'helpdesk.reply', 'helpdesk.review', 'project.manage', 'project.read', 'tag.create', 'tags.manage', 'ticket.create', 'ticket.edit', 'ticket.read', 'time.book', 'time.manage', 'time.read', 'wiki.edit', 'wiki.publish', 'wiki.read', 'requirement.approve', 'requirement.edit', 'requirement.read'];
 // The fields of requirements in the rights core (TASK-096).
 const REQUIREMENT_FIELDS = ['criteria', 'description', 'owner', 'priority', 'title'];
@@ -109,6 +109,21 @@ function renderMail(code, texts, address, name, color, logo, sample) {
   return { language: code, text, html, parts };
 }
 
+// A healthy installation as the endpoint of the operating state reports it (TASK-133); tests change single sections.
+export function operationsReport(changes = {}) {
+  return {
+    status: 'ok', checkedAt: '2026-12-18T10:00:00Z', version: '0.1.0', revision: 'abc1234', schemaVersion: '0074',
+    database: { status: 'ok' },
+    fileStore: { status: 'ok', readable: true, percentUsed: 40, usedBytes: 40_000_000_000, availableBytes: 60_000_000_000, refuseFromPercent: 90, warningFromPercent: 70, criticalFromPercent: 85 },
+    jobs: { status: 'ok', queued: 0, running: 1, failedRecently: 0, failedRetained: 0, activeWorkers: 2, backlog: false },
+    mailReplies: { status: 'ok', pending: 0, failed: 0, uncertain: 0 },
+    mailboxes: { status: 'ok', total: 1, enabled: 1, stale: 0, items: [{ name: 'Support', enabled: true, status: 'ok', succeededAt: '2026-12-18T09:55:00Z', polledAt: '2026-12-18T09:55:00Z' }] },
+    backup: { status: 'ok', reported: true, point: '20261218T094500Z', databaseTime: '2026-12-18T09:45:00Z', reportedAt: '2026-12-18T09:46:00Z', ageSeconds: 900, warningAfterSeconds: 1800, criticalAfterSeconds: 2700 },
+    monitoringConfigured: true,
+    ...changes,
+  };
+}
+
 export function createBackend({ accent = '#f97316', anonymousAppearance = false, brandName = 'Task Manager' } = {}) {
   const accounts = [ANNA, BEN, NORA].map((item) => ({
     id: uuid(), username: item.username, displayName: item.displayName, password: item.password, active: true,
@@ -149,6 +164,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     accountAudit: [],
     // The background jobs (TASK-054), newest last, and how many executors report; `jobConflict` makes the next action fail like a concurrent change.
     jobs: [],
+    // The operating state (TASK-133): the report the page shows; `storageFull` makes uploads answer 507 like the server from 90 percent.
+    operations: null,
+    storageFull: false,
     activeWorkers: 1,
     jobConflict: false,
     // The helpdesk (TASK-057): customers, contacts, mailboxes with their status, mails and the customer of each ticket.
@@ -775,6 +793,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
           if (!may(account, 'portal.answer', projectId) || !field(account, projectId, ATTACHMENT_FIELD, 'write')) return problem(403, 'auth.forbidden');
           const name = query.get('name');
           const content = Buffer.isBuffer(body) ? body : Buffer.alloc(0);
+          if (state.storageFull) return problem(507, 'attachment.storage_full');
           if (content.length === 0) return problem(400, 'attachment.empty');
           if (content.length > state.attachmentLimit) return problem(413, 'attachment.too_large');
           if (/\.(exe|bat|js|sh|html)$/i.test(name)) return problem(415, 'attachment.type_blocked');
@@ -954,6 +973,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (p === '/search/all') return overviewSearch(account, query);
     if (p.startsWith('/permissions')) return permissionsRoute(account, session, method, p, body, query);
     if (p.startsWith('/jobs')) return jobsRoute(account, method, p, query);
+    if (p === '/operations/overview' && method === 'GET') return operationsRoute(account);
     if (p.startsWith('/helpdesk/inbox')) return inboxRoute(account, method, p, query, headers, body);
     if (p === '/helpdesk/replies' && method === 'GET') {
       // As the backend (TASK-058): replies not yet accepted, of the projects in which the person may reply.
@@ -1161,6 +1181,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         const name = query.get('name');
         const content = Buffer.isBuffer(body) ? body : Buffer.alloc(0);
         if (!name || strip(name.replace(/[\\/]/g, '')) === '') return problem(400, 'request.invalid', { violations: ['name.invalid'] });
+        if (state.storageFull) return problem(507, 'attachment.storage_full');
         if (content.length === 0) return problem(400, 'attachment.empty');
         if (content.length > state.attachmentLimit) return problem(413, 'attachment.too_large');
         if (/\.(exe|bat|js|sh|html)$/i.test(name)) return problem(415, 'attachment.type_blocked');
@@ -1360,6 +1381,12 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       if (body.effect !== 'remove') group.fields.push({ resourceType, field: body.field, projectId: body.projectId, operation: body.operation, effect: body.effect });
     }
     return may(account, 'permissions.manage') ? ok(detail(group)) : empty();
+  }
+
+  // The operating state (TASK-133): the report of the server for a holder of operations.read. A test sets state.operations.
+  function operationsRoute(account) {
+    if (!may(account, 'operations.read')) return problem(403, 'auth.forbidden');
+    return ok(state.operations ?? operationsReport());
   }
 
   // The background jobs as the operation sees them (TASK-054): no payload, a failure only with code and reference.

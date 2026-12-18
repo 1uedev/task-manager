@@ -168,6 +168,23 @@ class DatabaseRolesTest {
             + "has_function_privilege('taskmanager_backup', 'files_purge_hold_begin(text)', 'execute')::text || "
             + "has_function_privilege('taskmanager_app', 'files_purge_hold_begin(text)', 'execute')::text";
         assertEquals("truetruefalsefalsetruefalse", admin.queryForObject(grants, String.class));
+        // The report of the newest backup point (TASK-133, V0074): the backup role may only call the function, the runtime role
+        // only reads the row, and nobody else may call it.
+        String report = "has_function_privilege('taskmanager_backup', 'operations_backup_report(text, timestamptz)', 'execute')::text || "
+            + "has_function_privilege('taskmanager_app', 'operations_backup_report(text, timestamptz)', 'execute')::text || "
+            + "has_function_privilege('public', 'operations_backup_report(text, timestamptz)', 'execute')::text || "
+            + "has_table_privilege('taskmanager_app', 'operations_backup_report', 'select')::text || "
+            + "has_table_privilege('taskmanager_app', 'operations_backup_report', 'insert')::text || "
+            + "has_table_privilege('taskmanager_app', 'operations_backup_report', 'update')::text || "
+            + "has_table_privilege('taskmanager_backup', 'operations_backup_report', 'select')::text || "
+            + "has_table_privilege('taskmanager_backup', 'operations_backup_report', 'insert')::text";
+        assertEquals("truefalsefalsetruefalsefalsefalsefalse", admin.queryForObject("select " + report, String.class));
+        jdbc(url, "taskmanager_backup", BACKUP_PASSWORD).queryForList("select operations_backup_report('20261218T100000Z', now())");
+        assertEquals("20261218T100000Z", jdbc(url, "taskmanager_app", APP_PASSWORD)
+            .queryForObject("select point from operations_backup_report", String.class));
+        for (String refused : List.of("select operations_backup_report('20261218T100100Z', now())", "update operations_backup_report set point = 'x'")) {
+            assertThrows(org.springframework.dao.DataAccessException.class, () -> jdbc(url, "taskmanager_app", APP_PASSWORD).execute(refused), refused);
+        }
         assertEquals(Boolean.FALSE, admin.queryForObject(
             "select has_function_privilege('public', 'files_purge_hold_begin(text)', 'execute')", Boolean.class));
     }

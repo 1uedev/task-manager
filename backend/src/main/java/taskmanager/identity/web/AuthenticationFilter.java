@@ -40,6 +40,11 @@ class AuthenticationFilter extends OncePerRequestFilter {
      * session that must still change its password reads them too.
      */
     private static final Set<String> PUBLIC_READS = Set.of("/api/v1/appearance/public", "/api/v1/appearance/public/logo");
+    /**
+     * The one path that external monitoring reads with its own key instead of a session (TASK-133, DEC-163). The endpoint
+     * itself refuses a request without the key; the filter only does not demand a session for exactly this path.
+     */
+    static final String MONITORING_STATUS_PATH = "/api/v1/operations/status";
 
     private final SessionService sessions;
     private final ProblemWriter problems;
@@ -97,7 +102,7 @@ class AuthenticationFilter extends OncePerRequestFilter {
         if (path.equals(SESSION_PATH)) {
             return null;
         }
-        if (PUBLIC_READS.contains(path) && (method.equals("GET") || method.equals("HEAD"))) {
+        if ((PUBLIC_READS.contains(path) || path.equals(MONITORING_STATUS_PATH)) && (method.equals("GET") || method.equals("HEAD"))) {
             return null;
         }
         if (resolved.isEmpty()) {

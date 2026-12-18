@@ -159,4 +159,59 @@ class FileSystemStorageTest {
     void anUnsetDirectoryIsRefused() {
         assertThrows(IllegalStateException.class, () -> new FileSystemStorage("").prepare());
     }
+
+    // TASK-133 (DEC-163, O12): a volume that is 90 percent used takes no new upload.
+    @Test
+    void theShareOfAUsedVolumeIsRoundedUpLikeDfAndNeverHidesANearlyFullVolume() {
+        assertEquals(90, new FileStorage.Usage(891, 109).percentUsed(), "89.1 percent counts as 90");
+        assertEquals(90, new FileStorage.Usage(899, 101).percentUsed());
+        assertEquals(89, new FileStorage.Usage(890, 110).percentUsed());
+        assertEquals(90, new FileStorage.Usage(900, 100).percentUsed());
+        assertEquals(100, new FileStorage.Usage(1000, 0).percentUsed());
+        assertEquals(100, new FileStorage.Usage(0, 0).percentUsed(), "a volume without a size is not trusted");
+        assertEquals(0, new FileStorage.Usage(0, 1000).percentUsed());
+        assertEquals(1, new FileStorage.Usage(1, 10_000).percentUsed(), "any use counts at least one percent");
+    }
+
+    @Test
+    void theLimitItselfRefusesAndOneBelowDoesNot() {
+        assertFalse(FileSystemStorage.full(new FileStorage.Usage(890, 110), 90), "89 percent");
+        assertTrue(FileSystemStorage.full(new FileStorage.Usage(891, 109), 90), "89.1 percent is 90");
+        assertTrue(FileSystemStorage.full(new FileStorage.Usage(900, 100), 90));
+        assertTrue(FileSystemStorage.full(new FileStorage.Usage(1000, 0), 90));
+        assertTrue(FileSystemStorage.full(new FileStorage.Usage(0, 0), 90), "an unsized volume refuses");
+    }
+
+    @Test
+    void theUsageOfTheRealVolumeIsReadableAndPlausible() throws Exception {
+        FileStorage.Usage usage = storage.usage();
+        assertTrue(usage.usedBytes() > 0 && usage.availableBytes() > 0, usage.toString());
+        assertTrue(usage.percentUsed() > 0 && usage.percentUsed() < 100, usage.toString());
+    }
+
+    @Test
+    void aFullVolumeRefusesBeforeTheBodyIsReadAndStagesNothing() throws Exception {
+        // A limit of 0 percent is reached by every volume.
+        FileSystemStorage full = new FileSystemStorage(root.resolve("files").toString(), 0);
+        full.prepare();
+        java.io.InputStream body = new java.io.InputStream() {
+            @Override
+            public int read() {
+                throw new AssertionError("the body must not be read");
+            }
+        };
+        FileStorage.StorageFull refused = assertThrows(FileStorage.StorageFull.class, () -> full.stage(body, 1_000_000));
+        assertTrue(refused.percentUsed() > 0);
+        try (var staged = Files.list(root.resolve("files/staging"))) {
+            assertEquals(0, staged.count(), "nothing was staged");
+        }
+        // The same store with the default limit still takes a file, so the refusal is the limit and nothing else.
+        assertEquals(3, storage.stage(new ByteArrayInputStream(new byte[] {1, 2, 3}), 1000).size());
+    }
+
+    @Test
+    void theRefusalIsAnIoExceptionOfItsOwnKindSoNoCallerTakesItForAnOutage() {
+        assertTrue(IOException.class.isAssignableFrom(FileStorage.StorageFull.class));
+        assertFalse(FileStorage.UploadInterrupted.class.isAssignableFrom(FileStorage.StorageFull.class));
+    }
 }

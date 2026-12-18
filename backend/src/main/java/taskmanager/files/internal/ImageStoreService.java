@@ -69,6 +69,9 @@ class ImageStoreService implements ImageStore {
             staged = storage.stage(content, MAX_BYTES);
         } catch (FileStorage.UploadInterrupted interrupted) {
             throw ApiProblemException.of(400, "image.incomplete");
+        } catch (FileStorage.StorageFull full) {
+            LOG.warn("An image was refused: {}", full.getMessage());
+            throw ApiProblemException.of(507, "image.storage_full");
         } catch (IOException failure) {
             throw unavailable("write an image to the staging area", failure);
         }

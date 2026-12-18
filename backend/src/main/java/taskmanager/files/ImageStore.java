@@ -24,7 +24,8 @@ public interface ImageStore {
     /**
      * Writes the content to the file store and its row in the current transaction. Refuses with 413 {@code image.too_large},
      * 400 {@code image.empty} or 415 {@code image.type_unsupported}; a failing store answers 503
-     * {@code image.storage_unavailable}.
+     * {@code image.storage_unavailable}, and a store that is at least 90 percent full refuses with 507
+     * {@code image.storage_full} before it reads the content (TASK-133).
      */
     Stored store(UUID companyId, String owner, long declaredLength, InputStream content, UUID actor);
 

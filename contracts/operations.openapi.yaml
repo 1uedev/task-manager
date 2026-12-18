@@ -1,0 +1,195 @@
+openapi: 3.1.1
+info:
+  title: Task Manager API, Betriebszustand (TASK-133)
+  version: 0.1.0
+  description: |
+    Der Zustand einer Installation für den Betrieb (DEC-163, REQ-OPS-006): Version und Schema, Datenbank, Platz des
+    Dateispeichers, Hintergrundaufträge, Antworten an Kunden, Postfächer und das Alter des neuesten vollständigen
+    Sicherungspunkts. Die Antworten enthalten nur Zahlen, Zeiten, Stufen und stabile Codes: keinen Text eines Tickets,
+    einer Mail, eines Kommentars, keine Adresse einer Person, keinen Auftragsinhalt und keinen Schlüssel.
+
+    Zwei Wege führen zu demselben Bericht:
+
+    * `GET /operations/overview` ist die Seite „Betrieb“. Sie verlangt eine vollständige Anmeldung und das
+      Unternehmensrecht `operations.read` (sonst 403 `auth.forbidden`, vor dem Passwortwechsel 403
+      `auth.password_change_required`) und nennt zusätzlich die Postfächer mit ihrer Bezeichnung.
+    * `GET /operations/status` ist für die Überwachung von außen. Sie verlangt keine Sitzung und kein Konto, sondern den
+      eigenen Überwachungsschlüssel der Installation (`TASK_MANAGER_MONITORING_KEY`, mindestens 32 Zeichen) als
+      `Authorization: Bearer <Schlüssel>`. Der Schlüssel gehört zu keinem Konto und kann nichts außer dieser einen Abfrage;
+      der Vergleich läuft in konstanter Zeit, der Schlüssel erscheint in keiner Antwort und keinem Protokoll. Ohne
+      eingerichteten Schlüssel ist der Endpunkt aus (404 `operations.monitoring_disabled`). Die Antwort ist 200 bei `ok` und
+      `warning` und 503 bei `critical`, mit demselben Bericht im Körper, damit eine einfache HTTP Prüfung genügt.
+
+    Die Stufen: Dateispeicher `warning` ab 70 Prozent belegt, `critical` ab 85 Prozent oder wenn er nicht lesbar ist; ab 90
+    Prozent verweigert die Anwendung neue Uploads mit 507. Aufträge `critical` bei einem Rückstau (Grenze des Aufträgemoduls),
+    `warning` wenn in den letzten 24 Stunden ein Auftrag endgültig scheiterte. Antworten an Kunden `warning`, solange eine
+    gescheiterte oder unsichere auf eine Person wartet. Postfächer `warning`, wenn ein eingeschaltetes Postfach zu lange nicht
+    erfolgreich abgeholt wurde oder zuletzt scheiterte. Sicherung `warning` ohne Meldung oder bei über 30 Minuten,
+    `critical` bei über 45 Minuten. Die Datenbank ist `critical`, wenn sie nicht antwortet; dann fehlen die Abschnitte, die
+    sie braucht. KI und Git gehören nicht dazu und senken den Zustand nie.
+servers:
+  - url: /api/v1
+paths:
+  /operations/overview:
+    get:
+      operationId: getOperationsOverview
+      summary: Zustand der Installation für die Seite „Betrieb“ (Recht operations.read)
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Der Bericht mit den Postfächern und dem Hinweis, ob der Überwachungsschlüssel eingerichtet ist
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StatusReport'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+  /operations/status:
+    get:
+      operationId: getMonitoringStatus
+      summary: Zustand der Installation für die Überwachung (eigener Schlüssel, kein Konto)
+      description: |
+        Der Bericht ohne Bezeichnungen der Postfächer. Nur `GET` und `HEAD`; jede Antwort trägt `Cache-Control: no-store`.
+      security:
+        - monitoringKey: []
+      responses:
+        '200':
+          description: Zustand `ok` oder `warning`
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StatusReport'}
+        '401':
+          description: Der Schlüssel fehlt oder ist falsch (`operations.monitoring_key_invalid`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '404':
+          description: Es ist kein Überwachungsschlüssel eingerichtet (`operations.monitoring_disabled`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '503':
+          description: Zustand `critical`, derselbe Bericht im Körper.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StatusReport'}
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-tm-session
+    monitoringKey:
+      type: http
+      scheme: bearer
+  responses:
+    Problem:
+      description: |
+        Problem nach RFC 9457. Codes dieses Bereichs: operations.monitoring_disabled, operations.monitoring_key_invalid,
+        auth.required, auth.forbidden, auth.password_change_required.
+      headers:
+        X-Correlation-Id: {schema: {type: string, format: uuid}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+  schemas:
+    Problem:
+      type: object
+      required: [title, status, instance, code, correlationId]
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        instance: {type: string}
+        code: {type: string}
+        correlationId: {type: string, format: uuid}
+        violations:
+          type: array
+          items: {type: string}
+      additionalProperties: true
+    Level:
+      type: string
+      enum: [ok, warning, critical]
+    StatusReport:
+      type: object
+      required: [status, checkedAt, version, database, fileStore]
+      properties:
+        status: {$ref: '#/components/schemas/Level'}
+        checkedAt: {type: string, format: date-time}
+        version: {type: string, description: 'Version des Images, „dev“ in der Vorführung.'}
+        revision: {type: string, description: Stand des Quellcodes, wenn das Image ihn nennt.}
+        schemaVersion: {type: string, description: Die zuletzt erfolgreich angewendete Migration; fehlt, wenn die Datenbank nicht antwortet.}
+        database:
+          type: object
+          required: [status]
+          properties:
+            status: {$ref: '#/components/schemas/Level'}
+        fileStore:
+          type: object
+          required: [status, readable, percentUsed, usedBytes, availableBytes, refuseFromPercent, warningFromPercent, criticalFromPercent]
+          properties:
+            status: {$ref: '#/components/schemas/Level'}
+            readable: {type: boolean}
+            percentUsed: {type: integer, minimum: 0, maximum: 100, description: Belegter Anteil des Volumes, aufgerundet wie `df` ihn zeigt.}
+            usedBytes: {type: integer, format: int64}
+            availableBytes: {type: integer, format: int64}
+            refuseFromPercent: {type: integer, description: 'Ab hier werden neue Uploads mit 507 verweigert (90).'}
+            warningFromPercent: {type: integer}
+            criticalFromPercent: {type: integer}
+        jobs:
+          type: object
+          required: [status, queued, running, failedRecently, failedRetained, activeWorkers, backlog]
+          properties:
+            status: {$ref: '#/components/schemas/Level'}
+            queued: {type: integer, format: int64}
+            running: {type: integer, format: int64}
+            failedRecently: {type: integer, format: int64, description: Endgültig gescheiterte Aufträge der letzten 24 Stunden.}
+            failedRetained: {type: integer, format: int64, description: Alle noch aufbewahrten endgültig gescheiterten Aufträge.}
+            oldestDueSeconds: {type: integer, format: int64, description: So lange wartet der älteste fällige Auftrag; fehlt ohne einen.}
+            activeWorkers: {type: integer, format: int64}
+            backlog: {type: boolean}
+        mailReplies:
+          type: object
+          required: [status, pending, failed, uncertain]
+          properties:
+            status: {$ref: '#/components/schemas/Level'}
+            pending: {type: integer, format: int64, description: Warten auf den Versand oder werden gesendet.}
+            failed: {type: integer, format: int64}
+            uncertain: {type: integer, format: int64, description: Ausgang unklar; eine Person entscheidet.}
+        mailboxes:
+          type: object
+          required: [status, total, enabled, stale]
+          properties:
+            status: {$ref: '#/components/schemas/Level'}
+            total: {type: integer}
+            enabled: {type: integer}
+            stale: {type: integer, description: Eingeschaltete Postfächer ohne rechtzeitigen erfolgreichen Abruf oder mit zuletzt gescheitertem Abruf.}
+            items:
+              type: array
+              description: Nur in der Antwort der Seite, nie in der Antwort für die Überwachung.
+              items: {$ref: '#/components/schemas/Mailbox'}
+        backup:
+          type: object
+          required: [status, reported, warningAfterSeconds, criticalAfterSeconds]
+          properties:
+            status: {$ref: '#/components/schemas/Level'}
+            reported: {type: boolean, description: Falsch, solange der Sicherungsdienst keinen Punkt gemeldet hat.}
+            point: {type: string, description: 'Name des neuesten vollständigen Punkts, die Sekunde in UTC, zum Beispiel 20261218T184500Z.'}
+            databaseTime: {type: string, format: date-time, description: Der Stand der Datenbank, den der Punkt enthält.}
+            reportedAt: {type: string, format: date-time}
+            ageSeconds: {type: integer, format: int64, description: Alter seit `databaseTime`, nach der Uhr der Anwendung.}
+            warningAfterSeconds: {type: integer, format: int64}
+            criticalAfterSeconds: {type: integer, format: int64}
+        monitoringConfigured:
+          type: boolean
+          description: Nur in der Antwort der Seite. Ob ein Überwachungsschlüssel eingerichtet ist; der Schlüssel selbst wird nie gezeigt.
+    Mailbox:
+      type: object
+      required: [name, enabled, status]
+      properties:
+        name: {type: string, description: Bezeichnung, die die Verwaltung dem Postfach gab.}
+        enabled: {type: boolean}
+        status: {$ref: '#/components/schemas/Level'}
+        succeededAt: {type: string, format: date-time}
+        polledAt: {type: string, format: date-time}
+        errorCode: {type: string, description: Stabiler Code des letzten Fehlers, solange kein Abruf danach gelang; nie ein Text des Servers.}

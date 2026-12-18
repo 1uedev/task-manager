@@ -526,7 +526,7 @@ export interface components {
          * @description Problem nach RFC 9457. Codes dieses Bereichs: request.invalid, wiki.page_not_found, wiki.revision_not_found,
          *     wiki.image_not_found, wiki.version_conflict, wiki.precondition_required, wiki.page_archived, wiki.page_not_archived,
          *     wiki.not_published, wiki.language_exists, wiki.language_not_found, wiki.busy, image.too_large, image.empty, image.incomplete, image.type_unsupported,
-         *     image.content_missing, image.storage_unavailable, project.not_found, auth.required, auth.forbidden,
+         *     image.content_missing, image.storage_unavailable, image.storage_full, project.not_found, auth.required, auth.forbidden,
          *     auth.csrf_invalid, auth.password_change_required.
          */
         Problem: {
@@ -1049,6 +1049,7 @@ export interface operations {
             413: components["responses"]["Problem"];
             415: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
+            507: components["responses"]["Problem"];
         };
     };
     readWikiImage: {

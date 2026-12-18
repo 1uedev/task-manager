@@ -36,6 +36,12 @@ public enum AdministrationRight {
      */
     JOBS_MANAGE("jobs.manage"),
     /**
+     * See the state of the installation: version and schema, database, free space of the file store, background jobs, mail
+     * replies, mailboxes and the age of the last backup point (TASK-133, DEC-163). Changes nothing and gives no access to
+     * what the jobs, mails or files contain.
+     */
+    OPERATIONS_READ("operations.read"),
+    /**
      * Manage the mailboxes of the helpdesk, the customer organizations and their contacts (TASK-057). Gives no access to the
      * mails of a mailbox; the review queue needs the project action {@code helpdesk.review}.
      */

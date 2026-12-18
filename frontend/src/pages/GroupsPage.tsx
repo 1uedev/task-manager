@@ -143,6 +143,7 @@ export const ACTION_LABEL: Readonly<Record<string, MessageKey>> = {
   'helpdesk.review': 'right.helpdesk.review',
   'portal.answer': 'right.portal.answer',
   'jobs.manage': 'right.jobs.manage',
+  'operations.read': 'right.operations.read',
   'permissions.audit.read': 'right.permissions.audit.read',
   'permissions.manage': 'right.permissions.manage',
   'projects.manage': 'right.projects.manage',

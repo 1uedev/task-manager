@@ -49,6 +49,10 @@ while [ $# -gt 0 ]; do
     query=$2; shift 2
     case "$query" in
       *pg_current_wal_lsn*) echo 00000001 ;;
+      *"to_regprocedure('operations_backup_report"*) if [ -e "$FAKE/report.fn" ]; then echo t; else echo f; fi ;;
+      *"select operations_backup_report("*)
+        echo "$query" >> "$FAKE/reports"
+        if [ -e "$FAKE/report.fails" ]; then echo "permission denied" >&2; exit 3; fi ;;
       *to_regprocedure*) echo f ;;
       *clock_timestamp*) echo 2026-11-24T10:00:00.000000Z ;;
       *pg_create_restore_point*) echo 0/3000060 ;;
@@ -377,6 +381,45 @@ class BackupServiceTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("20261124T100001Z", self.point_name(calls))
         self.assertIn("restic --quiet list snapshots", calls)
+
+    # TASK-133: the point is reported to the application only after it is complete, and the report never decides about the
+    # point.
+    def reports(self):
+        path = self.fake / "reports"
+        return path.read_text().splitlines() if path.exists() else []
+
+    def test_a_complete_point_is_reported_to_the_application_with_its_name_and_database_time(self):
+        (self.fake / "report.fn").write_text("")
+        result, calls = self.service()
+        self.assertEqual(0, result.returncode, result.stderr)
+        name = self.point_name(calls)
+        self.assertEqual(["select operations_backup_report('%s', '2026-11-24T10:00:00.000000Z')" % name], self.reports())
+        # Only after the snapshot got its tag.
+        self.assertTrue([call for call in calls if " tag --add point " in call], calls)
+
+    def test_a_database_without_the_report_function_still_gets_its_point(self):
+        result, calls = self.service()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([], self.reports())
+        self.assertIn("V0074", result.stdout)
+        self.assertTrue([call for call in calls if " tag --add point " in call], calls)
+
+    def test_a_refused_report_does_not_make_the_point_fail(self):
+        (self.fake / "report.fn").write_text("")
+        (self.fake / "report.fails").write_text("")
+        result, calls = self.service()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(1, len(self.reports()))
+        self.assertIn("could not be reported to the application", result.stdout)
+        self.assertRegex(result.stdout, "point 2026.* complete")
+        self.assertNotIn("permission denied", result.stdout + result.stderr)
+
+    def test_a_point_that_is_not_complete_is_not_reported(self):
+        (self.fake / "report.fn").write_text("")
+        (self.fake / "backup.out").write_text("")
+        result, calls = self.service()
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual([], self.reports())
 
 
 if __name__ == "__main__":

@@ -10,6 +10,6 @@ class FilesConfiguration {
     /** The file store the application uses. A later object store replaces this adapter. */
     @Bean
     FileStorage fileStorage(FilesProperties properties) {
-        return new FileSystemStorage(properties.directory());
+        return new FileSystemStorage(properties.directory(), taskmanager.files.FileStoreStatus.REFUSE_FROM_PERCENT);
     }
 }

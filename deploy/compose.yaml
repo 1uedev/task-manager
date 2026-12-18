@@ -34,6 +34,9 @@ x-app: &app
     TASK_MANAGER_JOBS_WORKER: "false"
     TASK_MANAGER_LDAP_BIND_PASSWORD: ${TASK_MANAGER_LDAP_BIND_PASSWORD:-}
     TASK_MANAGER_AI_PLAIN_HTTP_HOSTS: ${TASK_MANAGER_AI_PLAIN_HTTP_HOSTS:-}
+    # The key of the monitoring endpoint GET /api/v1/operations/status (TASK-133). Without a value the endpoint is off; a key
+    # has at least 32 characters, see docs/OPERATIONS.md.
+    TASK_MANAGER_MONITORING_KEY: ${TASK_MANAGER_MONITORING_KEY:-}
     # Both image settings, so that every process of the image checks them together at its start, also after "run --no-deps"
     # without the service "images" (TASK-139, finding F7 of the review of TASK-137).
     TASK_MANAGER_IMAGE_DIGEST: ${TASK_MANAGER_IMAGE_DIGEST:-}

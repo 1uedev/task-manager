@@ -79,6 +79,12 @@ taskmanager:
     # Hosts (optionally with :port) an access with the local data path may reach over plain http; every other address needs
     # https (TASK-129).
     plain-http-hosts: ${TASK_MANAGER_AI_PLAIN_HTTP_HOSTS:}
+  operations:
+    # What the image names and the key of the monitoring endpoint (TASK-133). Without a key the endpoint is off; a key has at
+    # least 32 characters. Limits have defaults in OperationsProperties.
+    version: ${TASK_MANAGER_VERSION:dev}
+    revision: ${TASK_MANAGER_REVISION:}
+    monitoring-key: ${TASK_MANAGER_MONITORING_KEY:}
   jobs:
     # The web process runs background jobs too unless this is false; the separate process "worker" always runs them (TASK-054).
     # Limits, retries and periods have defaults in JobsProperties.

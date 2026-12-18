@@ -49,6 +49,7 @@ export function TicketAttachments({ project, ticket, round, onChanged }: {
     'request.invalid': 'attachments.error.name',
     'auth.forbidden': 'attachments.error.forbidden',
     'attachment.storage_unavailable': 'attachments.error.storage',
+    'attachment.storage_full': 'attachments.error.full',
     'attachment.not_found': 'attachments.error.gone',
     'attachment.incomplete': 'attachments.error.incomplete',
   });

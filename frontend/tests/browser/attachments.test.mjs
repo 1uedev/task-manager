@@ -96,6 +96,21 @@ describe('attachments of a ticket', () => {
     });
   });
 
+  test('a full file store (507) is explained and nothing is shown as attached', async () => {
+    await withTicket(ANNA, async (page, backend) => {
+      const section = page.getByRole('region', { name: 'Anhänge' });
+      backend.state.storageFull = true;
+      await section.getByTestId('attachment-file').setInputFiles(file('Bericht.txt', 'abc'));
+      await section.getByText('Bericht.txt: Der Dateispeicher ist voll.', { exact: false }).waitFor();
+      assert.equal(backend.state.attachments.length, 0, 'no false success');
+      await section.getByText('Dieses Ticket hat keine Anhänge.').waitFor();
+      // The same file goes through again once there is room.
+      backend.state.storageFull = false;
+      await section.getByTestId('attachment-file').setInputFiles(file('Bericht.txt', 'abc'));
+      await section.getByText('Bericht.txt angehängt.').waitFor();
+    });
+  });
+
   test('removal asks first, hides the attachment and is recorded in the history', async () => {
     await withTicket(ANNA, async (page, backend) => {
       const section = page.getByRole('region', { name: 'Anhänge' });

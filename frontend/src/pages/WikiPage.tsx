@@ -45,7 +45,7 @@ const SPECIFIC: Record<string, MessageKey> = {
   'wiki.version_conflict': 'wiki.error.conflict', 'wiki.busy': 'wiki.error.busy', 'wiki.page_archived': 'wiki.error.archived',
   'wiki.page_not_archived': 'wiki.error.notArchived', 'wiki.not_published': 'wiki.error.notPublished', 'wiki.page_not_found': 'wiki.error.notFound',
   'auth.forbidden': 'wiki.error.forbidden', 'image.too_large': 'wiki.error.imageTooLarge', 'image.type_unsupported': 'wiki.error.imageType',
-  'image.empty': 'wiki.error.imageEmpty', 'image.storage_unavailable': 'wiki.error.imageStorage',
+  'image.empty': 'wiki.error.imageEmpty', 'image.storage_unavailable': 'wiki.error.imageStorage', 'image.storage_full': 'wiki.error.imageFull',
   'wiki.language_exists': 'wiki.error.languageExists', 'wiki.language_not_found': 'wiki.error.languageMissing',
 };
 

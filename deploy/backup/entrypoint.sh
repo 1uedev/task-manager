@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The entry point of the backup image (TASK-135, finding F9): "points" and "restore" go to the restore, everything else
-# ("loop", "once") to the backup service, so the commands of docs/BACKUP_RESTORE.md work as printed:
+# The entry point of the backup image (TASK-135, finding F9): "points" and "restore" go to the restore, "backup-status"
+# (TASK-133) asks the target how old the newest point is, everything else ("loop", "once") to the backup service, so the
+# commands of docs/BACKUP_RESTORE.md work as printed:
 #   docker compose run --rm backup points
 #   docker compose run --rm backup restore /restore
 #
@@ -23,5 +24,6 @@ if [ -n "${TASK_MANAGER_IMAGE_DIGEST+set}${TASK_MANAGER_BACKUP_IMAGE_DIGEST+set}
 fi
 case ${1:-loop} in
   points|restore) exec /opt/backup/restore.sh "$@" ;;
+  backup-status) exec /opt/backup/status.sh "$@" ;;
   *) exec /opt/backup/backup.sh "$@" ;;
 esac

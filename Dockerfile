@@ -35,6 +35,8 @@ FROM eclipse-temurin:25.0.4.1_1-jre-noble@sha256:3f2223fe04b750aa5a8179e29b5c9a1
 ARG TASK_MANAGER_VERSION=dev
 ARG TASK_MANAGER_REVISION=unknown
 ENV TASK_MANAGER_VERSION=${TASK_MANAGER_VERSION}
+# The revision is shown on the operations page and in the diagnostics package (TASK-133).
+ENV TASK_MANAGER_REVISION=${TASK_MANAGER_REVISION}
 LABEL org.opencontainers.image.title="task-manager" \
       org.opencontainers.image.source="https://github.com/1uedev/task-manager" \
       org.opencontainers.image.version="${TASK_MANAGER_VERSION}" \
