@@ -663,6 +663,24 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-167 Wettlauf im Test der Fälle „Lauf läuft noch“ der KI Übernahmerouten beheben
+
+**Bezug:** REQ-AI-001, REQ-AI-004; DEC-197 (Schnellablauf); Lauf 50033867539 (Backend auf main nach PR #415, 2026-12-17). **Verantwortlich:** claude-20261218-testfix-01. **Abgeschlossen:** 2026-12-18.
+
+**Abnahmekriterien:** (1) Der Test `AssistDocumentsApiTest.aBrokenRecordStandsAtItsPositionInTheChecksOfBothRoutes` schlägt nicht mehr abhängig von der Geschwindigkeit des Runners fehl. (2) Gleiche Lücke bei den Fällen „running“ der Übernahmeroute der Anforderung und der Ergebnisroute des Wikis geschlossen. (3) Kein Produktcode, keine Migration, kein Vertrag.
+
+**Umfang:** Nur Testcode in `backend/src/test/java/taskmanager/assist/AssistDocumentsApiTest.java`.
+
+**Ergebnis:** Ursache: Der Lauf eines Falls „running“ wird gestartet und sofort danach wird die Konfiguration geändert (Fälle mit „configuration changed“). Der Worker vergleicht die Konfiguration unmittelbar vor dem Senden (`RunService.execute`) und beendet den Lauf bei einer Änderung mit `ai.configuration_changed`. Auf einem langsamen Runner geschah dieser Vergleich nach der Änderung und vor dem Lesen der Antwort, der Test sah dann `409 ai.configuration_changed` statt `409 assist.not_ready`. Behebung: Die Fälle „running“ der Anforderung und des Wikis warten jetzt, bis die Anfrage des Laufs am Modell steht (`awaitHeldRequest`, gehaltene Anfrage mit dem Latch `entered`); erst danach wird verändert und gelesen. Damit ist der Lauf nachweislich im Zustand „läuft“ und hat den Vergleich vor dem Senden bestanden. In `AssistDocumentsApiTest` gibt es sonst keinen gehaltenen Lauf ohne Wartepunkt (die Prüfung der Wiederholung in `theResultRouteMatchesTheLanguageVersionBeforeTheState` wartet bereits auf `entered`) und keinen Fall „queued“ mit Konfigurationsänderung. Die gehaltenen Läufe in `AiApiTest` und `GitApiTest` nutzen eine eigene Hilfe `awaitHeld`; sie wurden hier nicht durchgesehen, ein Fehler dort ist nicht beobachtet.
+
+**Prüfungen:** Lokal gegen PostgreSQL 16 (nicht die gepinnte Version 18.6, daher kein Nachweis dafür): Gegenprobe auf der alten Fassung mit zwei künstlichen Verzögerungen (400 ms im Worker vor dem Vergleich, 1 s im Test nach der Änderung) reproduziert genau den CI Fehler, rot für Anforderung und Wiki; dieselben Verzögerungen mit der Behebung grün; danach die Verzögerungen entfernt und `aBrokenRecordStandsAtItsPositionInTheChecksOfBothRoutes`, `theTakeOverOfTheRequirementAnswersEveryCaseOfTheSharedCatalog` und `theResultRouteOfTheWikiAnswersEveryCaseOfTheSharedCatalog` einzeln grün. Ohne die Verzögerungen ist der Fehler lokal nicht auslösbar, deshalb gibt es keinen dauerhaft roten Test auf main, nur die dokumentierte Gegenprobe. `python3 scripts/validate_repository.py`, `python3 scripts/task_board.py --check`, `git diff --check origin/main...HEAD`. Nicht gelaufen: die Vollsuiten (laufen in der CI).
+
+**Review:** Keine getrennte KI Prüfung beauftragt (Schnellablauf).
+
+**Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197); der Auftrag stammt aus seinem „ja“ im Projektgespräch am 2026-12-18.
+
+**Referenz:** Dieser PR als einziger PR; Ursprung: roter Backend Lauf 50033867539 auf Commit 92b572c (PR #415).
+
 ## TASK-165 Befunde F1 bis F3 und Hinweise H1 bis H3 der Codex Prüfung von TASK-163 beheben
 
 **Bezug:** REQ-AI-001, REQ-AI-004, REQ-AI-005, REQ-AI-006, REQ-REQ-001, REQ-HD-001; ACC-010; DEC-072 (P5), DEC-173, DEC-179 bis DEC-196; docs/REVIEW_TASK-163_PR-409.md; docs/REVIEW_TASK-163_SELF.md; docs/REVIEW_TASK-163_CLAUDE.md; docs/REVIEW_TASK-163_RED_RUNS.md. **Verantwortlich:** claude-20261216-aifix-22. **Abgeschlossen:** 2026-12-17.
