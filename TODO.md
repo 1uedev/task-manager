@@ -18,7 +18,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
 | Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -41,9 +41,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-156](#task-156-befunde-f1-f3-f4-und-f7-der-codex-nachprüfung-von-task-146-beheben) | Befunde F1, F3, F4 und F7 der Codex Nachprüfung von TASK-146 beheben | claude-20261208-opsfix-07 | 2026-12-08 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -55,42 +53,6 @@ Neue Aufgaben verwenden die nächste freie TASK-ID. Pflichtangaben sind Status, 
 ## Vorgemerkte Entwicklung nach gesonderter Beauftragung
 
 Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-021 als isolierten Nachweis, DEC-055 die Backendgrundlage aus TASK-022, DEC-056 die React-Grundfläche aus TASK-023 und DEC-057 das Berechtigungsmodul aus TASK-025; die weiteren Implementierungsaufgaben bleiben Vorschläge, keine laufenden Aufträge. **BLOCKIERT** bedeutet: Implementierung noch nicht beauftragt und jeweils genannte Entscheidungen/Abhängigkeiten noch nicht erfüllt. TASK-024 ist inzwischen durch Claim-PR #73 für claude-20261018-identity-01 reserviert; TASK-026 bis TASK-031 haben weiterhin keinen Besitzer oder Arbeitsbranch. Nach ausdrücklicher Freigabe hebt die Koordination den passenden Blocker auf; dann gilt die normale Claim-PR-Regel. Umfang, Detailverträge und Folgeabhängigkeiten sind vor der Reservierung gegen die tatsächliche Entscheidung zu prüfen. Ein Merge allein ersetzt keine Abnahme.
-
-## TASK-156 Befunde F1, F3, F4 und F7 der Codex Nachprüfung von TASK-146 beheben
-
-**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261208-opsfix-07 · **Aktualisiert:** 2026-12-08
-
-**Bezug:** REQ-OPS-004, REQ-OPS-005, REQ-OPS-006, REQ-SEC-001; ACC-008; DEC-162, DEC-166, DEC-167, DEC-170, DEC-171, DEC-178, DEC-187; docs/REVIEW_TASK-146_PR-377.md; docs/REVIEW_TASK-140_PR-364.md; docs/OPERATIONS.md (Prüffälle O01 und O11). **Abhängigkeiten:** TASK-146 auf main (PR #377). **Arbeitsstand:** Die Codex Nachprüfung von TASK-146 (docs/REVIEW_TASK-146_PR-377.md) empfiehlt am 8. Dezember 2026 nachbessern: F1, F3, F4 und F7 sind als Fehlerklassen offen, F2 fehlt der Lauf ohne Compose Vorlage in der Updateprüfung, F5 hat einen Hinweis zu `isCached`, F6 ist behoben. Holger beauftragt die Behebung am selben Tag und verlangt, dass sie diesmal hält. Geplanter Branch claude/project-thread-elfpvq, Entscheidung DEC-187, ohne Migration.
-
-**Umfang:** Rückkehr der Anleitung (docs/INSTALL.md) mit tests/test_return_blocks.py und tools/update/update-check.sh, Tagprüfung (tools/release/check-tag.sh) und der Block vor dem Tag Push, Workflow „Release“ mit tests/test_release_tools.py, Sicherungsdienst (deploy/backup/backup.sh, lib.sh) mit tests/test_backup_service.py und tests/test_backup_names.py, SchemaGuard und SchemaGuardSettingsTest, docs/BACKUP_RESTORE.md, die eigene Gegenprüfung. Nicht Teil: Betriebsübersicht (TASK-133), Messung und Freigabe (TASK-134), die Einrichtung der Release Einstellungen durch Holger.
-
-**Fachliche Regeln** (Vorschlag mit dem Auftrag bestätigt):
-1. Arbeitsweise (Holgers Vorgabe vom 8. Dezember 2026): Jeder Befund und jede im Bericht beschriebene Gegenprobe wird zuerst als automatisierter Test umgesetzt, der auf dem Stand von main nachweislich rot ist (der rote Lauf steht in der Übergabe); erst danach wird behoben. Je Befund wird die ganze Klasse aufgezählt und je Variante belegt. Lokal laufen nur gezielte Tests; Vollsuiten laufen in CI und in der Codex Prüfung. Vor dem Ergebnis PR stehen eine eigene Gegenprüfung (docs/REVIEW_TASK-156_SELF.md) und eine getrennte Claude Prüfung gegen den Codex Bericht.
-2. F1: Jeder Sicherungsversuch wird nach der Projektprüfung und vor jeder Änderung eindeutig registriert, und diese Registrierung entzieht jede ältere Löschfreigabe sofort. Der Löschblock gibt nur den Satz des registrierten jüngsten Versuchs frei, wenn genau dieser vollständig und geprüft ist; Verzeichnisname und Uhr entscheiden nichts. Gegenproben über den Löschblock mit null Löschaufrufen: Fehler in derselben Sekunde, zurückgestellte Uhr, Fehler vor dem Anlegen des Verzeichnisses, Fehler vor und nach dem ersten Archiv.
-3. F3: Der Block vor dem Tag Push liest den Prüfer aus `origin/main` in eine Datei, verlangt den erfolgreichen Abruf und einen nicht leeren Inhalt, führt ihn erst dann aus und pusht nur nach dessen Erfolg; ein Lesefehler ist ein eigener Negativfall. Die Tagprüfung liest jede Workflow Datei als YAML, verweigert bei Lesefehler, doppelten Schlüsseln oder Mehrdeutigkeit und prüft `permissions` auf Workflow und Jobebene am dekodierten Baum, auch mit Escapes in quotierten Skalaren.
-4. F4: Der Workflow vergleicht das Tag nach der Anmeldung bei GHCR unmittelbar vor den Pushes erneut. Der Fehlerschritt und der Rückweg in docs/INSTALL.md finden die Registry Version auch ohne Digest über den aufgezeichneten Tag und Releases einschließlich Entwürfen über die paginierte Liste mit Release ID. Gegenproben: Tagwechsel beim Login, stehen gebliebener Entwurf, Push Abbruch ohne lokal bekannten Digest.
-5. F7: `backup.sh` liest die Snapshotliste als vollständiges JSON Array, validiert je Objekt ID und Tagliste und leitet ID Abgleich und höchsten Namen nur aus validierten Objekten ab. Eine beschädigte Antwort mit weiterhin passenden IDs bricht über `backup.sh once` vor `forget`, Namensvergabe und Übernahmemarke ab.
-6. F2: Die Updateprüfung führt alle Blöcke der Rückkehr auch ohne Compose Vorlage aus und belegt, dass nichts angehalten oder geändert wird.
-7. F5: Die Ausnahme der Cache Getter gilt genau für die benannten Methoden; ein neuer Getter mit Präfix `isCached` oder `getCached` lässt den Test fehlschlagen.
-
-**Abnahmekriterien:** Vorschlag, zur Prüfung:
-1. Jeder Befund ist nach seiner Regel behoben; zu jedem steht in der Übergabe der vorher rote und jetzt grüne Lauf.
-2. Die Workflows Backend, Update, Restore und Repository Prüfungen sind grün.
-3. Die Übergabe listet je Befund alle Wege der Klasse mit Beleg; die eigene Gegenprüfung und die getrennte Claude Prüfung liegen vor, ihre Befunde sind behoben.
-4. docs/INSTALL.md, docs/BACKUP_RESTORE.md, TODO.md und DEC-187 entsprechen dem Code.
-
-**Übergabe (2026-12-08):** Umgesetzt ohne Migration, je Befund zuerst rot auf main (d1778bb), dann grün; Läufe, Klassen und Mutationen in docs/REVIEW_TASK-156_SELF.md.
-- F1: Der Sicherungsblock entfernt nach den Prüfungen die Eintragung `sicherung-neueste`, legt ein neues Verzeichnis `gescheitert-ZEIT-ZUFALL` an und trägt nur dieses ein; der Löschblock gibt nur den eingetragenen Versuch frei. Rot: 18 Fälle in tests/test_return_blocks.py (jede Fehlerstelle mit fortlaufender, gleicher und zurückgestellter Uhr, kopierter Versuch); grün: 20 Tests. Die Updateprüfung lässt den gescheiterten Versuch unter zurückgestellter Uhr laufen.
-- F3: Der Block vor dem Tag Push liest den Prüfer in eine Datei, bricht bei Lesefehler oder leerer Datei vor dem Tag ab und pusht nur, wenn der Prüfer genau Version und Commit meldet. check-tag.sh liest die Rechte aller anderen Workflows mit einem strengen YAML Leser (nur Standardbibliothek) als Baum auf Workflow und Jobebene. Rot: 19 Fälle; grün: 20 Tests; Abgleich mit PyYAML über die Workflows und erzeugte Dokumente, nach K1 auch mit Sonderzeichen, ohne Abweichung bei angenommenen Dokumenten.
-- F7: Jede JSON Antwort von restic (Snapshotliste, Kandidaten, Zusammenfassung der Sicherung, Punkte und Basis der Rücksicherung) und das Manifest werden mit `jq` als ein vollständiger Wert ohne doppelte Schlüssel gelesen und je Sicherung geprüft; das Image enthält dafür `jq`. Rot: 18 Fälle über `backup.sh once` und `restore.sh points`; grün: 19 Tests mit tests/test_backup_names.py.
-- F4: Tagvergleich nach der Anmeldung vor jedem Push; der Rückweg nennt Paketversionen mit Nummer über Digest oder Tag und Releases mit Nummer über alle Seiten, auch als Entwurf; docs/INSTALL.md entsprechend. Rot: 4 Fälle in ReleaseFlowTest; grün: 5 Tests.
-- F2: tools/update/update-check.sh führt alle zehn Blöcke ohne Vorlage aus und vergleicht Container und Volumes; Beleg im Workflow Update.
-- Getrennte Claude Prüfung (K1 bis K3, H1 bis H4), je zuerst rot auf 7e11d78: check-tag.sh lehnt vor beiden Lesern jedes Zeichen ab, das andere YAML Parser als Zeilenende, Leerraum oder gar nicht lesen (K1, 44 Teilfälle); `unique_keys` erkennt doppelte Schlüssel auch mit Liste oder Objekt als Wert (K2, 7 Fälle); die Löschfreigabe wird gleich nach der Projektprüfung entzogen (K3, 3 Fälle); das Manifest braucht Basis und Rücksicherungspunkt in genau ihrer Form (H3, 4 Fälle); der Rückweg fragt zuerst `users/` (H2); die Eintragung gilt je Verzeichnis (H1, dokumentiert); die zu weite Aussage zum PyYAML Abgleich ist berichtigt (H4).
-- F5: SchemaGuard nimmt genau `getCachedDataSources` und `getCachedResolvedEnvironments` nach Namen aus. Rot: NoSuchMethodException; grün.
-- Gegenprüfung: 20 Mutationen, 18 erkannt, 2 gleichwertig; dabei gefunden und behoben: die Prüfung doppelter Schlüssel hätte jede echte Ausgabe von `restic backup --json` abgelehnt, und eine Zuweisung aus zwei Ersetzungen verschluckte einen Fehler der Uhr.
-- Nicht lokal gelaufen: Updateprüfung, Rücksicherungsprobe, Image Bau und die Datenbanktests von SchemaGuard (CI).
-
-**Nächster Schritt:** getrennte Claude Prüfung gegen den Codex Bericht, dann Codex Nachprüfung und Abnahme durch Holger.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 
