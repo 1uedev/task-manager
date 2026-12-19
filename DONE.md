@@ -663,6 +663,30 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-133 Betriebszustand und Überwachung (A18 Teil 3)
+
+**Bezug:** REQ-OPS-006, REQ-SEC-001; OPEN-012; DEC-163; docs/OPERATIONS.md (Betriebsverantwortung, Ressourcen und Speicherrechnung, Prüffälle O03, O04, O12, O16). **Verantwortlich:** claude-20261218-ops-02 (übernommen von claude-20261123-ops-01). **Abgeschlossen:** 2026-12-19.
+
+**Abnahmekriterien:**
+1. Die Seite „Betrieb“ zeigt alle Angaben nur mit `operations.read`; ohne das Recht wird abgewiesen.
+2. Der Überwachungsendpunkt antwortet nur mit gültigem Schlüssel und ohne Fachinhalte; `backup-status` meldet Warnung und kritisch nach den Stufen aus TASK-131.
+3. Uploads ab 90 Prozent werden mit 507 abgelehnt, ohne falschen Erfolg (O12); das Diagnosepaket enthält keine Geheimnisse und Fachinhalte (O16).
+4. Migration, Vertrag gegen Routen, Backend Tests, Browser Tests für die Seite.
+
+**Umfang:** Unternehmensrecht `operations.read`, Seite „Betrieb“, Endpunkt für externe Überwachung mit eigenem Schlüssel, Befehle `backup-status` und `diagnostics`, die Speichergrenze für Uploads, Migration V0074, Vertrag, Oberfläche und Tests. Nicht Teil: Alarmversand durch das Produkt, Telemetrie, Fernwartungszugang.
+
+**Ergebnis:** Migration V0074 (`operations_backup_report`, Funktion nur für `taskmanager_backup`), Recht `operations.read`, Modul `operations` mit Bericht, Seite „Betrieb“, `GET /api/v1/operations/overview` und `GET /api/v1/operations/status` mit eigenem Schlüssel (`TASK_MANAGER_MONITORING_KEY`), Ausnahme im `AuthenticationFilter` nur für GET und HEAD genau dieses Pfads, Befehle `backup-status` (Exitcodes 0 bis 3) und `diagnostics`, 507 ab 90 Prozent belegtem Dateispeicher (Anhänge, Wikibilder; die Mail bleibt unverarbeitet), Vertrag `contracts/operations.openapi.yaml`, Doku in INSTALL.md, BACKUP_RESTORE.md, OPERATIONS.md und beiden READMEs, DEC-163 um die Umsetzung ergänzt.
+
+**Prüfungen:** Autor: gezielt `OperationsStatusApiTest`, `DiagnosticsCommandTest`, `DiagnosticsAddressTest`, `OperationsContractTest`, Dateispeicher und Rollentests, Python `tests.test_backup_status` und `tests.test_backup_service`, Browser Tests der Seite; CI des Ergebnis PR #422 (Merge Commit 50606ab): Backend, Frontend, Image, Update, Restore, Qualifikation und Repository Prüfungen grün. Schlussprüfung (Claude): dieselben Klassen gezielt gegen PostgreSQL 16 grün (35 Tests, dazu `DatabaseRolesTest`, `AttachmentServiceTest`, `ImageStoreServiceTest`) und 50 rohe Anfragen gegen den laufenden Server zur Ausnahme im Filter. Nicht gelaufen: ganze Suiten, Mutationsläufe, `lifecycle-check.sh` lokal, Docker Aufbau des Sicherungsdienstes, `status.sh` gegen ein echtes restic Ziel (gehört in die Probe von TASK-134).
+
+**Review:** Eigene Gegenprüfung docs/REVIEW_TASK-133_SELF.md. Codex stand wegen fehlenden Guthabens nicht zur Verfügung; auf Holgers Wunsch prüfte eine getrennte Claude Instanz den fertigen Stand: docs/REVIEW_TASK-133_PR-422.md (PR #423), Empfehlung annehmen, kein Befund, fünf Hinweise ohne Pflicht (H1 HEAD fehlt im Vertrag, H2 404 gegen 401 verrät, ob der Endpunkt eingeschaltet ist, H3 das Diagnosepaket nennt Pfad des Dateispeichers, Host und Benutzer der Datenbank und die Hosts für einfaches HTTP, H4 eine volle Ablage hält alle späteren Mails eines Postfachs auf, H5 Testlücke der späten älteren Antwort und alter Bericht neben der Fehlermeldung). Diese Prüfung ersetzt Codex und ist keine unabhängige Instanz im Sinne von DEC-040.
+
+**Abnahme:** Holger, 2026-12-19, im Projektgespräch mit „ist abgenommen“ auf die Frage, ob er TASK-133 abnimmt; bestätigt durch Merge dieses PR.
+
+**Offen und Folgeaufgaben:** Die Hinweise H1 bis H5 sind ohne Pflicht und nicht beauftragt; es sind Textänderungen und kleine Ergänzungen, geeignet für den Schnellablauf (DEC-197), wenn Holger sie will. TASK-134 ist weiter BLOCKIERT, weil seine Freigabe eine eigene Entscheidung ist; die Voraussetzung (Ergebnis von TASK-133 auf main) ist erfüllt. Grenzen: kein Alarmversand, keine Telemetrie, keine Fernwartung; die Meldung des Sicherungsalters an die Anwendung ist ein Hinweis (maßgeblich `backup-status`); bestehende Gruppen müssen `operations.read` selbst erhalten.
+
+**Referenz:** Reservierung #421 (38ccfb3), Ergebnis #422 (50606ab), Schlussprüfung und Abschluss mit PR #423; DEC-163.
+
 ## TASK-156 Befunde F1, F3, F4 und F7 der Codex Nachprüfung von TASK-146 beheben
 
 **Bezug:** REQ-OPS-004, REQ-OPS-005, REQ-OPS-006, REQ-SEC-001; ACC-008; DEC-162, DEC-166, DEC-167, DEC-170, DEC-171, DEC-178, DEC-187; docs/REVIEW_TASK-146_PR-377.md; docs/OPERATIONS.md (Prüffälle O01 und O11). **Verantwortlich:** claude-20261208-opsfix-07. **Abgeschlossen:** 2026-12-18.

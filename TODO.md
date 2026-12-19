@@ -18,7 +18,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
 | Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -40,9 +40,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-133](#task-133-betriebszustand-und-überwachung-a18-teil-3) | Betriebszustand und Überwachung (A18 Teil 3) | claude-20261218-ops-02 | 2026-12-18 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -90,29 +88,6 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 3. Dokumentation liegt vor; OPEN-003 und OPEN-019 sind fortgeschrieben.
 
 **Nächster Schritt:** Nach dem Ergebnis von TASK-127 auf main die Blockade aufheben und umsetzen.
-
-## TASK-133 Betriebszustand und Überwachung (A18 Teil 3)
-
-**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261218-ops-02 · **Aktualisiert:** 2026-12-18
-
-**Bezug:** REQ-OPS-006, REQ-SEC-001; OPEN-012; docs/OPERATIONS.md (Betriebsverantwortung, Ressourcen und Speicherrechnung, Prüffälle O03, O04, O12, O16). **Abhängigkeiten:** TASK-132 auf main. **Arbeitsstand:** Mit TASK-131 von Holger am 23. November 2026 beauftragt und mit den Vorschlägen bestätigt; TASK-132 ist mit allen Nachbesserungen abgenommen (PR #418), das erste Release v0.1.0 ist veröffentlicht. Holger schreibt am 18. Dezember 2026 „ja task 133“; die Aufgabe geht von claude-20261123-ops-01 ausdrücklich an claude-20261218-ops-02 über. Branch claude/project-thread-xwtkfd, Entscheidung DEC-163.
-
-**Umfang:** Unternehmensrecht `operations.read`, Seite „Betrieb“, Endpunkt für externe Überwachung mit eigenem Schlüssel, Befehle `backup-status` und `diagnostics`, die Speichergrenze für Uploads, Migration, Vertrag, Oberfläche und Tests. Nicht Teil: Alarmversand durch das Produkt, Telemetrie, Fernwartungszugang.
-
-**Fachliche Regeln** (von Holger am 23. November 2026 bestätigt):
-1. Neues Unternehmensrecht `operations.read` und eine Seite „Betrieb“ mit Version und Schema, Erreichbarkeit der Datenbank, freiem Platz des Dateispeichers mit den Stufen 70 und 85 Prozent, Rückstand und gescheiterten Hintergrundaufträgen, gescheiterten und unsicheren Mailantworten, Postfächern mit letztem erfolgreichen Abruf und dem Alter des letzten vollständigen Sicherungspunkts. Ein Ausfall von KI oder Git macht die Anwendung nicht unbereit.
-2. Endpunkt `GET /api/v1/operations/status` mit eigenem Überwachungsschlüssel, nicht an ein Konto gebunden, nur lesend und ohne Fachinhalte. Der Befehl `backup-status` prüft direkt am Sicherungsziel das Alter des letzten Punkts und bemerkt so auch einen ausgefallenen Host. Ab 90 Prozent belegtem Dateispeicher werden neue Uploads mit 507 abgelehnt.
-3. Der Befehl `diagnostics` schreibt ein Paket mit Version, Konfiguration ohne Geheimnisse, Zustand und den letzten Fehlerkennungen, ohne Tickettexte, Mails oder Schlüssel.
-
-**Abnahmekriterien:** Vorschlag, zur Prüfung:
-1. Die Seite „Betrieb“ zeigt alle Angaben nur mit `operations.read`; ohne das Recht wird abgewiesen.
-2. Der Überwachungsendpunkt antwortet nur mit gültigem Schlüssel und ohne Fachinhalte; `backup-status` meldet Warnung und kritisch nach den Stufen aus TASK-131.
-3. Uploads ab 90 Prozent werden mit 507 abgelehnt, ohne falschen Erfolg (O12); das Diagnosepaket enthält keine Geheimnisse und Fachinhalte (O16).
-4. Migration, Vertrag gegen Routen, Backend Tests, Browser Tests für die Seite.
-
-**Ergebnis (zur Prüfung):** Migration V0074 (`operations_backup_report`, Funktion nur für `taskmanager_backup`), Recht `operations.read`, Modul `operations` mit Bericht, Seite „Betrieb“, `GET /api/v1/operations/overview` und `GET /api/v1/operations/status` mit eigenem Schlüssel, Ausnahme im `AuthenticationFilter` nur für GET und HEAD dieses Pfads, Befehle `backup-status` und `diagnostics`, 507 ab 90 Prozent belegtem Dateispeicher (Anhänge, Wikibilder; die Mail bleibt unverarbeitet), Vertrag `contracts/operations.openapi.yaml`, Doku in INSTALL.md, BACKUP_RESTORE.md, OPERATIONS.md und beiden READMEs, DEC-163 um die Umsetzung ergänzt. Eigene Gegenprüfung: [docs/REVIEW_TASK-133_SELF.md](docs/REVIEW_TASK-133_SELF.md). Der Prüfauftrag für Codex liegt in der Projektablage des Threads. Bekannte Grenzen: kein Alarmversand, die Meldung des Sicherungsalters an die Anwendung ist ein Hinweis (maßgeblich `backup-status`), bestehende Gruppen müssen `operations.read` selbst erhalten, ohne gemeldeten Punkt zeigt die Vorführung eine Warnung.
-
-**Nächster Schritt:** Prüfung durch Codex oder eine getrennte Claude Prüfung und Abnahme durch Holger; danach wird TASK-134 freigegeben.
 
 ## TASK-134 Referenzmessung und V1 Freigabeprüfung (A18 Teil 4)
 
