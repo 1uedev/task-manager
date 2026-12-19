@@ -250,3 +250,23 @@ Kein Ziel wurde verfehlt, eine Nachbesserung nach Regel 8 war nicht nötig. Ein 
 - Kommentare und Portalkonten fehlen im Bestand; Wiki und Anforderungen sind seit TASK-104 enthalten (DEC-050).
 - Wahrgenommene Suche im Browser misst seit TASK-104 die Browsermessung ohne gleichzeitige Last und ohne Netz zwischen Browser und Server. Kalt- und Warmzustand, abgebrochene Browserabfragen und Abfragepläne sind nicht getrennt erfasst.
 - Eine einzelne virtuelle Maschine, Messwerkzeug auf derselben Maschine. Die Werte sind ein Anhaltspunkt für diese Maschine, keine Zusage für die Referenzhardware und kein Vergleich mit Easy8, Redmine oder Jira.
+
+### Referenzmessung, LAN Nachbildung und Wiederherstellung (TASK-134)
+
+Die Messung der Grenzen oben (keine Hintergrundlast, kein Netz zwischen Browser und Server) ist mit TASK-134 für das vollständige T15 Profil nachgeholt. Sie läuft im Workflow „Reference measurement“ auf den Standardrechnern von GitHub (4 vCPU, 16 GB) und besteht aus drei Aufträgen. Die Ergebnisse stehen in [RELEASE_V1.md](RELEASE_V1.md) und unter `docs/measurements/task-134/`.
+
+- **reference:** `tools/restore/restore-check.sh` mit `RESTORE_CHECK_PROFILE=reference` und `RESTORE_CHECK_MEASURE=1`. Es startet die Installation, erzeugt den Referenzbestand (voll 90.000 Tickets), füllt eine verkleinerte Dateimenge, richtet mit `demo.py t15-setup` Zeitrechte, Servicefristen mit Eskalationen, zwei Kundenorganisationen, Portalkonten und ein Messpostfach ein, lässt die Sicherung in der Schleife laufen und misst mit `demo.py measure --t15` 15 Sitzungen (12 intern, 3 Portal) einschließlich Mailzufuhr über GreenMail. Danach folgt die Wiederherstellung des Sicherungspunkts mit dem vollen Ticketbestand. Aus dem Durchsatz der Wiederherstellung rechnet der Bericht die Zeit für 234 GB Dateibestand hoch; das ist eine Untergrenze.
+- **browser:** `tools/measure/browser-check.sh` misst die Suche im Browser dreimal auf demselben Bestand: Loopback, nachgebildetes LAN (2 ms je Richtung, 100 Mbit/s) und eine langsame Strecke (15 ms, 20 Mbit/s). `tools/measure/lan.sh` formt mit `tc netem` nur den Verkehr zum Anwendungsport.
+- **vulnerabilities:** Prüfung der Produktionsabhängigkeiten des Frontends gegen die npm Hinweise.
+
+Den Umfang wählt das Label am Pull Request: ohne Label ein kleiner Probelauf (Smoke, 800 Tickets), `measure-medium` (9.000 Tickets) und `measure-full` (90.000 Tickets, 10 Minuten Aufwärmen, 30 Minuten Messung, rund drei Stunden). Von Hand lässt sich der Workflow nach dem Merge mit `workflow_dispatch` und dem Eingabewert `profile` starten. Einzelne Befehle:
+
+```
+python3 tools/demo/demo.py t15-setup --portal-accounts 3 --imap-host 127.0.0.1 --imap-port 3143
+python3 tools/demo/demo.py fill-files --count 600 --size-kb 1024
+python3 tools/demo/demo.py measure --t15 --users 15 --portal-users 3 --mails-per-minute 2
+tools/measure/lan.sh up CONTAINER 2 100mbit   # Strecke nachbilden
+tools/measure/lan.sh down
+```
+
+Grenzen: Die Rechner von GitHub sind geteilt und schwanken. Die Strecke ist eine Nachbildung ohne Verlust, Jitter und WLAN. Die Mailverarbeitung wird vom Abrufintervall von 60 Sekunden bestimmt. Der volle Dateibestand wird nicht gemessen, sondern hochgerechnet.

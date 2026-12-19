@@ -29,7 +29,7 @@ Shared planning and AI collaboration workspace for an independent project manage
 - Git and migration review: [provider variants, source permissions and staged Redmine import](docs/GIT_MIGRATION.md).
 - Git link setup (TASK-113): [registering a GitHub App and a GitLab application, the return address, an own CA, the proxy and what happens when a token is revoked](docs/GIT_MIGRATION.md#einrichtung-und-betrieb-task-113); `TASK_MANAGER_SECRET_KEY` and `TASK_MANAGER_PUBLIC_URL` must be set, and tools/git/gitlab-check.sh runs the link against a real GitLab 16.
 - Operations review: [Docker, recovery targets, storage calculation and proposed load tests](docs/OPERATIONS.md).
-- Demonstration: [Docker image, synthetic demo data with the example logo, acceptance walk through for all areas and search measurement](docs/DEMO.md) (German); [screenshots of the current interface](docs/screenshots/task-152/README.md) (TASK-152).
+- Demonstration: [Docker image, synthetic demo data with the example logo, acceptance walk through for all areas and search measurement](docs/DEMO.md) (German); [release rule](docs/RELEASE.md) and [V1 release report with reference measurement](docs/RELEASE_V1.md) (TASK-134, German); [screenshots of the current interface](docs/screenshots/task-152/README.md) (TASK-152).
 - Review policy proposal: [risk-based checks, responsibilities and coordination examples](docs/DEVELOPMENT_REVIEW.md).
 - AI contributors: [shared instructions](AGENTS.md), then [workflow and starter prompts](docs/AI_WORKFLOW.md).
 - Work state: [central TODO](TODO.md), [central DONE](DONE.md), [GitHub task discussions](https://github.com/1uedev/task-manager/issues).
