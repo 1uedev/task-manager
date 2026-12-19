@@ -8,6 +8,8 @@ python image of the compose file or on any machine with Python 3.11 or newer.
     seed --profile demo        small presentation data set with four people of different rights
     seed --profile reference   reference stock from OPERATIONS.md: 20 projects, 90,000 tickets, 100 accounts
     measure                    15 concurrent users with the action mix from OPERATIONS.md, p50/p95 per class
+    t15-setup                  prepares the reference set for the full T15 profile (portal, time rights, mailbox, deadlines)
+    measure --t15              the full T15 profile of TASK-134 with portal sessions and mails in the background
     verify                     checks rights, conflicts, search and the session on the presentation data set
 
 All names, texts and accounts are synthetic. The password of every demo account comes from the environment
@@ -26,6 +28,7 @@ import math
 import os
 import platform
 import random
+import smtplib
 import statistics
 import sys
 import threading
@@ -1163,6 +1166,17 @@ TARGETS_MS = {
     "Anforderung mit Filtern": 500, "Übersicht Alle": 1000, "Schnellsuche mit Kennung": 200,
 }
 
+# The T15 profile (TASK-134, DEC-164) adds to the internal sessions the shares of OPERATIONS.md that the first measurement did
+# not have: time booking (10) and wiki editing (5). The classes of MIX keep their relation to each other and share the other 85.
+T15_EXTRA_MIX = {"Zeitbuchung": 10.0, "Wiki bearbeiten": 5.0}
+T15_MIX = {kind: share * (100.0 - sum(T15_EXTRA_MIX.values())) / sum(MIX.values()) for kind, share in MIX.items()} | T15_EXTRA_MIX
+# Portal sessions read the requests of their organization and answer in the conversation.
+PORTAL_MIX = {"Portal Liste": 40.0, "Portal Detail": 30.0, "Portal Aktivität": 15.0, "Portal Antwort": 15.0}
+# Targets: regular storing and the portal lists like the ticket classes; the mail share is the processing time of OPERATIONS.md
+# (p95 up to 60 seconds from the mail on the server to the finished entry, polling of the fetch included).
+TARGETS_T15 = {"Zeitbuchung": 1000, "Wiki bearbeiten": 1000, "Portal Liste": 500, "Portal Detail": 500, "Portal Aktivität": 500,
+               "Portal Antwort": 1000, "Mailverarbeitung": 60000}
+
 
 @dataclass
 class Sample:
@@ -1184,6 +1198,15 @@ class UserState:
     wiki_drafts: bool = False
     pages: list[str] = field(default_factory=list)
     requirements: dict[str, int] = field(default_factory=dict)
+    time_projects: list[str] = field(default_factory=list)  # projects where the person may book time
+    wiki_edit: bool = False
+
+
+@dataclass
+class PortalState:
+    client: Client
+    project: str = ""
+    numbers: list[int] = field(default_factory=list)
 
 
 def prepare_user(base: str, username: str, password: str) -> UserState:
@@ -1222,7 +1245,39 @@ def prepare_user(base: str, username: str, password: str) -> UserState:
             found = client.call("GET", "/search/requirements", query={"project": [project["id"]], "limit": 1}).body
             if found["items"]:
                 state.requirements[project["id"]] = found["items"][0]["number"]
+    state.time_projects = [entry["projectId"] for entry in client.call("GET", "/time/projects").body if entry["access"].get("book")]
+    if state.pages:
+        probe = client.call("GET", f"/wiki/pages/{state.pages[0]}", query={"language": "de"}, expect=None)
+        state.wiki_edit = probe.status == 200 and bool(probe.body.get("access", {}).get("edit"))
     return state
+
+
+def prepare_portal(base: str, username: str, password: str) -> PortalState:
+    client = Client(base)
+    client.login(username, password)
+    projects = client.call("GET", "/portal/projects").body
+    state = PortalState(client, project=projects[0]["id"])
+    listed = client.call("GET", f"/portal/projects/{state.project}/tickets", query={"limit": 50}).body
+    state.numbers = [ticket["number"] for ticket in listed]
+    if not state.numbers:
+        raise SystemExit(f"{username} sees no request of the organization; run t15-setup first")
+    return state
+
+
+def run_portal_action(state: PortalState, kind: str, rng: random.Random) -> list[Sample]:
+    client = state.client
+    number = rng.choice(state.numbers)
+    base = f"/portal/projects/{state.project}"
+    if kind == "Portal Liste":
+        response = client.call("GET", f"{base}/tickets", query={"limit": 50}, expect=None)
+    elif kind == "Portal Detail":
+        response = client.call("GET", f"{base}/tickets/{number}/conversation", expect=None)
+    elif kind == "Portal Aktivität":
+        response = client.call("GET", f"{base}/activity", expect=None)
+    else:
+        response = client.call("POST", f"{base}/tickets/{number}/conversation",
+                               {"body": f"{zipf_word(rng).capitalize()} {rng.choice(VERBS)} {rng.choice(QUALIFIERS)}."}, expect=None)
+    return [Sample(kind, response.seconds * 1000, outcome_of(kind, response.status))]
 
 
 def complex_case(state: UserState, rng: random.Random) -> dict:
@@ -1252,7 +1307,7 @@ def selective_case(state: UserState, rng: random.Random) -> dict:
 def outcome_of(kind: str, status: int) -> str:
     if status in (200, 201, 204):
         return "ok"
-    if status in (409, 412, 428) or (status == 403 and kind.startswith("Ticketänderung")):
+    if status in (409, 412, 428) or (status == 403 and kind.startswith(("Ticketänderung", "Wiki bearbeiten"))):
         return "rejected"
     return "error"
 
@@ -1280,6 +1335,25 @@ def run_action(state: UserState, kind: str, rng: random.Random) -> list[Sample]:
         whole = (time.perf_counter() - started) * 1000
         outcome = outcome_of(kind, saved.status)
         return [Sample("Ticketänderung Speichern", saved.seconds * 1000, outcome), Sample("Ticketänderung gesamt", whole, outcome)]
+    elif kind == "Zeitbuchung":
+        booked = rng.choice(state.time_projects)
+        # A day in the past in UTC: the server refuses the future (date.future) and counts the day in UTC (DEC-122).
+        day = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=rng.randint(1, 5))).date().isoformat()
+        body = {"date": day, "minutes": rng.choice([15, 30, 45, 60, 90]),
+                "description": f"{zipf_word(rng).capitalize()} {rng.choice(VERBS)} {rng.choice(QUALIFIERS)}"}
+        numbers = state.tickets.get(booked)
+        if numbers and rng.random() < 0.8:
+            body["ticketNumber"] = rng.choice(numbers)
+        response = client.call("POST", f"/time/projects/{booked}/entries", body, expect=None)
+    elif kind == "Wiki bearbeiten":
+        page = rng.choice(state.pages)
+        current = client.call("GET", f"/wiki/pages/{page}", query={"language": "de"}, expect=None)
+        if current.status != 200 or not isinstance(current.body.get("draft"), dict):
+            return [Sample(kind, float("nan"), "error")]
+        draft = current.body["draft"]
+        response = client.call("PUT", f"/wiki/pages/{page}/draft",
+                               {"title": draft["title"], "content": reference_doc(rng, rng.randrange(10**9), "w", 2)},
+                               query={"language": "de"}, headers={"If-Match": current.headers.get("etag", "")}, expect=None)
     elif kind == "Tagvorschlag":
         response = client.call("GET", "/tags", query={"q": rng.choice(["ber", "bere", "bereich 0", "the"]), "limit": 10}, expect=None)
     elif kind == "Wikiseite lesen":
@@ -1379,11 +1453,19 @@ def machine() -> dict:
 
 def measure(args) -> None:
     password = demo_password()
+    if args.portal_users and not args.t15:
+        raise SystemExit("--portal-users belongs to the T15 profile; add --t15")
+    mix = T15_MIX if args.t15 else MIX
+    targets = TARGETS_MS | (TARGETS_T15 if args.t15 else {})
+    internal = args.users - args.portal_users
     # Spread over the whole account list, so that all three reference groups and their field rules take part.
-    users = [f"ref{1 + i * args.accounts // args.users:03d}" for i in range(args.users)]
-    print(f"preparing {len(users)} sessions")
-    with concurrent.futures.ThreadPoolExecutor(len(users)) as pool:
-        states = list(pool.map(lambda name: prepare_user(args.url, name, password), users))
+    users = [f"ref{1 + i * args.accounts // internal:03d}" for i in range(internal)]
+    print(f"preparing {internal} internal and {args.portal_users} portal sessions")
+    with concurrent.futures.ThreadPoolExecutor(args.users) as pool:
+        futures = [pool.submit(prepare_user, args.url, name, password) for name in users]
+        portal_futures = [pool.submit(prepare_portal, args.url, f"portal{i + 1:03d}", password) for i in range(args.portal_users)]
+        states = [future.result() for future in futures]
+        portal_states = [future.result() for future in portal_futures]
     admin = Client(args.url)
     admin.login(args.admin, password)
     stock = admin.call("GET", "/search/tickets", query={"limit": 1}).body["total"]
@@ -1395,8 +1477,8 @@ def measure(args) -> None:
     print(f"stock visible to {args.admin}: {projects} projects, {stock} tickets, {accounts} accounts, {pages} published and "
           f"{drafts} draft wiki versions, {requirements} requirements")
 
-    kinds = list(MIX)
-    weights = [MIX[k] for k in kinds]
+    kinds = list(mix)
+    weights = [mix[k] for k in kinds]
     samples: list[Sample] = []
     actions = [0]
     lock = threading.Lock()
@@ -1412,7 +1494,8 @@ def measure(args) -> None:
         missing = {"Ticketänderung": not state.can_edit, "Komplexe Suche mit Treffern": not state.cases,
                    "Wikiseite lesen": not state.pages, "Wiki ein Wort": not state.wiki, "Wiki Entwürfe": not state.wiki_drafts,
                    "Anforderung ein Wort": not state.requirements, "Anforderung Kennung": not state.requirements,
-                   "Anforderung mit Filtern": not state.requirements}
+                   "Anforderung mit Filtern": not state.requirements, "Zeitbuchung": not state.time_projects,
+                   "Wiki bearbeiten": not (state.wiki_edit and state.pages)}
         own = [0 if missing.get(k, False) else w for k, w in zip(kinds, weights)]
         while True:
             pause = rng.expovariate(1 / args.think) if args.think > 0 else 0
@@ -1433,19 +1516,57 @@ def measure(args) -> None:
                     samples.extend(measured)
                     actions[0] += 1
 
-    print(f"warm up {args.warmup} s, measure {args.duration} s, {args.users} users, think time {args.think} s")
+    def portal_loop(index: int, state: PortalState) -> None:
+        rng = random.Random(5000 + index)
+        portal_kinds = list(PORTAL_MIX)
+        portal_weights = [PORTAL_MIX[k] for k in portal_kinds]
+        while True:
+            pause = rng.expovariate(1 / args.think) if args.think > 0 else 0
+            if time.monotonic() + pause >= stop_at:
+                return
+            time.sleep(pause)
+            kind = rng.choices(portal_kinds, portal_weights)[0]
+            try:
+                measured = run_portal_action(state, kind, rng)
+            except (UnclearOutcome, OSError, http.client.HTTPException) as error:
+                measured = [Sample(kind, float("nan"), "unclear" if isinstance(error, UnclearOutcome) else "error")]
+                print(f"  {kind}: {error}", file=sys.stderr)
+            if time.monotonic() >= measure_from:
+                with lock:
+                    samples.extend(measured)
+                    actions[0] += 1
+
+    background = {}
+    feeder = None
+    if args.t15 and args.mails_per_minute > 0:
+        feeder = MailFeeder(args, admin)
+    print(f"warm up {args.warmup} s, measure {args.duration} s, {args.users} users ({args.portal_users} of them portal), "
+          f"think time {args.think} s" + (f", {args.mails_per_minute} mails per minute" if feeder else ""))
+    if args.t15:
+        background["before"] = background_state(admin)
     threads = [threading.Thread(target=user_loop, args=(i, s), daemon=True) for i, s in enumerate(states)]
+    threads += [threading.Thread(target=portal_loop, args=(i, s), daemon=True) for i, s in enumerate(portal_states)]
+    if feeder:
+        threads.append(threading.Thread(target=feeder.run, args=(stop_at, measure_from, samples, lock), daemon=True))
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
+    if args.t15:
+        background["after"] = background_state(admin)
+        if feeder:
+            background["mails"] = feeder.summary()
 
-    rows = summarize(samples)
+    rows = summarize(samples, targets)
     total = sum(r["samples"] for r in rows if r["class"] != "Ticketänderung gesamt")
     errors = sum(r["errors"] + r["unclear"] for r in rows if r["class"] != "Ticketänderung gesamt")
+    if args.t15:
+        print(f"background: {json.dumps(background, ensure_ascii=False)}")
     result = {
         "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - args.duration - args.warmup)),
-        "users": args.users, "think_seconds": args.think, "warmup_seconds": args.warmup, "duration_seconds": args.duration,
+        "users": args.users, "portal_users": args.portal_users, "profile": "T15" if args.t15 else "TASK-031",
+        "mails_per_minute": args.mails_per_minute if args.t15 else None, "background": background or None,
+        "think_seconds": args.think, "warmup_seconds": args.warmup, "duration_seconds": args.duration,
         "commit": args.commit, "build": args.build,
         "stock": {"projects": projects, "tickets": stock, "accounts": accounts, "wiki_published": pages, "wiki_drafts": drafts,
                   "requirements": requirements},
@@ -1458,7 +1579,7 @@ def measure(args) -> None:
     with open(os.path.join(args.out, f"measurement-{stamp}.json"), "w") as out:
         json.dump(result, out, indent=2, ensure_ascii=False)
     lines = [
-        f"Messung {result['started']}: {args.users} Benutzer, Denkzeit {args.think} s, {args.warmup} s Aufwärmen, {args.duration} s Messung",
+        f"Messung {result['started']}: {args.users} Benutzer ({args.portal_users} Portal), Denkzeit {args.think} s, {args.warmup} s Aufwärmen, {args.duration} s Messung",
         f"Bestand: {projects} Projekte, {stock} Tickets, {accounts} Konten, {pages} veröffentlichte und {drafts} Entwurfsfassungen im Wiki, "
         f"{requirements} Anforderungen; {actions[0]} Aktionen, Fehlerquote {result['error_rate']}",
         f"Gemessener Stand: Commit {args.commit or 'nicht angegeben'}, Build {args.build or 'nicht angegeben'}",
@@ -1470,13 +1591,14 @@ def measure(args) -> None:
     print(report)
 
 
-def summarize(samples: list[Sample]) -> list[dict]:
+def summarize(samples: list[Sample], targets: dict | None = None) -> list[dict]:
     """One row per measuring class with latency percentiles of the successful requests and, for searches, the hits."""
+    targets = TARGETS_MS if targets is None else targets
     rows = []
-    for kind in TARGETS_MS:
+    for kind in targets:
         chosen = [s for s in samples if s.kind == kind]
         ok = [s.ms for s in chosen if s.outcome == "ok"]
-        target = TARGETS_MS[kind]
+        target = targets[kind]
         p95 = percentile(ok, 0.95)
         row = {
             "class": kind, "samples": len(chosen), "ok": len(ok),
@@ -1510,6 +1632,157 @@ def report_table(rows: list[dict]) -> list[str]:
     return lines
 
 
+# ---------------------------------------------------------------------- T15 profile: portal, mail and deadlines (TASK-134)
+
+T15_PROJECT = "R01"
+T15_AUTHSERV = "mx.mess.example"
+T15_CUSTOMERS = [("Messkunde A", "kontakt-a@messkunde-a.example", "Kontakt A"), ("Messkunde B", "kontakt-b@messkunde-b.example", "Kontakt B")]
+
+
+def t15_setup(args) -> None:
+    """Prepares the reference set for the full T15 profile (TASK-134, DEC-164, rule 1): time rights for the reference groups,
+    two customers with a contact each, portal accounts and requests of these customers in the project R01, the service
+    deadlines of the helpdesk with escalation stages, and, with --imap-host, the mailbox that the background fetch reads."""
+    password = demo_password()
+    admin = admin_client(args)
+    project = next((p["id"] for p in admin.call("GET", "/projects").body if p["key"] == T15_PROJECT), None)
+    if project is None:
+        raise SystemExit(f"project {T15_PROJECT} does not exist; run seed --profile reference first")
+    groups = {g["name"]: g["id"] for g in admin.call("GET", "/permissions/groups").body}
+    if "Referenz Verwaltung" not in groups:
+        raise SystemExit("the reference groups are missing; run seed --profile reference first")
+    print("time rights")
+    for name, actions in (("Referenz Verwaltung", ["time.book", "time.read"]), ("Referenz Projektleitung", ["time.book", "time.read"]),
+                          ("Referenz Bearbeitung", ["time.book"]), ("Referenz Lesen ohne Beschreibung", ["time.book"])):
+        for action in actions:
+            admin.call("PUT", f"/permissions/groups/{groups[name]}/actions", {"action": action, "projectId": None, "enabled": True})
+    print("service deadlines")
+    current = admin.call("GET", f"/projects/{project}")
+    configuration = current.body["configuration"]
+    for status in configuration["statuses"]:
+        if status["key"] == "done":
+            status["sla"] = "resolved"
+    for ticket_type in configuration["ticketTypes"]:
+        ticket_type["portal"] = ticket_type["key"] == "task"
+    admin.call("PUT", f"/projects/{project}/configuration", configuration, headers={"If-Match": current.headers.get("etag")})
+    office = [{"from": "08:00", "to": "17:00"}]
+    calendar = admin.call("POST", "/sla/calendars", {
+        "name": "Bürozeiten Messung", "timeZone": "Europe/Berlin", "week": [{"day": day, "hours": office} for day in range(1, 6)],
+        "exceptions": []}).body["id"]
+    budgets = {priority: {"firstResponse": 120, "resolution": 480} for priority in ("low", "normal", "high", "critical")}
+    stages = [{"clock": clock, "percent": percent, "groupId": groups[name]}
+              for clock in ("first_response", "resolution") for percent, name in ((80, "Referenz Projektleitung"), (100, "Referenz Verwaltung"))]
+    admin.call("POST", "/sla/rules", {"name": "Helpdesk Messung", "projectId": project, "calendarId": calendar, "budgets": budgets,
+                                      "escalations": stages})
+    print("customers, contacts and portal accounts")
+    customers = []
+    for name, address, contact_name in T15_CUSTOMERS:
+        customer = admin.call("POST", "/helpdesk/customers", {"name": name, "projects": [project]}).body["id"]
+        contact = admin.call("POST", "/helpdesk/contacts", {"customerId": customer, "name": contact_name, "addresses": [address],
+                                                            "language": "de"}).body["id"]
+        customers.append((customer, contact))
+    base = f"{admin.scheme}://{admin.host}:{admin.port}"
+    for index in range(args.portal_accounts):
+        customer, contact = customers[index % len(customers)]
+        username = f"portal{index + 1:03d}"
+        issued = admin.call("POST", "/portal-accounts", {"username": username, "displayName": f"Portalkonto {index + 1}",
+                                                         "organizationId": customer, "contactId": contact, "projectIds": [project]}).body
+        person = Client(base)
+        person.login(username, issued["oneTimePassword"], new_password=password)
+        person.call("DELETE", "/session")
+        person.close()
+    for number in range(1, args.portal_tickets + 1):
+        customer, _ = customers[number % len(customers)]
+        admin.call("PUT", f"/projects/{project}/tickets/{number}/helpdesk/customer", {"customerId": customer, "contactId": None})
+    if args.imap_host:
+        print("mailbox")
+        admin.call("POST", "/helpdesk/mailboxes", {
+            "name": "Messpostfach", "projectId": project, "ticketType": "task", "imapHost": args.imap_host, "imapPort": args.imap_port,
+            "imapSecurity": "none", "username": args.imap_user, "password": args.imap_password, "folder": "INBOX",
+            "address": args.mailbox_address, "authservId": T15_AUTHSERV})
+    print(f"T15 setup done: {args.portal_accounts} portal accounts, {args.portal_tickets} requests of two customers in {T15_PROJECT}"
+          + (f", mailbox {args.mailbox_address}" if args.imap_host else ""))
+
+
+class MailFeeder:
+    """The mail share of the background load (TASK-134): mails of a known contact reach the mailbox at a steady rate over
+    SMTP; each one carries a marker word. The processing time is the time from the acceptance by the mail server until the
+    marker is found in the search for tickets, polled every two seconds, so it includes the interval of the fetch."""
+
+    def __init__(self, args, admin: Client):
+        self.args = args
+        self.token = f"tm{int(time.time()) % 10**8:08d}"
+        self.sent: dict[str, float] = {}
+        self.unfinished = 0
+        self.total = 0
+
+    def mail(self, marker: str) -> bytes:
+        domain = self.args.mail_from.split("@", 1)[1]
+        return (f"Authentication-Results: {T15_AUTHSERV}; spf=pass smtp.mailfrom={domain}; dkim=pass header.d={domain}; "
+                f"dmarc=pass header.from={domain}\r\n"
+                f"From: Kontakt A <{self.args.mail_from}>\r\nTo: {self.args.mailbox_address}\r\nSubject: Messanfrage {marker}\r\n"
+                f"Message-ID: <{marker}@{domain}>\r\nDate: {email_date()}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"
+                f"Guten Tag, bitte prüfen Sie {marker}. Der Drucker meldet einen Fehler.\r\n").encode("utf-8")
+
+    def run(self, stop_at: float, measure_from: float, samples: list, lock: threading.Lock) -> None:
+        poller = Client(self.args.url)
+        poller.login(self.args.admin, demo_password())
+        interval = 60.0 / self.args.mails_per_minute
+        next_send = time.monotonic() + 1
+        pending: dict[str, float] = {}
+        serial = 0
+        deadline = stop_at + 240
+        while time.monotonic() < deadline:
+            now = time.monotonic()
+            if now >= next_send and now < stop_at:
+                serial += 1
+                marker = f"{self.token}n{serial}"
+                try:
+                    with smtplib.SMTP(self.args.smtp_host, self.args.smtp_port, timeout=15) as smtp:
+                        smtp.sendmail(self.args.mail_from, [self.args.mailbox_address], self.mail(marker))
+                    pending[marker] = time.monotonic()
+                    self.total += 1
+                except (OSError, smtplib.SMTPException) as error:
+                    print(f"  mail {marker}: {error}", file=sys.stderr)
+                next_send += interval
+            for marker, sent_at in list(pending.items()):
+                found = poller.call("GET", "/search/tickets", query={"q": marker, "limit": 1}, expect=None)
+                waited = time.monotonic() - sent_at
+                if found.status == 200 and found.body.get("total", 0) >= 1:
+                    outcome, ms = "ok", waited * 1000
+                elif waited > 300:
+                    outcome, ms = "error", float("nan")
+                else:
+                    continue
+                del pending[marker]
+                if sent_at >= measure_from:
+                    with lock:
+                        samples.append(Sample("Mailverarbeitung", ms, outcome))
+            if not pending and time.monotonic() >= stop_at:
+                break
+            time.sleep(2)
+        self.unfinished = len(pending)
+        poller.close()
+
+    def summary(self) -> dict:
+        return {"sent": self.total, "unfinished": self.unfinished, "rate_per_minute": self.args.mails_per_minute}
+
+
+def email_date() -> str:
+    import email.utils
+    return email.utils.formatdate(localtime=False)
+
+
+def background_state(admin: Client) -> dict:
+    """What the background tasks look like before and after a run: the jobs, the mail replies, the mailboxes and the age of
+    the last backup point as the operations page of TASK-133 reports them. A failed read is recorded, not hidden."""
+    state: dict = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    for name, path in (("operations", "/operations/overview"), ("jobs", "/jobs/summary")):
+        response = admin.call("GET", path, expect=None)
+        state[name] = response.body if response.status == 200 else {"status": response.status}
+    return state
+
+
 # ---------------------------------------------------------------------- command line
 
 def main(argv: list[str]) -> None:
@@ -1540,9 +1813,26 @@ def main(argv: list[str]) -> None:
     run.add_argument("--warmup", type=int, default=600)
     run.add_argument("--duration", type=int, default=1800)
     run.add_argument("--out", default=os.environ.get("TASK_MANAGER_RESULTS", "results"))
+    run.add_argument("--t15", action="store_true", help="the full T15 profile of TASK-134: time booking, wiki editing, portal sessions, "
+                     "mails in the background (run t15-setup before)")
+    run.add_argument("--portal-users", type=int, default=0, help="sessions of portal accounts among --users (T15)")
+    run.add_argument("--mails-per-minute", type=float, default=2.0, help="mails per minute from the background feeder (T15)")
+    run.add_argument("--smtp-host", default="imap")
+    run.add_argument("--smtp-port", type=int, default=3025)
+    run.add_argument("--mail-from", default=T15_CUSTOMERS[0][1])
+    run.add_argument("--mailbox-address", default="helpdesk@mess.example")
     # The measured build, written into the result so a run names exactly what it measured (TASK-110, H5).
     run.add_argument("--commit", default=os.environ.get("TASK_MANAGER_COMMIT"), help="commit the measured application was built from")
     run.add_argument("--build", default=os.environ.get("TASK_MANAGER_BUILD"), help="how the measured application was built and run")
+
+    setup = commands.add_parser("t15-setup", help="prepare the reference set for the full T15 profile (TASK-134)")
+    setup.add_argument("--portal-accounts", type=int, default=3)
+    setup.add_argument("--portal-tickets", type=int, default=60, help="requests of the customers in the project R01")
+    setup.add_argument("--imap-host", help="IMAP server of the measurement mailbox; without it no mailbox is set up")
+    setup.add_argument("--imap-port", type=int, default=3143)
+    setup.add_argument("--imap-user", default="helpdesk")
+    setup.add_argument("--imap-password", default="secret")
+    setup.add_argument("--mailbox-address", default="helpdesk@mess.example")
 
     check = commands.add_parser("verify", help="check rights, conflict, search and session on the presentation data set")
     check.add_argument("--save", help="keep the session of anna in this file")
@@ -1561,6 +1851,8 @@ def main(argv: list[str]) -> None:
             seed_reference_content(args, admin, builder)
     elif args.command == "verify":
         verify(args)
+    elif args.command == "t15-setup":
+        t15_setup(args)
     else:
         measure(args)
 
