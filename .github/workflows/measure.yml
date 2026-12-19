@@ -1,0 +1,19 @@
+name: Reference measurement
+
+# TASK-134 (DEC-164): the reference measurement and the restore proof with the full ticket stock of the V1 release check.
+on:
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: probe
+        default: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo probe ${{ inputs.probe }}; nproc; free -g | head -2; sudo modprobe sch_netem && echo netem ok; sudo modprobe sch_prio && echo prio ok; sudo modprobe cls_u32 && echo u32 ok; tc -V || true
