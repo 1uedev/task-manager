@@ -38,7 +38,12 @@ info:
     (Programme, Skripte und aktive Webinhalte wie exe, bat, js, sh, jar, html, svg) noch den Anfang eines Programms haben
     (415 `attachment.type_blocked`). Ein Virenscanner gehört nicht dazu. Eine abgewiesene Datei hinterlässt weder eine Zeile
     noch eine Datei im Speicher. Kann der Dateispeicher nicht schreiben, antwortet der Server mit 503
-    `attachment.storage_unavailable` und schreibt die Ursache mit der Korrelationskennung ins Protokoll. Bricht die
+    `attachment.storage_unavailable` und schreibt die Ursache mit der Korrelationskennung ins Protokoll. Ist der Dateispeicher
+    zu mindestens 90 Prozent belegt (so, wie `df` den belegten Anteil zeigt, aufgerundet), verweigert der Server jeden neuen
+    Upload mit 507 `attachment.storage_full`, bevor er den Körper liest; es entsteht weder eine Zeile noch eine Datei, und es
+    gibt keinen falschen Erfolg (TASK-133, O12). Lesen, Herunterladen und Entfernen bleiben möglich. Eine Mail, deren Anhang
+    deshalb nicht gespeichert werden kann, bleibt unverarbeitet und wird später erneut versucht, statt ohne Anhang übernommen
+    zu werden. Bricht die
     Übertragung ab, bevor der Körper ganz gelesen ist, antwortet er mit 400 `attachment.incomplete`; auch dann bleibt nichts
     im Speicher.
 
@@ -108,6 +113,7 @@ paths:
         '413': {$ref: '#/components/responses/Problem'}
         '415': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
+        '507': {$ref: '#/components/responses/Problem'}
   /projects/{projectId}/tickets/{number}/attachments/{id}:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -214,6 +220,7 @@ paths:
         '413': {$ref: '#/components/responses/Problem'}
         '415': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
+        '507': {$ref: '#/components/responses/Problem'}
   /portal/projects/{projectId}/tickets/{number}/attachments/{id}:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -263,7 +270,7 @@ components:
       description: |
         Problem nach RFC 9457. Codes dieses Bereichs: request.invalid, project.not_found, ticket.not_found,
         attachment.not_found, attachment.empty, attachment.incomplete, attachment.too_large, attachment.type_blocked,
-        attachment.storage_unavailable, attachment.busy, request.too_large, auth.required, auth.forbidden, auth.csrf_invalid,
+        attachment.storage_unavailable, attachment.storage_full, attachment.busy, request.too_large, auth.required, auth.forbidden, auth.csrf_invalid,
         auth.password_change_required. Gründe in `violations`: name.invalid, visibility.invalid.
       headers:
         X-Correlation-Id: {schema: {type: string, format: uuid}}

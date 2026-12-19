@@ -30,6 +30,7 @@ const PROBLEMS: Readonly<Record<string, MessageKey>> = {
   'ticket.not_found': 'portal.error.notFound',
   'project.not_found': 'portal.error.notFound',
   'attachment.too_large': 'attachments.error.tooLarge',
+  'attachment.storage_full': 'attachments.error.full',
   'attachment.type_blocked': 'attachments.error.blocked',
   'attachment.empty': 'attachments.error.empty',
   'tag.not_found': 'portal.tags.error.notFound',

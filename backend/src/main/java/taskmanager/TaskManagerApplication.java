@@ -22,6 +22,8 @@ public class TaskManagerApplication {
     static final String AFTER_RESTORE = "after-restore";
     /** The one schema change of an update in the operations template (TASK-132). */
     static final String MIGRATE = "migrate";
+    /** Writes the diagnostics package of the installation without secrets and business content (TASK-133). */
+    static final String DIAGNOSTICS = "diagnostics";
 
     public static void main(String[] args) {
         // The operations template puts "operations" in front of every command (TASK-137, N1): such a process never migrates
@@ -47,6 +49,9 @@ public class TaskManagerApplication {
         }
         if (args.length > 0 && MIGRATE.equals(args[0])) {
             System.exit(runMigrateCommand(operations, args, new String[0]));
+        }
+        if (args.length > 0 && DIAGNOSTICS.equals(args[0])) {
+            System.exit(runDiagnosticsCommand(operations, args, new String[0]));
         }
         if (args.length > 0 && WORKER.equals(args[0])) {
             int code = runWorker(operations, args, new String[0]);
@@ -91,6 +96,10 @@ public class TaskManagerApplication {
         return runMigrateCommand(false, args, extraProperties);
     }
 
+    static int runDiagnosticsCommand(String[] args, String... extraProperties) {
+        return runDiagnosticsCommand(false, args, extraProperties);
+    }
+
     static int runWorker(String[] args, String... extraProperties) {
         return runWorker(false, args, extraProperties);
     }
@@ -123,6 +132,38 @@ public class TaskManagerApplication {
         taskmanager.operations.ContainerCommand.register(marked(builder, operations).application(), args[0]);
         var context = builder.run(java.util.Arrays.stream(extraProperties).map(property -> "--" + property).toArray(String[]::new));
         return SpringApplication.exit(context);
+    }
+
+    /**
+     * Prints the diagnostics package as one JSON object to standard output (TASK-133). The log does not use the console, so
+     * the output is the package alone; a failure to start is reported on standard error by its class names only, because
+     * the text of an exception can carry a value of the settings. Exit codes: 0 written, 2 usage, 1 failed.
+     */
+    static int runDiagnosticsCommand(boolean operations, String[] args, String... extraProperties) {
+        if (args.length != 1) {
+            System.err.println("Usage: " + DIAGNOSTICS);
+            return 2;
+        }
+        var builder = new SpringApplicationBuilder(TaskManagerApplication.class)
+            .web(WebApplicationType.NONE)
+            .bannerMode(org.springframework.boot.Banner.Mode.OFF)
+            .properties("taskmanager.process=command", "logging.console.enabled=false", "logging.level.root=WARN",
+                "spring.main.log-startup-info=false");
+        taskmanager.operations.ContainerCommand.register(marked(builder, operations).application(), DIAGNOSTICS);
+        try {
+            var context = builder.run(java.util.Arrays.stream(extraProperties).map(property -> "--" + property).toArray(String[]::new));
+            return SpringApplication.exit(context);
+        } catch (RuntimeException failure) {
+            StringBuilder names = new StringBuilder();
+            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                if (names.length() > 0) {
+                    names.append(" <- ");
+                }
+                names.append(cause.getClass().getName());
+            }
+            System.err.println("The diagnostics package could not be written: " + names);
+            return 1;
+        }
     }
 
     static int runRestoreCommand(boolean operations, String[] args, String... extraProperties) {

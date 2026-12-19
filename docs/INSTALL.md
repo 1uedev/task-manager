@@ -378,6 +378,37 @@ Grenze: Wer Holgers Konto benutzt, kann für GitHub Holger sein. Ein gemeinsam g
 
 Ob ein Befund des Schwachstellenberichts eine Freigabe verhindert, entscheidet die V1 Freigabeprüfung (TASK-134).
 
+## Betriebszustand und Überwachung
+
+Seit TASK-133 (DEC-163) zeigt die Anwendung ihren Betriebszustand, ohne selbst Alarme zu senden, Telemetrie zu übertragen oder eine Fernwartung zu öffnen.
+
+**Seite „Betrieb“.** Sie erscheint für Personen mit dem Unternehmensrecht `operations.read` und zeigt Version und Schemaversion, Datenbank, Dateispeicher, Aufträge im Hintergrund, Antworten per Mail, Postfächer und das Alter des letzten vollständigen Sicherungspunkts, jeweils als `ok`, `warning` oder `critical`. Die Rechteliste wird beim ersten Start der Unternehmensverwaltung (`bootstrap-admin`) vollständig vergeben. **Bestehende Installationen** vergeben `operations.read` einmal in der Gruppenverwaltung (Seite „Gruppen“), weil keine Migration Rechte verteilt. Portalkonten können das Recht nie erhalten.
+
+| Bereich | Warnung | Kritisch |
+|---|---|---|
+| Dateispeicher | ab 70 Prozent belegt | ab 85 Prozent oder nicht lesbar |
+| Aufträge im Hintergrund | in den letzten 24 Stunden gescheitert | Rückstau (fälliger Auftrag älter als 15 Minuten oder kein Ausführer) |
+| Antworten per Mail | gescheitert oder ungewiss | |
+| Postfächer | eingeschaltet und seit 15 Minuten ohne erfolgreichen Abruf, oder aktueller Fehler | |
+| Sicherung | Alter über 30 Minuten oder noch nie gemeldet | Alter über 45 Minuten |
+| Datenbank | | nicht erreichbar |
+
+Der Zustand ist der schlechteste Wert. Ein Ausfall von KI oder Git senkt ihn nie, weil beides die Kernanwendung nicht unbenutzbar macht.
+
+**Überwachungsendpunkt.** `GET /api/v1/operations/status` antwortet mit dem Bericht ohne Namen von Postfächern und ohne Fachinhalt. Er ist an kein Konto gebunden und akzeptiert nur den Schlüssel der Installation als `Authorization: Bearer SCHLÜSSEL`. Den Schlüssel erzeugt der Betreiber selbst und trägt ihn als `TASK_MANAGER_MONITORING_KEY` in die `.env` ein (32 bis 256 sichtbare Zeichen ohne Leerzeichen, zum Beispiel `openssl rand -hex 32`); ohne Eintrag ist der Endpunkt aus und antwortet 404. Antworten: 200 bei `ok` und `warning`, 503 bei `critical`, 401 ohne oder mit falschem Schlüssel. Der Schlüssel öffnet nichts anderes. Ein Schlüsselwechsel ist ein Eintrag in `.env` und ein Neustart des Webprozesses.
+
+```
+curl -fsS -H "Authorization: Bearer $KEY" https://tasks.example.com/api/v1/operations/status
+```
+
+Wer den Endpunkt von außen abfragt, bekommt bei 503 auch den Totalausfall der Datenbank als Bericht (`critical`), nicht als Fehlerseite. Ein vollständiger Ausfall der Anwendung bleibt Sache einer externen Prüfung.
+
+**Sicherung.** `docker compose run --rm backup backup-status` prüft das Sicherungsziel direkt (Stufen 30 und 45 Minuten, Exitcode 0, 1, 2 oder 3); Einzelheiten stehen in [BACKUP_RESTORE.md](BACKUP_RESTORE.md).
+
+**Speichergrenze.** Ab 90 Prozent belegtem Dateispeicher lehnt die Anwendung neue Anhänge und Wikibilder mit 507 ab (`attachment.storage_full`, `image.storage_full`); vorhandene Dateien bleiben lesbar, nichts wird gelöscht. Mails mit Anhang, die in diesem Zustand eintreffen, bleiben unverarbeitet und werden erneut versucht, sobald Platz ist.
+
+**Diagnosepaket.** `docker compose run --rm app diagnostics` schreibt ein JSON Objekt auf die Standardausgabe: Version, Revision, Einstellungen ohne Geheimnisse (Datenbank nur als Host, Port, Name und Benutzer, Schlüssel und Passwörter nur als „configured“ oder „not configured“), den Zustand wie oben ohne Postfachnamen und die letzten gescheiterten Aufträge mit Art, Fehlercode und Protokollkennung. Es enthält keinen Text eines Tickets oder einer Mail, keinen Auftragsinhalt und keinen Schlüssel. Das Paket gehört in eine Anfrage nach Hilfe; der Betreiber prüft es vorher durch Lesen.
+
 ## Ausgehende Verbindungen
 
 Zusätzlich zu der Liste in [BACKUP_RESTORE.md](BACKUP_RESTORE.md):

@@ -128,6 +128,13 @@ begin
     if to_regprocedure('public.files_purge_hold_begin(text)') is not null then
         revoke execute on function public.files_purge_hold_begin(text), public.files_purge_hold_end(text) from taskmanager_app;
     end if;
+    -- The report of the newest backup point (TASK-133, V0074): the runtime role reads the row, the backup service writes it.
+    if to_regclass('public.operations_backup_report') is not null then
+        revoke insert, update, delete, truncate, references, trigger on public.operations_backup_report from taskmanager_app;
+    end if;
+    if to_regprocedure('public.operations_backup_report(text, timestamptz)') is not null then
+        revoke execute on function public.operations_backup_report(text, timestamptz) from taskmanager_app;
+    end if;
 end;
 $$;
 
@@ -146,6 +153,9 @@ begin
     end if;
     if to_regprocedure('public.files_purge_hold_begin(text)') is not null then
         grant execute on function public.files_purge_hold_begin(text), public.files_purge_hold_end(text) to taskmanager_backup;
+    end if;
+    if to_regprocedure('public.operations_backup_report(text, timestamptz)') is not null then
+        grant execute on function public.operations_backup_report(text, timestamptz) to taskmanager_backup;
     end if;
 end;
 $$;

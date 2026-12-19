@@ -167,6 +167,10 @@ public class AttachmentService {
             // The client broke the transfer off; nothing is wrong with the store and nothing is left in it.
             LOG.info("An upload to a ticket of project {} ended before its body was read: {}", projectId, interrupted.getCause().toString());
             throw ApiProblemException.of(400, "attachment.incomplete");
+        } catch (FileStorage.StorageFull full) {
+            // Nothing was read and nothing staged; the answer says why, so no one takes it for a short outage (TASK-133).
+            LOG.warn("An upload to a ticket of project {} was refused: {}", projectId, full.getMessage());
+            throw ApiProblemException.of(507, "attachment.storage_full");
         } catch (IOException failure) {
             throw storageUnavailable("write an upload to the staging area", failure);
         }
@@ -246,6 +250,11 @@ public class AttachmentService {
         FileStorage.Staged staged;
         try {
             staged = storage.stage(new ByteArrayInputStream(content), rules.maxBytes());
+        } catch (FileStorage.StorageFull full) {
+            // No file of a mail is dropped because the volume is full: the fetch ends with the I/O error, the mail stays
+            // unprocessed and the next fetch tries it again once space is free (TASK-133, O05).
+            LOG.warn("A file of a mail was not taken, the store is full: {}", full.getMessage());
+            throw new UncheckedIOException(full);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }

@@ -88,6 +88,25 @@ class AttachmentServiceTest {
     }
 
     @Test
+    void aFullStoreAnswers507WithItsOwnCodeBeforeAnyRowAndNeverAsAnOutage() throws Exception {
+        when(storage.stage(any(), anyLong())).thenThrow(new FileStorage.StorageFull(92, 90));
+        ApiProblemException refused = assertThrows(ApiProblemException.class, this::upload);
+        assertEquals(507, refused.status());
+        assertEquals("attachment.storage_full", refused.code());
+        verifyNoInteractions(attachments);
+        verify(storage, never()).store(any(), any());
+    }
+
+    @Test
+    void aFileOfAMailIsNeverDroppedBecauseTheStoreIsFullTheFetchFailsAndTriesAgain() throws Exception {
+        when(storage.stage(any(), anyLong())).thenThrow(new FileStorage.StorageFull(95, 90));
+        var failure = assertThrows(java.io.UncheckedIOException.class,
+            () -> service.attachFromMail(actor.companyId(), project, ticket, "Rechnung.pdf", new byte[10], actor.userId(), null));
+        assertEquals(FileStorage.StorageFull.class, failure.getCause().getClass());
+        verifyNoInteractions(attachments);
+    }
+
+    @Test
     void aStoreThatCannotPutTheFileInPlaceDiscardsTheStagedFile() throws Exception {
         org.mockito.Mockito.doThrow(new IOException("read only")).when(storage).store(any(), any());
         assertEquals("attachment.storage_unavailable", assertThrows(ApiProblemException.class, this::upload).code());

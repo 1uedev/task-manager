@@ -2,7 +2,7 @@
 
 Stand 23. November 2026 · Ergebnis von TASK-131 (DEC-161), nach der Codex Prüfung überarbeitet mit TASK-135 (DEC-165). Diese Anleitung beschreibt den Sicherungsdienst, den gemeinsamen Sicherungspunkt, die Rücksicherung in eine frische Umgebung, den Befehl `after-restore` und die Probe, mit der Datenverlust und Wiederanlaufzeit gemessen werden. Die Planungsziele stehen in DEC-038: höchstens eine Stunde Datenverlust und höchstens vier Stunden bis zum geprüften Wiederbetrieb. Der Entwurf dahinter ist [OPERATIONS.md](OPERATIONS.md).
 
-Nicht Teil dieser Anleitung: TLS, Installationsvorlage und Updates (TASK-132), Betriebsübersicht und Überwachung (TASK-133), die Messung auf der Referenzumgebung und die V1 Freigabe (TASK-134). Die Vorführung aus [DEMO.md](DEMO.md) bleibt unverändert und ist kein Betrieb.
+Nicht Teil dieser Anleitung: TLS, Installationsvorlage und Updates (TASK-132), die Messung auf der Referenzumgebung und die V1 Freigabe (TASK-134). Die Vorführung aus [DEMO.md](DEMO.md) bleibt unverändert und ist kein Betrieb.
 
 Die Betriebsvorlage `deploy/compose.yaml` mit diesem Sicherungsdienst, die Installation und der Updateweg stehen in [INSTALL.md](INSTALL.md) (TASK-132).
 
@@ -45,8 +45,10 @@ Takt und Grenzen (bestätigte Regeln 7 und 8 von TASK-131):
 | Basissicherung | täglich | `TASK_MANAGER_BACKUP_BASE_AGE`, Vorgabe 86400 s |
 | Aufbewahrung | 14 Tage vollständig wiederherstellbar | `TASK_MANAGER_BACKUP_RETENTION`, Vorgabe 14 |
 | Lokales Archiv | Segmente ab dem Beginn der jüngsten Basissicherung | ältere entfernt der Dienst nach jedem Punkt; jeder ältere Punkt trägt seine Segmente selbst |
-| Warnung | Alter des neuesten vollständigen Punkts über 30 Minuten | Überwachung, Umsetzung in TASK-133 |
-| Kritisch | über 45 Minuten | darüber, ab 60 Minuten, ist das Ziel aus DEC-038 verletzt |
+| Warnung | Alter des neuesten vollständigen Punkts über 30 Minuten | Befehl `backup-status` (Exitcode 1) und die Seite „Betrieb“ (TASK-133) |
+| Kritisch | über 45 Minuten, oder kein Punkt | Exitcode 2; darüber, ab 60 Minuten, ist das Ziel aus DEC-038 verletzt |
+
+**Überwachung des Alters (TASK-133).** Zwei Wege, beide ohne Alarmversand durch die Anwendung. (1) `docker compose run --rm backup backup-status` fragt das Sicherungsziel selbst nach dem neuesten vollständigen Punkt (restic Etikett `point`) und gibt eine Zeile `OK`, `WARNING`, `CRITICAL` oder `UNKNOWN` mit Alter und Name aus; Exitcode 0, 1, 2 oder 3 (Nagios Konvention), geeignet für einen Cron Eintrag des Hosts oder einen externen Prüfer. Die Grenzen sind mit `TASK_MANAGER_BACKUP_WARNING` (Vorgabe 1800) und `TASK_MANAGER_BACKUP_CRITICAL` (Vorgabe 2700) in Sekunden einstellbar. Ein nicht lesbares oder beschädigtes Ziel, fehlende Einstellungen und ein Name aus der Zukunft sind `UNKNOWN`, nie `OK`; ein Ziel ohne vollständigen Punkt ist `CRITICAL`. (2) Nach jedem vollständigen Punkt meldet der Sicherungsdienst dessen Namen und den Zeitpunkt der Datenbank an die Anwendung (Funktion `operations_backup_report`, Migration V0074, nur für die Rolle `taskmanager_backup`). Die Seite „Betrieb“ und der Überwachungsendpunkt zeigen daraus das Alter. Die Meldung ist ein Hinweis, kein Nachweis: scheitert sie, ist der Punkt trotzdem vollständig, und die Seite zeigt eine Warnung ohne gemeldeten Punkt. Maßgeblich bleibt `backup-status`.
 
 ## Einrichten
 

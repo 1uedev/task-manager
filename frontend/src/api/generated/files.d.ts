@@ -143,7 +143,7 @@ export interface components {
         /**
          * @description Problem nach RFC 9457. Codes dieses Bereichs: request.invalid, project.not_found, ticket.not_found,
          *     attachment.not_found, attachment.empty, attachment.incomplete, attachment.too_large, attachment.type_blocked,
-         *     attachment.storage_unavailable, attachment.busy, request.too_large, auth.required, auth.forbidden, auth.csrf_invalid,
+         *     attachment.storage_unavailable, attachment.storage_full, attachment.busy, request.too_large, auth.required, auth.forbidden, auth.csrf_invalid,
          *     auth.password_change_required. Gründe in `violations`: name.invalid, visibility.invalid.
          */
         Problem: {
@@ -234,6 +234,7 @@ export interface operations {
             413: components["responses"]["Problem"];
             415: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
+            507: components["responses"]["Problem"];
         };
     };
     downloadAttachment: {
@@ -394,6 +395,7 @@ export interface operations {
             413: components["responses"]["Problem"];
             415: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
+            507: components["responses"]["Problem"];
         };
     };
     downloadPortalAttachment: {

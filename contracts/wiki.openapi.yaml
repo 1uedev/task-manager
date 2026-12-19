@@ -46,7 +46,7 @@ info:
 
     Bilder: Der Körper des Hochladens ist der Inhalt. Nur PNG, JPEG und WebP bis 5 MB, erkannt an den ersten Bytes (415
     `image.type_unsupported`, 413 `image.too_large`, 400 `image.empty`); kann der Dateispeicher nicht schreiben, 503
-    `image.storage_unavailable`. Ausgeliefert wird ein Bild mit seinem geprüften Typ, `X-Content-Type-Options: nosniff` und
+    `image.storage_unavailable`; ist der Dateispeicher zu mindestens 90 Prozent belegt, 507 `image.storage_full` ohne Speichern (TASK-133). Ausgeliefert wird ein Bild mit seinem geprüften Typ, `X-Content-Type-Options: nosniff` und
     einer Content-Security-Policy, die nichts erlaubt. Leser erhalten es nur, solange eine veröffentlichte Revision seiner
     Seite es zeigt; Personen mit Entwürfen, solange es zur Seite gehört.
 
@@ -427,6 +427,7 @@ paths:
         '413': {$ref: '#/components/responses/Problem'}
         '415': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
+        '507': {$ref: '#/components/responses/Problem'}
   /wiki/images/{imageId}:
     get:
       operationId: readWikiImage
@@ -491,7 +492,7 @@ components:
         Problem nach RFC 9457. Codes dieses Bereichs: request.invalid, wiki.page_not_found, wiki.revision_not_found,
         wiki.image_not_found, wiki.version_conflict, wiki.precondition_required, wiki.page_archived, wiki.page_not_archived,
         wiki.not_published, wiki.language_exists, wiki.language_not_found, wiki.busy, image.too_large, image.empty, image.incomplete, image.type_unsupported,
-        image.content_missing, image.storage_unavailable, project.not_found, auth.required, auth.forbidden,
+        image.content_missing, image.storage_unavailable, image.storage_full, project.not_found, auth.required, auth.forbidden,
         auth.csrf_invalid, auth.password_change_required.
       headers:
         X-Correlation-Id: {schema: {type: string, format: uuid}}

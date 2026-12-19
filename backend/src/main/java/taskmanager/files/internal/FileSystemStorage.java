@@ -37,11 +37,19 @@ final class FileSystemStorage implements FileStorage {
     private static final int HEAD = 16;
     private static final Set<PosixFilePermission> CONTENT = PosixFilePermissions.fromString("rw-r-----");
     private static final String GROUP_READABLE = ".content-group-readable";
+    /** From this share of a used volume on, no upload is taken (TASK-133, DEC-163, rule 2). */
+    static final int DEFAULT_FULL_PERCENT = 90;
     private final String configured;
+    private final int fullPercent;
     private Path root;
 
     FileSystemStorage(String directory) {
+        this(directory, DEFAULT_FULL_PERCENT);
+    }
+
+    FileSystemStorage(String directory, int fullPercent) {
         this.configured = directory;
+        this.fullPercent = fullPercent;
     }
 
     private Path root() {
@@ -104,8 +112,27 @@ final class FileSystemStorage implements FileStorage {
         }
     }
 
+    /** Whether a volume with this use takes no new upload: from {@code limit} percent on, the limit itself included. */
+    static boolean full(Usage usage, int limit) {
+        return usage.percentUsed() >= limit;
+    }
+
+    @Override
+    public Usage usage() throws IOException {
+        java.nio.file.FileStore volume = Files.getFileStore(root());
+        long total = volume.getTotalSpace();
+        long available = volume.getUsableSpace();
+        long used = total - volume.getUnallocatedSpace();
+        return new Usage(Math.max(0, used), Math.max(0, available));
+    }
+
     @Override
     public Staged stage(InputStream in, long limit) throws IOException {
+        // Before anything is read or written: a volume that is full refuses the upload with its own reason (TASK-133).
+        Usage usage = usage();
+        if (full(usage, fullPercent)) {
+            throw new StorageFull(usage.percentUsed(), fullPercent);
+        }
         Path file = Files.createTempFile(staging(), "upload-", ".part");
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");

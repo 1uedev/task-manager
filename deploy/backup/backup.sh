@@ -281,7 +281,21 @@ make_point() {
     "$contents" > "$manifest" || return 1
   store_snapshot point "$name" "$archive" "$files" "$manifest" || return 1
   printf '%s %s\n' "$name" "$t_before" > "$latest_file" || return 1
+  report_point "$name" "$t_before"
   log "point $name complete (database up to $t_before, restore point $rp, $contents contents)"
+}
+
+# Tells the application which point is the newest complete one, so the page "Betrieb" and the monitoring endpoint show its
+# age (TASK-133, DEC-163). It is a help and never part of the point: the point is complete before this runs, and a database
+# that predates V0074 or a refusal only shows up in the log. The command backup-status does not depend on it.
+report_point() {
+  if [ "$(sql "select to_regprocedure('operations_backup_report(text,timestamptz)') is not null" 2> /dev/null)" != t ]; then
+    log "the database does not know the report of backup points (V0074); the page \"Betrieb\" shows no age"
+    return 0
+  fi
+  sql "select operations_backup_report('$1', '$2')" > /dev/null 2>&1 \
+    || log "the point $1 could not be reported to the application; the page \"Betrieb\" shows an older age until the next point"
+  return 0
 }
 
 # A point stays restorable for the retention period. The base backups it needs are kept for one day longer, and the

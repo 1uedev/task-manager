@@ -19,7 +19,9 @@ export function formatDate(date: string, language: string): string {
 export function formatBytes(bytes: number, language: string): string {
   if (bytes < 1000) return `${formatNumber(bytes, language, 0)} B`;
   if (bytes < 1_000_000) return `${formatNumber(bytes / 1000, language, 1)} kB`;
-  return `${formatNumber(bytes / 1_000_000, language, 1)} MB`;
+  if (bytes < 1_000_000_000) return `${formatNumber(bytes / 1_000_000, language, 1)} MB`;
+  if (bytes < 1_000_000_000_000) return `${formatNumber(bytes / 1_000_000_000, language, 1)} GB`;
+  return `${formatNumber(bytes / 1_000_000_000_000, language, 1)} TB`;
 }
 
 export function formatNumber(value: number, language: string, maximumFractionDigits = 2): string {

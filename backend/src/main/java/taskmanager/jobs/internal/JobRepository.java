@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import taskmanager.jobs.JobStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -266,7 +267,22 @@ public class JobRepository {
             .params(companyId, jobId, operation, actorAccountId, actor, ts(now)).update();
     }
 
-    /** Jobs of the company and tasks of the installation; the parameter is the company. */
+    /** How many jobs failed for good since the time (TASK-133); their payload is never read. */
+    long failedSince(UUID companyId, Instant since) {
+        return jdbc.sql("select count(*) from job where state = 'failed' and finished_at >= ? and " + visible())
+            .params(ts(since), companyId).query(Long.class).single();
+    }
+
+    /** The newest jobs that failed for good: kind, code and reference only, never the payload (TASK-133). */
+    List<JobStatus.Failure> recentFailures(UUID companyId, int limit) {
+        return jdbc.sql("select kind, error_code, error_reference, finished_at, attempts from job where state = 'failed' and " + visible()
+                + " order by finished_at desc nulls last, seq desc limit ?")
+            .params(companyId, limit)
+            .query((rs, n) -> new JobStatus.Failure(rs.getString("kind"), rs.getString("error_code"), rs.getObject("error_reference", UUID.class),
+                instant(rs, "finished_at"), rs.getInt("attempts")))
+            .list();
+    }
+
     private static String visible() {
         return "(company_id is null or company_id = ?::uuid)";
     }

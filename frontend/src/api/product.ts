@@ -7,6 +7,7 @@ import type { components as GitTypes } from './generated/git';
 import type { components as HelpdeskTypes } from './generated/helpdesk';
 import type { components as IdentityTypes } from './generated/identity';
 import type { components as JobTypes } from './generated/jobs';
+import type { components as OperationsTypes } from './generated/operations';
 import type { components as PermissionTypes } from './generated/permissions';
 import type { components as PortalTypes } from './generated/portal';
 import type { components as ProjectTypes } from './generated/projects';
@@ -62,6 +63,9 @@ export type ProjectGroup = PermissionTypes['schemas']['ProjectGroup'];
 export type Job = JobTypes['schemas']['Job'];
 export type JobState = JobTypes['schemas']['JobState'];
 export type JobSummary = JobTypes['schemas']['JobSummary'];
+export type OperationsReport = OperationsTypes['schemas']['StatusReport'];
+export type OperationsLevel = OperationsTypes['schemas']['Level'];
+export type OperationsMailbox = OperationsTypes['schemas']['Mailbox'];
 export type HelpdeskStatus = HelpdeskTypes['schemas']['HelpdeskStatus'];
 export type Customer = HelpdeskTypes['schemas']['Customer'];
 export type Contact = HelpdeskTypes['schemas']['Contact'];
@@ -710,6 +714,18 @@ export const listJobs = (api: ServerApi, state: JobState | null, before: number 
     listOf<Job>(isJob));
 export const retryJob = (api: ServerApi, id: string) => run(() => api.jobs.POST('/jobs/{id}/retry', { params: { path: { id } } }), one<Job>(isJob));
 export const cancelJob = (api: ServerApi, id: string) => run(() => api.jobs.POST('/jobs/{id}/cancel', { params: { path: { id } } }), one<Job>(isJob));
+
+// ---------------------------------------------------------------- operations state (TASK-133)
+
+export const OPERATIONS_LEVELS: readonly OperationsLevel[] = ['ok', 'warning', 'critical'];
+const isLevel = (v: unknown) => typeof v === 'string' && (OPERATIONS_LEVELS as readonly string[]).includes(v);
+const isOperationsReport = (v: unknown) => record(v) && isLevel(v.status) && typeof v.checkedAt === 'string' && typeof v.version === 'string'
+  && record(v.database) && isLevel(v.database.status) && record(v.fileStore) && isLevel(v.fileStore.status) && typeof v.fileStore.percentUsed === 'number'
+  && (v.jobs === undefined || (record(v.jobs) && isLevel(v.jobs.status)))
+  && (v.mailReplies === undefined || (record(v.mailReplies) && isLevel(v.mailReplies.status)))
+  && (v.mailboxes === undefined || (record(v.mailboxes) && isLevel(v.mailboxes.status) && (v.mailboxes.items === undefined || Array.isArray(v.mailboxes.items))))
+  && (v.backup === undefined || (record(v.backup) && isLevel(v.backup.status) && typeof v.backup.reported === 'boolean'));
+export const readOperations = (api: ServerApi) => run(() => api.operations.GET('/operations/overview'), one<OperationsReport>(isOperationsReport));
 
 // ---------------------------------------------------------------- helpdesk (TASK-057)
 
