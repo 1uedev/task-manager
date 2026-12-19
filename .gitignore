@@ -36,3 +36,6 @@ coverage/
 # Results of local demo measurements
 demo-results/
 gitlab-results/
+
+# The mail server jar of the reference measurement (TASK-134), fetched and checked by tools/measure/fetch-greenmail.sh
+tools/measure/greenmail-standalone.jar
