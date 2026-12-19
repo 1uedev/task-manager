@@ -82,6 +82,7 @@ jobs:
         run: |
           {
             echo "### Reference measurement ($MEASURE_PROFILE) at ${GITHUB_SHA}"
+            echo; echo '```'; df -h / | tail -1; echo '```'
             for file in reference-results/measurement/measurement-*.md reference-results/restore-run.json; do
               [ -f "$file" ] || continue
               echo; echo "#### $file"; echo '```'; cat "$file"; echo '```'
