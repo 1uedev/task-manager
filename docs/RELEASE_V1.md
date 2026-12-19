@@ -6,10 +6,12 @@ Dieser Bericht führt jede Anforderung aus [REQUIREMENTS.md](../REQUIREMENTS.md)
 
 ## Ergebnis in Kürze
 
-Nach der Regel in [RELEASE.md](RELEASE.md) ist Version 1 **noch nicht freigabefähig**. Die Bedingungen 4 bis 6 lassen sich auf einem Stand belegen (siehe unten), die Bedingungen 1 bis 3 und 7 sind offen:
+Nach der Regel in [RELEASE.md](RELEASE.md) ist Version 1 **noch nicht freigabefähig**. Die Bedingungen 4 und 5 sind auf dem Stand des Pull Requests belegt (siehe unten) und für den Freigabestand zu wiederholen, Bedingung 6 ist wegen eines kritischen Funds in einer Entwicklungsabhängigkeit nicht erfüllt, die Bedingungen 1 bis 3 und 7 sind offen:
 
 - Von 73 Anforderungen mit Zuordnung zu V1 sind 45 umgesetzt, 7 mit einer benannten Grenze umgesetzt, 7 umgesetzt mit noch offenem Nachweis, 10 teilweise und 4 nicht umgesetzt. 16 weitere Anforderungen sind Planung, spätere Ausbaustufen oder Entwicklungsregeln.
 - Offen sind vor allem Kommentare und interne Notizen, Beziehungen zwischen Tickets, Benachrichtigungen, gespeicherte Ansichten, Formulare und Automationen, Projektvorlagen und Archivierung, Portal Wiki, der KI Prüfsatz (TASK-128), Aufbewahrungsregeln (OPEN-016) und der Nachweis der Git Anbindung gegen die echten Dienste. Jeder Punkt braucht Ihre Entscheidung: nachholen, als Abweichung bestätigen oder aus V1 herausnehmen.
+- Messung (Abschnitt unten): Das vollständige T15 Profil mit 15 Sitzungen, Portal, Mailzufuhr, Servicefristen und laufender Sicherung auf 90.000 Tickets hatte 5.444 Aktionen ohne Fehler, alle 28 Klassen mit Ziel im Ziel (Mailverarbeitung 48,7 s p95 gegen 60 s, alle anderen unter 330 ms). Der Browserlauf liegt auf Loopback, nachgebildetem LAN und langsamer Strecke bei höchstens 322 ms p95. Die Wiederherstellung mit vollem Ticketbestand brauchte 217 s bei 77 s Datenverlust, hochgerechnet 1,47 h für 234 GB Dateien. Das Update von v0.1.0 auf diesen Stand lief durch.
+- Schwachstellen: Produktionsabhängigkeiten des Frontends ohne Fund; ein kritischer Fund in `vite` (nur Entwicklungsserver, 8.3.4, behoben ab 8.3.7). Maven Abhängigkeiten und Images sind ohne Dependabot und Code Scanning ungeprüft.
 - Zwei Aufgaben sind nicht abgenommen: TASK-128 (blockiert, kein Auftrag) und TASK-151 (blockiert, kein Auftrag); TASK-134 ist dieser Bericht.
 
 ## Bedingungen der Freigaberegel
@@ -20,8 +22,8 @@ Nach der Regel in [RELEASE.md](RELEASE.md) ist Version 1 **noch nicht freigabef�
 | 2 | Alle Aufgaben in DONE.md abgenommen | offen | TODO.md enthält TASK-128 (blockiert), TASK-151 (blockiert) und TASK-134 (dieser Bericht). Alle anderen Aufgaben stehen in DONE.md. |
 | 3 | Keine offenen Prüfbefunde ohne Entscheidung | offen | Zurückgestellte Hinweise ohne Auftrag sind im Abschnitt „Hinweise ohne Auftrag“ gelistet; Ihre Entscheidung steht aus. |
 | 4 | CI grün auf dem Stand | siehe Stand der Prüfung | Die Workflows laufen auf dem Pull Request; maßgeblich ist der Lauf auf `main` nach dem Merge. |
-| 5 | Wiederherstellung, Update und Messung auf diesem Stand | siehe Abschnitte unten | Wird nach dem Volllauf ergänzt. |
-| 6 | Keine offenen kritischen oder hohen Schwachstellen | teilweise belegt | Abschnitt „Schwachstellen“. |
+| 5 | Wiederherstellung, Update und Messung auf diesem Stand | belegt auf dem Stand des Pull Requests, offen auf dem Freigabestand | Messung, Wiederherstellung und Update bestanden (Abschnitt „Messung, Wiederherstellung, Update und Schwachstellen“). Gelten nur für den gemessenen Stand f23e073; für den Freigabestand sind sie zu wiederholen. Der Nachweis mit vollem Daten und Dateibestand auf echter Hardware (DEC-038) fehlt. |
+| 6 | Keine offenen kritischen oder hohen Schwachstellen | nicht erfüllt | Ein kritischer Fund in einer Entwicklungsabhängigkeit des Frontends (`vite`, nur Entwicklungsserver); Maven Abhängigkeiten und Images ungeprüft. Abschnitt „Schwachstellen“. |
 | 7 | Fachliche Abnahme durch Holger | offen | Nach Ihren Entscheidungen zu Bedingung 1. |
 
 ## Anforderungen mit Zuordnung zu V1
@@ -200,12 +202,127 @@ Für jeden Punkt gilt: nachholen (neue Aufgabe), als Abweichung von V1 bestätig
 10. **Barrierefreiheit** (REQ-UX-001): kein verbindlicher Standard, keine Prüfung gegen WCAG, unterstützte Browser und Mindestansichten nicht festgelegt.
 11. **Git Nachweis gegen GitHub.com und GitLab.com** (REQ-GIT-001, DEC-169): Sie registrieren je eine Anwendung nach dem Abschnitt „Einrichtung und Betrieb“ in [GIT_MIGRATION.md](GIT_MIGRATION.md) und tragen Kennung und Geheimnis in den Demoinstanzen ein; erst dann lässt sich der Nachweis führen. Offen ist auch, ob GitHub einem Zugang ohne Installation der App ein öffentliches Repository zeigt.
 12. **Vergleich mit Easy8 oder Easy Redmine** (REQ-PROD-004): Bedienversuch und Vergleichsmessung nicht durchgeführt.
-13. **Bedrohungsanalyse** (REQ-SEC-001) und **Schwachstellenprüfung der Maven Abhängigkeiten und Images** (Bedingung 6): Dependabot Meldungen und Code Scanning sind im Repository abgeschaltet beziehungsweise für die Integration nicht lesbar; Sie aktivieren sie unter Settings, Code security.
+13. **Bedrohungsanalyse** (REQ-SEC-001) und **Schwachstellenprüfung** (Bedingung 6). Erstens der kritische Fund in `vite` (Entwicklungsabhängigkeit, nur Entwicklungsserver): die Version auf mindestens 8.3.7 anheben (kleine Änderung, geeignet für den schnellen Ablauf) oder als Grenze bestätigen. Zweitens Dependabot Meldungen und Code Scanning für Maven Abhängigkeiten und Images: Sie aktivieren sie unter Settings, Code security; erst dann gibt es einen Nachweis.
 14. **Pakete in der GitHub Container Registry** (REQ-OPS-001): die Images von v0.1.0 sind noch privat; für eine Installation beim Kunden müssen sie öffentlich oder mit Zugang lesbar sein.
 
 Außerdem zu bestätigen: die Zielwerte der Leistung (OPEN-014) sind Vorschläge; der Bericht vergleicht mit ihnen, sie sind nicht von Ihnen bestätigt.
 
-_Wird nach dem Volllauf ergänzt._
+## Messung, Wiederherstellung, Update und Schwachstellen
+
+Alle Läufe sind Läufe des Workflows „Reference measurement“ (Lauf 50494016128) und der Workflows auf dem Pull Request #425 auf dem Stand f23e073; die Rohausgaben stehen unter [`docs/measurements/task-134/`](measurements/task-134/). Die Rechner sind die Standardrechner von GitHub für öffentliche Repositories (Ubuntu 24.04, 4 vCPU, 16 GB). Die Zielwerte sind die Vorschläge aus [OPERATIONS.md](OPERATIONS.md) (OPEN-014), von Ihnen nicht bestätigt.
+
+### Das vollständige T15 Profil (O14)
+
+Bestand: 24 Projekte, 90.043 Tickets, 110 Konten, 1.875 veröffentlichte und 1.962 Entwurfsfassungen im Wiki, 10.001 Anforderungen, 600 Dateien mit 600 MiB (verkleinerter Dateibestand). 15 Sitzungen (12 intern, 3 Portal) mit 5 Sekunden Denkzeit, 10 Minuten Aufwärmen und 30 Minuten Messung, 5.444 Aktionen, **Fehlerquote 0**. Während der Messung liefen im Hintergrund: Mailabruf (2 Mails je Minute über einen eigenen IMAP Server, 80 Mails, alle verarbeitet), die Überwachung der Servicefristen mit Eskalationsstufen, der Sicherungsdienst in der Schleife (alle 10 Minuten ein Punkt) und die Hintergrundaufträge (183 erfolgreich, 0 fehlgeschlagen, kein Rückstau). Nach der Messung zeigt der Betriebsstatus `ok` und der neueste Sicherungspunkt war 549 Sekunden alt.
+
+| Messklasse | Messwerte | abgewiesen | Fehler | p50 ms | p95 ms | p99 ms | Ziel p95 ms | erfüllt |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Ticketliste | 794 | 0 | 0 | 4.3 | 5.3 | 11.8 | 500 | ja |
+| Ticketdetail | 1014 | 0 | 0 | 3.9 | 4.8 | 11.2 | 500 | ja |
+| Ticketänderung Speichern | 392 | 0 | 0 | 5.7 | 7.4 | 12.1 | 1000 | ja |
+| Ticketänderung gesamt | 392 | 0 | 0 | 9.8 | 12.4 | 21.8 |  |  |
+| Suche Kennung | 123 | 0 | 0 | 7.7 | 9.6 | 10.5 | 200 | ja |
+| Suche ein Wort | 145 | 0 | 0 | 69.3 | 138.2 | 149.7 | 500 | ja |
+| Suche zwei Wörter | 134 | 0 | 0 | 48.1 | 126.3 | 141.0 | 500 | ja |
+| Suche häufiger Begriff | 116 | 0 | 0 | 69.5 | 100.4 | 103.8 | 500 | ja |
+| Suche kurzer Präfix | 90 | 0 | 0 | 15.2 | 125.9 | 168.9 | 500 | ja |
+| Suche ohne Treffer | 79 | 0 | 0 | 6.5 | 9.7 | 15.3 | 500 | ja |
+| Suche mit Filtern | 178 | 0 | 0 | 22.8 | 45.5 | 57.7 | 500 | ja |
+| Komplexe Suche mit Treffern | 56 | 0 | 0 | 12.9 | 23.5 | 30.2 | 1000 | ja |
+| Komplexe Suche selektiv | 24 | 0 | 0 | 17.3 | 25.5 | 26.0 | 1000 | ja |
+| Tagvorschlag | 82 | 0 | 0 | 3.5 | 4.8 | 5.1 | 200 | ja |
+| Wikiseite lesen | 209 | 0 | 0 | 7.0 | 8.9 | 11.5 | 500 | ja |
+| Wiki ein Wort | 96 | 0 | 0 | 30.9 | 41.1 | 64.0 | 500 | ja |
+| Wiki Entwürfe | 7 | 0 | 0 | 34.6 | 39.7 | 39.7 | 500 | ja |
+| Anforderung ein Wort | 34 | 0 | 0 | 20.2 | 34.4 | 37.3 | 500 | ja |
+| Anforderung Kennung | 15 | 0 | 0 | 15.7 | 35.4 | 35.4 | 200 | ja |
+| Anforderung mit Filtern | 15 | 0 | 0 | 9.4 | 11.1 | 11.1 | 500 | ja |
+| Übersicht Alle | 89 | 0 | 0 | 128.1 | 193.8 | 229.3 | 1000 | ja |
+| Schnellsuche mit Kennung | 45 | 0 | 0 | 45.2 | 59.5 | 66.0 | 200 | ja |
+| Zeitbuchung | 415 | 0 | 0 | 9.7 | 13.4 | 20.0 | 1000 | ja |
+| Wiki bearbeiten | 138 | 0 | 0 | 11.6 | 14.6 | 20.2 | 1000 | ja |
+| Portal Liste | 476 | 0 | 0 | 4.4 | 5.4 | 7.7 | 500 | ja |
+| Portal Detail | 347 | 0 | 0 | 3.7 | 4.8 | 9.6 | 500 | ja |
+| Portal Aktivität | 157 | 0 | 0 | 7.3 | 10.5 | 17.9 | 500 | ja |
+| Portal Antwort | 174 | 0 | 0 | 5.2 | 6.9 | 9.0 | 1000 | ja |
+| Mailverarbeitung | 60 | 0 | 0 | 20417.8 | 48739.9 | 48766.5 | 60000 | ja |
+
+**Ergebnis:** Alle 28 Klassen mit Ziel liegen im Ziel; „Ticketänderung gesamt“ ist die Summe aus Lesen und Speichern und hat kein eigenes Ziel (das Speichern hat eines). Die Ticketliste liegt bei 5,3 ms p95 gegen ein Ziel von 500 ms, die Suchklassen bei 9,6 bis 138,2 ms gegen 200 bis 1.000 ms, die Übersicht „Alle“ bei 193,8 ms gegen 1.000 ms und die Portalklassen bei 4,8 bis 10,5 ms. Die Mailverarbeitung hat 48,7 s p95 gegen ein Ziel von 60 s; sie wird fast vollständig vom Abrufintervall von 60 Sekunden bestimmt und ist der Wert mit dem geringsten Abstand zum Ziel. Zwischen Mittelwert und Ziel liegt bei den Antwortzeiten ein Faktor von mehr als zehn; die Messung ist deshalb kein knapper Fall, die Grenzen stehen unten.
+
+### Browserlauf über die nachgebildete Strecke (O15, F8 der Prüfung von TASK-104)
+
+Dieselbe Installation mit 90.000 Tickets, 2.000 Wikiseiten und 10.000 Anforderungen, gemessen mit Chromium und je 200 Wiederholungen: über die Loopback Strecke, über ein nachgebildetes LAN (2 ms je Richtung, 100 Mbit/s) und über eine langsame Strecke (15 ms je Richtung, 20 Mbit/s, ein Büro über VPN). Die Strecke wird mit `tc netem` nur für den Port der Anwendung nachgebildet. Dass sie wirkt, ist vor jedem Durchlauf geprüft: einfache Anfragen der Seite brauchen p50 2,7 ms über Loopback, 5,8 ms über das LAN und 32,6 ms über die langsame Strecke, die Antwort auf eine Gesundheitsanfrage 0,72 ms, 8,96 ms und 61,41 ms.
+
+#### Loopback
+
+| Messklasse | Messwerte | Fehler | p50 ms | p95 ms | p99 ms | Ziel p95 ms | erfüllt |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Tickets ein Wort | 200 | 0 | 72 | 212.7 | 220.9 | 1000 | ja |
+| Wiki ein Wort | 200 | 0 | 117.8 | 210.9 | 316.5 | 1000 | ja |
+| Anforderung ein Wort | 200 | 0 | 70 | 212.1 | 318.4 | 1000 | ja |
+| Übersicht Alle | 200 | 0 | 214 | 314.6 | 328 | 1000 | ja |
+| Schnellsuche mit Kennung | 200 | 0 | 100.8 | 228.7 | 365.2 | 1000 | ja |
+
+#### Nachgebildetes LAN (2 ms je Richtung, 100 Mbit/s)
+
+| Messklasse | Messwerte | Fehler | p50 ms | p95 ms | p99 ms | Ziel p95 ms | erfüllt |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Tickets ein Wort | 200 | 0 | 104.5 | 214.6 | 222.8 | 1000 | ja |
+| Wiki ein Wort | 200 | 0 | 135.4 | 207.3 | 320.6 | 1000 | ja |
+| Anforderung ein Wort | 200 | 0 | 96.7 | 214.8 | 313.4 | 1000 | ja |
+| Übersicht Alle | 200 | 0 | 208.2 | 310.4 | 811.4 | 1000 | ja |
+| Schnellsuche mit Kennung | 200 | 0 | 107.7 | 259.6 | 393 | 1000 | ja |
+
+#### Langsame Strecke (15 ms je Richtung, 20 Mbit/s)
+
+| Messklasse | Messwerte | Fehler | p50 ms | p95 ms | p99 ms | Ziel p95 ms | erfüllt |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Tickets ein Wort | 200 | 0 | 115.9 | 220.2 | 314.2 | 1000 | ja |
+| Wiki ein Wort | 200 | 0 | 156.5 | 251.7 | 309.5 | 1000 | ja |
+| Anforderung ein Wort | 200 | 0 | 115.4 | 222.8 | 255.6 | 1000 | ja |
+| Übersicht Alle | 200 | 0 | 211 | 322.2 | 817.6 | 1000 | ja |
+| Schnellsuche mit Kennung | 200 | 0 | 182.1 | 308 | 347.8 | 1000 | ja |
+
+**Ergebnis:** Alle Klassen liegen auf allen drei Strecken im Ziel von 1.000 ms (höchster p95: 322,2 ms). Die Strecke ändert die Zeiten der Suche kaum, weil sie von Rechenzeit und nicht von der Strecke bestimmt wird; nur die Schnellsuche mit Kennung (p50 100,8 auf 182,1 ms) und der p99 der Übersicht „Alle“ (328 auf 817,6 ms) zeigen den Einfluss. Die Nachbildung ist keine echte Strecke: sie kennt weder Verlust noch Jitter noch WLAN.
+
+### Wiederherstellung mit vollem Ticketbestand (O08, O14)
+
+Das Wiederherstellungsstück aus [BACKUP_RESTORE.md](BACKUP_RESTORE.md) lief auf demselben Bestand (90.123 Tickets, 24 Projekte, 2.002 Wikiseiten, 10.001 Anforderungen, 600 Anhänge mit 600 MiB, Datenbank 761 MiB) und nach der Messung mit laufender Sicherung, auf einem Ziel über SFTP. Beschädigte Sicherungspunkte (ersetzter Inhalt, fehlendes Segment, verlorene Basis) werden nacheinander verworfen, der unbeschädigte Punkt wird wiederhergestellt, die Anwendung verweigert den Start vor `after-restore`, danach sind Projekt, Ticketänderung, Suche, Anhänge und Wikibild bitgleich da und hängende Mailantworten stehen auf „unsicher“.
+
+| Kennzahl | Ergebnis | Ziel |
+|---|---:|---:|
+| Datenverlust (letzte bestätigte Schreibung bis Punkt) | 77 s | 3.600 s (RPO 60 min) |
+| Wiederherstellungszeit bis zur Nutzbarkeit | 217 s | 14.400 s (RTO 240 min) |
+| Schritt der Wiederherstellung | 90 s für 4,14 GB (46 MB/s) | |
+| Hochrechnung für 234 GB Dateibestand | 5.290 s (1,47 h) | 14.400 s |
+
+Die Hochrechnung ist die gemessene Wiederherstellungszeit plus die fehlenden Dateibytes bei dem Durchsatz des Wiederherstellungsschritts; der Schritt enthält das Verwerfen der drei beschädigten Punkte, der Durchsatz ist also eine Untergrenze. Sie ersetzt nicht den Nachweis mit vollem Datenbestand und vollem Dateibestand auf echter Hardware, der nach DEC-038 vor der ersten Kundenzusage Pflicht bleibt.
+
+### Update
+
+Der Workflow „Update“ hat auf dem Pull Request die veröffentlichte Version **v0.1.0** (Migrationen bis V0073, aus dem Release geladen) auf den Stand dieses Pull Requests (V0074) aktualisiert, mit Inhaltsvergleich vor und nach dem Update (912 Zeilen in 51 Tabellen, 3 Dateien) und dem Weg zurück über eine künstlich scheiternde Folgeversion. Ergebnis: bestanden (Lauf 50494016195). Das ist der erste Lauf mit einer echten veröffentlichten Version als Basis.
+
+### Stand der Prüfung
+
+Auf dem Stand f23e073 des Pull Requests sind alle elf Prüfungen grün: backend, frontend, image, update, restore, gitlab (GitLab 16 mit eigener CA), repository-checks, qualification und die drei Aufträge von „Reference measurement“. Maßgeblich für Bedingung 4 ist der Lauf auf `main` nach dem Merge. Ein Hinweis zu Lauf und Zuverlässigkeit: Maven Central antwortet den GitHub Rechnern mehrfach mit 429. Das hat beim ersten Versuch des Messauftrags das Bauen des Images unterbrochen; der zweite Versuch lief durch. Das ist ein Zustand des Dienstes, kein Fehler des Produkts, und kann jeden Lauf treffen.
+
+### Schwachstellen
+
+- **Produktionsabhängigkeiten des Frontends:** `npm audit --omit=dev`: 0 Funde (kein niedriger, mittlerer, hoher oder kritischer).
+- **Alle Abhängigkeiten des Frontends einschließlich Entwicklung: 1 kritischer Fund.** `vite` 8.3.4 (Entwicklungsabhängigkeit): GHSA-p4f5-76q4-ffq7, „Network-exposed development server permits remote code execution“, betroffen 8.3.0 bis 8.3.6, behoben ab 8.3.7 (der Audit nennt 8.4.4 ohne Hauptversionssprung). Der Fund betrifft den Entwicklungsserver (`npm run dev`), der weder im Image noch im Betrieb noch in der CI läuft: `vite build` erzeugt nur statische Dateien, nur diese kommen ins Image. Nach Bedingung 6 zählt er trotzdem als offener kritischer Fund, bis Sie entscheiden: die Version anheben (kleine Änderung an `frontend/package.json` und Sperrdatei, geeignet für den schnellen Ablauf) oder als bekannte Grenze bestätigen. Der Workflow prüft nur die Produktionsabhängigkeiten auf hoch und kritisch; er hat den Fund deshalb nicht rot gemeldet.
+- **Nicht abgedeckt:** Maven Abhängigkeiten des Backends und die Basisimages. Dependabot Meldungen und Code Scanning sind für das Repository nicht aktiviert (Settings, Code security); ohne sie gibt es dafür keinen Nachweis. Die Images von v0.1.0 sind außerdem noch privat.
+
+### Grenzen der Messungen
+
+- Die Läufer sind geteilte Standardrechner von GitHub; Anwendung, Datenbank, Sicherungsdienst, Mailserver und Messwerkzeug laufen auf derselben Maschine. Die Zahlen sind ein Anhaltspunkt für 4 vCPU und 16 GB, keine Zusage für Kundenhardware und kein Vergleich mit Easy8, Redmine oder Jira.
+- Der Bestand ist synthetisch. Ein Pilotbestand mit echten Mustern von Tickets, Mails und Anhängen wurde nicht gemessen.
+- Der Bestand weicht vom Profil in [OPERATIONS.md](OPERATIONS.md) ab: Es gibt keine vorab erzeugten Zeitbuchungen (das Profil nennt fünf je Ticket, hier nur die während der Messung gebuchten) und keine Kommentare (180.000 im Profil; die Funktion fehlt, siehe Entscheidung 1); die Zahl der Historieneinträge je Ticket (Profil: zehn) wurde nicht eigens hergestellt und nicht ausgewiesen. Tags (5.000 Tags, rund 450.000 Zuordnungen), 2.000 Wikiseiten, 10.000 Anforderungen und 90.000 Tickets entsprechen dem Profil.
+- Die Servicefristen laufen mit Regel, Kalender und Eskalationsstufen im Hintergrund (Einrichtung durch `t15-setup`); der Lauf weist nur aus, dass alle Hintergrundaufträge erfolgreich waren, nicht, ob Stufen gespeichert wurden.
+- Der Dateibestand ist mit 600 MiB verkleinert; der volle Bestand (234 GB) ist nur hochgerechnet, siehe oben.
+- Die Mailverarbeitung hängt am Abrufintervall (60 s) und an 80 Mails in 40 Minuten; sie sagt nichts über Spitzen.
+- 30 Minuten Messung zeigen keine Lecks und kein Wachstum über Tage. Es gibt keinen Dauerlauf.
+- Die Strecken des Browserlaufs sind Nachbildungen auf einer Maschine ohne Verlust, Jitter und WLAN; der Browser läuft auf demselben Rechner wie die Anwendung.
+- Der Messlauf ist einmal gelaufen. Es gibt keine Wiederholung und damit keine Angabe zur Streuung zwischen Läufen; der Lauf mit mittlerem Bestand (9.000 Tickets) und der Probelauf mit 800 Tickets liegen in der gleichen Größenordnung, Einzelwerte sind aber nicht vergleichbar.
 
 
 ## Hinweise ohne Auftrag

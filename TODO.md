@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-134](#task-134-referenzmessung-und-v1-freigabeprüfung-a18-teil-4) | Referenzmessung und V1 Freigabeprüfung (A18 Teil 4) | claude-20261219-release-01 | 2026-12-19 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -41,7 +39,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-134](#task-134-referenzmessung-und-v1-freigabeprüfung-a18-teil-4) | Referenzmessung und V1 Freigabeprüfung (A18 Teil 4) | claude-20261219-release-01 | 2026-12-19 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -92,7 +92,7 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-134 Referenzmessung und V1 Freigabeprüfung (A18 Teil 4)
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261219-release-01 · **Aktualisiert:** 2026-12-19
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261219-release-01 · **Aktualisiert:** 2026-12-19
 
 **Bezug:** REQ-PERF-001 bis REQ-PERF-004, REQ-OPS-004, REQ-DEV-004, REQ-DEV-005; DEC-038, DEC-040, DEC-047; OPEN-014, OPEN-017; docs/OPERATIONS.md (Lastprofil und Messziele, Prüffälle O14, O15), docs/TAGS_SEARCH.md (T15), F8 der Prüfung von TASK-104. **Abhängigkeiten:** TASK-133 auf main. **Arbeitsstand:** Mit TASK-131 von Holger am 23. November 2026 beauftragt und mit den Vorschlägen bestätigt; TASK-133 ist abgenommen (PR #423). Holger schreibt am 19. Dezember 2026 „ja bitte“ auf die Frage, ob TASK-134 jetzt starten soll; die Aufgabe geht von claude-20261123-ops-01 ausdrücklich an claude-20261219-release-01 über. Branch claude/project-thread-kad1ku, Entscheidung DEC-164. Der Nachweis von Verbinden, Verknüpfen und Anzeigen gegen GitHub.com und GitLab.com mit registrierten Anwendungen (DEC-169) braucht Holgers registrierte Anwendungen und steht bis dahin als offener Punkt im Bericht.
 
@@ -109,4 +109,6 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 2. Der Wiederherstellungsnachweis mit vollem Ticketbestand und hochgerechneter Dateizeit liegt vor.
 3. docs/RELEASE.md und docs/RELEASE_V1.md liegen vor; jede V1 Anforderung hat Stand, Nachweis und Lücke.
 
-**Nächster Schritt:** Reservierung durch Holger (Claim PR), danach Umsetzung mit gezielten Tests, eigener Gegenprüfung und Ergebnis PR.
+**Ergebnis (zur Prüfung):** Messwerkzeug erweitert (`tools/demo/demo.py`: T15 Profil mit Portalsitzungen, Zeitbuchung, Wiki bearbeiten, Mailzufuhr über GreenMail, Hintergrundzustand, `t15-setup`, `fill-files`), Workflow „Reference measurement“ mit den Aufträgen `reference`, `browser` und `vulnerabilities` (Profile smoke, medium, full über Labels), Nachbildung der Strecke mit `tc netem` (`tools/measure/lan.sh`, `browser-check.sh`: Loopback, LAN 2 ms und 100 Mbit/s, langsam 15 ms und 20 Mbit/s mit Wirkungsnachweis), `tools/restore/restore-check.sh` auf dem Referenzbestand mit Messung und Hochrechnung, `docs/RELEASE.md`, `docs/RELEASE_V1.md` (73 V1 Anforderungen mit Stand, Beleg und Lücke, 14 Entscheidungen für Holger), Rohdaten unter `docs/measurements/task-134/`, Abschnitt in `docs/DEMO.md`, eigene Gegenprüfung [docs/REVIEW_TASK-134_SELF.md](docs/REVIEW_TASK-134_SELF.md). Volllauf auf GitHub Standardrechnern (Lauf 50494016128, Stand f23e073): T15 mit 15 Sitzungen, Portal, Mailzufuhr, Servicefristen und Sicherungsschleife auf 90.043 Tickets, 5.444 Aktionen, Fehlerquote 0, alle 28 Klassen mit Ziel im Ziel (Mailverarbeitung 48,7 s p95 gegen 60 s); Browserlauf höchstens 322 ms p95 auf allen drei Strecken (F8 der Prüfung von TASK-104 erledigt); Wiederherstellung mit 90.123 Tickets 217 s bei 77 s Datenverlust, hochgerechnet 1,47 h für 234 GB Dateien; Update von v0.1.0 auf diesen Stand bestanden; alle elf Prüfungen grün. Ergebnis des Berichts: Version 1 ist nach der Regel noch nicht freigabefähig (Bedingungen 1, 2, 3, 6 und 7 offen oder nicht erfüllt, 4 und 5 auf dem Stand des Pull Requests belegt). Neu gefunden: ein kritischer Fund in `vite` (Entwicklungsabhängigkeit, nur Entwicklungsserver). Bekannte Grenzen: ein Lauf ohne Streuung, geteilte Rechner, synthetischer Bestand ohne vorab erzeugte Zeitbuchungen und Kommentare, Dateibestand nur hochgerechnet, Nachbildung ohne Verlust und Jitter, kein Git Nachweis gegen die echten Dienste, Maven Abhängigkeiten und Images ohne Schwachstellenprüfung. Keine Migration, kein Produktverhalten.
+
+**Nächster Schritt:** Prüfung durch Codex oder eine getrennte Claude Prüfung und Abnahme durch Holger; Holger entscheidet je Punkt des Berichts (nachholen, Abweichung bestätigen oder aus V1 nehmen). Danach entsteht der Freigabestand, auf dem Messung, Update und Wiederherstellung zu wiederholen sind.
