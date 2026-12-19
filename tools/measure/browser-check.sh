@@ -101,6 +101,15 @@ awk -v a="$base_ms" -v b="$lan_ms" 'BEGIN { exit !(b - a >= 3) }' \
 measure lan "emulated LAN link: ${delay} ms each way (round trip $((2 * delay)) ms), ${rate} Mbit/s, only the application port, tc netem"
 tools/measure/lan.sh down "$container"
 container=
+# The browser must feel the link too, not only curl: the plain requests of the page, timed inside the page, take at least
+# 3 ms longer over the emulated link than over the loopback (a round trip of 4 ms is planned).
+python3 -I - "$results/loopback" "$results/lan" <<'PY' || fail "the emulated link does not show in the requests of the browser"
+import glob, json, sys
+loop, lan = (json.load(open(sorted(glob.glob(f"{folder}/browser-*.json"))[-1]))["transport"]["p50_ms"] for folder in sys.argv[1:3])
+print(f"plain requests of the page: p50 {loop} ms over the loopback, {lan} ms over the emulated link")
+sys.exit(0 if lan - loop >= 3 else 1)
+PY
+
 cat > "$results/emulation.json" <<JSON
 {"task": "TASK-134", "kind": "emulation on one machine", "delayMsEachWay": $delay, "rateMbit": $rate, "port": 8080,
  "probeMsWithoutShaping": $base_ms, "probeMsWithShaping": $lan_ms, "machine": "$(uname -sm), $(nproc) vCPU"}

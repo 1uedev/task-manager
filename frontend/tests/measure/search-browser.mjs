@@ -119,6 +119,19 @@ try {
     return found.items.map((item) => ({ key: item.key, projectId: item.projectId, number: item.number }));
   });
   if (tickets.length === 0) throw new Error('the person reads no ticket, the quick search cannot be measured');
+  // The transport the browser sees (TASK-134): the time of a plain request to the health endpoint from inside the page, on
+  // the connection the page keeps, so that a link with a fixed delay shows up in the same process that times the classes.
+  const transport = await page.evaluate(async () => {
+    const times = [];
+    for (let index = 0; index < 60; index += 1) {
+      const started = performance.now();
+      await fetch(`/actuator/health/liveness?probe=${index}`, { cache: 'no-store' }).then((response) => response.text());
+      if (index >= 10) times.push(performance.now() - started);
+    }
+    times.sort((a, b) => a - b);
+    return { samples: times.length, p50_ms: times[Math.floor(times.length / 2)], max_ms: times[times.length - 1] };
+  });
+  console.log(`transport: ${transport.samples} requests of the page, p50 ${round(transport.p50_ms)} ms, max ${round(transport.max_ms)} ms`);
   const rows = [];
   for (const measured of classes(tickets)) {
     const times = [];
@@ -144,14 +157,15 @@ try {
     console.log(`${measured.name}: ${times.length} values, p95 ${round(p95)} ms`);
   }
   const result = { started: new Date().toISOString(), server: base, user: options.user, repetitions, warmup,
-    commit: options.commit || null, build: options.build || null, network: options.network || null, browser: browser.version(), problems, classes: rows };
+    commit: options.commit || null, build: options.build || null, network: options.network || null, browser: browser.version(), problems,
+    transport: { samples: transport.samples, p50_ms: round(transport.p50_ms), max_ms: round(transport.max_ms) }, classes: rows };
   await mkdir(options.out, { recursive: true });
   const stamp = result.started.replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   await writeFile(join(options.out, `browser-${stamp}.json`), `${JSON.stringify(result, null, 2)}\n`);
   const table = ['| Messklasse | Messwerte | Fehler | p50 ms | p95 ms | p99 ms | Ziel p95 ms | erfüllt |', '|---|---:|---:|---:|---:|---:|---:|---|',
     ...rows.map((row) => `| ${row.class} | ${row.samples} | ${row.failures} | ${row.p50_ms} | ${row.p95_ms} | ${row.p99_ms} | ${row.target_p95_ms} | ${row.met === null ? '' : row.met ? 'ja' : 'nein'} |`)];
   await writeFile(join(options.out, `browser-${stamp}.md`), `Browsermessung ${result.started}: ${options.user}, ${repetitions} Wiederholungen je Klasse nach ${warmup} zum Aufwärmen, ${result.browser}\n`
-    + `Gemessener Stand: Commit ${result.commit ?? 'nicht angegeben'}, Build ${result.build ?? 'nicht angegeben'}, Netz ${result.network ?? 'nicht angegeben'}\n\n${table.join('\n')}\n`);
+    + `Gemessener Stand: Commit ${result.commit ?? 'nicht angegeben'}, Build ${result.build ?? 'nicht angegeben'}, Netz ${result.network ?? 'nicht angegeben'}\nTransport der Seite: ${transport.samples} einfache Anfragen, p50 ${round(transport.p50_ms)} ms, Maximum ${round(transport.max_ms)} ms\n\n${table.join('\n')}\n`);
   console.log(table.join('\n'));
 } finally {
   await browser.close();
