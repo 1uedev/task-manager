@@ -1,23 +1,171 @@
 name: Reference measurement
 
-# TASK-134 (DEC-164): the reference measurement and the restore proof with the full ticket stock of the V1 release check.
+# TASK-134 (DEC-164), package A18 part 4: the reference measurement and the restore proof of the V1 release check.
+#
+#   reference  The full T15 profile of docs/OPERATIONS.md (15 sessions including portal accounts, mails, service deadlines
+#              and the backup service in its loop, 10 minutes warm up and 30 minutes of measurement) on the reference stock
+#              of 90,000 tickets, then the restore drill of TASK-131 on that stock with the data loss and the recovery time.
+#   browser    The browser measurement of the search over the loopback of the runner and over an emulated LAN link
+#              (tc netem, fixed delay and bandwidth; an emulation on one machine, not a real network).
+#   vulnerabilities  The production dependencies of the frontend against the npm advisory database.
+#
+# GitHub hosted runners with 4 vCPU and 16 GB are the reference host of docs/OPERATIONS.md. The profile "full" is the
+# release evidence; "smoke" runs the same steps with a small stock and short times, to check the tooling on every change of
+# the measurement files. A pull request runs "smoke", or "full" when it carries the label measure-full; a manual run
+# chooses. The whole run takes about three hours in "full".
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - .github/workflows/measure.yml
+      - tools/measure/**
+      - tools/restore/**
+      - tools/demo/demo.py
+      - frontend/tests/measure/**
   workflow_dispatch:
     inputs:
-      probe:
-        description: probe
-        default: "1"
+      profile:
+        description: "full is the release evidence, smoke checks the tooling"
+        type: choice
+        options: [full, smoke]
+        default: full
 
 permissions:
   contents: read
 
+concurrency:
+  group: measure-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MEASURE_PROFILE: ${{ (github.event_name == 'workflow_dispatch' && inputs.profile) || (contains(github.event.pull_request.labels.*.name, 'measure-full') && 'full') || 'smoke' }}
+
 jobs:
-  probe:
+  reference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 330
     steps:
-      - run: echo probe ${{ inputs.probe }}; nproc; free -g | head -2; sudo modprobe sch_netem && echo netem ok; sudo modprobe sch_prio && echo prio ok; sudo modprobe cls_u32 && echo u32 ok; tc -V || true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Record the machine and the tool versions
+        run: |
+          echo "profile: $MEASURE_PROFILE"
+          nproc
+          free -g | head -2
+          df -h / | tail -1
+          docker version
+          docker compose version
+          python3 --version
+      - name: Restore drill and T15 measurement on the reference stock
+        env:
+          RESTORE_CHECK_RESULTS: reference-results
+          RESTORE_CHECK_PROFILE: reference
+          RESTORE_CHECK_MEASURE: "1"
+        run: |
+          if [ "$MEASURE_PROFILE" = smoke ]; then
+            export RESTORE_CHECK_REFERENCE_ARGS="--projects 4 --tickets 800 --wiki-pages 40 --requirements 40 --company-tags 100 --project-tags 20"
+            export RESTORE_CHECK_FILES=20 RESTORE_CHECK_FILE_KB=256
+            export RESTORE_CHECK_WARMUP=30 RESTORE_CHECK_DURATION=120 RESTORE_CHECK_LOOP_INTERVAL=60
+          fi
+          tools/restore/restore-check.sh
+      - name: Summarize the evidence
+        if: always()
+        run: |
+          {
+            echo "### Reference measurement ($MEASURE_PROFILE) at ${GITHUB_SHA}"
+            for file in reference-results/measurement/measurement-*.md reference-results/restore-run.json; do
+              [ -f "$file" ] || continue
+              echo; echo "#### $file"; echo '```'; cat "$file"; echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve the evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reference-evidence-${{ env.MEASURE_PROFILE }}
+          retention-days: 30
+          path: reference-results
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.0'
+      - name: Record the machine and the tool versions
+        run: |
+          echo "profile: $MEASURE_PROFILE"
+          nproc
+          free -g | head -2
+          node --version
+          google-chrome --version
+          tc -V
+          docker version
+      - name: Locked dependencies
+        working-directory: frontend
+        run: ../tools/ci/net-retry.sh npm ci --ignore-scripts
+      - name: Browser measurement over the loopback and over the emulated LAN link
+        env:
+          MEASURE_BROWSER_RESULTS: browser-results
+        run: |
+          if [ "$MEASURE_PROFILE" = smoke ]; then
+            export MEASURE_REFERENCE_ARGS="--projects 4 --tickets 800 --wiki-pages 40 --requirements 40 --company-tags 100 --project-tags 20"
+            export MEASURE_REPETITIONS=20
+          fi
+          tools/measure/browser-check.sh
+      - name: Summarize the evidence
+        if: always()
+        run: |
+          {
+            echo "### Browser measurement ($MEASURE_PROFILE) at ${GITHUB_SHA}"
+            for file in browser-results/*/browser-*.md browser-results/emulation.json; do
+              [ -f "$file" ] || continue
+              echo; echo "#### $file"; echo '```'; cat "$file"; echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve the evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-evidence-${{ env.MEASURE_PROFILE }}
+          retention-days: 30
+          path: browser-results
+
+  vulnerabilities:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.0'
+      - name: Audit the production dependencies of the frontend
+        working-directory: frontend
+        run: |
+          mkdir -p ../vulnerability-results
+          ../tools/ci/net-retry.sh npm audit --omit=dev --audit-level=none --json > ../vulnerability-results/npm-audit-production.json || true
+          ../tools/ci/net-retry.sh npm audit --audit-level=none --json > ../vulnerability-results/npm-audit-all.json || true
+          node -e '
+            const read = (file) => JSON.parse(require("fs").readFileSync(file, "utf8"));
+            for (const name of ["production", "all"]) {
+              const report = read(`../vulnerability-results/npm-audit-${name}.json`);
+              if (report.error) throw new Error(`npm audit ${name} failed: ${JSON.stringify(report.error)}`);
+              const found = report.metadata.vulnerabilities;
+              console.log(`${name}: ${JSON.stringify(found)}`);
+              if (name === "production" && (found.high > 0 || found.critical > 0)) process.exitCode = 1;
+            }'
+      - name: Preserve the evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vulnerability-evidence
+          retention-days: 30
+          path: vulnerability-results

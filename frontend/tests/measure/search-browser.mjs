@@ -21,6 +21,8 @@ const { values: options } = parseArgs({
     warmup: { type: 'string', default: '10' },
     commit: { type: 'string', default: process.env.TASK_MANAGER_COMMIT ?? '' },
     build: { type: 'string', default: process.env.TASK_MANAGER_BUILD ?? '' },
+    // What lies between browser and server, named in the result (TASK-134): "loopback" or the emulated LAN link.
+    network: { type: 'string', default: process.env.TASK_MANAGER_NETWORK ?? '' },
   },
 });
 const base = (process.env.TASK_MANAGER_URL ?? 'http://localhost:8080').replace(/\/$/, '');
@@ -142,14 +144,14 @@ try {
     console.log(`${measured.name}: ${times.length} values, p95 ${round(p95)} ms`);
   }
   const result = { started: new Date().toISOString(), server: base, user: options.user, repetitions, warmup,
-    commit: options.commit || null, build: options.build || null, browser: browser.version(), problems, classes: rows };
+    commit: options.commit || null, build: options.build || null, network: options.network || null, browser: browser.version(), problems, classes: rows };
   await mkdir(options.out, { recursive: true });
   const stamp = result.started.replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   await writeFile(join(options.out, `browser-${stamp}.json`), `${JSON.stringify(result, null, 2)}\n`);
   const table = ['| Messklasse | Messwerte | Fehler | p50 ms | p95 ms | p99 ms | Ziel p95 ms | erfüllt |', '|---|---:|---:|---:|---:|---:|---:|---|',
     ...rows.map((row) => `| ${row.class} | ${row.samples} | ${row.failures} | ${row.p50_ms} | ${row.p95_ms} | ${row.p99_ms} | ${row.target_p95_ms} | ${row.met === null ? '' : row.met ? 'ja' : 'nein'} |`)];
   await writeFile(join(options.out, `browser-${stamp}.md`), `Browsermessung ${result.started}: ${options.user}, ${repetitions} Wiederholungen je Klasse nach ${warmup} zum Aufwärmen, ${result.browser}\n`
-    + `Gemessener Stand: Commit ${result.commit ?? 'nicht angegeben'}, Build ${result.build ?? 'nicht angegeben'}\n\n${table.join('\n')}\n`);
+    + `Gemessener Stand: Commit ${result.commit ?? 'nicht angegeben'}, Build ${result.build ?? 'nicht angegeben'}, Netz ${result.network ?? 'nicht angegeben'}\n\n${table.join('\n')}\n`);
   console.log(table.join('\n'));
 } finally {
   await browser.close();

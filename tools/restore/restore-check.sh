@@ -20,7 +20,15 @@
 #   9. checks the core flows and the boundary of the point, and measures data loss and recovery time at stable limits (F11).
 #
 # Only synthetic data and throw away passwords and keys; it removes its containers and volumes at the end. The measured
-# values belong to the machine of the run; the proof on the reference environment is part of TASK-134.
+# values belong to the machine of the run; the proof on the reference environment is part of TASK-134 (DEC-164):
+#
+#   RESTORE_CHECK_PROFILE=reference   puts the reference stock of docs/OPERATIONS.md (90,000 tickets, wiki pages,
+#                                     requirements) and a reduced file stock under the drill, so that the restore runs on
+#                                     the full ticket stock; RESTORE_CHECK_REFERENCE_ARGS narrows it for a smoke run,
+#                                     RESTORE_CHECK_FILES and RESTORE_CHECK_FILE_KB set the reduced file stock
+#   RESTORE_CHECK_MEASURE=1           runs the T15 profile of tools/demo/demo.py (15 sessions with portal accounts, mails,
+#                                     deadlines and the backup service in its loop) on that stock before the drill;
+#                                     RESTORE_CHECK_WARMUP and RESTORE_CHECK_DURATION set the seconds (600 and 1800)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -138,6 +146,65 @@ one_time=$(printf '%s' "$bootstrap" | sed -n 's/^One time password (shown only n
 TASK_MANAGER_ONE_TIME_PASSWORD=$one_time python3 -I tools/demo/demo.py --url "$url" seed > "$results/seed.log" 2>&1 \
   || { tail -20 "$results/seed.log"; fail "the demo data could not be created"; }
 unset one_time bootstrap
+profile=${RESTORE_CHECK_PROFILE:-demo}
+[ "$profile" = demo ] || [ "$profile" = reference ] || fail "RESTORE_CHECK_PROFILE is demo or reference, not $profile"
+stock_json=
+if [ "$profile" = reference ]; then
+  step "The reference stock: tickets, wiki pages, requirements and a reduced file stock (TASK-134)"
+  read -r -a reference_args <<< "${RESTORE_CHECK_REFERENCE_ARGS:-}"
+  seed_started=$SECONDS
+  python3 -I tools/demo/demo.py --url "$url" seed --profile reference "${reference_args[@]}" > "$results/seed-reference.log" 2>&1 \
+    || { tail -20 "$results/seed-reference.log"; fail "the reference stock could not be created"; }
+  tail -n 2 "$results/seed-reference.log"
+  seed_seconds=$((SECONDS - seed_started))
+  python3 -I tools/demo/demo.py --url "$url" fill-files --count "${RESTORE_CHECK_FILES:-600}" --size-kb "${RESTORE_CHECK_FILE_KB:-1024}" \
+    > "$results/fill-files.log" 2>&1 || { tail -20 "$results/fill-files.log"; fail "the reduced file stock could not be created"; }
+  cat "$results/fill-files.log"
+  db "vacuum analyze" > /dev/null
+fi
+if [ -n "${RESTORE_CHECK_MEASURE:-}" ]; then
+  [ "$profile" = reference ] || fail "RESTORE_CHECK_MEASURE needs RESTORE_CHECK_PROFILE=reference"
+  step "T15: 15 sessions with portal, time, wiki, mails and the backup service in its loop (TASK-134)"
+  tools/measure/fetch-greenmail.sh
+  dc --profile measure up -d greenmail
+  smtp_port=${TASK_MANAGER_GREENMAIL_SMTP_PORT:-13025}
+  deadline=$((SECONDS + 90))
+  until (exec 3<> "/dev/tcp/127.0.0.1/$smtp_port") 2> /dev/null; do
+    [ "$SECONDS" -lt "$deadline" ] || { dc logs greenmail; fail "the measurement mail server did not start"; }
+    sleep 2
+  done
+  python3 -I tools/demo/demo.py --url "$url" t15-setup --portal-accounts 3 --portal-tickets 60 --imap-host greenmail --imap-port 3143 \
+    > "$results/t15-setup.log" 2>&1 || { tail -20 "$results/t15-setup.log"; fail "the T15 setup failed"; }
+  # The backup service runs in its loop during the measurement, as it does in an installation (its base backup and its
+  # points of the 90,000 tickets are part of the background load).
+  loop_container=$(dc run -d -e TASK_MANAGER_BACKUP_INTERVAL="${RESTORE_CHECK_LOOP_INTERVAL:-600}" backup loop)
+  measure_dir=$results/measurement
+  mkdir -p "$measure_dir"
+  measure_status=0
+  python3 -I tools/demo/demo.py --url "$url" measure --t15 --users 15 --portal-users 3 --mails-per-minute 2 \
+    --smtp-host 127.0.0.1 --smtp-port "$smtp_port" --warmup "${RESTORE_CHECK_WARMUP:-600}" --duration "${RESTORE_CHECK_DURATION:-1800}" \
+    --out "$measure_dir" --commit "${GITHUB_SHA:-unknown}" \
+    --build "tools/restore/restore-check.sh with RESTORE_CHECK_PROFILE=reference on $(uname -sm), $(nproc) vCPU" \
+    > "$measure_dir/measure.log" 2>&1 || measure_status=$?
+  tail -n 40 "$measure_dir/measure.log"
+  docker stop -t 60 "$loop_container" > /dev/null 2>&1 || true
+  docker logs "$loop_container" > "$measure_dir/backup-loop.log" 2>&1 || true
+  docker rm -f "$loop_container" > /dev/null
+  dc run --rm --no-deps backup backup-status > "$measure_dir/backup-status.txt" 2>&1 || true
+  cat "$measure_dir/backup-status.txt"
+  # No mailbox of the measurement stays in the stock the drill restores, and the mail server goes away.
+  db "update helpdesk_mailbox set enabled = false where name = 'Messpostfach'" > /dev/null
+  dc --profile measure rm -f -s greenmail > /dev/null
+  [ "$measure_status" -eq 0 ] || fail "the T15 measurement ended with status $measure_status"
+fi
+if [ "$profile" = reference ]; then
+  stock_json=$(db "select json_build_object(
+      'tickets', (select count(*) from ticket), 'projects', (select count(*) from project),
+      'wikiPages', (select count(*) from wiki_page), 'requirements', (select count(*) from requirement),
+      'attachments', (select count(*) from file_attachment), 'attachmentBytes', (select coalesce(sum(size_bytes), 0) from file_attachment),
+      'databaseBytes', pg_database_size('taskmanager'))")
+  echo "stock: $stock_json"
+fi
 drill prepare --url "$url" --state "$state" --mail mail:2525 | tee "$results/prepare.log"
 company=$(db "select id from platform_company")
 admin_id=$(db "select id from identity_account where username = 'admin'")
@@ -322,8 +389,11 @@ set -e
 grep -q "no backup point could be restored" "$results/restore-small.log" || fail "the failed restore does not say so"
 
 step "O08: the damaged points are dropped one after the other and the intact one is restored"
+restore_started=$SECONDS
 dc run --rm --no-deps backup restore /restore > "$results/restore.log" 2>&1 \
   || { cat "$results/restore.log"; fail "no point could be restored"; }
+restore_seconds=$((SECONDS - restore_started))
+restore_bytes=$(as_root 'du -sb /restore | cut -f1' | tr -d '\r')
 used_point=$(sed -n 's/.*point \([0-9TZ]*\) restored and proven.*/\1/p' "$results/restore.log" | tail -n 1)
 [ "$used_point" = "$second_point" ] || { cat "$results/restore.log"; fail "the restore took $used_point instead of the intact point $second_point"; }
 grep -q "the base backup $fifth_base of point $fifth_point is not on the target" "$results/restore.log" \
@@ -403,6 +473,15 @@ recovery=$(( usable_at - failure_at ))
 [ "$loss" -ge 0 ] || fail "the measured data loss is negative ($loss s)"
 [ "$recovery" -gt 0 ] || fail "the measured recovery time is not positive ($recovery s)"
 confirmed=$(wc -l < "$writes" | tr -d ' ')
+# The full file stock of docs/OPERATIONS.md (five year example: 234 GB of ticket files) is not played through; its time is
+# the measured recovery time plus the missing bytes at the throughput of the restore step (rule 2 of TASK-134, DEC-164).
+extrapolation=null
+if [ "$profile" = reference ] && [ "$restore_seconds" -gt 0 ] && [ "${restore_bytes:-0}" -gt 0 ]; then
+  extrapolation=$(awk -v bytes="$restore_bytes" -v seconds="$restore_seconds" -v recovery="$recovery" \
+    -v stored="$(printf '%s' "$stock_json" | sed -n 's/.*"attachmentBytes" *: *\([0-9]*\).*/\1/p')" 'BEGIN {
+      full = 234e9; rate = bytes / seconds; extra = (full - stored) / rate
+      printf "{\"fileStockBytes\": %d, \"throughputBytesPerSecond\": %d, \"recoverySeconds\": %d, \"recoveryHours\": %.2f, \"basis\": \"measured recovery plus missing file bytes at the throughput of the restore step\"}", full, rate, recovery + extra, (recovery + extra) / 3600 }')
+fi
 cat > "$report" <<JSON
 {
   "task": "TASK-135",
@@ -416,6 +495,10 @@ cat > "$report" <<JSON
   "newestWriteAfterRestore": {"at": "$newest_present", "ticket": $present},
   "dataLossSeconds": $loss,
   "recoverySeconds": $recovery,
+  "profile": "$profile",
+  "stock": ${stock_json:-null},
+  "restoreStep": {"seconds": $restore_seconds, "bytes": ${restore_bytes:-0}, "note": "the restore step of the backup service including the three damaged points it drops first, so the throughput is a lower bound"},
+  "extrapolatedFullFileStock": $extrapolation,
   "recoveryEndsAfter": "the core flows of tools/restore/drill.py verify",
   "targets": {"dataLossSeconds": 3600, "recoverySeconds": 14400}
 }

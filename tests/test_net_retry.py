@@ -296,13 +296,14 @@ class EveryFetchIsRepeatedTest(unittest.TestCase):
                  for path, _, line, _ in fetch_lines()}
         files = {path for path, _ in found}
         for expected in (".github/workflows/release.yml", ".github/workflows/update.yml", "tools/demo/image-check.sh",
-                         "tools/restore/restore-check.sh", "tools/git/gitlab-check.sh"):
+                         "tools/restore/restore-check.sh", "tools/git/gitlab-check.sh", "tools/measure/browser-check.sh"):
             self.assertIn(expected, files)
 
     def test_every_pinned_compose_file_of_a_check_is_pulled_first(self):
         expected = {
             "tools/demo/image-check.sh": ["compose.yaml"],
             "tools/restore/restore-check.sh": ['"$compose"'],
+            "tools/measure/browser-check.sh": ['"$compose"'],
             "tools/git/gitlab-check.sh": ["compose.yaml", "tools/git/compose.gitlab.yaml"],
             "tools/update/update-check.sh": ["deploy/compose.yaml", '"$old_template/compose.yaml"'],
         }

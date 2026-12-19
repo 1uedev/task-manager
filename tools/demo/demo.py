@@ -8,6 +8,7 @@ python image of the compose file or on any machine with Python 3.11 or newer.
     seed --profile demo        small presentation data set with four people of different rights
     seed --profile reference   reference stock from OPERATIONS.md: 20 projects, 90,000 tickets, 100 accounts
     measure                    15 concurrent users with the action mix from OPERATIONS.md, p50/p95 per class
+    fill-files                 attaches incompressible files to tickets of one project (reduced file stock of the restore proof)
     t15-setup                  prepares the reference set for the full T15 profile (portal, time rights, mailbox, deadlines)
     measure --t15              the full T15 profile of TASK-134 with portal sessions and mails in the background
     verify                     checks rights, conflicts, search and the session on the presentation data set
@@ -1632,6 +1633,27 @@ def report_table(rows: list[dict]) -> list[str]:
     return lines
 
 
+def fill_files(args) -> None:
+    """The reduced file stock of the restore proof (TASK-134, DEC-164, rule 2): one incompressible file of --size-kb on each of
+    the first --count tickets of the project R01, through the public upload route. Prints count, bytes and throughput."""
+    admin = admin_client(args)
+    project = next((p["id"] for p in admin.call("GET", "/projects").body if p["key"] == T15_PROJECT), None)
+    if project is None:
+        raise SystemExit(f"project {T15_PROJECT} does not exist; run seed --profile reference first")
+    rng = random.Random(134)
+    total = 0
+    started = time.monotonic()
+    for number in range(1, args.count + 1):
+        content = rng.randbytes(args.size_kb * 1024)
+        added = admin.call("POST", f"/projects/{project}/tickets/{number}/attachments", content=content,
+                           query={"name": f"messdatei-{number:05d}.bin"}, headers={"Content-Type": "application/octet-stream"})
+        if added.body.get("size") != len(content):
+            raise SystemExit(f"the server stored {added.body.get('size')} bytes of {len(content)} at ticket {number}")
+        total += len(content)
+    seconds = time.monotonic() - started
+    print(f"{args.count} files, {total} bytes, {seconds:.1f} s, {total / seconds / 1048576:.2f} MiB/s")
+
+
 # ---------------------------------------------------------------------- T15 profile: portal, mail and deadlines (TASK-134)
 
 T15_PROJECT = "R01"
@@ -1834,6 +1856,10 @@ def main(argv: list[str]) -> None:
     setup.add_argument("--imap-password", default="secret")
     setup.add_argument("--mailbox-address", default="helpdesk@mess.example")
 
+    files = commands.add_parser("fill-files", help="attach incompressible files to tickets of the project R01 (restore proof, TASK-134)")
+    files.add_argument("--count", type=int, default=600)
+    files.add_argument("--size-kb", type=int, default=1024)
+
     check = commands.add_parser("verify", help="check rights, conflict, search and session on the presentation data set")
     check.add_argument("--save", help="keep the session of anna in this file")
     check.add_argument("--resume", help="check the kept session again after a restart")
@@ -1853,6 +1879,8 @@ def main(argv: list[str]) -> None:
         verify(args)
     elif args.command == "t15-setup":
         t15_setup(args)
+    elif args.command == "fill-files":
+        fill_files(args)
     else:
         measure(args)
 

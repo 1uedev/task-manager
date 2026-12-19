@@ -217,6 +217,36 @@ class ComplexSearchTests(unittest.TestCase):
         self.assertIsNone(rows["Ticketänderung gesamt"]["target_p95_ms"])
 
 
+class T15ProfileTests(unittest.TestCase):
+    """The T15 profile of TASK-134 (DEC-164): its mix, its targets and the mail class of the summary."""
+
+    def test_the_mix_adds_up_and_keeps_the_extra_shares(self):
+        self.assertAlmostEqual(sum(demo.T15_MIX.values()), 100.0)
+        self.assertEqual(demo.T15_MIX["Zeitbuchung"], 10.0)
+        self.assertEqual(demo.T15_MIX["Wiki bearbeiten"], 5.0)
+        # The shares of the first measurement keep their proportions among themselves.
+        ratio = demo.T15_MIX["Ticketliste"] / demo.MIX["Ticketliste"] if "Ticketliste" in demo.MIX else None
+        if ratio is not None:
+            for kind, share in demo.MIX.items():
+                self.assertAlmostEqual(demo.T15_MIX[kind], share * ratio)
+        self.assertAlmostEqual(sum(demo.PORTAL_MIX.values()), 100.0)
+
+    def test_every_class_of_the_profile_has_a_target(self):
+        for kind in set(demo.T15_EXTRA_MIX) | set(demo.PORTAL_MIX):
+            self.assertIn(kind, demo.TARGETS_T15)
+        self.assertEqual(demo.TARGETS_T15["Mailverarbeitung"], 60000)
+
+    def test_the_summary_uses_the_targets_it_is_given(self):
+        samples = [demo.Sample("Zeitbuchung", float(ms), "ok") for ms in (100, 200, 300, 400, 5000)]
+        row = {r["class"]: r for r in demo.summarize(samples, demo.TARGETS_T15)}["Zeitbuchung"]
+        self.assertEqual(row["target_p95_ms"], 1000)
+        self.assertFalse(row["met"])
+
+    def test_an_unauthorized_wiki_edit_is_a_rejection_not_an_error(self):
+        self.assertEqual(demo.outcome_of("Wiki bearbeiten", 403), "rejected")
+        self.assertNotEqual(demo.outcome_of("Wiki bearbeiten", 500), "rejected")
+
+
 if __name__ == "__main__":
     unittest.main()
 
