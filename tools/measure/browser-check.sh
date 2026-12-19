@@ -90,30 +90,35 @@ base_ms=$(tools/measure/lan.sh probe "127.0.0.1:$TASK_MANAGER_PORT")
 echo "mean time to the first byte of a health request without shaping: $base_ms ms"
 measure loopback "loopback of the machine, no shaping"
 
-step "Browser measurement over the emulated LAN link (${delay} ms each way, ${rate} Mbit/s)"
-tools/measure/lan.sh up "$container" "$delay" "$rate"
-tools/measure/lan.sh show "$container" > "$results/lan-shaping.txt" 2>&1
-cat "$results/lan-shaping.txt"
-lan_ms=$(tools/measure/lan.sh probe "127.0.0.1:$TASK_MANAGER_PORT")
-echo "mean time to the first byte of a health request with shaping: $lan_ms ms"
-awk -v a="$base_ms" -v b="$lan_ms" 'BEGIN { exit !(b - a >= 3) }' \
-  || fail "the shaping is not in effect: $base_ms ms without and $lan_ms ms with it, the difference is under 3 ms"
-measure lan "emulated LAN link: ${delay} ms each way (round trip $((2 * delay)) ms), ${rate} Mbit/s, only the application port, tc netem"
-tools/measure/lan.sh down "$container"
-container=
-# The browser must feel the link too, not only curl: the plain requests of the page, timed inside the page, take at least
-# 3 ms longer over the emulated link than over the loopback (a round trip of 4 ms is planned).
-python3 -I - "$results/loopback" "$results/lan" <<'PY' || fail "the emulated link does not show in the requests of the browser"
+# One run over an emulated link: shaping on, proof that it is in effect for curl and for the browser, the measurement, shaping off.
+# The proof for the browser: the plain requests of the page, timed inside the page, take at least one and a half times the
+# delay of one direction longer than over the loopback (a round trip of twice the delay is planned).
+shaped() {
+  local name=$1 link_delay=$2 link_rate=$3 description=$4 shaped_ms
+  step "Browser measurement over $description (${link_delay} ms each way, ${link_rate} Mbit/s)"
+  tools/measure/lan.sh up "$container" "$link_delay" "$link_rate"
+  tools/measure/lan.sh show "$container" > "$results/$name-shaping.txt" 2>&1
+  cat "$results/$name-shaping.txt"
+  shaped_ms=$(tools/measure/lan.sh probe "127.0.0.1:$TASK_MANAGER_PORT")
+  echo "mean time to the first byte of a health request with shaping: $shaped_ms ms"
+  awk -v a="$base_ms" -v b="$shaped_ms" -v d="$link_delay" 'BEGIN { exit !(b - a >= 1.5 * d) }' \
+    || fail "the shaping $name is not in effect: $base_ms ms without and $shaped_ms ms with it"
+  measure "$name" "$description: ${link_delay} ms each way (round trip $((2 * link_delay)) ms), ${link_rate} Mbit/s, only the application port, tc netem"
+  tools/measure/lan.sh down "$container"
+  python3 -I - "$results/loopback" "$results/$name" "$link_delay" <<'PY' || fail "the emulated link $name does not show in the requests of the browser"
 import glob, json, sys
-loop, lan = (json.load(open(sorted(glob.glob(f"{folder}/browser-*.json"))[-1]))["transport"]["p50_ms"] for folder in sys.argv[1:3])
-print(f"plain requests of the page: p50 {loop} ms over the loopback, {lan} ms over the emulated link")
-sys.exit(0 if lan - loop >= 3 else 1)
+loop, link = (json.load(open(sorted(glob.glob(f"{folder}/browser-*.json"))[-1]))["transport"]["p50_ms"] for folder in sys.argv[1:3])
+print(f"plain requests of the page: p50 {loop} ms over the loopback, {link} ms over the emulated link")
+sys.exit(0 if link - loop >= 1.5 * float(sys.argv[3]) else 1)
 PY
-
-cat > "$results/emulation.json" <<JSON
-{"task": "TASK-134", "kind": "emulation on one machine", "delayMsEachWay": $delay, "rateMbit": $rate, "port": 8080,
- "probeMsWithoutShaping": $base_ms, "probeMsWithShaping": $lan_ms, "machine": "$(uname -sm), $(nproc) vCPU"}
-JSON
-cat "$results/emulation.json"
+  printf '{"name": "%s", "delayMsEachWay": %s, "rateMbit": %s, "probeMsWithoutShaping": %s, "probeMsWithShaping": %s}\n' \
+    "$name" "$link_delay" "$link_rate" "$base_ms" "$shaped_ms" >> "$results/emulation.jsonl"
+}
+: > "$results/emulation.jsonl"
+shaped lan "$delay" "$rate" "the emulated LAN link"
+shaped slow "${MEASURE_SLOW_DELAY_MS:-15}" "${MEASURE_SLOW_RATE_MBIT:-20}" "an emulated slow link (office over VPN)"
+container=
+echo "machine: $(uname -sm), $(nproc) vCPU; kind: emulation on one machine, tc netem, only the application port" > "$results/emulation.txt"
+cat "$results/emulation.jsonl"
 echo
 echo "Browser measurement done. Results: $results"

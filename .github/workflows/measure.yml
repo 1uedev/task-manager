@@ -11,8 +11,10 @@ name: Reference measurement
 #
 # GitHub hosted runners with 4 vCPU and 16 GB are the reference host of docs/OPERATIONS.md. The profile "full" is the
 # release evidence; "smoke" runs the same steps with a small stock and short times, to check the tooling on every change of
-# the measurement files. A pull request runs "smoke", or "full" when it carries the label measure-full; a manual run
-# chooses. The whole run takes about three hours in "full".
+# the measurement files, and "medium" with a tenth of the stock and five minutes of measurement, to find the limits of the
+# drill (time limits, volume of the write ahead log) before a long run. A pull request runs "smoke", "medium" when it
+# carries the label measure-medium or "full" with the label measure-full; a manual run chooses. The whole run takes about
+# three hours in "full".
 on:
   pull_request:
     branches: [main]
@@ -26,9 +28,9 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: "full is the release evidence, smoke checks the tooling"
+        description: "full is the release evidence, medium runs the whole drill on a tenth of the stock, smoke checks the tooling"
         type: choice
-        options: [full, smoke]
+        options: [full, medium, smoke]
         default: full
 
 permissions:
@@ -39,7 +41,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  MEASURE_PROFILE: ${{ (github.event_name == 'workflow_dispatch' && inputs.profile) || (contains(github.event.pull_request.labels.*.name, 'measure-full') && 'full') || 'smoke' }}
+  MEASURE_PROFILE: ${{ (github.event_name == 'workflow_dispatch' && inputs.profile) || (contains(github.event.pull_request.labels.*.name, 'measure-full') && 'full') || (contains(github.event.pull_request.labels.*.name, 'measure-medium') && 'medium') || 'smoke' }}
 
 jobs:
   reference:
@@ -64,11 +66,16 @@ jobs:
           RESTORE_CHECK_PROFILE: reference
           RESTORE_CHECK_MEASURE: "1"
         run: |
-          if [ "$MEASURE_PROFILE" = smoke ]; then
-            export RESTORE_CHECK_REFERENCE_ARGS="--projects 4 --tickets 800 --wiki-pages 40 --requirements 40 --company-tags 100 --project-tags 20"
-            export RESTORE_CHECK_FILES=20 RESTORE_CHECK_FILE_KB=256
-            export RESTORE_CHECK_WARMUP=30 RESTORE_CHECK_DURATION=120 RESTORE_CHECK_LOOP_INTERVAL=60
-          fi
+          case "$MEASURE_PROFILE" in
+            smoke)
+              export RESTORE_CHECK_REFERENCE_ARGS="--projects 4 --tickets 800 --wiki-pages 40 --requirements 40 --company-tags 100 --project-tags 20"
+              export RESTORE_CHECK_FILES=20 RESTORE_CHECK_FILE_KB=256
+              export RESTORE_CHECK_WARMUP=30 RESTORE_CHECK_DURATION=120 RESTORE_CHECK_LOOP_INTERVAL=60 ;;
+            medium)
+              export RESTORE_CHECK_REFERENCE_ARGS="--projects 10 --tickets 9000 --wiki-pages 200 --requirements 1000 --company-tags 300 --project-tags 50"
+              export RESTORE_CHECK_FILES=100 RESTORE_CHECK_FILE_KB=1024
+              export RESTORE_CHECK_WARMUP=60 RESTORE_CHECK_DURATION=300 RESTORE_CHECK_LOOP_INTERVAL=120 ;;
+          esac
           tools/restore/restore-check.sh
       - name: Summarize the evidence
         if: always()
@@ -114,17 +121,21 @@ jobs:
         env:
           MEASURE_BROWSER_RESULTS: browser-results
         run: |
-          if [ "$MEASURE_PROFILE" = smoke ]; then
-            export MEASURE_REFERENCE_ARGS="--projects 4 --tickets 800 --wiki-pages 40 --requirements 40 --company-tags 100 --project-tags 20"
-            export MEASURE_REPETITIONS=20
-          fi
+          case "$MEASURE_PROFILE" in
+            smoke)
+              export MEASURE_REFERENCE_ARGS="--projects 4 --tickets 800 --wiki-pages 40 --requirements 40 --company-tags 100 --project-tags 20"
+              export MEASURE_REPETITIONS=20 ;;
+            medium)
+              export MEASURE_REFERENCE_ARGS="--projects 10 --tickets 9000 --wiki-pages 200 --requirements 1000 --company-tags 300 --project-tags 50"
+              export MEASURE_REPETITIONS=50 ;;
+          esac
           tools/measure/browser-check.sh
       - name: Summarize the evidence
         if: always()
         run: |
           {
             echo "### Browser measurement ($MEASURE_PROFILE) at ${GITHUB_SHA}"
-            for file in browser-results/*/browser-*.md browser-results/emulation.json; do
+            for file in browser-results/*/browser-*.md browser-results/emulation.jsonl; do
               [ -f "$file" ] || continue
               echo; echo "#### $file"; echo '```'; cat "$file"; echo '```'
             done
