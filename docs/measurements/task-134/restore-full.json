@@ -1,0 +1,61 @@
+{
+  "task": "TASK-135",
+  "machine": "Linux x86_64, 4 vCPU",
+  "target": "sftp",
+  "points": {
+    "first": "20261219T152408Z",
+    "idle": [
+      "20261219T152418Z",
+      "20261219T152427Z"
+    ],
+    "restored": "20261219T152645Z",
+    "damaged": {
+      "replacedContent": "20261219T152705Z",
+      "missingSegment": "20261219T152721Z",
+      "lostBase": "20261219T152747Z"
+    }
+  },
+  "boundary": {
+    "time": "2026-12-19T15:26:45.850987Z",
+    "timeAfter": "2026-12-19T15:26:45.851255Z",
+    "confirmedBeforeChecked": 10
+  },
+  "confirmedWrites": 85,
+  "lastConfirmedWrite": {
+    "at": "2026-12-19T15:28:02.149863+00:00",
+    "ticket": 97
+  },
+  "newestWriteAfterRestore": {
+    "at": "2026-12-19T15:26:45.367951+00:00",
+    "ticket": 22
+  },
+  "dataLossSeconds": 77,
+  "recoverySeconds": 217,
+  "profile": "reference",
+  "stock": {
+    "tickets": 90123,
+    "projects": 24,
+    "wikiPages": 2002,
+    "requirements": 10001,
+    "attachments": 600,
+    "attachmentBytes": 629145600,
+    "databaseBytes": 798398143
+  },
+  "restoreStep": {
+    "seconds": 90,
+    "bytes": 4140051235,
+    "note": "the restore step of the backup service including the three damaged points it drops first, so the throughput is a lower bound"
+  },
+  "extrapolatedFullFileStock": {
+    "fileStockBytes": 234000000000,
+    "throughputBytesPerSecond": 46000569,
+    "recoverySeconds": 5290,
+    "recoveryHours": 1.47,
+    "basis": "measured recovery plus missing file bytes at the throughput of the restore step"
+  },
+  "recoveryEndsAfter": "the core flows of tools/restore/drill.py verify",
+  "targets": {
+    "dataLossSeconds": 3600,
+    "recoverySeconds": 14400
+  }
+}

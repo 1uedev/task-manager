@@ -85,6 +85,24 @@ services:
       - ./mail-sink.py:/sink/mail-sink.py:ro
       - mail-data:/var/sink
 
+  # The mail server of the reference measurement (TASK-134): GreenMail with the mailbox the helpdesk fetch reads and the
+  # SMTP port the measurement feeds. Started only with RESTORE_CHECK_MEASURE; the jar is fetched and checked by
+  # tools/measure/fetch-greenmail.sh and runs in the same pinned Java image as the application.
+  greenmail:
+    image: eclipse-temurin:25.0.4.1_1-jre-noble@sha256:3f2223fe04b750aa5a8179e29b5c9a1ddf7665fc9bb08bfe11ad01d143bc13a5
+    profiles: [measure]
+    command:
+      - java
+      - -Dgreenmail.setup.test.all
+      - -Dgreenmail.hostname=0.0.0.0
+      - -Dgreenmail.users=helpdesk:secret@mess.example
+      - -jar
+      - /opt/greenmail.jar
+    volumes:
+      - ../measure/greenmail-standalone.jar:/opt/greenmail.jar:ro
+    ports:
+      - "127.0.0.1:${TASK_MANAGER_GREENMAIL_SMTP_PORT:-13025}:3025"
+
   # The synthetic SFTP target on "another computer". Its user "drill" may only use SFTP inside its home; the key of the
   # backup service is the only way in.
   sftp:
