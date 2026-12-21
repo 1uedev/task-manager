@@ -1313,7 +1313,14 @@ def run_portal_action(state: PortalState, kind: str, rng: random.Random) -> list
     if kind == "Portal Liste":
         response = client.call("GET", f"{base}/tickets", query={"limit": 50}, expect=None)
     elif kind == "Portal Detail":
-        response = client.call("GET", f"{base}/tickets/{number}/conversation", expect=None)
+        # The page of a request loads the request and its conversation; the value is the time of both.
+        detail = client.call("GET", f"{base}/tickets/{number}", expect=None)
+        conversation = client.call("GET", f"{base}/tickets/{number}/conversation", expect=None)
+        seconds = detail.seconds + conversation.seconds
+        for answer in (detail, conversation):
+            if outcome_of(kind, answer.status) != "ok":
+                return [Sample(kind, seconds * 1000, outcome_of(kind, answer.status))]
+        return [Sample(kind, seconds * 1000, classify_portal_detail(detail.body, conversation.body, number))]
     elif kind == "Portal Aktivität":
         response = client.call("GET", f"{base}/activity", expect=None)
     else:
@@ -1367,13 +1374,21 @@ def classify_view(kind: str, body: object, expected: int | None = None, hits: in
         return "ok" if isinstance(body, list) and body else "empty"
     if kind == "Ticketdetail":
         return "ok" if isinstance(body, dict) and body and (expected is None or body.get("number") == expected) else "empty"
-    if kind in ("Portal Detail", "Wikiseite lesen"):
+    if kind == "Wikiseite lesen":
         return "ok" if isinstance(body, dict) and body else "empty"
     if kind in MUST_FIND:
         return "ok" if hits else "empty"
     if kind in MUST_NOT_FIND:
         return "ok" if hits == 0 else "error"
     return "ok"
+
+
+def classify_portal_detail(detail: object, conversation: object, expected: int) -> str:
+    """The detail of a request in the portal is the request and its conversation. The request must be the asked one; a request
+    without an entry has an empty list, which is a valid conversation (TASK-168, F2)."""
+    if not (isinstance(detail, dict) and detail.get("number") == expected):
+        return "empty"
+    return "ok" if isinstance(conversation, list) else "empty"
 
 
 def run_action(state: UserState, kind: str, rng: random.Random) -> list[Sample]:
@@ -2056,6 +2071,9 @@ def t15_setup(args) -> None:
     calendar = admin.call("POST", "/sla/calendars", {
         "name": "Dauerbetrieb Messung", "timeZone": "UTC", "week": [{"day": day, "hours": everyday} for day in range(1, 8)],
         "exceptions": []}).body["id"]
+    problem = sla_budget_problem(args.sla_minutes)
+    if problem:
+        raise SystemExit(f"--sla-minutes: {problem}")
     budgets = {priority: {"firstResponse": args.sla_minutes, "resolution": 480} for priority in ("low", "normal", "high", "critical")}
     stages = [{"clock": clock, "percent": percent, "groupId": groups[name]}
               for clock in ("first_response", "resolution") for percent, name in ((80, "Referenz Projektleitung"), (100, "Referenz Verwaltung"))]
@@ -2085,6 +2103,18 @@ def clock_offset(date_header: str, client_now: datetime.datetime) -> datetime.ti
     """The server clock minus the clock of this machine, from the Date header of an answer (whole seconds)."""
     import email.utils
     return email.utils.parsedate_to_datetime(date_header) - client_now
+
+
+WATCH_SECONDS = 60
+
+
+def sla_budget_problem(minutes: int) -> str | None:
+    """Why a budget of the first response cannot be measured with both stages (80 and 100 percent), or None. `sla.watch` runs once
+    a minute and stores after an outage or a late run only the highest due stage, so two stages that fall due less than 1.2
+    watch cycles apart can be taken in one run and the lower one is then never stored (found in the local run of TASK-168)."""
+    if minutes * 60 * 0.2 < 1.2 * WATCH_SECONDS:
+        return f"a budget of {minutes} minutes puts its stages at 80 and 100 percent {minutes * 12} seconds apart; at least {int(1.2 * WATCH_SECONDS)} are needed (6 minutes)"
+    return None
 
 
 def sla_schedule(count: int, budget_minutes: int, measure_from: float, stop_at: float, seed: int, margin: float = 5.0,
@@ -2167,6 +2197,9 @@ class SlaProbe:
         if not (self.project and rule and customer):
             raise SystemExit("the escalation probes need the project, the rule and the customer of t15-setup")
         self.budget_minutes = rule["budgets"]["normal"]["firstResponse"]
+        problem = sla_budget_problem(self.budget_minutes)
+        if problem:
+            raise SystemExit(f"the rule {SLA_RULE}: {problem}")
         self.offset = clock_offset(projects.headers["date"], datetime.datetime.now(datetime.timezone.utc))
         self.customer = customer
         self.starts = sla_schedule(self.args.sla_probes, self.budget_minutes, self.measure_from, self.stop_at, seed=168,

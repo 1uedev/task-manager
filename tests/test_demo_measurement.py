@@ -63,8 +63,15 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(demo.classify_view("Ticketdetail", {"number": 7}, expected=7), "ok")
         self.assertEqual(demo.classify_view("Ticketdetail", {"number": 8}, expected=7), "empty")
         self.assertEqual(demo.classify_view("Ticketdetail", {}, expected=7), "empty")
-        self.assertEqual(demo.classify_view("Portal Detail", {}), "empty")
         self.assertEqual(demo.classify_view("Wikiseite lesen", {}), "empty")
+
+    def test_a_portal_detail_is_the_request_with_its_conversation(self):
+        """A request without an entry has an empty conversation, which is a valid answer; the request itself must be the asked one."""
+        self.assertEqual(demo.classify_portal_detail({"number": 7}, [], expected=7), "ok")
+        self.assertEqual(demo.classify_portal_detail({"number": 7}, [{"id": "a"}], expected=7), "ok")
+        for detail, conversation in (({}, []), (None, []), ({"number": 8}, []), ({"number": 7}, None), ({"number": 7}, {}), ({"number": 7}, "x")):
+            with self.subTest(detail=detail, conversation=conversation):
+                self.assertEqual(demo.classify_portal_detail(detail, conversation, expected=7), "empty")
 
     def test_searches_that_must_find_something_need_a_hit(self):
         for kind in demo.MUST_FIND:
@@ -366,6 +373,16 @@ class CoverageTests(unittest.TestCase):
 
 class SlaTests(unittest.TestCase):
     """F1: stages that fall due inside the measuring window, kept, counted, with a class of their own."""
+
+    def test_the_two_stages_of_a_budget_must_lie_a_watch_cycle_apart(self):
+        """sla.watch runs once a minute and after an outage stores only the highest due stage; stages less than 72 seconds apart
+        (a budget under 6 minutes at 80 and 100 percent) can fall into one run, and then the lower one is never stored."""
+        for minutes in (0, 1, 2, 5, -3):
+            with self.subTest(minutes=minutes):
+                self.assertIsNotNone(demo.sla_budget_problem(minutes))
+        for minutes in (6, 10, 480):
+            with self.subTest(minutes=minutes):
+                self.assertIsNone(demo.sla_budget_problem(minutes))
 
     def test_the_schedule_puts_both_stages_of_every_probe_into_the_window(self):
         for seed in range(25):

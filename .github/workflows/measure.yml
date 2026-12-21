@@ -11,7 +11,7 @@ name: Reference measurement
 #
 # GitHub hosted runners with 4 vCPU and 16 GB are the reference host of docs/OPERATIONS.md. The profile "full" is the
 # release evidence; "smoke" runs the same steps with a small stock and short times, to check the tooling on every change of
-# the measurement files, and "medium" with a tenth of the stock and five minutes of measurement, to find the limits of the
+# the measurement files, and "medium" with a tenth of the stock and eight minutes of measurement, to find the limits of the
 # drill (time limits, volume of the write ahead log) before a long run. A pull request runs "smoke", "medium" when it
 # carries the label measure-medium or "full" with the label measure-full; a manual run chooses. In "full" the job
 # reference takes about 70 minutes and the job browser about 45, in parallel; the limits of the jobs leave room for a slower runner.
@@ -85,14 +85,13 @@ jobs:
               export RESTORE_CHECK_REFERENCE_ARGS="--projects 4 --tickets 800 --wiki-pages 40 --requirements 40 --company-tags 100 --project-tags 20"
               export RESTORE_CHECK_FILES=20 RESTORE_CHECK_FILE_KB=256
               export RESTORE_CHECK_WARMUP=30 RESTORE_CHECK_DURATION=120 RESTORE_CHECK_LOOP_INTERVAL=60
-              export RESTORE_CHECK_SETUP_ARGS="--sla-minutes 1"
-              export RESTORE_CHECK_MEASURE_ARGS="--sla-probes 3 --min-values 0 --min-share 0 --mix-tolerance 0.8 --coverage-expected 1000" ;;
+              export RESTORE_CHECK_MEASURE_ARGS="--sla-probes 0 --min-values 0 --min-share 0 --mix-tolerance 0.8 --coverage-expected 1000" ;;
             medium)
               export RESTORE_CHECK_REFERENCE_ARGS="--projects 10 --tickets 9000 --wiki-pages 200 --requirements 1000 --company-tags 300 --project-tags 50"
               export RESTORE_CHECK_FILES=100 RESTORE_CHECK_FILE_KB=1024
-              export RESTORE_CHECK_WARMUP=60 RESTORE_CHECK_DURATION=300 RESTORE_CHECK_LOOP_INTERVAL=120
-              export RESTORE_CHECK_SETUP_ARGS="--sla-minutes 2"
-              export RESTORE_CHECK_MEASURE_ARGS="--sla-probes 5 --min-values 1 --min-share 0.1 --mix-tolerance 0.5 --coverage-expected 40" ;;
+              export RESTORE_CHECK_WARMUP=60 RESTORE_CHECK_DURATION=480 RESTORE_CHECK_LOOP_INTERVAL=120
+              export RESTORE_CHECK_SETUP_ARGS="--sla-minutes 6"
+              export RESTORE_CHECK_MEASURE_ARGS="--sla-probes 4 --min-values 1 --min-share 0.1 --mix-tolerance 0.5 --coverage-expected 40" ;;
           esac
           tools/restore/restore-check.sh
       - name: Summarize the evidence
