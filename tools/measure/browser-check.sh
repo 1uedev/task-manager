@@ -82,7 +82,13 @@ one_time=$(printf '%s' "$bootstrap" | sed -n 's/^One time password (shown only n
 read -r -a reference_args <<< "${MEASURE_REFERENCE_ARGS:-}"
 seed_started=$SECONDS
 TASK_MANAGER_ONE_TIME_PASSWORD=$one_time python3 -I tools/demo/demo.py --url "$url" seed --profile reference "${reference_args[@]}" \
-  > "$results/seed-reference.log" 2>&1 || { tail -20 "$results/seed-reference.log"; fail "the reference stock could not be created"; }
+  > "$results/seed-reference.log" 2>&1 || {
+    tail -20 "$results/seed-reference.log"
+    # The log of the application at the failure: a 500 of the seeding has to show its cause (TASK-168), the artifacts are not readable.
+    echo "--- last lines of the application log"
+    dc logs --no-color --tail 150 app 2>&1 | cut -c1-400 || true
+    fail "the reference stock could not be created"
+  }
 unset one_time bootstrap
 tail -n 2 "$results/seed-reference.log"
 echo "stock created in $((SECONDS - seed_started)) s"
