@@ -250,6 +250,9 @@ class Builder:
         self.workers = workers
         self.local = threading.local()
         self.credentials: tuple[str, str] | None = None
+        # The application locks the account row at every login. Eight sessions of one account started at once let the
+        # waiting ones run into the lock timeout of the database (answer 500), so the sessions are opened one by one.
+        self.login_lock = threading.Lock()
 
     def worker(self) -> Client:
         """Each thread works in its own administrator session, like several open browser windows."""
@@ -257,7 +260,8 @@ class Builder:
         if client is None:
             client = Client(f"{self.admin.scheme}://{self.admin.host}:{self.admin.port}")
             assert self.credentials is not None
-            client.login(*self.credentials)
+            with self.login_lock:
+                client.login(*self.credentials)
             self.local.client = client
         return client
 

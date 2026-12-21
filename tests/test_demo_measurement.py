@@ -793,3 +793,39 @@ class FreeSearchTests(unittest.TestCase):
     def test_other_classes_keep_their_own_rule(self):
         samples = [demo.Sample("Komplexe Suche selektiv", 10.0, "ok", 0) for _ in range(10)]
         self.assertEqual(demo.summarize(samples, {"Komplexe Suche selektiv": 1000}, demo.Rules(min_values=1, min_share=0))[0]["status"], "met")
+
+
+class SeedLoginTests(unittest.TestCase):
+    """The reference seeding of the browser job failed with a 500 when eight workers logged in as the same account at once:
+    the application locks the account row at each login and a waiting login ran into the lock timeout of the database.
+    The tool starts its worker sessions one after another; that fault of the application is reported as a finding of its own."""
+
+    def test_worker_sessions_of_one_account_are_opened_one_after_another(self):
+        import concurrent.futures
+        import threading
+
+        running = 0
+        most = 0
+        guard = threading.Lock()
+
+        class FakeClient:
+            def __init__(self, base):
+                self.scheme, self.host, self.port = "http", "h", 1
+
+            def login(self, *credentials):
+                nonlocal running, most
+                with guard:
+                    running += 1
+                    most = max(most, running)
+                time.sleep(0.05)
+                with guard:
+                    running -= 1
+
+        admin = SimpleNamespace(scheme="http", host="h", port=1)
+        builder = demo.Builder(admin, 8)
+        builder.credentials = ("admin", "secret")
+        with mock.patch.object(demo, "Client", FakeClient):
+            with concurrent.futures.ThreadPoolExecutor(8) as pool:
+                clients = list(pool.map(lambda _: builder.worker(), range(8)))
+        self.assertEqual(most, 1)
+        self.assertEqual(len(set(map(id, clients))), 8)

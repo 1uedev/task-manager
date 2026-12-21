@@ -355,6 +355,7 @@ Auf dem Kopf aba48f1 des Pull Requests #428 (gemessen wird sein Merge Stand 21a4
 
 Diese Punkte sind in den Prüfberichten und der Projektnotiz festgehalten und ohne Auftrag zurückgestellt. Nach Bedingung 3 entscheiden Sie je Punkt, ob er beauftragt, als Grenze akzeptiert oder verworfen wird.
 
+- Gleichzeitige Anmeldung eines Kontos (neu aus den Läufen von TASK-168): `SessionService.startSession` sperrt die Kontozeile mit `select ... for update`; wartet eine zweite Anmeldung desselben Kontos länger als die Sperrfrist der Datenbank, endet sie mit `PSQLException` (SQLSTATE 55P03) und wird als 500 `server.internal_error` beantwortet statt mit einer wiederholbaren Antwort. Sichtbar wurde es im Browserauftrag, wenn acht Aufbau Threads zugleich als dieselbe Verwaltung anmeldeten (drei von fünf Läufen). Das Werkzeug meldet die Sitzungen jetzt nacheinander an; der Fehler der Anwendung ist nicht behoben und braucht eine eigene Aufgabe.
 - Laufzeit der Suchprojektion bei langen Folgen großer Sigma (TASK-151, Hinweis H1 von TASK-149).
 - Hinweise H1 bis H5 der Schlussprüfung von TASK-133 (`docs/REVIEW_TASK-133_PR-422.md`): `HEAD` im Vertrag, 404 statt 401 am Überwachungsendpunkt, Umfang von `diagnostics`, Zurückhalten späterer Mails bei vollem Speicher, Test der Betriebsseite.
 - Hinweise H1 bis H3 der Schlussprüfung von TASK-156 (`docs/REVIEW_TASK-156_PR-396.md`): zu nachsichtiger YAML Leser, `$` statt `\z` in jq Prüfungen, eine Meldung als TypeError.
