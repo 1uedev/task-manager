@@ -28,15 +28,22 @@
 #                                     RESTORE_CHECK_FILES and RESTORE_CHECK_FILE_KB set the reduced file stock
 #   RESTORE_CHECK_MEASURE=1           runs the T15 profile of tools/demo/demo.py (15 sessions with portal accounts, mails,
 #                                     deadlines and the backup service in its loop) on that stock before the drill;
-#                                     RESTORE_CHECK_WARMUP and RESTORE_CHECK_DURATION set the seconds (600 and 1800)
+#                                     RESTORE_CHECK_WARMUP and RESTORE_CHECK_DURATION set the seconds (600 and 1800),
+#                                     RESTORE_CHECK_SETUP_ARGS and RESTORE_CHECK_MEASURE_ARGS add options of t15-setup and
+#                                     of measure (for example --sla-minutes, --min-values). A failing measurement does not
+#                                     stop the drill: its status is kept, the drill runs to the end so that its evidence is
+#                                     complete, and the run fails at the end (TASK-168, F4)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 compose=tools/restore/compose.restore.yaml
-project=tm-restore-check
+# A project name of its own per run and free ports, so that two runs on one machine never take down each other's containers
+# and volumes (TASK-168, F4); RESTORE_CHECK_PROJECT and the port variables fix them for a run that is looked at afterwards.
+project=${RESTORE_CHECK_PROJECT:-tm-restore-$$}
 export COMPOSE_PROJECT_NAME=$project
-export TASK_MANAGER_PORT=${TASK_MANAGER_PORT:-18091}
-export TASK_MANAGER_RESTORED_PORT=${TASK_MANAGER_RESTORED_PORT:-18092}
+free_port() { python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+export TASK_MANAGER_PORT=${TASK_MANAGER_PORT:-$(free_port)}
+export TASK_MANAGER_RESTORED_PORT=${TASK_MANAGER_RESTORED_PORT:-$(free_port)}
 secret() { printf 'drill-%s' "$(head -c 18 /dev/urandom | base64 | tr -d '/+=')"; }
 export TASK_MANAGER_DB_PASSWORD="${TASK_MANAGER_DB_PASSWORD:-$(secret)}"
 export TASK_MANAGER_DEMO_PASSWORD="${TASK_MANAGER_DEMO_PASSWORD:-$(secret)}"
@@ -162,7 +169,9 @@ if [ "$profile" = reference ]; then
   cat "$results/fill-files.log"
   db "vacuum analyze" > /dev/null
 fi
+measure_status=
 if [ -n "${RESTORE_CHECK_MEASURE:-}" ]; then
+  measure_status=0
   [ "$profile" = reference ] || fail "RESTORE_CHECK_MEASURE needs RESTORE_CHECK_PROFILE=reference"
   step "T15: 15 sessions with portal, time, wiki, mails and the backup service in its loop (TASK-134)"
   tools/measure/fetch-greenmail.sh
@@ -173,17 +182,18 @@ if [ -n "${RESTORE_CHECK_MEASURE:-}" ]; then
     [ "$SECONDS" -lt "$deadline" ] || { dc logs greenmail; fail "the measurement mail server did not start"; }
     sleep 2
   done
+  read -r -a setup_args <<< "${RESTORE_CHECK_SETUP_ARGS:-}"
+  read -r -a measure_args <<< "${RESTORE_CHECK_MEASURE_ARGS:-}"
   python3 -I tools/demo/demo.py --url "$url" t15-setup --portal-accounts 3 --portal-tickets 60 --imap-host greenmail --imap-port 3143 \
-    > "$results/t15-setup.log" 2>&1 || { tail -20 "$results/t15-setup.log"; fail "the T15 setup failed"; }
+    "${setup_args[@]}" > "$results/t15-setup.log" 2>&1 || { tail -20 "$results/t15-setup.log"; fail "the T15 setup failed"; }
   # The backup service runs in its loop during the measurement, as it does in an installation (its base backup and its
   # points of the 90,000 tickets are part of the background load).
   loop_container=$(dc run -d -e TASK_MANAGER_BACKUP_INTERVAL="${RESTORE_CHECK_LOOP_INTERVAL:-600}" backup loop)
   measure_dir=$results/measurement
   mkdir -p "$measure_dir"
-  measure_status=0
   python3 -I tools/demo/demo.py --url "$url" measure --t15 --users 15 --portal-users 3 --mails-per-minute 2 \
     --smtp-host 127.0.0.1 --smtp-port "$smtp_port" --warmup "${RESTORE_CHECK_WARMUP:-600}" --duration "${RESTORE_CHECK_DURATION:-1800}" \
-    --out "$measure_dir" --commit "${GITHUB_SHA:-unknown}" \
+    --out "$measure_dir" --commit "${GITHUB_SHA:-unknown}" "${measure_args[@]}" \
     --build "tools/restore/restore-check.sh with RESTORE_CHECK_PROFILE=reference on $(uname -sm), $(nproc) vCPU" \
     > "$measure_dir/measure.log" 2>&1 || measure_status=$?
   tail -n 40 "$measure_dir/measure.log"
@@ -195,7 +205,8 @@ if [ -n "${RESTORE_CHECK_MEASURE:-}" ]; then
   # No mailbox of the measurement stays in the stock the drill restores, and the mail server goes away.
   db "update helpdesk_mailbox set enabled = false where name = 'Messpostfach'" > /dev/null
   dc --profile measure rm -f -s greenmail > /dev/null
-  [ "$measure_status" -eq 0 ] || fail "the T15 measurement ended with status $measure_status"
+  # The status is kept for the end: the drill below produces its evidence whether or not the measurement passed.
+  [ "$measure_status" -eq 0 ] || echo "the T15 measurement ended with status $measure_status; the drill continues and fails at its end" >&2
 fi
 if [ "$profile" = reference ]; then
   stock_json=$(db "select json_build_object(
@@ -473,18 +484,26 @@ recovery=$(( usable_at - failure_at ))
 [ "$loss" -ge 0 ] || fail "the measured data loss is negative ($loss s)"
 [ "$recovery" -gt 0 ] || fail "the measured recovery time is not positive ($recovery s)"
 confirmed=$(wc -l < "$writes" | tr -d ' ')
-# The full file stock of docs/OPERATIONS.md (five year example: 234 GB of ticket files) is not played through; its time is
-# the measured recovery time plus the missing bytes at the throughput of the restore step (rule 2 of TASK-134, DEC-164).
+# The age of the restored point at the moment of the failure: the time of the data loss that a point alone sets (the loss
+# of 77 s is something else: the distance of the last confirmed write to the newest write that survived).
+point_age=$(( failure_at - $(date -u -d "$point_time" +%s) ))
+# The full file stock of docs/OPERATIONS.md (five year example: 234 GB of ticket files) is not played through. The scenario
+# adds the missing bytes at the throughput of the restore step to the measured recovery time (rule 2 of TASK-134, DEC-164).
+# It is a scenario, not a bound (TASK-168, F5): it assumes a constant throughput for the added bytes, a target as fast as the
+# container on the same machine, and no growing cost of the later checks of the content.
 extrapolation=null
 if [ "$profile" = reference ] && [ "$restore_seconds" -gt 0 ] && [ "${restore_bytes:-0}" -gt 0 ]; then
   extrapolation=$(awk -v bytes="$restore_bytes" -v seconds="$restore_seconds" -v recovery="$recovery" \
     -v stored="$(printf '%s' "$stock_json" | sed -n 's/.*"attachmentBytes" *: *\([0-9]*\).*/\1/p')" 'BEGIN {
       full = 234e9; rate = bytes / seconds; extra = (full - stored) / rate
-      printf "{\"fileStockBytes\": %d, \"throughputBytesPerSecond\": %d, \"recoverySeconds\": %d, \"recoveryHours\": %.2f, \"basis\": \"measured recovery plus missing file bytes at the throughput of the restore step\"}", full, rate, recovery + extra, (recovery + extra) / 3600 }')
+      printf "{\"fileStockBytes\": %d, \"throughputBytesPerSecond\": %d, \"recoverySeconds\": %d, \"recoveryHours\": %.2f, \"kind\": \"scenario, not a bound\", \"assumptions\": \"constant throughput of the restore step for the added bytes; the target is a container on the same machine without a line; no growing cost of the later checks of the content; the throughput is that of the whole restored directory per second of the step, including three damaged points dropped first\"}", full, rate, recovery + extra, (recovery + extra) / 3600 }')
 fi
 cat > "$report" <<JSON
 {
-  "task": "TASK-135",
+  "task": "TASK-135 (drill), used as evidence of TASK-134",
+  "commit": "${GITHUB_SHA:-unknown}",
+  "run": "${GITHUB_RUN_ID:-local}",
+  "measurementStatus": ${measure_status:-null},
   "machine": "$(uname -sm), $(nproc) vCPU",
   "target": "sftp",
   "points": {"first": "$first_point", "idle": ["$idle_one", "$idle_two"], "restored": "$used_point",
@@ -495,16 +514,21 @@ cat > "$report" <<JSON
   "newestWriteAfterRestore": {"at": "$newest_present", "ticket": $present},
   "dataLossSeconds": $loss,
   "recoverySeconds": $recovery,
+  "pointAgeAtFailureSeconds": $point_age,
+  "workerObservationSeconds": 30,
   "profile": "$profile",
   "stock": ${stock_json:-null},
   "restoreStep": {"seconds": $restore_seconds, "bytes": ${restore_bytes:-0}, "note": "the restore step of the backup service including the three damaged points it drops first, so the throughput is a lower bound"},
-  "extrapolatedFullFileStock": $extrapolation,
-  "recoveryEndsAfter": "the core flows of tools/restore/drill.py verify",
+  "scenarioFullFileStock": $extrapolation,
+  "recoveryEndsAfter": "the core flows of tools/restore/drill.py verify; the observation of the worker for 30 seconds follows and is not part of the recovery time",
   "targets": {"dataLossSeconds": 3600, "recoverySeconds": 14400}
 }
 JSON
 cat "$report"
 [ "$loss" -le 3600 ] || fail "the data loss of $loss s is above the target of 3600 s"
 [ "$recovery" -le 14400 ] || fail "the recovery of $recovery s is above the target of 14400 s"
+if [ -n "$measure_status" ] && [ "$measure_status" -ne 0 ]; then
+  fail "the drill passed, but the T15 measurement before it ended with status $measure_status (see $results/measurement/measure.log)"
+fi
 echo
 echo "Restore drill passed: data loss ${loss} s, usable again after ${recovery} s. Report: $report"

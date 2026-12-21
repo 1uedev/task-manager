@@ -13,8 +13,18 @@ name: Reference measurement
 # release evidence; "smoke" runs the same steps with a small stock and short times, to check the tooling on every change of
 # the measurement files, and "medium" with a tenth of the stock and five minutes of measurement, to find the limits of the
 # drill (time limits, volume of the write ahead log) before a long run. A pull request runs "smoke", "medium" when it
-# carries the label measure-medium or "full" with the label measure-full; a manual run chooses. The whole run takes about
-# three hours in "full".
+# carries the label measure-medium or "full" with the label measure-full; a manual run chooses. In "full" the job
+# reference takes about 70 minutes and the job browser about 45, in parallel; the limits of the jobs leave room for a slower runner.
+#
+# The release evidence is a manual run of "full" on the release candidate (a branch or main at a fixed commit): the summary
+# of the run names the commit, the runner image and the tool versions. A pull request that touches the paths below starts the
+# run again with every push (the filter applies to the whole difference of the pull request), and a newer push of the same
+# pull request cancels the older run; a manual run is never cancelled by another one.
+#
+# The profiles pass the rules of the success of the measurement (tools/demo/demo.py measure): "full" uses the defaults of the
+# profile of docs/OPERATIONS.md (at least 3 valid values and 30 percent of the planned count per class, a mix within 20
+# percent of the stated shares, every class met), "medium" and "smoke" lower the counts and tolerances because their window
+# is short, and say so in the report of the run.
 on:
   pull_request:
     branches: [main]
@@ -37,8 +47,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: measure-${{ github.ref }}
-  cancel-in-progress: true
+  group: measure-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   MEASURE_PROFILE: ${{ (github.event_name == 'workflow_dispatch' && inputs.profile) || (contains(github.event.pull_request.labels.*.name, 'measure-full') && 'full') || (contains(github.event.pull_request.labels.*.name, 'measure-medium') && 'medium') || 'smoke' }}
@@ -60,6 +70,10 @@ jobs:
           docker version
           docker compose version
           python3 --version
+          echo "commit: ${GITHUB_SHA}  ref: ${GITHUB_REF}  run: ${GITHUB_RUN_ID} attempt ${GITHUB_RUN_ATTEMPT}"
+          echo "runner image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          grep PRETTY_NAME /etc/os-release
+          grep -m1 'model name' /proc/cpuinfo || true
       - name: Restore drill and T15 measurement on the reference stock
         env:
           RESTORE_CHECK_RESULTS: reference-results
@@ -70,18 +84,22 @@ jobs:
             smoke)
               export RESTORE_CHECK_REFERENCE_ARGS="--projects 4 --tickets 800 --wiki-pages 40 --requirements 40 --company-tags 100 --project-tags 20"
               export RESTORE_CHECK_FILES=20 RESTORE_CHECK_FILE_KB=256
-              export RESTORE_CHECK_WARMUP=30 RESTORE_CHECK_DURATION=120 RESTORE_CHECK_LOOP_INTERVAL=60 ;;
+              export RESTORE_CHECK_WARMUP=30 RESTORE_CHECK_DURATION=120 RESTORE_CHECK_LOOP_INTERVAL=60
+              export RESTORE_CHECK_SETUP_ARGS="--sla-minutes 1"
+              export RESTORE_CHECK_MEASURE_ARGS="--sla-probes 3 --min-values 0 --min-share 0 --mix-tolerance 0.8 --coverage-expected 1000" ;;
             medium)
               export RESTORE_CHECK_REFERENCE_ARGS="--projects 10 --tickets 9000 --wiki-pages 200 --requirements 1000 --company-tags 300 --project-tags 50"
               export RESTORE_CHECK_FILES=100 RESTORE_CHECK_FILE_KB=1024
-              export RESTORE_CHECK_WARMUP=60 RESTORE_CHECK_DURATION=300 RESTORE_CHECK_LOOP_INTERVAL=120 ;;
+              export RESTORE_CHECK_WARMUP=60 RESTORE_CHECK_DURATION=300 RESTORE_CHECK_LOOP_INTERVAL=120
+              export RESTORE_CHECK_SETUP_ARGS="--sla-minutes 2"
+              export RESTORE_CHECK_MEASURE_ARGS="--sla-probes 5 --min-values 1 --min-share 0.1 --mix-tolerance 0.5 --coverage-expected 40" ;;
           esac
           tools/restore/restore-check.sh
       - name: Summarize the evidence
         if: always()
         run: |
           {
-            echo "### Reference measurement ($MEASURE_PROFILE) at ${GITHUB_SHA}"
+            echo "### Reference measurement ($MEASURE_PROFILE) at ${GITHUB_SHA}, run ${GITHUB_RUN_ID}, ${ImageOS:-unknown} ${ImageVersion:-unknown}"
             echo; echo '```'; df -h / | tail -1; echo '```'
             for file in reference-results/measurement/measurement-*.md reference-results/restore-run.json; do
               [ -f "$file" ] || continue
@@ -115,6 +133,9 @@ jobs:
           google-chrome --version
           tc -V
           docker version
+          echo "commit: ${GITHUB_SHA}  ref: ${GITHUB_REF}  run: ${GITHUB_RUN_ID} attempt ${GITHUB_RUN_ATTEMPT}"
+          echo "runner image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          grep -m1 'model name' /proc/cpuinfo || true
       - name: Locked dependencies
         working-directory: frontend
         run: ../tools/ci/net-retry.sh npm ci --ignore-scripts
@@ -135,8 +156,8 @@ jobs:
         if: always()
         run: |
           {
-            echo "### Browser measurement ($MEASURE_PROFILE) at ${GITHUB_SHA}"
-            for file in browser-results/*/browser-*.md browser-results/emulation.jsonl; do
+            echo "### Browser measurement ($MEASURE_PROFILE) at ${GITHUB_SHA}, run ${GITHUB_RUN_ID}, ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+            for file in browser-results/*/browser-*.md browser-results/emulation.jsonl browser-results/*-proof-*.json; do
               [ -f "$file" ] || continue
               echo; echo "#### $file"; echo '```'; cat "$file"; echo '```'
             done
