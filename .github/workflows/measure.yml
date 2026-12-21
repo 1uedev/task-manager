@@ -46,8 +46,9 @@ on:
 permissions:
   contents: read
 
+# A label that is not a measure label gets a group of its own, so it neither cancels a running measurement nor starts one (H4).
 concurrency:
-  group: measure-${{ github.event_name }}-${{ github.ref }}
+  group: measure-${{ github.event_name }}-${{ github.ref }}${{ (github.event.action == 'labeled' && !startsWith(github.event.label.name, 'measure-')) && format('-other-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -55,6 +56,7 @@ env:
 
 jobs:
   reference:
+    if: github.event.action != 'labeled' || startsWith(github.event.label.name, 'measure-')
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     steps:
@@ -114,6 +116,7 @@ jobs:
           path: reference-results
 
   browser:
+    if: github.event.action != 'labeled' || startsWith(github.event.label.name, 'measure-')
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -170,6 +173,7 @@ jobs:
           path: browser-results
 
   vulnerabilities:
+    if: github.event.action != 'labeled' || startsWith(github.event.label.name, 'measure-')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
