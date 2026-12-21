@@ -141,3 +141,13 @@ test('a run with a problem ends with status 1 and says why; a good run ends with
   assert.equal(conclude([row('met')], ['page crashed'], 1, log).exitCode, 1);
   assert.equal(conclude([], [], 5, log).exitCode, 1);
 });
+
+test('the share of empty answers a class may show is a rule of the profile, the target is not', async () => {
+  const sixth = [1, 1, 1, 1, 1, 0];
+  assert.equal((await run(sixth)).status, 'failed');
+  const { page, measured, now } = scripted(sixth);
+  const loose = await runClass(measured, page, { warmup: 2, repetitions: 20, target: 1000, hitSelector: 'li', log: silent, now, errorLimit: 0.25 });
+  assert.equal(loose.status, 'met');
+  assert.equal(judgeClass({ ...base, p95: 1001, errorLimit: 0.9 }), 'target_missed');
+  assert.equal(judgeClass({ ...base, valid: 90, empty: 30, errorLimit: 0.25 }), 'insufficient', 'too few valid values stay too few');
+});

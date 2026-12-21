@@ -6,8 +6,6 @@
 
 /** Share of the attempts (warm up included) that may be failures or empty answers before the class is "failed". */
 export const ERROR_LIMIT = 0.05;
-/** Share of the planned repetitions that must be valid values. */
-export const VALID_SHARE = 0.9;
 
 export const STATUS_TEXT: Record<string, string> = {
   met: 'Ziel erfüllt',
@@ -19,12 +17,15 @@ export const STATUS_TEXT: Record<string, string> = {
 
 export type ClassStatus = 'met' | 'target_missed' | 'insufficient' | 'failed' | 'no_values';
 
-export function judgeClass({ valid, failures, empty, attempts, repetitions, p95, target }: {
+export function judgeClass({ valid, failures, empty, attempts, repetitions, p95, target, errorLimit = ERROR_LIMIT }: {
   valid: number; failures: number; empty: number; attempts: number; repetitions: number; p95: number | null; target: number;
+  /** Share of the attempts that may fail or answer without a hit; short profiles with a small stock loosen it, never the target. */
+  errorLimit?: number;
 }): ClassStatus {
   if (valid === 0 || p95 === null) return 'no_values';
-  if (failures + empty > ERROR_LIMIT * attempts) return 'failed';
-  if (valid < VALID_SHARE * repetitions) return 'insufficient';
+  if (failures + empty > errorLimit * attempts) return 'failed';
+  // The valid values must be at least the share the error limit leaves (90 percent at the default of 5 percent).
+  if (valid < Math.max(0, 1 - 2 * errorLimit) * repetitions) return 'insufficient';
   return p95 <= target ? 'met' : 'target_missed';
 }
 

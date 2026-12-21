@@ -27,6 +27,9 @@ const { values: options } = parseArgs({
     build: { type: 'string', default: process.env.TASK_MANAGER_BUILD ?? '' },
     // What lies between browser and server, named in the result (TASK-134): "loopback" or the emulated LAN link.
     network: { type: 'string', default: process.env.TASK_MANAGER_NETWORK ?? '' },
+    // The share of the attempts that may fail or show no hit. The reference stock has 2,000 wiki pages and finds something nearly
+    // always; the small stocks of the short profiles of the workflow need a larger share (never a larger target).
+    'max-empty-share': { type: 'string', default: '0.05' },
   },
 });
 const base = (process.env.TASK_MANAGER_URL ?? 'http://localhost:8080').replace(/\/$/, '');
@@ -137,7 +140,7 @@ try {
   console.log(`transport: ${transport.samples} requests of the page, p50 ${round(transport.p50_ms)} ms, max ${round(transport.max_ms)} ms`);
   const rows = [];
   for (const measured of classes(tickets)) {
-    const row = await runClass(measured, page, { warmup, repetitions, target: TARGET_MS, hitSelector, log: console });
+    const row = await runClass(measured, page, { warmup, repetitions, target: TARGET_MS, hitSelector, log: console, errorLimit: Number(options['max-empty-share']) });
     rows.push(row);
   }
   // The end of the run (TASK-168, F1): a class that misses its target, has too few values or no hit, and a page error make the

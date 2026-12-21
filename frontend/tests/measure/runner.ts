@@ -22,7 +22,7 @@ export interface ClassRow {
 
 export async function runClass<P extends Page>(measured: MeasuredClass<P>, page: P, options: {
   warmup: number; repetitions: number; target: number; hitSelector: string; log: { log(message: string): void; error(message: string): void };
-  now?: () => number;
+  now?: () => number; errorLimit?: number;
 }): Promise<ClassRow> {
   const { warmup, repetitions, target, hitSelector, log } = options;
   const now = options.now ?? (() => performance.now());
@@ -51,7 +51,8 @@ export async function runClass<P extends Page>(measured: MeasuredClass<P>, page:
     if (index >= warmup) times.push(elapsed);
   }
   const p95 = percentile(times, 0.95);
-  const status = judgeClass({ valid: times.length, failures, empty, attempts: warmup + repetitions, repetitions, p95, target });
+  const status = judgeClass({ valid: times.length, failures, empty, attempts: warmup + repetitions, repetitions, p95, target,
+    ...(options.errorLimit === undefined ? {} : { errorLimit: options.errorLimit }) });
   log.log(`${measured.name}: ${times.length} values, ${failures} failures, ${empty} without a hit, p95 ${round(p95)} ms`);
   return { class: measured.name, samples: times.length, failures, empty, p50_ms: round(percentile(times, 0.5)), p95_ms: round(p95),
     p99_ms: round(percentile(times, 0.99)), max_ms: round(times.length ? Math.max(...times) : null), target_p95_ms: target,

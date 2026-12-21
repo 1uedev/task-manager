@@ -99,7 +99,7 @@ build="image of the Dockerfile on $(uname -sm), $(nproc) vCPU; installation and 
 measure() {
   local name=$1 network=$2
   (cd frontend && TASK_MANAGER_URL=$url npm run --silent measure:search -- --user ref001 --repetitions "${MEASURE_REPETITIONS:-200}" \
-    --out "$results/$name" --commit "$commit" --build "$build" --network "$network") \
+    --out "$results/$name" --commit "$commit" --build "$build" --network "$network" ${MEASURE_BROWSER_ARGS:-}) \
     || fail "the browser measurement $name failed"
 }
 

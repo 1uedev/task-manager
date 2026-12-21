@@ -165,10 +165,12 @@ jobs:
           case "$MEASURE_PROFILE" in
             smoke)
               export MEASURE_REFERENCE_ARGS="--projects 4 --tickets 800 --wiki-pages 40 --requirements 40 --company-tags 100 --project-tags 20"
-              export MEASURE_REPETITIONS=20 ;;
+              export MEASURE_REPETITIONS=20
+              export MEASURE_BROWSER_ARGS="--max-empty-share 0.5" ;;
             medium)
               export MEASURE_REFERENCE_ARGS="--projects 10 --tickets 9000 --wiki-pages 200 --requirements 1000 --company-tags 300 --project-tags 50"
-              export MEASURE_REPETITIONS=50 ;;
+              export MEASURE_REPETITIONS=50
+              export MEASURE_BROWSER_ARGS="--max-empty-share 0.25" ;;
           esac
           tools/measure/browser-check.sh
       - name: Summarize the evidence
