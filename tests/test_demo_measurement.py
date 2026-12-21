@@ -158,6 +158,23 @@ class SummaryRuleTests(unittest.TestCase):
         self.assertEqual(row["status"], "no_values")
         self.assertFalse(row["met"])
 
+    def test_a_class_the_plan_hardly_expects_may_have_no_values_only_when_the_profile_says_so(self):
+        """A short run (the smoke profile) expects a rare class less than once; the full run never loosens this (default 0)."""
+        default = self.row("Wiki bearbeiten", [], expected={"Wiki bearbeiten": 0.4})
+        self.assertEqual(default["status"], "no_values", "the defaults of the full run judge a class without values")
+        loose = self.rules(no_values_below=2.0)
+        self.assertEqual(self.row("Wiki bearbeiten", [], rules=loose, expected={"Wiki bearbeiten": 0.4})["status"], "not_expected")
+        self.assertEqual(self.row("Wiki bearbeiten", [], rules=loose, expected={"Wiki bearbeiten": 2.0})["status"], "no_values")
+        self.assertEqual(self.row("Wiki bearbeiten", [], rules=loose, expected={})["status"], "no_values")
+        row = self.row("Wiki bearbeiten", ["error"] * 3, rules=loose, expected={"Wiki bearbeiten": 0.4})
+        self.assertEqual(row["status"], "failed", "an error is never excused by the expectation")
+        self.assertFalse(self.row("Wiki bearbeiten", [], rules=loose, expected={"Wiki bearbeiten": 0.4})["met"])
+
+    def test_a_class_that_is_not_expected_is_no_problem_and_is_shown_as_such(self):
+        rows = demo.summarize([], {"Wiki bearbeiten": 500}, self.rules(no_values_below=2.0), {"Wiki bearbeiten": 0.4})
+        self.assertEqual(demo.problems_of(rows), [])
+        self.assertEqual(demo.STATUS_TEXT["not_expected"], "in diesem Lauf nicht erwartet")
+
     def test_the_derived_class_is_not_judged(self):
         row = self.row("Ticketänderung gesamt", ["ok"] * 10, targets={"Ticketänderung gesamt": None})
         self.assertIsNone(row["met"])

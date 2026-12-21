@@ -1219,6 +1219,7 @@ class Rules:
     mix_tolerance: float = 0.2     # relative deviation of a share of the mix, with a floor of mix_floor percentage points
     mix_floor: float = 2.0
     coverage_expected: float = 12.0  # a session must show a valid value of every class it should have done about this often
+    no_values_below: float = 0.0   # a class without any value is excused when the plan expects fewer actions (short runs only)
 
 
 @dataclass
@@ -1546,7 +1547,8 @@ def measure(args) -> list[str]:
     password = demo_password()
     if args.portal_users and not args.t15:
         raise SystemExit("--portal-users belongs to the T15 profile; add --t15")
-    rules = Rules(min_values=args.min_values, min_share=args.min_share, mix_tolerance=args.mix_tolerance, coverage_expected=args.coverage_expected)
+    rules = Rules(min_values=args.min_values, min_share=args.min_share, mix_tolerance=args.mix_tolerance, coverage_expected=args.coverage_expected,
+                  no_values_below=args.no_values_below)
     mix = T15_MIX if args.t15 else MIX
     targets = TARGETS_MS | (TARGETS_T15 if args.t15 else {})
     if not (args.t15 and args.sla_probes > 0):
@@ -1752,7 +1754,7 @@ def measure(args) -> list[str]:
 
 STATUS_TEXT = {
     "met": "Ziel erfüllt", "target_missed": "Ziel verfehlt", "insufficient": "zu wenige gültige Werte", "failed": "Fehler oder leere Sichten",
-    "no_values": "keine Werte", "no_target": "ohne Ziel",
+    "no_values": "keine Werte", "no_target": "ohne Ziel", "not_expected": "in diesem Lauf nicht erwartet",
 }
 
 
@@ -1760,14 +1762,14 @@ def _finite(value: float) -> float | None:
     return None if value != value else round(value, 1)
 
 
-def judge_class(row: dict, target: int | None, rules: Rules) -> str:
+def judge_class(row: dict, target: int | None, rules: Rules, expected: float | None = None) -> str:
     """The result of one class (TASK-168, F2). A class meets its target only with enough valid values, no broken share of errors
     and empty views, not too many refusals and a p95 within the target; one fast value is none of that."""
     if target is None:
         return "no_target"
     attempts = row["ok"] + row["rejected"] + row["errors"] + row["unclear"] + row["empty"]
     if attempts == 0:
-        return "no_values"
+        return "not_expected" if expected is not None and expected < rules.no_values_below else "no_values"
     technical = row["errors"] + row["unclear"] + row["empty"]
     if technical and technical / (row["ok"] + technical) > rules.class_error_limit:
         return "failed"
@@ -1800,7 +1802,7 @@ def summarize(samples: list[Sample], targets: dict | None = None, rules: Rules |
             "max_ms": round(max(ok), 1) if ok else None, "target_p95_ms": target,
             "min_values": max(rules.min_values, math.floor(rules.min_share * expected.get(kind, 0.0))), "_p95": p95,
         }
-        row["status"] = judge_class(row, target, rules)
+        row["status"] = judge_class(row, target, rules, expected.get(kind))
         row["met"] = None if target is None else row["status"] == "met"
         del row["_p95"]
         hits = [s.hits for s in chosen if s.outcome == "ok" and s.hits is not None]
@@ -1829,7 +1831,7 @@ def problems_of(rows: list[dict], *, failures=(), mix_deviations=(), gaps=(), ra
     rules = rules or Rules()
     problems = []
     for row in rows:
-        if row["status"] not in ("met", "no_target"):
+        if row["status"] not in ("met", "no_target", "not_expected"):
             detail = f" ({row['ok']} valid, {row['errors'] + row['unclear']} errors, {row['empty']} empty, {row['rejected']} refused)"
             problems.append(f"{row['class']}: {STATUS_TEXT[row['status']]}{detail}")
     if rates and rates.get("error_rate") is not None and rates["error_rate"] > rules.error_limit:
@@ -2477,6 +2479,8 @@ def main(argv: list[str]) -> None:
     run.add_argument("--mail-seed", type=int, default=134, help="start value of the random send times of the mails (T15)")
     run.add_argument("--min-values", type=int, default=3, help="valid values per class, at least (the smoke profile lowers it)")
     run.add_argument("--min-share", type=float, default=0.3, help="and this share of the count the plan expects for the class")
+    run.add_argument("--no-values-below", type=float, default=0.0,
+                     help="a class without any value is excused when the plan expects fewer actions of it (short runs only)")
     run.add_argument("--mix-tolerance", type=float, default=0.2, help="relative tolerance of a share of the mix, at least 2 points")
     run.add_argument("--coverage-expected", type=float, default=12.0,
                      help="a session needs a valid value of every class it should have done about this often")

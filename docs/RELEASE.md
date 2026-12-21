@@ -6,7 +6,9 @@ Diese Datei legt fest, wann Version 1 freigegeben werden darf und wie das geprü
 
 ## Die Regel
 
-Version 1 ist freigabefähig, wenn alle sieben Bedingungen für denselben Stand gelten. Der Stand ist ein Commit auf `main`, der später das Tag `v1.0.0` erhält. Spätere Commits, die nur Dokumente oder Messergebnisse ändern, zählen als derselbe Stand, wenn der Bericht ihren Unterschied zum gemessenen Commit nennt.
+Version 1 ist freigabefähig, wenn alle sieben Bedingungen für denselben Stand gelten. Der Stand ist ein Commit auf `main`, der später das Tag `v1.0.0` erhält.
+
+**Vorschlag zur Bestätigung durch Holger (nicht sein Wortlaut, TASK-168):** Spätere Commits, die nur Dokumente oder Messergebnisse ändern, zählen als derselbe Stand, wenn der Bericht ihren Unterschied zum gemessenen Commit nennt und der Git Baum außerhalb dieser Dateien gleich ist. Bis Sie das bestätigen oder verwerfen, gilt die strenge Lesart von Holgers Regel 3: Läufe müssen auf genau dem Commit stehen, der das Tag erhält.
 
 | Nr. | Bedingung | Wie sie geprüft wird | Wer entscheidet |
 |---|---|---|---|
@@ -14,7 +16,7 @@ Version 1 ist freigabefähig, wenn alle sieben Bedingungen für denselben Stand 
 | 2 | Alle Aufgaben des Umfangs sind in DONE.md abgenommen. | `python3 scripts/task_board.py --check` zeigt keine Aufgabe außer den ausdrücklich zurückgestellten und von Holger so benannten. | Holger |
 | 3 | Es gibt keine offenen Prüfbefunde ohne Entscheidung von Holger. | Die Berichte `docs/REVIEW_*` der abgenommenen Aufgaben werden gelesen; jeder Befund ist behoben, als benannte Grenze festgehalten oder von Holger zurückgestellt. | Holger |
 | 4 | Die Prüfungen der CI sind auf diesem Stand grün. | Die Workflows Backend, Frontend, Image, Update, Restore, GitLab 16 und Repository checks auf dem Commit; ein Lauf nur auf einem Zweig vor dem Squash zählt nicht. | automatisch, Holger sieht das Ergebnis |
-| 5 | Wiederherstellung, Update und Messung sind auf genau diesem Stand bestanden. | Workflow „Restore“ (Wiederherstellung mit Datenverlust und Wiederanlaufzeit), Workflow „Update“ (Aktualisierung von der veröffentlichten Vorversion mit Datenerhalt) und Workflow „Reference measurement“ mit dem Profil `full` (T15 Profil, Browserlauf, Wiederherstellung mit dem vollen Ticketbestand), je auf dem Commit der Freigabe. | Holger anhand des Berichts |
+| 5 | Wiederherstellung, Update und Messung sind auf genau diesem Stand bestanden. Zusätzlich vor der ersten Kundenzusage: Nachweis auf echter Hardware mit vollem Daten und Dateibestand (DEC-038, Abschnitt „Nachweis auf echter Hardware“). | Workflow „Restore“ (Wiederherstellung mit Datenverlust und Wiederanlaufzeit), Workflow „Update“ (Aktualisierung von der veröffentlichten Vorversion mit Datenerhalt) und Workflow „Reference measurement“ mit dem Profil `full` (T15 Profil, Browserlauf, Wiederherstellung mit dem vollen Ticketbestand), je auf dem Commit der Freigabe. | Holger anhand des Berichts |
 | 6 | Die Schwachstellenprüfung zeigt keine offenen kritischen oder hohen Befunde. | Siehe den Abschnitt „Schwachstellenprüfung“. | Holger |
 | 7 | Holger nimmt fachlich ab. | Er nimmt den Stand in einem eigenen Pull Request ab, der DONE.md fortschreibt. Required Checks und KI Prüfungen ersetzen das nicht. | Holger |
 
@@ -38,9 +40,17 @@ Eine zusätzliche menschliche technische Prüfung ist keine Bedingung. DEC-040 w
 - **Zielwerte.** Die Zielwerte aus OPERATIONS.md sind Vorschläge unter OPEN-014. Der Bericht vergleicht mit ihnen und passt sie nicht nachträglich an die Ergebnisse an. Eine Klasse „erfüllt“ ihr Ziel nur, wenn sie genug gültige Werte hat und das Perzentil darunter liegt.
 - **Wiederherstellung.** Der Lauf spielt den Verlust des Hosts auf dem vollen Ticketbestand durch (Datenverlust und Wiederanlaufzeit gegen 60 und 240 Minuten). Der Dateibestand ist verkleinert; die Zeit für den vollen Dateibestand aus OPERATIONS.md (234 GB Ticketdateien im Fünfjahresbeispiel) wird aus dem gemessenen Durchsatz hochgerechnet und als Hochrechnung ausgewiesen, nicht gemessen. Der Durchsatz des Laufs ist eine untere Schranke.
 
+## Zustand je Bedingung und Nachweis auf echter Hardware
+
+Der Bericht führt je Bedingung genau einen Zustand: **erfüllt** (Beleg auf dem Freigabestand), **belegt auf einem früheren Stand** (der Beleg nennt Commit und Lauf und ist für den Freigabestand zu wiederholen), **offen** (kein Beleg) oder **nicht erfüllt** (ein Beleg zeigt das Gegenteil). Zu jedem Beleg nennt er den gemessenen Commit, den Git Baum Bezug zum Freigabestand und den maßgeblichen Lauf (Nummer, Runnerimage, Werkzeugversionen). Ein Lauf auf einem Zweig vor dem Squash zählt für Bedingung 4 nicht, für die Bedingungen 5 und 6 nur, wenn der Bericht den Unterschied zum Freigabestand nennt.
+
+Die Messungen dieser Regel laufen auf geteilten Rechnern von GitHub (4 vCPU, 16 GB) mit einem Dateibestand, der auf 4 GB verkleinert ist, und mit einem Ziel der Sicherung als Container auf demselben Rechner. Sie belegen die Werkzeuge und Größenordnungen, nicht die Leistung beim Kunden. **Vor der ersten Kundenzusage** ist deshalb ein Nachweis auf echter Hardware nach der Referenz von docs/OPERATIONS.md zu führen: der volle Ticketbestand, der volle Dateibestand (234 GB im Fünfjahresbeispiel), das T15 Profil mit einem Mailabruf und einer SLA Überwachung nach der Entscheidung zu Mailintervall und SLA Ziel, und eine Wiederherstellung über eine echte Leitung auf ein echtes Ziel. Die Hochrechnung der Wiederherstellungszeit im Bericht ist ein Szenario mit genannten Annahmen und ersetzt diesen Nachweis nicht.
+
 ## Schwachstellenprüfung
 
 Bedingung 6 braucht einen Nachweis über Abhängigkeiten und Images. Der Stand ist im Bericht festgehalten. Der Workflow „Reference measurement“ prüft die Produktionsabhängigkeiten des Frontends gegen die Datenbank der npm Hinweise und schlägt bei hohen oder kritischen Befunden fehl. Dependabot Meldungen und Code Scanning von GitHub sind Einstellungen des Repositories, die Holger aktiviert (Settings, Code security); solange sie fehlen, deckt die Prüfung die Maven Abhängigkeiten des Backends und die Basisimages nicht ab und der Bericht führt das als offene Lücke.
+
+Vorschlag für den Nachweis der Images (offen, Entscheidung bei Holger): Für jedes veröffentlichte Image wird über seinen Digest eine Liste der Bestandteile mit Syft erzeugt und mit Grype gegen die Schwachstellendatenbank geprüft; der Lauf nennt Digest, Werkzeugversion und Stand der Datenbank, und hohe oder kritische Funde in der Auslieferung machen Bedingung 6 nicht erfüllt. Einordnung von Funden in Entwicklungsabhängigkeiten: Ein Fund in einer Abhängigkeit, die nicht im Image liegt, zählt für Bedingung 6 nur, wenn er außerhalb des Entwicklungsrechners wirkt. Der Bericht nennt dazu die Bedingung des Herstellers; für `vite` (Entwicklungsserver, in der Standardkonfiguration an 127.0.0.1 gebunden, nicht im Image) ist es die Freigabe des Entwicklungsservers im Netz. Der Fund bleibt eine offene Entscheidung (anheben oder als Grenze bestätigen), bis Holger sie trifft.
 
 ## Abweichungen und offene Punkte
 
