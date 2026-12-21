@@ -1515,19 +1515,37 @@ def machine() -> dict:
     return {"cpus": os.cpu_count(), "cpu": cpu, "memory_gb": memory, "system": platform.platform(), "python": platform.python_version()}
 
 
-def measure(args) -> None:
+def unavailable_classes(state: UserState) -> dict[str, bool]:
+    """The classes a session cannot do for lack of rights or data: a person without write rights does not try to change tickets,
+    one who sees no ticket with tags has no complex search with hits, and so on for the wiki, the requirements and time booking."""
+    return {"Ticketänderung": not state.can_edit, "Komplexe Suche mit Treffern": not state.cases,
+            "Wikiseite lesen": not state.pages, "Wiki ein Wort": not state.wiki, "Wiki Entwürfe": not state.wiki_drafts,
+            "Anforderung ein Wort": not state.requirements, "Anforderung Kennung": not state.requirements,
+            "Anforderung mit Filtern": not state.requirements, "Zeitbuchung": not state.time_projects,
+            "Wiki bearbeiten": not (state.wiki_edit and state.pages)}
+
+
+def measure(args) -> list[str]:
+    """Runs the measurement and writes its result. Returns the problems that stop it from passing (an empty list when it passes);
+    the caller turns them into the exit status (TASK-168, F2)."""
     password = demo_password()
     if args.portal_users and not args.t15:
         raise SystemExit("--portal-users belongs to the T15 profile; add --t15")
+    rules = Rules(min_values=args.min_values, min_share=args.min_share, mix_tolerance=args.mix_tolerance, coverage_expected=args.coverage_expected)
     mix = T15_MIX if args.t15 else MIX
     targets = TARGETS_MS | (TARGETS_T15 if args.t15 else {})
+    if not (args.t15 and args.sla_probes > 0):
+        targets.pop(SLA_CLASS, None)
+    if not (args.t15 and args.mails_per_minute > 0):
+        targets.pop("Mailverarbeitung", None)
     internal = args.users - args.portal_users
     # Spread over the whole account list, so that all three reference groups and their field rules take part.
     users = [f"ref{1 + i * args.accounts // internal:03d}" for i in range(internal)]
+    portal_names = [f"portal{i + 1:03d}" for i in range(args.portal_users)]
     print(f"preparing {internal} internal and {args.portal_users} portal sessions")
     with concurrent.futures.ThreadPoolExecutor(args.users) as pool:
         futures = [pool.submit(prepare_user, args.url, name, password) for name in users]
-        portal_futures = [pool.submit(prepare_portal, args.url, f"portal{i + 1:03d}", password) for i in range(args.portal_users)]
+        portal_futures = [pool.submit(prepare_portal, args.url, name, password) for name in portal_names]
         states = [future.result() for future in futures]
         portal_states = [future.result() for future in portal_futures]
     admin = Client(args.url)
@@ -1541,10 +1559,29 @@ def measure(args) -> None:
     print(f"stock visible to {args.admin}: {projects} projects, {stock} tickets, {accounts} accounts, {pages} published and "
           f"{drafts} draft wiki versions, {requirements} requirements")
 
+    # The weights of every session: the classes of the profile in their proportions, a session without the right for a class
+    # does not do it, and the sessions together reach the five shares of OPERATIONS.md (TASK-168, F1).
     kinds = list(mix)
-    weights = [mix[k] for k in kinds]
+    eligible = [set(kinds) - {k for k, missing in unavailable_classes(state).items() if missing} for state in states]
+    if args.t15:
+        wanted = internal_targets(CATEGORY_TARGETS, internal, args.portal_users)
+        own_weights, fitted = fit_weights(mix, eligible, wanted)
+        print("internal sessions reach " + ", ".join(f"{CATEGORY_LABELS[c]} {fitted[c]:.1f}" for c in CATEGORY_TARGETS) + " percent")
+    else:
+        wanted = fitted = None
+        own_weights = [{k: (mix[k] if k in able else 0.0) for k in kinds} for able in eligible]
+    weights_by_session = dict(zip(users, own_weights)) | {name: dict(PORTAL_MIX) for name in portal_names}
+    plan = session_plan(weights_by_session, args.duration, args.think)
+    expected: dict[str, float] = {}
+    for classes in plan.values():
+        for kind, count in classes.items():
+            expected[kind] = expected.get(kind, 0.0) + count
+    expected["Ticketänderung Speichern"] = expected.get("Ticketänderung", 0.0)
+    expected["Ticketänderung gesamt"] = expected.get("Ticketänderung", 0.0)
+
     samples: list[Sample] = []
     actions = [0]
+    failures: list[tuple[str, str]] = []
     lock = threading.Lock()
     begin = time.monotonic()
     measure_from = begin + args.warmup
@@ -1552,15 +1589,8 @@ def measure(args) -> None:
 
     def user_loop(index: int, state: UserState) -> None:
         rng = random.Random(1000 + index)
-        # A person without write rights does not try to change tickets, and one who sees no ticket with tags has no
-        # complex search with hits; their shares go to the other actions.
-        # The same holds for the wiki and requirement classes of a person without these rights.
-        missing = {"Ticketänderung": not state.can_edit, "Komplexe Suche mit Treffern": not state.cases,
-                   "Wikiseite lesen": not state.pages, "Wiki ein Wort": not state.wiki, "Wiki Entwürfe": not state.wiki_drafts,
-                   "Anforderung ein Wort": not state.requirements, "Anforderung Kennung": not state.requirements,
-                   "Anforderung mit Filtern": not state.requirements, "Zeitbuchung": not state.time_projects,
-                   "Wiki bearbeiten": not (state.wiki_edit and state.pages)}
-        own = [0 if missing.get(k, False) else w for k, w in zip(kinds, weights)]
+        name = users[index]
+        own = [own_weights[index][k] for k in kinds]
         while True:
             pause = rng.expovariate(1 / args.think) if args.think > 0 else 0
             if time.monotonic() + pause >= stop_at:
@@ -1576,6 +1606,8 @@ def measure(args) -> None:
                 measured = [Sample("Ticketänderung Speichern" if kind == "Ticketänderung" else kind, float("nan"), "error")]
                 print(f"  {kind}: {error}", file=sys.stderr)
             if time.monotonic() >= measure_from:
+                for sample in measured:
+                    sample.session = name
                 with lock:
                     samples.extend(measured)
                     actions[0] += 1
@@ -1596,34 +1628,56 @@ def measure(args) -> None:
                 measured = [Sample(kind, float("nan"), "unclear" if isinstance(error, UnclearOutcome) else "error")]
                 print(f"  {kind}: {error}", file=sys.stderr)
             if time.monotonic() >= measure_from:
+                for sample in measured:
+                    sample.session = portal_names[index]
                 with lock:
                     samples.extend(measured)
                     actions[0] += 1
 
     background = {}
-    feeder = None
+    feeder = probe = None
     if args.t15 and args.mails_per_minute > 0:
         feeder = MailFeeder(args, admin)
+        expected["Mailverarbeitung"] = max(0.0, (stop_at - measure_from) / 60.0 * args.mails_per_minute)
+    if args.t15 and args.sla_probes > 0:
+        probe = SlaProbe(args, admin, measure_from, stop_at)
+        probe.prepare()
+        expected[SLA_CLASS] = 2.0 * args.sla_probes
     print(f"warm up {args.warmup} s, measure {args.duration} s, {args.users} users ({args.portal_users} of them portal), "
-          f"think time {args.think} s" + (f", {args.mails_per_minute} mails per minute" if feeder else ""))
+          f"think time {args.think} s" + (f", {args.mails_per_minute} mails per minute" if feeder else "")
+          + (f", {args.sla_probes} escalation probes" if probe else ""))
     if args.t15:
         background["before"] = background_state(admin)
-    threads = [threading.Thread(target=user_loop, args=(i, s), daemon=True) for i, s in enumerate(states)]
-    threads += [threading.Thread(target=portal_loop, args=(i, s), daemon=True) for i, s in enumerate(portal_states)]
+    bodies = [(f"user {users[i]}", (lambda i=i, s=s: user_loop(i, s))) for i, s in enumerate(states)]
+    bodies += [(f"portal {portal_names[i]}", (lambda i=i, s=s: portal_loop(i, s))) for i, s in enumerate(portal_states)]
     if feeder:
-        threads.append(threading.Thread(target=feeder.run, args=(stop_at, measure_from, samples, lock), daemon=True))
+        bodies.append(("mail feeder", lambda: feeder.run(stop_at)))
+    if probe:
+        bodies.append(("escalation probe", probe.run))
+    threads = [threading.Thread(target=run_guarded, args=(name, body, failures), daemon=True) for name, body in bodies]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
+    failures += (feeder.failures if feeder else [])
+    mail = sla = None
     if args.t15:
         background["after"] = background_state(admin)
-        if feeder:
-            background["mails"] = feeder.summary()
+    if feeder:
+        samples.extend(feeder.samples(measure_from))
+        mail = feeder.summary(measure_from)
+        background["mails"] = {k: v for k, v in mail.items() if k != "raw"}
+    if probe:
+        sla_values, sla = probe.result()
+        samples.extend(sla_values)
 
-    rows = summarize(samples, targets)
-    total = sum(r["samples"] for r in rows if r["class"] != "Ticketänderung gesamt")
-    errors = sum(r["errors"] + r["unclear"] for r in rows if r["class"] != "Ticketänderung gesamt")
+    rows = summarize(samples, targets, rules, expected)
+    rates = global_rates(rows)
+    mix_result = mix_of(samples)
+    deviations = mix_deviations(mix_result, rules.mix_tolerance, rules.mix_floor) if args.t15 else []
+    gaps = coverage_gaps(samples, plan, rules.coverage_expected)
+    problems = problems_of(rows, failures=failures, mix_deviations=deviations, gaps=gaps, rates=rates, mail=mail, sla=sla, rules=rules)
+    total = rates["actions"]
     if args.t15:
         print(f"background: {json.dumps(background, ensure_ascii=False)}")
     result = {
@@ -1635,8 +1689,14 @@ def measure(args) -> None:
         "stock": {"projects": projects, "tickets": stock, "accounts": accounts, "wiki_published": pages, "wiki_drafts": drafts,
                   "requirements": requirements},
         "client_machine": machine(), "server": args.url, "samples": total,
-        "error_rate": round(errors / total, 5) if total else None,
+        "error_rate": rates["error_rate"], "rejected_rate": rates["rejected_rate"],
         "actions": actions[0], "throughput_per_second": round(actions[0] / args.duration, 2), "classes": rows,
+        "rules": {k: getattr(rules, k) for k in rules.__dataclass_fields__},
+        "mix": {"target": CATEGORY_TARGETS, "achieved": mix_result, "internalTarget": wanted, "internalFitted": fitted,
+                "tolerance": {"relative": rules.mix_tolerance, "floorPoints": rules.mix_floor}} if args.t15 else None,
+        "coverage_gaps": [{"session": s_, "class": k, "expected": round(c, 1)} for s_, k, c in gaps],
+        "mail": mail, "sla": sla, "failures": [{"thread": n, "error": e} for n, e in failures],
+        "problems": problems, "passed": not problems,
     }
     os.makedirs(args.out, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
@@ -1645,14 +1705,34 @@ def measure(args) -> None:
     lines = [
         f"Messung {result['started']}: {args.users} Benutzer ({args.portal_users} Portal), Denkzeit {args.think} s, {args.warmup} s Aufwärmen, {args.duration} s Messung",
         f"Bestand: {projects} Projekte, {stock} Tickets, {accounts} Konten, {pages} veröffentlichte und {drafts} Entwurfsfassungen im Wiki, "
-        f"{requirements} Anforderungen; {actions[0]} Aktionen, Fehlerquote {result['error_rate']}",
+        f"{requirements} Anforderungen; {actions[0]} Aktionen, technische Fehlerquote {result['error_rate']}, abgewiesen {result['rejected_rate']}",
         f"Gemessener Stand: Commit {args.commit or 'nicht angegeben'}, Build {args.build or 'nicht angegeben'}",
         "",
     ]
-    report = "\n".join(lines + report_table(rows)) + "\n"
+    lines += report_table(rows)
+    if args.t15:
+        lines += ["", "Tatsächlicher Aktionsmix (Anteil der Aktionen, alle Sitzungen, Portal eingeschlossen) gegen das Profil:", "",
+                  "| Anteil | Profil | erreicht | davon intern | davon Portal |", "|---|---:|---:|---:|---:|"]
+        for category, share in CATEGORY_TARGETS.items():
+            lines.append(f"| {CATEGORY_LABELS[category]} | {share:g} % | {mix_result['shares'][category]:g} % | "
+                         f"{mix_result['internal']['shares'][category]:g} % | {mix_result['portal']['shares'][category]:g} % |")
+        lines.append(f"\n{mix_result['actions']} Aktionen, davon {mix_result['internal']['actions']} intern und {mix_result['portal']['actions']} im Portal.")
+    if mail:
+        lines += ["", f"Mails: {mail['planned']} geplant, {mail['accepted']} vom Mailserver angenommen, {mail['smtp_errors']} SMTP Fehler, "
+                  f"{mail['processed']} verarbeitet, {mail['unfinished']} offen; im Messfenster {mail['in_window']}. Zeitpunkte zufällig je Zeitfenster "
+                  f"von {60 / args.mails_per_minute:g} s (Startwert {mail['seed']}), Einzelwerte in der JSON Datei. "
+                  f"Postfach des Helpdesks: {mail['inbox'].get('ticket')} als Ticket, {mail['inbox'].get('review')} in Prüfung."]
+    if sla:
+        lines += ["", f"SLA Eskalation: {sla['probes']} Proben mit Budget {sla['budgetMinutes']} Minuten (Kalender ohne Ruhezeiten), "
+                  f"{sla['planned']} Stufen geplant, {sla['observed']} Stufen im Messfenster gespeichert, {len(sla['missing'])} fehlen, "
+                  f"{sla['outside_window']} außerhalb des Fensters."]
+    lines += ["", ("Ergebnis: bestanden." if not problems else "Ergebnis: NICHT bestanden.")]
+    lines += [f"- {problem}" for problem in problems]
+    report = "\n".join(lines) + "\n"
     with open(os.path.join(args.out, f"measurement-{stamp}.md"), "w") as out:
         out.write(report)
     print(report)
+    return problems
 
 
 STATUS_TEXT = {
