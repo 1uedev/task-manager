@@ -1,6 +1,6 @@
 # Bericht zur Freigabe von Version 1
 
-Stand 19. Dezember 2026 · TASK-134 (DEC-164) · Regel: [RELEASE.md](RELEASE.md)
+Stand 21. Dezember 2026 (überarbeitet nach den Prüfungen, TASK-168, DEC-198) · TASK-134 (DEC-164) · Regel: [RELEASE.md](RELEASE.md)
 
 Dieser Bericht führt jede Anforderung aus [REQUIREMENTS.md](../REQUIREMENTS.md) mit Stand, Beleg und Lücke und hält die Nachweise für Messung, Wiederherstellung, Update und Schwachstellen fest. Er schließt keine Lücke selbst und stuft keine Lücke als akzeptierte Abweichung ein: Das entscheidet Holger Gerlach je Eintrag. Die Sitzung hat nur gelesen, was im Repository steht, und die Messungen auf GitHub gestartet. Ein Eintrag „umgesetzt“ bedeutet, dass die zugehörigen Aufgaben in DONE.md abgenommen sind und der Beleg dort und in den genannten Dateien nachzulesen ist; die fachliche Abnahme der Gesamtfunktion nach Bedingung 7 ist damit nicht ersetzt.
 
@@ -10,7 +10,7 @@ Nach der Regel in [RELEASE.md](RELEASE.md) ist Version 1 **noch nicht freigabef�
 
 - Von 74 Anforderungen mit Zuordnung zu V1 sind 41 umgesetzt, 8 mit einer benannten Grenze umgesetzt, 9 umgesetzt mit noch offenem Nachweis, 13 teilweise und 3 nicht umgesetzt. 15 weitere Anforderungen sind Planung, spätere Ausbaustufen oder Entwicklungsregeln. Die Stände sind gegenüber der ersten Fassung des Berichts strenger geworden (REQ-SEC-001, REQ-OPS-001, REQ-OPS-006, REQ-AI-001, REQ-I18N-002, REQ-DATA-004) und REQ-MIG-002 ist neu in der Tabelle; die Aussage zu Bedingung 1 bleibt „offen“.
 - Offen sind vor allem Kommentare und interne Notizen, Beziehungen zwischen Tickets, Benachrichtigungen, gespeicherte Ansichten, Formulare und Automationen, Projektvorlagen und Archivierung, Portal Wiki, der KI Prüfsatz (TASK-128), Aufbewahrungsregeln (OPEN-016) und der Nachweis der Git Anbindung gegen die echten Dienste. Jeder Punkt braucht Ihre Entscheidung: nachholen, als Abweichung bestätigen oder aus V1 herausnehmen.
-- Messung (Abschnitt unten): Das vollständige T15 Profil mit 15 Sitzungen, Portal, Mailzufuhr, Servicefristen und laufender Sicherung auf 90.000 Tickets hatte 5.444 Aktionen ohne Fehler, alle 28 Klassen mit Ziel im Ziel (Mailverarbeitung 48,7 s p95 gegen 60 s, alle anderen unter 330 ms). Der Browserlauf liegt auf Loopback, nachgebildetem LAN und langsamer Strecke bei höchstens 322 ms p95. Die Wiederherstellung mit vollem Ticketbestand brauchte 217 s bei 77 s Datenverlust, hochgerechnet 1,47 h für 234 GB Dateien. Das Update von v0.1.0 auf diesen Stand lief durch.
+- Messung (Abschnitt unten, nach den Prüfungen neu gemessen): Das vollständige T15 Profil mit 15 Sitzungen, Portal, zufällig eintreffenden Mails, belasteten Servicefristen und laufender Sicherung auf 90.000 Tickets hatte 5.533 Aktionen ohne Fehler, der erreichte Mix liegt bei 45,0 / 25,0 / 15,1 / 10,3 / 4,7 Prozent gegen 45 / 25 / 15 / 10 / 5. Alle 29 Klassen mit Ziel sind nach der strengeren Regel des Werkzeugs im Ziel; **zwei liegen am Takt und nicht mit Abstand: die Mailverarbeitung (59,1 s p95 gegen 60 s) und die SLA Eskalation (49 s gegen 60 s)**. Beide hängen am Takt von Abruf und Überwachung (eine Minute); über das Ziel entscheiden Sie (Punkte 16 und 17). Alle anderen Klassen liegen beim 3 fachen oder weiter unter dem Ziel. Die Wiederherstellung mit vollem Ticketbestand brauchte 219 s bei 67 s Datenverlust; die Zeit für 234 GB Dateien ist ein Szenario (1,23 h), kein Nachweis. Der Browserlauf liegt auf Loopback, nachgebildetem LAN und langsamer Strecke bei BROWSERMAX ms p95; die Nachbildung ist jetzt nach Richtung, Bandbreite und Isolation bewiesen. Das Update von v0.1.0 auf diesen Stand lief durch.
 - Schwachstellen: Produktionsabhängigkeiten des Frontends ohne Fund; ein kritischer Fund in `vite` (nur Entwicklungsserver, 8.3.4, behoben ab 8.3.7). Maven Abhängigkeiten und Images sind ohne Dependabot und Code Scanning ungeprüft.
 - Zwei Aufgaben sind nicht abgenommen: TASK-128 (blockiert, kein Auftrag) und TASK-151 (blockiert, kein Auftrag); TASK-134 ist dieser Bericht.
 
@@ -214,43 +214,52 @@ Außerdem zu bestätigen: die Zielwerte der Leistung (OPEN-014) sind Vorschläge
 
 Alle Läufe sind Läufe des Workflows „Reference measurement“ (Lauf 50494016128) und der Workflows auf dem Pull Request #425 auf dem Stand f23e073; die Rohausgaben stehen unter [`docs/measurements/task-134/`](measurements/task-134/). Die Rechner sind die Standardrechner von GitHub für öffentliche Repositories (Ubuntu 24.04, 4 vCPU, 16 GB). Die Zielwerte sind die Vorschläge aus [OPERATIONS.md](OPERATIONS.md) (OPEN-014), von Ihnen nicht bestätigt.
 
-### Das vollständige T15 Profil (O14)
+### Das vollständige T15 Profil (O14, nach der Prüfung neu gemessen)
 
-Bestand: 24 Projekte, 90.043 Tickets, 110 Konten, 1.875 veröffentlichte und 1.962 Entwurfsfassungen im Wiki, 10.001 Anforderungen, 600 Dateien mit 600 MiB (verkleinerter Dateibestand). 15 Sitzungen (12 intern, 3 Portal) mit 5 Sekunden Denkzeit, 10 Minuten Aufwärmen und 30 Minuten Messung, 5.444 Aktionen, **Fehlerquote 0**. Während der Messung liefen im Hintergrund: Mailabruf (2 Mails je Minute über einen eigenen IMAP Server, 80 Mails, alle verarbeitet), die Überwachung der Servicefristen mit Eskalationsstufen, der Sicherungsdienst in der Schleife (alle 10 Minuten ein Punkt) und die Hintergrundaufträge (183 erfolgreich, 0 fehlgeschlagen, kein Rückstau). Nach der Messung zeigt der Betriebsstatus `ok` und der neueste Sicherungspunkt war 549 Sekunden alt.
+Lauf 50790452160 des Workflows „Reference measurement“ (Profil `full`) auf dem Pull Request #428; gemessen wurde dessen Merge Stand 21a432e (Kopf aba48f1 auf `main` cb83e6a), Ubuntu 24.04, 4 vCPU. Rohausgabe: [`docs/measurements/task-168/t15-full.md`](measurements/task-168/t15-full.md) mit den Einzelwerten aller Mails und Eskalationsstufen. Die erste Fassung dieses Berichts (Lauf 50494016128 auf f23e073) ist durch diese Messung ersetzt; ihre Rohdaten bleiben unter `docs/measurements/task-134/` als Verlauf.
 
-| Messklasse | Messwerte | abgewiesen | Fehler | p50 ms | p95 ms | p99 ms | Ziel p95 ms | erfüllt |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Ticketliste | 794 | 0 | 0 | 4.3 | 5.3 | 11.8 | 500 | ja |
-| Ticketdetail | 1014 | 0 | 0 | 3.9 | 4.8 | 11.2 | 500 | ja |
-| Ticketänderung Speichern | 392 | 0 | 0 | 5.7 | 7.4 | 12.1 | 1000 | ja |
-| Ticketänderung gesamt | 392 | 0 | 0 | 9.8 | 12.4 | 21.8 |  |  |
-| Suche Kennung | 123 | 0 | 0 | 7.7 | 9.6 | 10.5 | 200 | ja |
-| Suche ein Wort | 145 | 0 | 0 | 69.3 | 138.2 | 149.7 | 500 | ja |
-| Suche zwei Wörter | 134 | 0 | 0 | 48.1 | 126.3 | 141.0 | 500 | ja |
-| Suche häufiger Begriff | 116 | 0 | 0 | 69.5 | 100.4 | 103.8 | 500 | ja |
-| Suche kurzer Präfix | 90 | 0 | 0 | 15.2 | 125.9 | 168.9 | 500 | ja |
-| Suche ohne Treffer | 79 | 0 | 0 | 6.5 | 9.7 | 15.3 | 500 | ja |
-| Suche mit Filtern | 178 | 0 | 0 | 22.8 | 45.5 | 57.7 | 500 | ja |
-| Komplexe Suche mit Treffern | 56 | 0 | 0 | 12.9 | 23.5 | 30.2 | 1000 | ja |
-| Komplexe Suche selektiv | 24 | 0 | 0 | 17.3 | 25.5 | 26.0 | 1000 | ja |
-| Tagvorschlag | 82 | 0 | 0 | 3.5 | 4.8 | 5.1 | 200 | ja |
-| Wikiseite lesen | 209 | 0 | 0 | 7.0 | 8.9 | 11.5 | 500 | ja |
-| Wiki ein Wort | 96 | 0 | 0 | 30.9 | 41.1 | 64.0 | 500 | ja |
-| Wiki Entwürfe | 7 | 0 | 0 | 34.6 | 39.7 | 39.7 | 500 | ja |
-| Anforderung ein Wort | 34 | 0 | 0 | 20.2 | 34.4 | 37.3 | 500 | ja |
-| Anforderung Kennung | 15 | 0 | 0 | 15.7 | 35.4 | 35.4 | 200 | ja |
-| Anforderung mit Filtern | 15 | 0 | 0 | 9.4 | 11.1 | 11.1 | 500 | ja |
-| Übersicht Alle | 89 | 0 | 0 | 128.1 | 193.8 | 229.3 | 1000 | ja |
-| Schnellsuche mit Kennung | 45 | 0 | 0 | 45.2 | 59.5 | 66.0 | 200 | ja |
-| Zeitbuchung | 415 | 0 | 0 | 9.7 | 13.4 | 20.0 | 1000 | ja |
-| Wiki bearbeiten | 138 | 0 | 0 | 11.6 | 14.6 | 20.2 | 1000 | ja |
-| Portal Liste | 476 | 0 | 0 | 4.4 | 5.4 | 7.7 | 500 | ja |
-| Portal Detail | 347 | 0 | 0 | 3.7 | 4.8 | 9.6 | 500 | ja |
-| Portal Aktivität | 157 | 0 | 0 | 7.3 | 10.5 | 17.9 | 500 | ja |
-| Portal Antwort | 174 | 0 | 0 | 5.2 | 6.9 | 9.0 | 1000 | ja |
-| Mailverarbeitung | 60 | 0 | 0 | 20417.8 | 48739.9 | 48766.5 | 60000 | ja |
+Bestand: 24 Projekte, 90.043 Tickets, 110 Konten (20 Projekte und 100 Konten des Referenzbestands, dazu 4 Projekte und 10 Konten der Demodaten, die der Drill zuerst einspielt), 1.875 veröffentlichte und 1.962 Entwurfsfassungen im Wiki, 10.001 Anforderungen, 600 Dateien mit 600 MiB (verkleinerter Dateibestand). 15 Sitzungen (12 intern, 3 Portal) mit 5 Sekunden Denkzeit, 10 Minuten Aufwärmen und 30 Minuten Messung, **5.533 Aktionen**, technische Fehlerquote 0, abgewiesen 0. Der Lauf war ein Montag (21. Dezember 2026); die Servicefristen laufen jetzt rund um die Uhr (Kalender ohne Ruhezeiten, UTC).
 
-**Ergebnis:** Alle 28 Klassen mit Ziel liegen im Ziel; „Ticketänderung gesamt“ ist die Summe aus Lesen und Speichern und hat kein eigenes Ziel (das Speichern hat eines). Die Ticketliste liegt bei 5,3 ms p95 gegen ein Ziel von 500 ms, die Suchklassen bei 9,6 bis 138,2 ms gegen 200 bis 1.000 ms, die Übersicht „Alle“ bei 193,8 ms gegen 1.000 ms und die Portalklassen bei 4,8 bis 10,5 ms. Die Mailverarbeitung hat 48,7 s p95 gegen ein Ziel von 60 s; sie wird fast vollständig vom Abrufintervall von 60 Sekunden bestimmt und ist der Wert mit dem geringsten Abstand zum Ziel. Zwischen Mittelwert und Ziel liegt bei den Antwortzeiten ein Faktor von mehr als zehn; die Messung ist deshalb kein knapper Fall, die Grenzen stehen unten.
+**Mix.** Erreicht sind 44,97 Prozent Lesen und Listen, 25,01 Suche und Filter, 15,09 Ändern und Antworten, 10,27 Zeitbuchung und 4,66 Wiki bearbeiten gegen 45 / 25 / 15 / 10 / 5 des Profils; das Werkzeug lässt den Lauf scheitern, wenn eine Klasse mehr als 20 Prozent (mindestens 2 Punkte) vom Profil abweicht. Dem Mix liegen Gewichte je Sitzung zugrunde, die aus den Rechten der Sitzung und dem Anteil der Portalsitzungen so berechnet werden, dass die Summe das Profil trifft (4.379 interne und 1.154 Portalaktionen).
+
+**Hintergrund.** Mailzufuhr zu zufälligen Zeitpunkten (je ein Zeitfenster von 30 Sekunden, ein Postfach über einen eigenen IMAP Server): 79 Mails geplant, 79 vom Mailserver angenommen, 0 Fehler, 79 verarbeitet, 59 davon im Messfenster. Servicefristen: 10 Messproben mit einem Budget von 10 Minuten, also 20 Stufen (80 und 100 Prozent), die alle im Messfenster fällig wurden und alle gespeichert sind (20 von 20); zusätzlich fielen 119 Stufen der gemeinsam angelegten Anfragen aus dem Aufbau fällig, die als gleichzeitige Werte nicht zur Klasse zählen. Der Sicherungsdienst lief in der Schleife.
+
+| Messklasse | Messwerte | gültig | abgewiesen | Fehler | p50 ms | p95 ms | p99 ms | Ziel p95 ms | Ergebnis |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Ticketliste | 578 | 578 | 0 | 0 | 4.5 | 5.3 | 5.9 | 500 | Ziel erfüllt |
+| Ticketdetail | 790 | 790 | 0 | 0 | 4.1 | 4.9 | 5.7 | 500 | Ziel erfüllt |
+| Ticketänderung Speichern | 661 | 661 | 0 | 0 | 6.2 | 7.1 | 8.2 | 1000 | Ziel erfüllt |
+| Ticketänderung gesamt | 661 | 661 | 0 | 0 | 10.3 | 11.8 | 14.0 |  |  |
+| Suche Kennung | 127 | 127 | 0 | 0 | 8.7 | 10.6 | 12.2 | 200 | Ziel erfüllt |
+| Suche ein Wort | 165 | 165 | 0 | 0 | 77.9 | 158.7 | 173.3 | 500 | Ziel erfüllt |
+| Suche zwei Wörter | 111 | 111 | 0 | 0 | 45.6 | 135.8 | 144.5 | 500 | Ziel erfüllt |
+| Suche häufiger Begriff | 142 | 142 | 0 | 0 | 77.3 | 107.2 | 121.9 | 500 | Ziel erfüllt |
+| Suche kurzer Präfix | 95 | 95 | 0 | 0 | 13.4 | 116.4 | 156.4 | 500 | Ziel erfüllt |
+| Suche ohne Treffer | 99 | 99 | 0 | 0 | 7.0 | 11.2 | 14.0 | 500 | Ziel erfüllt |
+| Suche mit Filtern | 170 | 170 | 0 | 0 | 27.6 | 51.1 | 57.8 | 500 | Ziel erfüllt |
+| Komplexe Suche mit Treffern | 50 | 50 | 0 | 0 | 13.5 | 32.4 | 57.4 | 1000 | Ziel erfüllt |
+| Komplexe Suche selektiv | 18 | 18 | 0 | 0 | 12.7 | 29.9 | 29.9 | 1000 | Ziel erfüllt |
+| Tagvorschlag | 86 | 86 | 0 | 0 | 3.6 | 4.8 | 5.7 | 200 | Ziel erfüllt |
+| Wikiseite lesen | 140 | 140 | 0 | 0 | 7.7 | 8.6 | 9.0 | 500 | Ziel erfüllt |
+| Wiki ein Wort | 69 | 69 | 0 | 0 | 35.5 | 40.0 | 41.5 | 500 | Ziel erfüllt |
+| Wiki Entwürfe | 12 | 12 | 0 | 0 | 31.8 | 40.4 | 40.4 | 500 | Ziel erfüllt |
+| Anforderung ein Wort | 47 | 47 | 0 | 0 | 22.5 | 34.8 | 37.9 | 500 | Ziel erfüllt |
+| Anforderung Kennung | 27 | 27 | 0 | 0 | 17.6 | 20.6 | 22.2 | 200 | Ziel erfüllt |
+| Anforderung mit Filtern | 16 | 16 | 0 | 0 | 9.3 | 17.3 | 17.3 | 500 | Ziel erfüllt |
+| Übersicht Alle | 93 | 93 | 0 | 0 | 146.3 | 232.3 | 246.8 | 1000 | Ziel erfüllt |
+| Schnellsuche mit Kennung | 57 | 57 | 0 | 0 | 44.8 | 61.7 | 63.9 | 200 | Ziel erfüllt |
+| Zeitbuchung | 568 | 568 | 0 | 0 | 10.4 | 12.1 | 13.1 | 1000 | Ziel erfüllt |
+| Wiki bearbeiten | 258 | 258 | 0 | 0 | 12.3 | 14.2 | 15.3 | 1000 | Ziel erfüllt |
+| Portal Liste | 476 | 476 | 0 | 0 | 4.6 | 5.6 | 6.1 | 500 | Ziel erfüllt |
+| Portal Detail | 347 | 347 | 0 | 0 | 6.2 | 7.4 | 8.7 | 500 | Ziel erfüllt |
+| Portal Aktivität | 157 | 157 | 0 | 0 | 7.5 | 10.6 | 11.7 | 500 | Ziel erfüllt |
+| Portal Antwort | 174 | 174 | 0 | 0 | 4.8 | 5.8 | 6.5 | 1000 | Ziel erfüllt |
+| Mailverarbeitung | 59 | 59 | 0 | 0 | 33303.5 | 59097.3 | 60903.9 | 60000 | Ziel erfüllt |
+| SLA Eskalation | 20 | 20 | 0 | 0 | 25000.0 | 49000.0 | 50000.0 | 60000 | Ziel erfüllt |
+
+**Ergebnis:** Alle 29 Klassen mit Ziel sind „erfüllt“ nach der Regel des Werkzeugs: mindestens 3 gültige Werte und 30 Prozent der geplanten Zahl je Klasse, höchstens 5 Prozent Fehler und leere Sichten und 10 Prozent Abweisungen je Klasse, jede Klasse mit Werten, p95 im Ziel. Die Abstände zum Ziel stehen in der Tabelle: Die Mailverarbeitung liegt mit **59,1 s p95 gegen 60 s** an der Grenze (p99 und größter Wert 60,9 s, also ein Wert über dem Ziel); die SLA Eskalation liegt mit **49 s p95 gegen 60 s** nahe am Ziel; die Suchklassen und die Übersicht „Alle“ liegen beim 3 bis 6 fachen unter ihrem Ziel (zum Beispiel Suche ein Wort 158,7 ms gegen 500 ms, Schnellsuche mit Kennung 61,7 ms gegen 200 ms), alle übrigen Klassen weiter darunter. Es sind p95 Werte, keine Mittelwerte.
+
+**Mail und SLA stehen am Takt.** Die Anwendung ruft das Postfach alle 60 Sekunden ab, die Überwachung der Servicefristen läuft einmal in der Minute. Bei zufällig eintreffenden Mails ist die Verzögerung deshalb gleichverteilt über 0 bis 60 Sekunden plus Verarbeitung: das 95. Perzentil liegt strukturell bei 57 bis 61 Sekunden und damit nur zufällig unter dem Ziel von 60 Sekunden; bei der Überwachung der Servicefristen sind es 49 bis 50 Sekunden gegen 60. Der Lauf hält das Ziel ein, aber nicht mit Abstand und nicht als Eigenschaft des Verfahrens. Ob das Abrufintervall verkürzt oder das Ziel über das Intervall gelegt wird, ist Ihre Entscheidung (Punkte 16 und 17 der Entscheidungen).
 
 ### Browserlauf über die nachgebildete Strecke (O15, F8 der Prüfung von TASK-104)
 
@@ -288,18 +297,19 @@ Dieselbe Installation mit 90.000 Tickets, 2.000 Wikiseiten und 10.000 Anforderun
 
 **Ergebnis:** Alle Klassen liegen auf allen drei Strecken im Ziel von 1.000 ms (höchster p95: 322,2 ms). Die Strecke ändert die Zeiten der Suche kaum, weil sie von Rechenzeit und nicht von der Strecke bestimmt wird; nur die Schnellsuche mit Kennung (p50 100,8 auf 182,1 ms) und der p99 der Übersicht „Alle“ (328 auf 817,6 ms) zeigen den Einfluss. Die Nachbildung ist keine echte Strecke: sie kennt weder Verlust noch Jitter noch WLAN.
 
-### Wiederherstellung mit vollem Ticketbestand (O08, O14)
+### Wiederherstellung mit vollem Ticketbestand (O08, O14, nach der Prüfung neu gemessen)
 
-Das Wiederherstellungsstück aus [BACKUP_RESTORE.md](BACKUP_RESTORE.md) lief auf demselben Bestand (90.123 Tickets, 24 Projekte, 2.002 Wikiseiten, 10.001 Anforderungen, 600 Anhänge mit 600 MiB, Datenbank 761 MiB) und nach der Messung mit laufender Sicherung, auf einem Ziel über SFTP. Beschädigte Sicherungspunkte (ersetzter Inhalt, fehlendes Segment, verlorene Basis) werden nacheinander verworfen, der unbeschädigte Punkt wird wiederhergestellt, die Anwendung verweigert den Start vor `after-restore`, danach sind Projekt, Ticketänderung, Suche, Anhänge und Wikibild bitgleich da und hängende Mailantworten stehen auf „unsicher“.
+Dasselbe Wiederherstellungsstück aus [BACKUP_RESTORE.md](BACKUP_RESTORE.md) lief im Lauf 50790452160 (Merge Stand 21a432e) auf dem Bestand der Messung (90.132 Tickets, 24 Projekte, 2.002 Wikiseiten, 10.001 Anforderungen, 600 Anhänge mit 600 MiB, Datenbank 766 MiB) und nach der Messung mit laufender Sicherung, auf einem Ziel über SFTP, das als Container auf demselben Rechner läuft. Beschädigte Sicherungspunkte (ersetzter Inhalt, fehlendes Segment, verlorene Basis) werden nacheinander verworfen, der unbeschädigte Punkt wird wiederhergestellt, die Anwendung verweigert den Start vor `after-restore`, danach sind Projekt, Ticketänderung, Suche, Anhänge und Wikibild bitgleich da und hängende Mailantworten stehen auf „unsicher“. Rohdaten: [`docs/measurements/task-168/restore-full.json`](measurements/task-168/restore-full.json) mit Commit, Lauf und dem Status der vorausgegangenen Messung.
 
 | Kennzahl | Ergebnis | Ziel |
 |---|---:|---:|
-| Datenverlust (letzte bestätigte Schreibung bis Punkt) | 77 s | 3.600 s (RPO 60 min) |
-| Wiederherstellungszeit bis zur Nutzbarkeit | 217 s | 14.400 s (RTO 240 min) |
-| Schritt der Wiederherstellung | 90 s für 4,14 GB (46 MB/s) | |
-| Hochrechnung für 234 GB Dateibestand | 5.290 s (1,47 h) | 14.400 s |
+| Datenverlust (letzte bestätigte Schreibung bis zur jüngsten erhaltenen Schreibung) | 67 s | 3.600 s (RPO 60 min) |
+| Alter des wiederhergestellten Punktes beim Ausfall | 79 s | 3.600 s |
+| Wiederherstellungszeit bis zur Nutzbarkeit (bis zum Ende der Prüfung der Kernabläufe) | 219 s | 14.400 s (RTO 240 min) |
+| Schritt der Wiederherstellung | 85 s für 4,70 GB (55 MB/s) | |
+| Szenario für 234 GB Dateibestand | 4.443 s (1,23 h) | 14.400 s |
 
-Die Hochrechnung ist die gemessene Wiederherstellungszeit plus die fehlenden Dateibytes bei dem Durchsatz des Wiederherstellungsschritts; der Schritt enthält das Verwerfen der drei beschädigten Punkte, der Durchsatz ist also eine Untergrenze. Sie ersetzt nicht den Nachweis mit vollem Datenbestand und vollem Dateibestand auf echter Hardware, der nach DEC-038 vor der ersten Kundenzusage Pflicht bleibt.
+Die 30 Sekunden Beobachtung des Workers auf ausbleibende Mailwiederholungen folgen nach der Nutzbarkeit und gehören nicht zu den 219 Sekunden. Das Szenario ist die gemessene Wiederherstellungszeit plus die fehlenden Dateibytes bei dem Durchsatz des Wiederherstellungsschritts. Es ist **kein Grenzwert und keine Obergrenze der Zeit**: Es nimmt einen gleichbleibenden Durchsatz für die zusätzlichen Bytes an, ein Ziel als Container auf demselben Rechner ohne Leitung, keine wachsenden Kosten der späteren Prüfung der Inhalte und eine Dateigröße von 1 MiB; ein echtes Ziel kann langsamer sein. Es ersetzt nicht den Nachweis mit vollem Datenbestand und vollem Dateibestand auf echter Hardware, der nach DEC-038 vor der ersten Kundenzusage Pflicht bleibt (Abschnitt „Nachweis auf echter Hardware“ in [RELEASE.md](RELEASE.md)).
 
 ### Update
 
@@ -312,7 +322,7 @@ Auf dem Stand f23e073 des Pull Requests sind alle elf Prüfungen grün: backend,
 ### Schwachstellen
 
 - **Produktionsabhängigkeiten des Frontends:** `npm audit --omit=dev`: 0 Funde (kein niedriger, mittlerer, hoher oder kritischer).
-- **Alle Abhängigkeiten des Frontends einschließlich Entwicklung: 1 kritischer Fund.** `vite` 8.3.4 (Entwicklungsabhängigkeit): GHSA-p4f5-76q4-ffq7, „Network-exposed development server permits remote code execution“, betroffen 8.3.0 bis 8.3.6, behoben ab 8.3.7 (der Audit nennt 8.4.4 ohne Hauptversionssprung). Der Fund betrifft den Entwicklungsserver (`npm run dev`), der weder im Image noch im Betrieb noch in der CI läuft: `vite build` erzeugt nur statische Dateien, nur diese kommen ins Image. Nach Bedingung 6 zählt er trotzdem als offener kritischer Fund, bis Sie entscheiden: die Version anheben (kleine Änderung an `frontend/package.json` und Sperrdatei, geeignet für den schnellen Ablauf) oder als bekannte Grenze bestätigen. Der Workflow prüft nur die Produktionsabhängigkeiten auf hoch und kritisch; er hat den Fund deshalb nicht rot gemeldet.
+- **Alle Abhängigkeiten des Frontends einschließlich Entwicklung: 1 kritischer Fund.** `vite` 8.3.4 (Entwicklungsabhängigkeit): GHSA-p4f5-76q4-ffq7, „Network-exposed development server permits remote code execution“, betroffen 8.3.0 bis 8.3.6, behoben ab 8.3.7 (der Audit nennt 8.4.4 ohne Hauptversionssprung). Die Bedingung des Herstellers ist ein gegenüber dem Netz freigegebener Entwicklungsserver; `frontend/vite.config.ts` bindet ihn an 127.0.0.1. Der Entwicklungsserver (`npm run dev`) läuft weder im Image noch im Betrieb noch in der CI: `vite build` erzeugt nur statische Dateien, nur diese kommen ins Image. Nach Bedingung 6 zählt er trotzdem als offener kritischer Fund, bis Sie entscheiden: die Version anheben (kleine Änderung an `frontend/package.json` und Sperrdatei, geeignet für den schnellen Ablauf) oder als bekannte Grenze bestätigen. Der Workflow prüft nur die Produktionsabhängigkeiten auf hoch und kritisch; er hat den Fund deshalb nicht rot gemeldet.
 - **Nicht abgedeckt:** Maven Abhängigkeiten des Backends und die Basisimages. Dependabot Meldungen und Code Scanning sind für das Repository nicht aktiviert (Settings, Code security); ohne sie gibt es dafür keinen Nachweis. Die Images von v0.1.0 sind außerdem noch privat.
 
 ### Grenzen der Messungen
@@ -320,12 +330,14 @@ Auf dem Stand f23e073 des Pull Requests sind alle elf Prüfungen grün: backend,
 - Die Läufer sind geteilte Standardrechner von GitHub; Anwendung, Datenbank, Sicherungsdienst, Mailserver und Messwerkzeug laufen auf derselben Maschine. Die Zahlen sind ein Anhaltspunkt für 4 vCPU und 16 GB, keine Zusage für Kundenhardware und kein Vergleich mit Easy8, Redmine oder Jira.
 - Der Bestand ist synthetisch. Ein Pilotbestand mit echten Mustern von Tickets, Mails und Anhängen wurde nicht gemessen.
 - Der Bestand weicht vom Profil in [OPERATIONS.md](OPERATIONS.md) ab: Es gibt keine vorab erzeugten Zeitbuchungen (das Profil nennt fünf je Ticket, hier nur die während der Messung gebuchten) und keine Kommentare (180.000 im Profil; die Funktion fehlt, siehe Entscheidung 1); die Zahl der Historieneinträge je Ticket (Profil: zehn) wurde nicht eigens hergestellt und nicht ausgewiesen. Tags (5.000 Tags, rund 450.000 Zuordnungen), 2.000 Wikiseiten, 10.000 Anforderungen und 90.000 Tickets entsprechen dem Profil.
-- Die Servicefristen laufen mit Regel, Kalender und Eskalationsstufen im Hintergrund (Einrichtung durch `t15-setup`); der Lauf weist nur aus, dass alle Hintergrundaufträge erfolgreich waren, nicht, ob Stufen gespeichert wurden.
+- Die Servicefristen werden mit 10 Messproben (20 Stufen bei einem Budget von 10 Minuten) belastet, die im Messfenster fällig werden; das Ziel „60 Sekunden nach Fälligkeit“ ist ein Vorschlag aus OPERATIONS.md und liegt am Takt der Überwachung (Entscheidung 17). Die Liste „SLA Eskalationen“ zeigt nur Stufen von Gruppen, denen das Messkonto angehört; die Probe zählt nur die Stufen ihrer eigenen Tickets.
 - Der Dateibestand ist mit 600 MiB verkleinert; der volle Bestand (234 GB) ist nur hochgerechnet, siehe oben.
-- Die Mailverarbeitung hängt am Abrufintervall (60 s) und an 80 Mails in 40 Minuten; sie sagt nichts über Spitzen.
+- Die Mailverarbeitung hängt am Abrufintervall (60 s) und an 79 Mails in 40 Minuten zu zufälligen Zeitpunkten; sie sagt nichts über Spitzen. 59 Werte im Messfenster tragen ein p95 mit einer Unsicherheit von mehreren Sekunden.
+- Die Stichprobe der seltenen Klassen ist klein (zum Beispiel 12 Werte „Wiki Entwürfe“, 16 „Anforderung mit Filtern“, 18 „Komplexe Suche selektiv“); bei so wenigen Werten ist das p95 nahe am Höchstwert.
+- Die drei Portalkonten sehen je Organisation rund 30 Anfragen (60 Anfragen, zwei Kunden); „Portal Liste“ misst keine Organisation mit tausenden Anfragen.
 - 30 Minuten Messung zeigen keine Lecks und kein Wachstum über Tage. Es gibt keinen Dauerlauf.
 - Die Strecken des Browserlaufs sind Nachbildungen auf einer Maschine ohne Verlust, Jitter und WLAN; der Browser läuft auf demselben Rechner wie die Anwendung.
-- Der Messlauf ist einmal gelaufen. Es gibt keine Wiederholung und damit keine Angabe zur Streuung zwischen Läufen; der Lauf mit mittlerem Bestand (9.000 Tickets) und der Probelauf mit 800 Tickets liegen in der gleichen Größenordnung, Einzelwerte sind aber nicht vergleichbar.
+- Der Volllauf ist zweimal gelaufen (Stand c3f24e1 und aba48f1, der erste mit einer noch gemischten SLA Klasse). Mail p95 58,7 s und 59,1 s, Wiederherstellung 262 s und 219 s, Datenverlust 77 s und 67 s: die Läufe liegen eng beieinander, zwei Läufe sind aber keine Angabe zur Streuung.
 
 
 ## Hinweise ohne Auftrag
