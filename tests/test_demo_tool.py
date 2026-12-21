@@ -242,8 +242,10 @@ class T15ProfileTests(unittest.TestCase):
         self.assertEqual(row["target_p95_ms"], 1000)
         self.assertFalse(row["met"])
 
-    def test_an_unauthorized_wiki_edit_is_a_rejection_not_an_error(self):
-        self.assertEqual(demo.outcome_of("Wiki bearbeiten", 403), "rejected")
+    def test_a_missing_right_of_a_wiki_edit_is_an_error_a_conflict_is_a_refusal(self):
+        # TASK-168, F2: the session was chosen because it may edit; a 403 is a wrong right, no expected business refusal.
+        self.assertEqual(demo.outcome_of("Wiki bearbeiten", 403), "error")
+        self.assertEqual(demo.outcome_of("Wiki bearbeiten", 412), "rejected")
         self.assertNotEqual(demo.outcome_of("Wiki bearbeiten", 500), "rejected")
 
 

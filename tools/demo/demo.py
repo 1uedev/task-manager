@@ -1687,15 +1687,6 @@ def t15_setup(args) -> None:
     for ticket_type in configuration["ticketTypes"]:
         ticket_type["portal"] = ticket_type["key"] == "task"
     admin.call("PUT", f"/projects/{project}/configuration", configuration, headers={"If-Match": current.headers.get("etag")})
-    office = [{"from": "08:00", "to": "17:00"}]
-    calendar = admin.call("POST", "/sla/calendars", {
-        "name": "Bürozeiten Messung", "timeZone": "Europe/Berlin", "week": [{"day": day, "hours": office} for day in range(1, 6)],
-        "exceptions": []}).body["id"]
-    budgets = {priority: {"firstResponse": 120, "resolution": 480} for priority in ("low", "normal", "high", "critical")}
-    stages = [{"clock": clock, "percent": percent, "groupId": groups[name]}
-              for clock in ("first_response", "resolution") for percent, name in ((80, "Referenz Projektleitung"), (100, "Referenz Verwaltung"))]
-    admin.call("POST", "/sla/rules", {"name": "Helpdesk Messung", "projectId": project, "calendarId": calendar, "budgets": budgets,
-                                      "escalations": stages})
     print("customers, contacts and portal accounts")
     customers = []
     for name, address, contact_name in T15_CUSTOMERS:
@@ -1716,6 +1707,23 @@ def t15_setup(args) -> None:
     for number in range(1, args.portal_tickets + 1):
         customer, _ = customers[number % len(customers)]
         admin.call("PUT", f"/projects/{project}/tickets/{number}/helpdesk/customer", {"customerId": customer, "contactId": None})
+    # The rule comes after the customers of the requests, so that their clocks do not all start at the same moment.
+    # A calendar without rest times in UTC: the stages of the probes fall due whatever the day and the time of the run (the
+    # reference run of 19 December 2026 was a Saturday under office hours, so no stage could fall due; TASK-168, F1). The budget
+    # of the first response is short (--sla-minutes) so that both stages of a probe fall due inside the window of the run.
+    everyday = [{"from": "00:00", "to": "24:00"}]
+    calendar = admin.call("POST", "/sla/calendars", {
+        "name": "Dauerbetrieb Messung", "timeZone": "UTC", "week": [{"day": day, "hours": everyday} for day in range(1, 8)],
+        "exceptions": []}).body["id"]
+    budgets = {priority: {"firstResponse": args.sla_minutes, "resolution": 480} for priority in ("low", "normal", "high", "critical")}
+    stages = [{"clock": clock, "percent": percent, "groupId": groups[name]}
+              for clock in ("first_response", "resolution") for percent, name in ((80, "Referenz Projektleitung"), (100, "Referenz Verwaltung"))]
+    admin.call("POST", "/sla/rules", {"name": SLA_RULE, "projectId": project, "calendarId": calendar, "budgets": budgets,
+                                      "escalations": stages})
+    # The measuring account reads the list of escalations of both stage groups and the review queue of the helpdesk.
+    admin_id = account_id(admin, args.admin)
+    admin.call("PUT", f"/permissions/groups/{groups['Referenz Projektleitung']}/members/{admin_id}")
+    admin.call("PUT", f"/permissions/groups/{groups['Referenz Verwaltung']}/actions", {"action": "helpdesk.review", "projectId": None, "enabled": True})
     if args.imap_host:
         print("mailbox")
         admin.call("POST", "/helpdesk/mailboxes", {
@@ -1726,17 +1734,258 @@ def t15_setup(args) -> None:
           + (f", mailbox {args.mailbox_address}" if args.imap_host else ""))
 
 
-class MailFeeder:
-    """The mail share of the background load (TASK-134): mails of a known contact reach the mailbox at a steady rate over
-    SMTP; each one carries a marker word. The processing time is the time from the acceptance by the mail server until the
-    marker is found in the search for tickets, polled every two seconds, so it includes the interval of the fetch."""
+# ---------------------------------------------------------------------- escalation stages inside the window (TASK-168, F1)
 
-    def __init__(self, args, admin: Client):
+SLA_RULE = "Helpdesk Messung"
+SLA_CLASS = "SLA Eskalation"
+
+
+def clock_offset(date_header: str, client_now: datetime.datetime) -> datetime.timedelta:
+    """The server clock minus the clock of this machine, from the Date header of an answer (whole seconds)."""
+    import email.utils
+    return email.utils.parsedate_to_datetime(date_header) - client_now
+
+
+def sla_schedule(count: int, budget_minutes: int, measure_from: float, stop_at: float, seed: int, margin: float = 5.0,
+                 earliest: float | None = None) -> list[float]:
+    """The times (on the monotonic clock) at which probe tickets get their clock so that both stages of the first response
+    clock (80 and 100 percent of the budget) fall due inside [measure_from, stop_at - margin], spread over the window. A
+    window that cannot hold the stages of this budget is an error: the measurement would have no stage to measure."""
+    budget = budget_minutes * 60.0
+    low = measure_from - 0.8 * budget
+    if earliest is not None:
+        low = max(low, earliest)
+    high = stop_at - margin - budget
+    if count < 1 or high - low <= 0:
+        raise ValueError(f"a budget of {budget_minutes} minutes leaves no time inside a window of {stop_at - measure_from:.0f} seconds "
+                         f"for the stages of {count} probes")
+    rng = random.Random(seed)
+    width = (high - low) / count
+    return [low + (index + rng.random()) * width for index in range(count)]
+
+
+def sla_samples(items: list[dict], planned: list[dict], window: tuple[datetime.datetime, datetime.datetime]) -> tuple[list[Sample], dict]:
+    """The class "SLA Eskalation": for every stage of the first response clock that fell due inside the window, the time from its
+    due time (`thresholdAt`) until the watch stored it (`reachedAt`). A stage the probes planned and that never shows up is a
+    value that failed. The same stage seen twice counts once."""
+    start, end = window
+    unique: dict[tuple, dict] = {}
+    for item in items:
+        if item.get("kind") != "first_response":
+            continue
+        unique.setdefault((item["projectKey"], item["number"], item["cycleNumber"], item["kind"], item["percent"], item["groupId"]), item)
+    samples: list[Sample] = []
+    outside = 0
+    seen = set()
+    for item in unique.values():
+        seen.add((item["number"], item["percent"]))
+        threshold, reached = parse_instant(item["thresholdAt"]), parse_instant(item["reachedAt"])
+        if not start <= threshold <= end:
+            outside += 1
+            continue
+        samples.append(Sample(SLA_CLASS, max(0.0, (reached - threshold).total_seconds() * 1000.0), "ok"))
+    observed = len(samples)
+    missing = [{"number": stage["number"], "percent": stage["percent"]} for stage in planned if (stage["number"], stage["percent"]) not in seen]
+    samples.extend(Sample(SLA_CLASS, float("nan"), "error") for _ in missing)
+    problems = []
+    if missing:
+        problems.append(f"{len(missing)} of {len(planned)} planned escalation stages were not stored")
+    if observed == 0:
+        problems.append("no stage fell due inside the measuring window")
+    return samples, {"planned": len(planned), "observed": observed, "outside_window": outside, "missing": missing, "problems": problems}
+
+
+class SlaProbe:
+    """Gives the service deadlines a load that falls due in the measuring window (TASK-168, F1). The reference run happened on a
+    Saturday under a calendar of office hours, so no stage could fall due. The probe creates tickets of the first customer in
+    the project R01 at planned times so that both stages (80 and 100 percent) of every one fall due inside the window, and
+    reads the list "SLA Eskalationen" every five seconds. The measuring account is a member of both stage groups."""
+
+    POLL_SECONDS = 5.0
+
+    def __init__(self, args, admin: Client, measure_from: float, stop_at: float):
+        self.args = args
+        self.admin = admin
+        self.measure_from = measure_from
+        self.stop_at = stop_at
+        self.items: dict[tuple, dict] = {}
+        self.planned: list[dict] = []
+        self.created: list[int] = []
+        self.failures: list[tuple[str, str]] = []
+        self.offset = datetime.timedelta(0)
+        self.project = ""
+        self.customer = ""
+        self.budget_minutes = 0
+        self.starts: list[float] = []
+
+    def prepare(self) -> None:
+        projects = self.admin.call("GET", "/projects")
+        self.project = next((p["id"] for p in projects.body if p["key"] == T15_PROJECT), "")
+        rule = next((r for r in self.admin.call("GET", "/sla/rules").body if r["name"] == SLA_RULE), None)
+        customer = next((c["id"] for c in self.admin.call("GET", "/helpdesk/customers").body if c["name"] == T15_CUSTOMERS[0][0]), "")
+        if not (self.project and rule and customer):
+            raise SystemExit("the escalation probes need the project, the rule and the customer of t15-setup")
+        self.budget_minutes = rule["budgets"]["normal"]["firstResponse"]
+        self.offset = clock_offset(projects.headers["date"], datetime.datetime.now(datetime.timezone.utc))
+        self.customer = customer
+        self.starts = sla_schedule(self.args.sla_probes, self.budget_minutes, self.measure_from, self.stop_at, seed=168,
+                                   earliest=time.monotonic() + 2)
+
+    def wall(self, moment: float) -> datetime.datetime:
+        """The server time of a moment on the monotonic clock."""
+        return datetime.datetime.now(datetime.timezone.utc) + self.offset - datetime.timedelta(seconds=time.monotonic() - moment)
+
+    def window(self) -> tuple[datetime.datetime, datetime.datetime]:
+        return self.wall(self.measure_from), self.wall(self.stop_at)
+
+    def create(self, serial: int) -> None:
+        created = self.admin.call("POST", f"/projects/{self.project}/tickets",
+                                  {"type": "task", "title": f"SLA Messprobe {serial}", "description": "Synthetisches Ticket der Messung."})
+        number = created.body["number"]
+        now = time.monotonic()
+        self.admin.call("PUT", f"/projects/{self.project}/tickets/{number}/helpdesk/customer", {"customerId": self.customer, "contactId": None})
+        self.created.append(number)
+        for percent in (80, 100):
+            self.planned.append({"number": number, "percent": percent, "due": self.wall(now) + datetime.timedelta(minutes=self.budget_minutes * percent / 100)})
+
+    def poll(self, client: Client) -> None:
+        for item in client.call("GET", "/sla/escalations").body:
+            self.items.setdefault((item["projectKey"], item["number"], item["cycleNumber"], item["kind"], item["percent"], item["groupId"]), item)
+
+    def complete(self) -> bool:
+        have = {(item["number"], item["percent"]) for item in self.items.values() if item["kind"] == "first_response"}
+        return len(self.created) == len(self.starts) and all((s["number"], s["percent"]) in have for s in self.planned)
+
+    def run(self, grace: float = 180.0) -> None:
+        client = Client(self.args.url)
+        client.login(self.args.admin, demo_password())
+        next_poll = 0.0
+        done = 0
+        deadline = self.stop_at + grace
+        while time.monotonic() < deadline:
+            now = time.monotonic()
+            if done < len(self.starts) and now >= self.starts[done]:
+                self.create(done + 1)
+                done += 1
+                continue
+            if now >= next_poll:
+                self.poll(client)
+                next_poll = now + self.POLL_SECONDS
+            if now >= self.stop_at and self.complete():
+                break
+            time.sleep(0.2)
+        self.poll(client)
+        client.close()
+
+    def result(self) -> tuple[list[Sample], dict]:
+        samples, report = sla_samples(list(self.items.values()), self.planned, self.window())
+        report.update({"probes": len(self.created), "budgetMinutes": self.budget_minutes, "serverClockOffsetSeconds": self.offset.total_seconds(),
+                       "probeNumbers": self.created})
+        return samples, report
+
+
+# ---------------------------------------------------------------------- mails at random times (TASK-168, F3)
+
+@dataclass
+class MailRecord:
+    """One mail of the background load. The times are readings of the monotonic clock of this process."""
+    serial: int
+    marker: str
+    planned: float
+    submitted: float | None = None  # before the mail was handed to the mail server
+    accepted: float | None = None   # the answer of the mail server to the end of the mail, before the connection closes
+    found: float | None = None      # the marker appeared in the search for tickets
+    smtp_error: str | None = None
+    gave_up: bool = False
+
+
+def mail_schedule(rate_per_minute: float, start: float, stop: float, seed: int) -> list[float]:
+    """One mail at a random moment of every slot of 60/rate seconds: the rate is exact, the phase against the poll interval of
+    the fetch is not. A steady mail every 30 seconds met the same two phases of a 60 second poll every time (Codex F3)."""
+    interval = 60.0 / rate_per_minute
+    rng = random.Random(seed)
+    return [start + index * interval + rng.uniform(0.0, interval) for index in range(int((stop - start) // interval))]
+
+
+def mail_samples(records: list[MailRecord], measure_from: float) -> list[Sample]:
+    """The values of the class "Mailverarbeitung": every mail accepted inside the window, from its acceptance to the ticket; a mail
+    that never became a ticket and one the mail server refused are values that failed."""
+    samples = []
+    for record in records:
+        if record.accepted is not None and record.accepted >= measure_from:
+            if record.found is not None:
+                samples.append(Sample("Mailverarbeitung", (record.found - record.accepted) * 1000.0, "ok"))
+            else:
+                samples.append(Sample("Mailverarbeitung", float("nan"), "error"))
+        elif record.accepted is None and record.smtp_error is not None and record.planned >= measure_from:
+            samples.append(Sample("Mailverarbeitung", float("nan"), "error"))
+    return samples
+
+
+def mail_raw(records: list[MailRecord], start: float) -> list[dict]:
+    """Every mail with its times in seconds since `start`, so that a reader can recompute the percentile and the phase."""
+    def since(moment: float | None) -> float | None:
+        return None if moment is None else round(moment - start, 3)
+
+    return [{"serial": r.serial, "marker": r.marker, "plannedAtSeconds": since(r.planned), "submittedAtSeconds": since(r.submitted),
+             "acceptedAtSeconds": since(r.accepted), "processedAtSeconds": since(r.found),
+             "processedAfterMs": None if r.accepted is None or r.found is None else round((r.found - r.accepted) * 1000.0, 1),
+             "smtpError": r.smtp_error} for r in records]
+
+
+def reconcile_mails(records: list[MailRecord], inbox: dict, measure_from: float) -> dict:
+    """The balance of the mail load: planned, accepted by the mail server, processed, still open and missing, against what the
+    review queue and the processed list of the helpdesk hold. Anything that does not add up is a problem."""
+    accepted = [r for r in records if r.accepted is not None]
+    processed = [r for r in accepted if r.found is not None]
+    errors = [r for r in records if r.smtp_error is not None and r.accepted is None]
+    unfinished = [r for r in accepted if r.found is None]
+    report = {"planned": len(records), "accepted": len(accepted), "smtp_errors": len(errors), "processed": len(processed),
+              "unfinished": len(unfinished), "in_window": sum(1 for r in accepted if r.accepted >= measure_from), "inbox": inbox, "problems": []}
+    if errors:
+        report["problems"].append(f"{len(errors)} of {len(records)} mails were refused by the mail server (SMTP errors)")
+    if unfinished:
+        report["problems"].append(f"{len(unfinished)} accepted mails stayed unfinished")
+    if inbox.get("review"):
+        report["problems"].append(f"{inbox['review']} mails of the measurement wait in the review queue")
+    if inbox.get("ticket") != len(processed):
+        report["problems"].append(f"the helpdesk lists {inbox.get('ticket')} processed mails of the measurement, the search found {len(processed)}")
+    return report
+
+
+def inbox_counts(client: Client, token: str) -> dict:
+    """The mails of the measurement (the token is in their subject) per state in the inbox of the helpdesk."""
+    counts = {"ticket": 0, "review": 0, "automatic": 0, "discarded": 0}
+    for state in counts:
+        before = None
+        for _ in range(40):
+            query = {"state": state, "limit": 100}
+            if before:
+                query["before"] = before
+            page = client.call("GET", "/helpdesk/inbox", query=query).body
+            counts[state] += sum(1 for message in page if token in (message.get("subject") or ""))
+            if len(page) < 100:
+                break
+            before = page[-1]["receivedAt"]
+    return counts
+
+
+class MailFeeder:
+    """The mail share of the background load (TASK-134, TASK-168): mails of a known contact reach the mailbox over SMTP, one at a
+    random moment of every slot of 60/rate seconds. Each carries a marker word. The processing time is the time from the
+    answer of the mail server to the end of the mail until the marker is found in the search for tickets, polled every
+    second, so it includes the interval of the fetch. Every mail is kept with its times; the balance of planned, accepted,
+    processed and open mails goes into the result."""
+
+    def __init__(self, args, admin: Client | None):
         self.args = args
         self.token = f"tm{int(time.time()) % 10**8:08d}"
-        self.sent: dict[str, float] = {}
-        self.unfinished = 0
-        self.total = 0
+        self.seed = getattr(args, "mail_seed", 134)
+        self.records: list[MailRecord] = []
+        self.errors = 0
+        self.failures: list[tuple[str, str]] = []
+        self.inbox: dict = {}
+        self.start = 0.0
 
     def mail(self, marker: str) -> bytes:
         domain = self.args.mail_from.split("@", 1)[1]
@@ -1746,48 +1995,59 @@ class MailFeeder:
                 f"Message-ID: <{marker}@{domain}>\r\nDate: {email_date()}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"
                 f"Guten Tag, bitte prüfen Sie {marker}. Der Drucker meldet einen Fehler.\r\n").encode("utf-8")
 
-    def run(self, stop_at: float, measure_from: float, samples: list, lock: threading.Lock) -> None:
+    def send(self, record: MailRecord) -> None:
+        """Hands the mail to the mail server; the acceptance is the answer to the end of the mail, not the end of the connection."""
+        record.submitted = time.monotonic()
+        try:
+            with smtplib.SMTP(self.args.smtp_host, self.args.smtp_port, timeout=15) as smtp:
+                smtp.sendmail(self.args.mail_from, [self.args.mailbox_address], self.mail(record.marker))
+                record.accepted = time.monotonic()
+        except (OSError, smtplib.SMTPException) as error:
+            if record.accepted is None:  # a failure while closing a connection does not undo an accepted mail
+                record.smtp_error = f"{type(error).__name__}: {error}"
+                self.errors += 1
+                print(f"  mail {record.marker}: {record.smtp_error}", file=sys.stderr)
+
+    def poll(self, sending_done: threading.Event, deadline: float) -> None:
         poller = Client(self.args.url)
         poller.login(self.args.admin, demo_password())
-        interval = 60.0 / self.args.mails_per_minute
-        next_send = time.monotonic() + 1
-        pending: dict[str, float] = {}
-        serial = 0
-        deadline = stop_at + 240
         while time.monotonic() < deadline:
-            now = time.monotonic()
-            if now >= next_send and now < stop_at:
-                serial += 1
-                marker = f"{self.token}n{serial}"
-                try:
-                    with smtplib.SMTP(self.args.smtp_host, self.args.smtp_port, timeout=15) as smtp:
-                        smtp.sendmail(self.args.mail_from, [self.args.mailbox_address], self.mail(marker))
-                    pending[marker] = time.monotonic()
-                    self.total += 1
-                except (OSError, smtplib.SMTPException) as error:
-                    print(f"  mail {marker}: {error}", file=sys.stderr)
-                next_send += interval
-            for marker, sent_at in list(pending.items()):
-                found = poller.call("GET", "/search/tickets", query={"q": marker, "limit": 1}, expect=None)
-                waited = time.monotonic() - sent_at
-                if found.status == 200 and found.body.get("total", 0) >= 1:
-                    outcome, ms = "ok", waited * 1000
-                elif waited > 300:
-                    outcome, ms = "error", float("nan")
-                else:
-                    continue
-                del pending[marker]
-                if sent_at >= measure_from:
-                    with lock:
-                        samples.append(Sample("Mailverarbeitung", ms, outcome))
-            if not pending and time.monotonic() >= stop_at:
+            pending = [r for r in self.records if r.accepted is not None and r.found is None and not r.gave_up]
+            if sending_done.is_set() and not pending:
                 break
-            time.sleep(2)
-        self.unfinished = len(pending)
+            for record in pending:
+                found = poller.call("GET", "/search/tickets", query={"q": record.marker, "limit": 1}, expect=None)
+                now = time.monotonic()
+                if found.status == 200 and found.body.get("total", 0) >= 1:
+                    record.found = now
+                elif now - record.accepted > 300:
+                    record.gave_up = True
+            time.sleep(1)
+        self.inbox = inbox_counts(poller, self.token)
         poller.close()
 
-    def summary(self) -> dict:
-        return {"sent": self.total, "unfinished": self.unfinished, "rate_per_minute": self.args.mails_per_minute}
+    def run(self, stop_at: float) -> None:
+        self.start = time.monotonic() + 1
+        times = mail_schedule(self.args.mails_per_minute, self.start, stop_at, self.seed)
+        self.records = [MailRecord(index + 1, f"{self.token}n{index + 1}", planned) for index, planned in enumerate(times)]
+        sending_done = threading.Event()
+        poller = threading.Thread(target=run_guarded, args=("mail poll", lambda: self.poll(sending_done, stop_at + 360), self.failures), daemon=True)
+        poller.start()
+        for record in self.records:
+            while (wait := record.planned - time.monotonic()) > 0:
+                time.sleep(min(wait, 0.2))
+            self.send(record)
+        sending_done.set()
+        poller.join()
+
+    def samples(self, measure_from: float) -> list[Sample]:
+        return mail_samples(self.records, measure_from)
+
+    def summary(self, measure_from: float) -> dict:
+        report = reconcile_mails(self.records, self.inbox, measure_from)
+        report.update({"rate_per_minute": self.args.mails_per_minute, "seed": self.seed, "token": self.token,
+                       "raw": mail_raw(self.records, self.start)})
+        return report
 
 
 def email_date() -> str:
@@ -1839,6 +2099,13 @@ def main(argv: list[str]) -> None:
                      "mails in the background (run t15-setup before)")
     run.add_argument("--portal-users", type=int, default=0, help="sessions of portal accounts among --users (T15)")
     run.add_argument("--mails-per-minute", type=float, default=2.0, help="mails per minute from the background feeder (T15)")
+    run.add_argument("--sla-probes", type=int, default=10, help="tickets that make escalation stages fall due inside the window (T15)")
+    run.add_argument("--mail-seed", type=int, default=134, help="start value of the random send times of the mails (T15)")
+    run.add_argument("--min-values", type=int, default=3, help="valid values per class, at least (the smoke profile lowers it)")
+    run.add_argument("--min-share", type=float, default=0.3, help="and this share of the count the plan expects for the class")
+    run.add_argument("--mix-tolerance", type=float, default=0.2, help="relative tolerance of a share of the mix, at least 2 points")
+    run.add_argument("--coverage-expected", type=float, default=12.0,
+                     help="a session needs a valid value of every class it should have done about this often")
     run.add_argument("--smtp-host", default="imap")
     run.add_argument("--smtp-port", type=int, default=3025)
     run.add_argument("--mail-from", default=T15_CUSTOMERS[0][1])
@@ -1850,6 +2117,7 @@ def main(argv: list[str]) -> None:
     setup = commands.add_parser("t15-setup", help="prepare the reference set for the full T15 profile (TASK-134)")
     setup.add_argument("--portal-accounts", type=int, default=3)
     setup.add_argument("--portal-tickets", type=int, default=60, help="requests of the customers in the project R01")
+    setup.add_argument("--sla-minutes", type=int, default=10, help="budget of the first response in the rule of the measurement, minutes")
     setup.add_argument("--imap-host", help="IMAP server of the measurement mailbox; without it no mailbox is set up")
     setup.add_argument("--imap-port", type=int, default=3143)
     setup.add_argument("--imap-user", default="helpdesk")
@@ -1882,7 +2150,9 @@ def main(argv: list[str]) -> None:
     elif args.command == "fill-files":
         fill_files(args)
     else:
-        measure(args)
+        problems = measure(args)
+        if problems:
+            raise SystemExit("the measurement did not pass:\n  " + "\n  ".join(problems))
 
 
 if __name__ == "__main__":
