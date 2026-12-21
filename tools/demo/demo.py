@@ -1194,6 +1194,9 @@ NOT_AN_ACTION = ("Ticketänderung gesamt", "Mailverarbeitung", "SLA Eskalation")
 MUST_FIND = frozenset({"Suche Kennung", "Suche häufiger Begriff", "Suche kurzer Präfix", "Komplexe Suche mit Treffern",
                        "Anforderung Kennung", "Übersicht Alle", "Schnellsuche mit Kennung"})
 MUST_NOT_FIND = frozenset({"Suche ohne Treffer"})
+# Free searches may find nothing in one answer, but a class in which most answers are empty measures an empty projection
+# (TASK-168, review H4): they must find something in at least Rules.free_hit_share of their valid answers.
+FREE_SEARCH = frozenset({"Suche ein Wort", "Suche zwei Wörter", "Wiki ein Wort", "Wiki Entwürfe", "Anforderung ein Wort"})
 # Classes in which a version conflict is an expected business refusal.
 CONFLICT_KINDS = ("Ticketänderung", "Wiki bearbeiten")
 
@@ -1220,6 +1223,7 @@ class Rules:
     mix_floor: float = 2.0
     coverage_expected: float = 12.0  # a session must show a valid value of every class it should have done about this often
     no_values_below: float = 0.0   # a class without any value is excused when the plan expects fewer actions (short runs only)
+    free_hit_share: float = 0.5    # free searches: this share of the valid answers must show at least one hit
 
 
 @dataclass
@@ -1362,7 +1366,7 @@ def outcome_of(kind: str, status: int) -> str:
     is an error everywhere: the person was chosen because the right is there (TASK-168, F2)."""
     if status in (200, 201, 204):
         return "ok"
-    if status in (409, 412, 428) and kind.startswith(CONFLICT_KINDS):
+    if status in (409, 412) and kind.startswith(CONFLICT_KINDS):
         return "rejected"
     return "error"
 
@@ -1548,13 +1552,9 @@ def measure(args) -> list[str]:
     if args.portal_users and not args.t15:
         raise SystemExit("--portal-users belongs to the T15 profile; add --t15")
     rules = Rules(min_values=args.min_values, min_share=args.min_share, mix_tolerance=args.mix_tolerance, coverage_expected=args.coverage_expected,
-                  no_values_below=args.no_values_below)
+                  no_values_below=args.no_values_below, free_hit_share=args.min_hit_share)
     mix = T15_MIX if args.t15 else MIX
-    targets = TARGETS_MS | (TARGETS_T15 if args.t15 else {})
-    if not (args.t15 and args.sla_probes > 0):
-        targets.pop(SLA_CLASS, None)
-    if not (args.t15 and args.mails_per_minute > 0):
-        targets.pop("Mailverarbeitung", None)
+    targets = targets_for(args)
     internal = args.users - args.portal_users
     # Spread over the whole account list, so that all three reference groups and their field rules take part.
     users = [f"ref{1 + i * args.accounts // internal:03d}" for i in range(internal)]
@@ -1676,7 +1676,6 @@ def measure(args) -> list[str]:
         thread.start()
     for thread in threads:
         thread.join()
-    failures += (feeder.failures if feeder else [])
     mail = sla = None
     if args.t15:
         background["after"] = background_state(admin)
@@ -1688,12 +1687,10 @@ def measure(args) -> list[str]:
         sla_values, sla = probe.result()
         samples.extend(sla_values)
 
-    rows = summarize(samples, targets, rules, expected)
-    rates = global_rates(rows)
-    mix_result = mix_of(samples)
-    deviations = mix_deviations(mix_result, rules.mix_tolerance, rules.mix_floor) if args.t15 else []
-    gaps = coverage_gaps(samples, plan, rules.coverage_expected)
-    problems = problems_of(rows, failures=failures, mix_deviations=deviations, gaps=gaps, rates=rates, mail=mail, sla=sla, rules=rules)
+    verdict = evaluate(samples, plan=plan, targets=targets, rules=rules, expected=expected, failures=failures,
+                       feeder_failures=feeder.failures if feeder else [], mail=mail, sla=sla, t15=args.t15)
+    rows, rates, mix_result, gaps, problems = verdict["rows"], verdict["rates"], verdict["mix"], verdict["gaps"], verdict["problems"]
+    failures = verdict["failures"]
     total = rates["actions"]
     if args.t15:
         print(f"background: {json.dumps(background, ensure_ascii=False)}")
@@ -1764,6 +1761,39 @@ def measure(args) -> list[str]:
     return problems
 
 
+def targets_for(args) -> dict:
+    """The classes that have a target in this run. The class of the escalation stages is judged only when probes are made and
+    the mail class only when mails are fed: a run without them has no value for them and no reason to ask for one."""
+    targets = TARGETS_MS | (TARGETS_T15 if args.t15 else {})
+    if not (args.t15 and args.sla_probes > 0):
+        targets.pop(SLA_CLASS, None)
+    if not (args.t15 and args.mails_per_minute > 0):
+        targets.pop("Mailverarbeitung", None)
+    return targets
+
+
+def evaluate(samples: list, *, plan: dict, targets: dict, rules: Rules, expected: dict, failures: list, feeder_failures: list,
+             mail: dict | None, sla: dict | None, t15: bool) -> dict:
+    """From the samples, the failures of the threads and the reports of mail and escalation probe to the verdict: the rows, the
+    rates, the achieved mix, the gaps and the sentences of everything that stops the measurement from passing (TASK-168).
+    Kept apart from measure() so that a test can feed it a failing run and see it fail."""
+    failures = list(failures) + list(feeder_failures)
+    rows = summarize(samples, targets, rules, expected)
+    rates = global_rates(rows)
+    mix_result = mix_of(samples)
+    deviations = mix_deviations(mix_result, rules.mix_tolerance, rules.mix_floor) if t15 else []
+    gaps = coverage_gaps(samples, plan, rules.coverage_expected)
+    problems = problems_of(rows, failures=failures, mix_deviations=deviations, gaps=gaps, rates=rates, mail=mail, sla=sla, rules=rules)
+    return {"rows": rows, "rates": rates, "mix": mix_result, "gaps": gaps, "problems": problems, "failures": failures,
+            "deviations": deviations}
+
+
+def finish(problems: list[str]) -> None:
+    """The exit status of the measurement: a run with a problem ends with a message and a status that is not 0."""
+    if problems:
+        raise SystemExit("the measurement did not pass:\n  " + "\n  ".join(problems))
+
+
 STATUS_TEXT = {
     "met": "Ziel erfüllt", "target_missed": "Ziel verfehlt", "insufficient": "zu wenige gültige Werte", "failed": "Fehler oder leere Sichten",
     "no_values": "keine Werte", "no_target": "ohne Ziel", "not_expected": "in diesem Lauf nicht erwartet",
@@ -1789,6 +1819,9 @@ def judge_class(row: dict, target: int | None, rules: Rules, expected: float | N
         return "failed"
     if row["ok"] < row["min_values"]:
         return "insufficient"
+    hits = row.get("_hits")
+    if row["class"] in FREE_SEARCH and hits and hits[0] + hits[1] > 0 and hits[0] < rules.free_hit_share * (hits[0] + hits[1]):
+        return "failed"
     return "met" if row["_p95"] <= target else "target_missed"
 
 
@@ -1814,10 +1847,11 @@ def summarize(samples: list[Sample], targets: dict | None = None, rules: Rules |
             "max_ms": round(max(ok), 1) if ok else None, "target_p95_ms": target,
             "min_values": max(rules.min_values, math.floor(rules.min_share * expected.get(kind, 0.0))), "_p95": p95,
         }
+        hits = [s.hits for s in chosen if s.outcome == "ok" and s.hits is not None]
+        row["_hits"] = (sum(1 for h in hits if h > 0), sum(1 for h in hits if h == 0))
         row["status"] = judge_class(row, target, rules, expected.get(kind))
         row["met"] = None if target is None else row["status"] == "met"
-        del row["_p95"]
-        hits = [s.hits for s in chosen if s.outcome == "ok" and s.hits is not None]
+        del row["_p95"], row["_hits"]
         if hits:
             row["hits"] = {"with_hits": sum(1 for h in hits if h > 0), "without_hits": sum(1 for h in hits if h == 0),
                            "p50": percentile(hits, 0.50), "max": max(hits)}
@@ -1863,7 +1897,7 @@ def run_guarded(name: str, target, failures: list) -> None:
     """Runs the body of a thread and records an unexpected end instead of losing it: join() alone never tells the main thread."""
     try:
         target()
-    except Exception as error:  # noqa: BLE001 - every end of a measuring thread has to be seen
+    except (Exception, SystemExit) as error:  # noqa: BLE001 - every end of a measuring thread has to be seen; a login that stops with SystemExit is one
         import traceback
         traceback.print_exc(file=sys.stderr)
         failures.append((name, f"{type(error).__name__}: {error}"))
@@ -2128,6 +2162,12 @@ def sla_budget_problem(minutes: int) -> str | None:
     watch cycles apart can be taken in one run and the lower one is then never stored (found in the local run of TASK-168)."""
     if minutes * 60 * 0.2 < 1.2 * WATCH_SECONDS:
         return f"a budget of {minutes} minutes puts its stages at 80 and 100 percent {minutes * 12} seconds apart; at least {int(1.2 * WATCH_SECONDS)} are needed (6 minutes)"
+    if (minutes * 12) % WATCH_SECONDS == 0:
+        # Both stages of a probe then fall due in the same phase of the watch and are stored with the same delay: the class would
+        # hold half as many independent values as it shows (TASK-168, review F3).
+        return (f"a budget of {minutes} minutes puts its stages {minutes * 12} seconds apart, a whole number of watch cycles of "
+                f"{WATCH_SECONDS} seconds: both stages would be stored with the same delay and count as one observation; choose a budget whose "
+                f"distance is no multiple of {WATCH_SECONDS} seconds (for example 7 minutes: 84 seconds)")
     return None
 
 
@@ -2168,11 +2208,14 @@ def sla_samples(items: list[dict], planned: list[dict], window: tuple[datetime.d
     wanted = {(stage["number"], stage["percent"]) for stage in planned}
     others: list[float] = []
     stages: list[dict] = []
+    planned_outside: list[dict] = []
     for item in unique.values():
         seen.add((item["number"], item["percent"]))
         threshold, reached = parse_instant(item["thresholdAt"]), parse_instant(item["reachedAt"])
         if not start <= threshold <= end:
             outside += 1
+            if (item["number"], item["percent"]) in wanted:
+                planned_outside.append({"number": item["number"], "percent": item["percent"], "thresholdAt": item["thresholdAt"]})
             continue
         delay = max(0.0, (reached - threshold).total_seconds() * 1000.0)
         if only_planned and (item["number"], item["percent"]) not in wanted:
@@ -2187,9 +2230,13 @@ def sla_samples(items: list[dict], planned: list[dict], window: tuple[datetime.d
     problems = []
     if missing:
         problems.append(f"{len(missing)} of {len(planned)} planned escalation stages were not stored")
+    if planned_outside:
+        # A stage of a probe that fell due outside the window is no value of the class: it must not vanish silently (a clock that
+        # differs from the one of the server, or a probe that was created late).
+        problems.append(f"{len(planned_outside)} planned escalation stages fell due outside the measuring window")
     if observed == 0:
         problems.append("no stage fell due inside the measuring window")
-    report = {"planned": len(planned), "observed": observed, "outside_window": outside, "missing": missing, "problems": problems,
+    report = {"planned": len(planned), "observed": observed, "outside_window": outside, "planned_outside_window": planned_outside, "missing": missing, "problems": problems,
               "stages": sorted(stages, key=lambda stage: (stage["number"], stage["percent"]))}
     if only_planned:
         report["others"] = {"count": len(others), "delayMs": ({"min": round(min(others)), "median": round(percentile(others, 0.5)), "max": round(max(others))}
@@ -2508,6 +2555,7 @@ def main(argv: list[str]) -> None:
     run.add_argument("--mail-seed", type=int, default=134, help="start value of the random send times of the mails (T15)")
     run.add_argument("--min-values", type=int, default=3, help="valid values per class, at least (the smoke profile lowers it)")
     run.add_argument("--min-share", type=float, default=0.3, help="and this share of the count the plan expects for the class")
+    run.add_argument("--min-hit-share", type=float, default=0.5, help="free searches: share of the valid answers that must show a hit")
     run.add_argument("--no-values-below", type=float, default=0.0,
                      help="a class without any value is excused when the plan expects fewer actions of it (short runs only)")
     run.add_argument("--mix-tolerance", type=float, default=0.2, help="relative tolerance of a share of the mix, at least 2 points")
@@ -2524,7 +2572,7 @@ def main(argv: list[str]) -> None:
     setup = commands.add_parser("t15-setup", help="prepare the reference set for the full T15 profile (TASK-134)")
     setup.add_argument("--portal-accounts", type=int, default=3)
     setup.add_argument("--portal-tickets", type=int, default=60, help="requests of the customers in the project R01")
-    setup.add_argument("--sla-minutes", type=int, default=10, help="budget of the first response in the rule of the measurement, minutes")
+    setup.add_argument("--sla-minutes", type=int, default=7, help="budget of the first response in the rule of the measurement, minutes")
     setup.add_argument("--imap-host", help="IMAP server of the measurement mailbox; without it no mailbox is set up")
     setup.add_argument("--imap-port", type=int, default=3143)
     setup.add_argument("--imap-user", default="helpdesk")
@@ -2557,9 +2605,7 @@ def main(argv: list[str]) -> None:
     elif args.command == "fill-files":
         fill_files(args)
     else:
-        problems = measure(args)
-        if problems:
-            raise SystemExit("the measurement did not pass:\n  " + "\n  ".join(problems))
+        finish(measure(args))
 
 
 if __name__ == "__main__":

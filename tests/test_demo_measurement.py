@@ -28,8 +28,10 @@ class OutcomeTests(unittest.TestCase):
     """F2 of the Codex review: a wrong right is no expected refusal."""
 
     def test_only_the_conflict_statuses_of_the_changing_classes_are_rejections(self):
+        """The tool always sends If-Match: a 428 (precondition missing) is a fault of the tool, no conflict of the business (H2)."""
         for kind in ("Ticketänderung Speichern", "Ticketänderung", "Wiki bearbeiten"):
-            for status in (409, 412, 428):
+            self.assertEqual(demo.outcome_of(kind, 428), "error")
+            for status in (409, 412):
                 with self.subTest(kind=kind, status=status):
                     self.assertEqual(demo.outcome_of(kind, status), "rejected")
 
@@ -397,9 +399,24 @@ class SlaTests(unittest.TestCase):
         for minutes in (0, 1, 2, 5, -3):
             with self.subTest(minutes=minutes):
                 self.assertIsNotNone(demo.sla_budget_problem(minutes))
-        for minutes in (6, 10, 480):
+        for minutes in (6, 7, 8, 9, 11, 13):
             with self.subTest(minutes=minutes):
                 self.assertIsNone(demo.sla_budget_problem(minutes))
+
+    def test_a_budget_whose_stages_lie_whole_watch_cycles_apart_counts_each_probe_once(self):
+        """Review F3: at 10 minutes the stages lie 120 seconds apart, two cycles of the watch: both are stored in the same phase
+        with the same delay (the full run showed 20, 20 and 11, 12 and 48, 47 seconds), so 20 values are 10 observations."""
+        for minutes in (10, 15, 20, 480):
+            with self.subTest(minutes=minutes):
+                problem = demo.sla_budget_problem(minutes)
+                self.assertIsNotNone(problem)
+                self.assertIn("same delay", problem)
+        self.assertIsNone(demo.sla_budget_problem(7), "84 seconds apart: different phases")
+
+    def test_the_default_budget_of_the_setup_passes_the_rule(self):
+        with mock.patch.object(sys, "argv", ["demo.py", "t15-setup"]), mock.patch.object(demo, "t15_setup") as setup:
+            demo.main(["t15-setup"])
+        self.assertIsNone(demo.sla_budget_problem(setup.call_args.args[0].sla_minutes))
 
     def test_the_schedule_puts_both_stages_of_every_probe_into_the_window(self):
         for seed in range(25):
@@ -481,6 +498,25 @@ class SlaTests(unittest.TestCase):
         samples, report = demo.sla_samples([], [], window)
         self.assertEqual(samples, [])
         self.assertTrue(any("no stage" in p for p in report["problems"]))
+
+    def test_a_stage_stored_before_it_fell_due_counts_as_no_delay(self):
+        """A clock that is a little ahead must not give a negative delay (it would pull the percentiles down)."""
+        window = (datetime.datetime(2026, 12, 20, 10, 0, tzinfo=UTC), datetime.datetime(2026, 12, 20, 10, 30, tzinfo=UTC))
+        samples, _ = demo.sla_samples([self.item(1, 80, "2026-12-20T10:05:00Z", "2026-12-20T10:04:58Z")], [], window)
+        self.assertEqual([s.ms for s in samples], [0.0])
+
+    def test_a_planned_stage_that_fell_due_outside_the_window_is_a_problem(self):
+        """Review H7: a probe stage that vanishes from the class because its due time lies outside the window (a clock that
+        differs, a late probe) must not leave the run green; the stages of other tickets outside the window stay no problem."""
+        window = (datetime.datetime(2026, 12, 20, 10, 0, tzinfo=UTC), datetime.datetime(2026, 12, 20, 10, 30, tzinfo=UTC))
+        planned = [{"number": 5, "percent": 80, "due": datetime.datetime(2026, 12, 20, 10, 8, tzinfo=UTC)}]
+        late = self.item(5, 80, "2026-12-20T10:31:00Z", "2026-12-20T10:31:20Z")
+        other = self.item(9, 80, "2026-12-20T09:00:00Z", "2026-12-20T09:00:20Z")
+        samples, report = demo.sla_samples([late, other], planned, window, only_planned=True)
+        self.assertTrue(any("outside the measuring window" in p for p in report["problems"]), report["problems"])
+        self.assertEqual(report["planned_outside_window"][0]["number"], 5)
+        _, quiet = demo.sla_samples([other], [], window, only_planned=True)
+        self.assertFalse(any("outside the measuring window" in p for p in quiet["problems"]))
 
     def test_a_window_start_is_taken_from_the_server_clock(self):
         offset = demo.clock_offset("Sun, 20 Dec 2026 10:00:30 GMT", client_now=datetime.datetime(2026, 12, 20, 10, 0, 0, tzinfo=UTC))
@@ -606,3 +642,154 @@ class MailTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def passing_run(**changes):
+    """The arguments of evaluate() for a small run that passes: 40 valid actions of one class by one session."""
+    run = dict(samples=samples_of("Ticketliste", ["ok"] * 40), plan={"s1": {"Ticketliste": 40.0}}, targets={"Ticketliste": 1000},
+               rules=demo.Rules(), expected={"Ticketliste": 40.0}, failures=[], feeder_failures=[], mail=None, sla=None, t15=False)
+    run.update(changes)
+    return run
+
+
+class VerdictTests(unittest.TestCase):
+    """Review F2: the wiring from the samples to the exit status. Every case is a run that must end red."""
+
+    def test_a_good_run_has_no_problem(self):
+        self.assertEqual(demo.evaluate(**passing_run())["problems"], [])
+
+    def test_a_thread_that_ended_with_an_error_is_a_problem(self):
+        verdict = demo.evaluate(**passing_run(failures=[("user ref001", "KeyError: 'x'")]))
+        self.assertEqual(verdict["problems"], ["thread user ref001 ended with KeyError: 'x'"])
+
+    def test_the_failures_of_the_mail_feeder_are_taken_over(self):
+        verdict = demo.evaluate(**passing_run(feeder_failures=[("mail poll", "OSError: down")]))
+        self.assertTrue(any("mail poll" in p for p in verdict["problems"]))
+        self.assertEqual(verdict["failures"], [("mail poll", "OSError: down")])
+
+    def test_a_run_with_technical_errors_is_a_problem(self):
+        samples = samples_of("Ticketliste", ["ok"] * 30 + ["error"] * 10)
+        verdict = demo.evaluate(**passing_run(samples=samples))
+        self.assertTrue(any("Ticketliste" in p for p in verdict["problems"]))
+        self.assertTrue(any("error rate" in p for p in verdict["problems"]))
+
+    def test_the_class_of_the_escalation_stages_without_a_value_is_judged_and_fails(self):
+        run = passing_run(targets={"Ticketliste": 1000, demo.SLA_CLASS: 60000}, expected={"Ticketliste": 40.0, demo.SLA_CLASS: 20.0})
+        verdict = demo.evaluate(**run)
+        self.assertTrue(any(demo.SLA_CLASS in p for p in verdict["problems"]), verdict["problems"])
+
+    def test_a_class_that_misses_its_target_is_a_problem(self):
+        verdict = demo.evaluate(**passing_run(samples=samples_of("Ticketliste", ["ok"] * 40, ms=2000.0)))
+        self.assertTrue(any("Ziel verfehlt" in p for p in verdict["problems"]))
+
+    def test_a_mix_outside_the_tolerance_is_a_problem_in_the_t15_profile_only(self):
+        samples = samples_of("Ticketliste", ["ok"] * 40)
+        run = passing_run(samples=samples, t15=True)
+        self.assertTrue(any(p.startswith("mix ") for p in demo.evaluate(**run)["problems"]))
+        self.assertFalse(any(p.startswith("mix ") for p in demo.evaluate(**passing_run(samples=samples))["problems"]))
+
+    def test_a_session_without_a_valid_value_of_a_class_it_should_have_done_is_a_problem(self):
+        run = passing_run(plan={"s1": {"Ticketliste": 40.0}, "s2": {"Ticketliste": 40.0}})
+        verdict = demo.evaluate(**run)
+        self.assertEqual(verdict["gaps"], [("s2", "Ticketliste", 40.0)])
+        self.assertTrue(any("s2 had no valid value" in p for p in verdict["problems"]))
+
+    def test_the_problems_of_the_mail_balance_and_of_the_probe_are_carried(self):
+        verdict = demo.evaluate(**passing_run(mail={"problems": ["2 mails never arrived"]}, sla={"problems": ["1 stage missing"]}))
+        self.assertEqual(verdict["problems"], ["2 mails never arrived", "1 stage missing"])
+
+    def test_the_input_lists_are_not_changed(self):
+        failures, feeder = [("a", "b")], [("c", "d")]
+        demo.evaluate(**passing_run(failures=failures, feeder_failures=feeder))
+        self.assertEqual((failures, feeder), ([("a", "b")], [("c", "d")]))
+
+    def test_the_targets_of_a_run_hold_the_classes_it_feeds(self):
+        def args(**changes):
+            return SimpleNamespace(**({"t15": True, "sla_probes": 10, "mails_per_minute": 2.0} | changes))
+        both = demo.targets_for(args())
+        self.assertIn(demo.SLA_CLASS, both)
+        self.assertIn("Mailverarbeitung", both)
+        self.assertNotIn(demo.SLA_CLASS, demo.targets_for(args(sla_probes=0)))
+        self.assertNotIn("Mailverarbeitung", demo.targets_for(args(mails_per_minute=0)))
+        plain = demo.targets_for(args(t15=False))
+        self.assertNotIn(demo.SLA_CLASS, plain)
+        self.assertNotIn("Mailverarbeitung", plain)
+
+    def test_the_exit_status_follows_the_problems(self):
+        demo.finish([])
+        with self.assertRaises(SystemExit) as raised:
+            demo.finish(["a class failed"])
+        self.assertIn("the measurement did not pass", str(raised.exception))
+        self.assertIn("a class failed", str(raised.exception))
+
+    def test_the_command_ends_with_a_status_when_the_measurement_has_problems(self):
+        with mock.patch.object(demo, "measure", return_value=["a class failed"]):
+            with self.assertRaises(SystemExit):
+                demo.main(["measure"])
+        with mock.patch.object(demo, "measure", return_value=[]) as measured:
+            demo.main(["measure"])
+        measured.assert_called_once()
+
+
+class ThreadAndPollTests(unittest.TestCase):
+    """Review H5: a measuring thread that ends by SystemExit (a login that must change its password) is seen."""
+
+    def test_a_thread_that_stops_the_program_is_recorded(self):
+        failures = []
+
+        def body():
+            raise SystemExit("must change the password first")
+        demo.run_guarded("mail poll", body, failures)
+        self.assertEqual(len(failures), 1)
+        self.assertIn("SystemExit", failures[0][1])
+
+    def test_a_mail_that_is_not_found_after_300_seconds_is_given_up(self):
+        """Review F2: without it the poller waits for the deadline of the whole run for a mail that never arrives."""
+        args = SimpleNamespace(smtp_host="127.0.0.1", smtp_port=1, mail_from="a@b.example", mailbox_address="h@m.example", mails_per_minute=2.0,
+                               admin="admin", url="http://127.0.0.1:1")
+        feeder = demo.MailFeeder(args, None)
+        now = time.monotonic()
+        feeder.records = [demo.MailRecord(1, "tok1", now - 500, submitted=now - 401, accepted=now - 400),
+                          demo.MailRecord(2, "tok2", now - 500, submitted=now - 21, accepted=now - 20)]
+
+        class Poller:
+            def login(self, *a):
+                pass
+
+            def call(self, *a, **k):
+                return SimpleNamespace(status=200, body={"total": 0})
+
+            def close(self):
+                pass
+        done = demo.threading.Event()
+        done.set()
+        with mock.patch.object(demo, "Client", return_value=Poller()), mock.patch.object(demo, "inbox_counts", return_value={}), \
+                mock.patch.object(demo, "demo_password", return_value="x" * 14), mock.patch.object(demo.time, "sleep"):
+            feeder.poll(done, time.monotonic() + 1.0)
+        self.assertTrue(feeder.records[0].gave_up)
+        self.assertFalse(feeder.records[1].gave_up, "a mail of 20 seconds ago is still awaited")
+
+
+class FreeSearchTests(unittest.TestCase):
+    """Review H4: free searches may find nothing now and then, not nearly always."""
+
+    def rows(self, hit_counts, kind="Wiki ein Wort"):
+        samples = [demo.Sample(kind, 10.0, "ok", hits) for hits in hit_counts]
+        return demo.summarize(samples, {kind: 1000}, demo.Rules(min_values=1, min_share=0))[0]
+
+    def test_a_class_in_which_most_answers_are_empty_fails(self):
+        self.assertEqual(self.rows([0] * 8 + [3] * 2)["status"], "failed")
+        self.assertEqual(self.rows([0] * 10)["status"], "failed")
+
+    def test_a_class_that_finds_something_in_most_answers_meets_its_target(self):
+        self.assertEqual(self.rows([0] * 2 + [3] * 8)["status"], "met")
+        self.assertEqual(self.rows([0] * 5 + [3] * 5)["status"], "met", "exactly the share is enough")
+
+    def test_the_share_is_a_rule_that_the_profile_can_loosen(self):
+        samples = [demo.Sample("Wiki ein Wort", 10.0, "ok", 0) for _ in range(10)]
+        rules = demo.Rules(min_values=1, min_share=0, free_hit_share=0.0)
+        self.assertEqual(demo.summarize(samples, {"Wiki ein Wort": 1000}, rules)[0]["status"], "met")
+
+    def test_other_classes_keep_their_own_rule(self):
+        samples = [demo.Sample("Komplexe Suche selektiv", 10.0, "ok", 0) for _ in range(10)]
+        self.assertEqual(demo.summarize(samples, {"Komplexe Suche selektiv": 1000}, demo.Rules(min_values=1, min_share=0))[0]["status"], "met")

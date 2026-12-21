@@ -519,7 +519,7 @@ cat > "$report" <<JSON
   "workerObservationSeconds": 30,
   "profile": "$profile",
   "stock": ${stock_json:-null},
-  "restoreStep": {"seconds": $restore_seconds, "bytes": ${restore_bytes:-0}, "note": "the restore step of the backup service including the three damaged points it drops first, so the throughput is a lower bound"},
+  "restoreStep": {"seconds": $restore_seconds, "bytes": ${restore_bytes:-0}, "note": "the restore step of the backup service including the three damaged points it drops first, so the throughput is the one of this step on this machine, no measure for a larger stock and no bound"},
   "scenarioFullFileStock": $extrapolation,
   "recoveryEndsAfter": "the core flows of tools/restore/drill.py verify; the observation of the worker for 30 seconds follows and is not part of the recovery time",
   "targets": {"dataLossSeconds": 3600, "recoverySeconds": 14400}
