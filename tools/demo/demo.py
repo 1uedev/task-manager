@@ -1175,16 +1175,50 @@ T15_MIX = {kind: share * (100.0 - sum(T15_EXTRA_MIX.values())) / sum(MIX.values(
 PORTAL_MIX = {"Portal Liste": 40.0, "Portal Detail": 30.0, "Portal Aktivität": 15.0, "Portal Antwort": 15.0}
 # Targets: regular storing and the portal lists like the ticket classes; the mail share is the processing time of OPERATIONS.md
 # (p95 up to 60 seconds from the mail on the server to the finished entry, polling of the fetch included).
+# The escalation job is the stage that the recurring task sla.watch stores after its due time (OPERATIONS.md: p95 up to 60 seconds
+# after the due time, a proposal; the task runs once a minute, so its interval is part of what the value shows).
 TARGETS_T15 = {"Zeitbuchung": 1000, "Wiki bearbeiten": 1000, "Portal Liste": 500, "Portal Detail": 500, "Portal Aktivität": 500,
-               "Portal Antwort": 1000, "Mailverarbeitung": 60000}
+               "Portal Antwort": 1000, "Mailverarbeitung": 60000, "SLA Eskalation": 60000}
+
+# The five shares of the load profile in OPERATIONS.md ("Lastprofil"): reading and lists, search and filters, changes and answers,
+# time booking, wiki editing. Every class of a mix belongs to exactly one of them; a class that is not named here is a search.
+CATEGORY_TARGETS = {"read": 45.0, "search": 25.0, "change": 15.0, "time": 10.0, "wiki": 5.0}
+CATEGORY_LABELS = {"read": "Lesen und Listen", "search": "Suche und Filter", "change": "Ändern und Antworten", "time": "Zeitbuchung",
+                   "wiki": "Wiki bearbeiten"}
+_CATEGORY_OF = {"Ticketliste": "read", "Ticketdetail": "read", "Wikiseite lesen": "read", "Portal Liste": "read",
+                "Portal Detail": "read", "Portal Aktivität": "read", "Ticketänderung": "change", "Ticketänderung Speichern": "change",
+                "Portal Antwort": "change", "Zeitbuchung": "time", "Wiki bearbeiten": "wiki"}
+# Measured values that are no action of a session: the second value of a ticket change, the mails and the escalation stages.
+NOT_AN_ACTION = ("Ticketänderung gesamt", "Mailverarbeitung", "SLA Eskalation")
+# Classes whose answer must show something for the person (an empty view is no valid value) or, for the last one, nothing.
+MUST_FIND = frozenset({"Suche Kennung", "Suche häufiger Begriff", "Suche kurzer Präfix", "Komplexe Suche mit Treffern",
+                       "Anforderung Kennung", "Übersicht Alle", "Schnellsuche mit Kennung"})
+MUST_NOT_FIND = frozenset({"Suche ohne Treffer"})
+# Classes in which a version conflict is an expected business refusal.
+CONFLICT_KINDS = ("Ticketänderung", "Wiki bearbeiten")
 
 
 @dataclass
 class Sample:
     kind: str
     ms: float
-    outcome: str  # ok, rejected (expected business refusal such as a version conflict), unclear or error
+    outcome: str  # ok, rejected (expected business refusal such as a version conflict), empty (200 without the expected content), unclear or error
     hits: int | None = None  # total of a search answer
+    session: str | None = None  # the session that measured it: ref001, portal001; none for the mails and the escalation stages
+
+
+@dataclass(frozen=True)
+class Rules:
+    """What makes a measurement pass (TASK-168, DEC-198, after F2 of the Codex review of TASK-134). The defaults are those of the
+    full run; the smoke and medium profiles of the workflow loosen the counts and the mix, never the targets."""
+    min_values: int = 3            # valid values per class, at least
+    min_share: float = 0.3         # and this share of the count the plan expects for the class
+    error_limit: float = 0.005     # technical errors of all actions (OPERATIONS.md: under 0.5 percent)
+    class_error_limit: float = 0.05  # one class with more technical errors is broken, however few the others are
+    rejected_limit: float = 0.10   # expected refusals (conflicts) of one class
+    mix_tolerance: float = 0.2     # relative deviation of a share of the mix, with a floor of mix_floor percentage points
+    mix_floor: float = 2.0
+    coverage_expected: float = 12.0  # a session must show a valid value of every class it should have done about this often
 
 
 @dataclass
@@ -1217,7 +1251,14 @@ def prepare_user(base: str, username: str, password: str) -> UserState:
     state.projects = client.call("GET", "/projects").body
     for project in state.projects:
         listed = client.call("GET", f"/projects/{project['id']}/tickets", query={"limit": 50}).body
-        state.tickets[project["id"]] = [t["number"] for t in listed] or [1]
+        if not listed:
+            raise SystemExit(f"{username} sees no ticket in the project {project['key']}; the reference stock is incomplete (TASK-168, F2)")
+        state.tickets[project["id"]] = [t["number"] for t in listed]
+        # The detail of a listed ticket must open in every project, not only in the first (F2): a project that answers
+        # with an error would otherwise show up as errors in the middle of the run.
+        probe = client.call("GET", f"/projects/{project['id']}/tickets/{listed[0]['number']}", expect=None)
+        if probe.status != 200 or not isinstance(probe.body, dict) or probe.body.get("number") != listed[0]["number"]:
+            raise SystemExit(f"{username} cannot open ticket {project['key']}-{listed[0]['number']} that the list shows (status {probe.status})")
         catalog = client.call("GET", f"/projects/{project['id']}/catalog/tags", query={"limit": 50}).body
         state.tags.extend(tag["id"] for tag in catalog)
         # Visible tickets with tags are the starting points of complex searches that must find something.
@@ -1278,7 +1319,10 @@ def run_portal_action(state: PortalState, kind: str, rng: random.Random) -> list
     else:
         response = client.call("POST", f"{base}/tickets/{number}/conversation",
                                {"body": f"{zipf_word(rng).capitalize()} {rng.choice(VERBS)} {rng.choice(QUALIFIERS)}."}, expect=None)
-    return [Sample(kind, response.seconds * 1000, outcome_of(kind, response.status))]
+    outcome = outcome_of(kind, response.status)
+    if outcome == "ok":
+        outcome = classify_view(kind, response.body)
+    return [Sample(kind, response.seconds * 1000, outcome)]
 
 
 def complex_case(state: UserState, rng: random.Random) -> dict:
@@ -1306,11 +1350,30 @@ def selective_case(state: UserState, rng: random.Random) -> dict:
 
 
 def outcome_of(kind: str, status: int) -> str:
+    """ok, a refusal that the class expects (a version conflict of a changing class) or an error. A right that is missing (403)
+    is an error everywhere: the person was chosen because the right is there (TASK-168, F2)."""
     if status in (200, 201, 204):
         return "ok"
-    if status in (409, 412, 428) or (status == 403 and kind.startswith(("Ticketänderung", "Wiki bearbeiten"))):
+    if status in (409, 412, 428) and kind.startswith(CONFLICT_KINDS):
         return "rejected"
     return "error"
+
+
+def classify_view(kind: str, body: object, expected: int | None = None, hits: int | None = None) -> str:
+    """Whether an answer with a success status shows what the class is about: "ok", "empty" (nothing where something must be, a
+    value that is no measure of the view) or "error" (a hit where none can be). TASK-168, F2: HTTP 200 with an empty list is
+    no valid value."""
+    if kind in ("Ticketliste", "Portal Liste"):
+        return "ok" if isinstance(body, list) and body else "empty"
+    if kind == "Ticketdetail":
+        return "ok" if isinstance(body, dict) and body and (expected is None or body.get("number") == expected) else "empty"
+    if kind in ("Portal Detail", "Wikiseite lesen"):
+        return "ok" if isinstance(body, dict) and body else "empty"
+    if kind in MUST_FIND:
+        return "ok" if hits else "empty"
+    if kind in MUST_NOT_FIND:
+        return "ok" if hits == 0 else "error"
+    return "ok"
 
 
 def run_action(state: UserState, kind: str, rng: random.Random) -> list[Sample]:
@@ -1417,12 +1480,12 @@ def run_action(state: UserState, kind: str, rng: random.Random) -> list[Sample]:
         if kind == "Übersicht Alle":
             hits = sum(area["total"] for area in response.body.values() if isinstance(area, dict) and "total" in area)
         elif kind == "Schnellsuche mit Kennung":
-            hits = 0 if response.body.get("direct") is None else 1
             # The class succeeds only with the direct hit (TASK-104, rule 5); an answer without it is no valid value (TASK-110, H4).
-            if hits == 0:
-                outcome = "error"
+            hits = 0 if response.body.get("direct") is None else 1
         else:
             hits = response.body.get("total")
+    if outcome == "ok":
+        outcome = classify_view(kind, response.body, expected=number if kind == "Ticketdetail" else None, hits=hits)
     return [Sample(kind, response.seconds * 1000, outcome, hits)]
 
 
@@ -1592,9 +1655,40 @@ def measure(args) -> None:
     print(report)
 
 
-def summarize(samples: list[Sample], targets: dict | None = None) -> list[dict]:
-    """One row per measuring class with latency percentiles of the successful requests and, for searches, the hits."""
+STATUS_TEXT = {
+    "met": "Ziel erfüllt", "target_missed": "Ziel verfehlt", "insufficient": "zu wenige gültige Werte", "failed": "Fehler oder leere Sichten",
+    "no_values": "keine Werte", "no_target": "ohne Ziel",
+}
+
+
+def _finite(value: float) -> float | None:
+    return None if value != value else round(value, 1)
+
+
+def judge_class(row: dict, target: int | None, rules: Rules) -> str:
+    """The result of one class (TASK-168, F2). A class meets its target only with enough valid values, no broken share of errors
+    and empty views, not too many refusals and a p95 within the target; one fast value is none of that."""
+    if target is None:
+        return "no_target"
+    attempts = row["ok"] + row["rejected"] + row["errors"] + row["unclear"] + row["empty"]
+    if attempts == 0:
+        return "no_values"
+    technical = row["errors"] + row["unclear"] + row["empty"]
+    if technical and technical / (row["ok"] + technical) > rules.class_error_limit:
+        return "failed"
+    if row["rejected"] / attempts > rules.rejected_limit:
+        return "failed"
+    if row["ok"] < row["min_values"]:
+        return "insufficient"
+    return "met" if row["_p95"] <= target else "target_missed"
+
+
+def summarize(samples: list[Sample], targets: dict | None = None, rules: Rules | None = None, expected: dict | None = None) -> list[dict]:
+    """One row per measuring class with latency percentiles of the valid requests, the hits of searches and the result of the
+    class. `expected` names how many actions the plan gives each class; it raises the minimum of valid values."""
     targets = TARGETS_MS if targets is None else targets
+    rules = rules or Rules()
+    expected = expected or {}
     rows = []
     for kind in targets:
         chosen = [s for s in samples if s.kind == kind]
@@ -1602,14 +1696,18 @@ def summarize(samples: list[Sample], targets: dict | None = None) -> list[dict]:
         target = targets[kind]
         p95 = percentile(ok, 0.95)
         row = {
-            "class": kind, "samples": len(chosen), "ok": len(ok),
+            "class": kind, "samples": len(chosen), "ok": len(ok), "valid": len(ok),
             "rejected": sum(1 for s in chosen if s.outcome == "rejected"),
+            "empty": sum(1 for s in chosen if s.outcome == "empty"),
             "errors": sum(1 for s in chosen if s.outcome == "error"),
             "unclear": sum(1 for s in chosen if s.outcome == "unclear"),
-            "p50_ms": round(percentile(ok, 0.50), 1), "p95_ms": round(p95, 1), "p99_ms": round(percentile(ok, 0.99), 1),
+            "p50_ms": _finite(percentile(ok, 0.50)), "p95_ms": _finite(p95), "p99_ms": _finite(percentile(ok, 0.99)),
             "max_ms": round(max(ok), 1) if ok else None, "target_p95_ms": target,
-            "met": None if target is None or not ok else p95 <= target,
+            "min_values": max(rules.min_values, math.floor(rules.min_share * expected.get(kind, 0.0))), "_p95": p95,
         }
+        row["status"] = judge_class(row, target, rules)
+        row["met"] = None if target is None else row["status"] == "met"
+        del row["_p95"]
         hits = [s.hits for s in chosen if s.outcome == "ok" and s.hits is not None]
         if hits:
             row["hits"] = {"with_hits": sum(1 for h in hits if h > 0), "without_hits": sum(1 for h in hits if h == 0),
@@ -1618,17 +1716,180 @@ def summarize(samples: list[Sample], targets: dict | None = None) -> list[dict]:
     return rows
 
 
+def global_rates(rows: list[dict]) -> dict:
+    """Technical errors and refusals over all actions of the sessions. The second value of a ticket change, the mails and the
+    escalation stages are no actions and have their own balance."""
+    chosen = [r for r in rows if r["class"] not in NOT_AN_ACTION]
+    technical = sum(r["errors"] + r["unclear"] + r["empty"] for r in chosen)
+    rejected = sum(r["rejected"] for r in chosen)
+    actions = sum(r["ok"] + r["rejected"] + r["errors"] + r["unclear"] + r["empty"] for r in chosen)
+    return {"actions": actions, "technical": technical, "rejected": rejected,
+            "error_rate": round(technical / actions, 5) if actions else None,
+            "rejected_rate": round(rejected / actions, 5) if actions else None}
+
+
+def problems_of(rows: list[dict], *, failures=(), mix_deviations=(), gaps=(), rates: dict | None = None, mail: dict | None = None,
+                sla: dict | None = None, rules: Rules | None = None) -> list[str]:
+    """Everything that stops a measurement from passing, as sentences for the log and the result file."""
+    rules = rules or Rules()
+    problems = []
+    for row in rows:
+        if row["status"] not in ("met", "no_target"):
+            detail = f" ({row['ok']} valid, {row['errors'] + row['unclear']} errors, {row['empty']} empty, {row['rejected']} refused)"
+            problems.append(f"{row['class']}: {STATUS_TEXT[row['status']]}{detail}")
+    if rates and rates.get("error_rate") is not None and rates["error_rate"] > rules.error_limit:
+        problems.append(f"technical error rate {rates['error_rate'] * 100:.2f} percent is above {rules.error_limit * 100:.1f} percent")
+    for name, error in failures:
+        problems.append(f"thread {name} ended with {error}")
+    for session, kind, count in gaps:
+        problems.append(f"{session} had no valid value of {kind} (expected about {count:.0f})")
+    for category, achieved, wanted in mix_deviations:
+        problems.append(f"mix {category}: {achieved:.1f} percent of the actions against {wanted:.1f} percent")
+    problems.extend((mail or {}).get("problems", []))
+    problems.extend((sla or {}).get("problems", []))
+    return problems
+
+
+def run_guarded(name: str, target, failures: list) -> None:
+    """Runs the body of a thread and records an unexpected end instead of losing it: join() alone never tells the main thread."""
+    try:
+        target()
+    except Exception as error:  # noqa: BLE001 - every end of a measuring thread has to be seen
+        import traceback
+        traceback.print_exc(file=sys.stderr)
+        failures.append((name, f"{type(error).__name__}: {error}"))
+
+
+# ---------------------------------------------------------------------- the mix of the profile (TASK-168, F1)
+
+def category_of(kind: str) -> str:
+    return _CATEGORY_OF.get(kind, "search")
+
+
+def portal_shares() -> dict[str, float]:
+    shares = {category: 0.0 for category in CATEGORY_TARGETS}
+    for kind, share in PORTAL_MIX.items():
+        shares[category_of(kind)] += share * 100.0 / sum(PORTAL_MIX.values())
+    return shares
+
+
+def internal_targets(targets: dict[str, float], internal: int, portal: int) -> dict[str, float]:
+    """The shares the internal sessions must reach so that all sessions together reach `targets`, once the portal sessions
+    have done what their own mix gives. A share the portal sessions already exceed becomes zero; the rest is scaled to 100."""
+    total = internal + portal
+    own = portal_shares()
+    wanted = {c: max(0.0, (targets[c] * total - own[c] * portal) / internal) for c in targets}
+    scale = 100.0 / sum(wanted.values())
+    return {c: share * scale for c, share in wanted.items()}
+
+
+def fit_weights(base: dict[str, float], eligible: list[set], targets: dict[str, float], iterations: int = 2000) -> tuple[list[dict], dict]:
+    """The weights of every session so that the classes of the profile keep their proportions inside a share and the sessions
+    together reach the shares of `targets`, although a session without the right for a class cannot do it (a third of the
+    people cannot change tickets, few edit the wiki). The old rule gave the weight of a missing class to all others, which
+    turned 45/25/15/10/5 into 55/24/10/8/3. Returns the weights per session and the share per category that they give."""
+    categories = list(targets)
+    sessions = [{kind: (weight if kind in able else 0.0) for kind, weight in base.items()} for able in eligible]
+    possible = {c: any(w > 0 and category_of(k) == c for own in sessions for k, w in own.items()) for c in categories}
+    wanted = {c: targets[c] if possible[c] else 0.0 for c in categories}
+    if sum(wanted.values()) <= 0:
+        raise ValueError("no session can do any class")
+    scale = 100.0 / sum(wanted.values())
+    wanted = {c: share * scale for c, share in wanted.items()}
+    factor = {c: 1.0 for c in categories}
+
+    def achieved_shares() -> dict[str, float]:
+        sums = {c: 0.0 for c in categories}
+        counted = 0
+        for own in sessions:
+            weighted = {k: w * factor[category_of(k)] for k, w in own.items()}
+            total = sum(weighted.values())
+            if total <= 0:
+                continue
+            counted += 1
+            for kind, weight in weighted.items():
+                sums[category_of(kind)] += weight / total * 100.0
+        return {c: sums[c] / counted for c in categories}
+
+    for _ in range(iterations):
+        current = achieved_shares()
+        if max(abs(current[c] - wanted[c]) for c in categories) < 0.005:
+            break
+        for category in categories:
+            if wanted[category] > 0 and current[category] > 0:
+                factor[category] *= wanted[category] / current[category]
+        top = max(factor.values())
+        factor = {c: f / top for c, f in factor.items()}
+    weights = [{k: w * factor[category_of(k)] for k, w in own.items()} for own in sessions]
+    return weights, achieved_shares()
+
+
+def _shares(counts: dict[str, int]) -> dict[str, float]:
+    actions = sum(counts.values())
+    return {c: round(100.0 * n / actions, 2) if actions else 0.0 for c, n in counts.items()}
+
+
+def mix_of(samples: list[Sample]) -> dict:
+    """The mix the sessions did: actions per category (each action once, refused and failed ones included), over all sessions,
+    over the internal ones and over the portal ones."""
+    parts = {"all": dict.fromkeys(CATEGORY_TARGETS, 0), "internal": dict.fromkeys(CATEGORY_TARGETS, 0), "portal": dict.fromkeys(CATEGORY_TARGETS, 0)}
+    for sample in samples:
+        if sample.kind in NOT_AN_ACTION:
+            continue
+        category = category_of(sample.kind)
+        parts["all"][category] += 1
+        parts["portal" if sample.kind.startswith("Portal") else "internal"][category] += 1
+    return {"actions": sum(parts["all"].values()), "counts": parts["all"], "shares": _shares(parts["all"]),
+            "internal": {"actions": sum(parts["internal"].values()), "counts": parts["internal"], "shares": _shares(parts["internal"])},
+            "portal": {"actions": sum(parts["portal"].values()), "counts": parts["portal"], "shares": _shares(parts["portal"])}}
+
+
+def mix_deviations(mix: dict, tolerance: float = 0.2, floor: float = 2.0) -> list[tuple[str, float, float]]:
+    """The categories whose share is further from the profile than the tolerance (relative, at least `floor` points)."""
+    found = []
+    for category, wanted in CATEGORY_TARGETS.items():
+        achieved = mix["shares"].get(category, 0.0)
+        if abs(achieved - wanted) > max(floor, tolerance * wanted):
+            found.append((category, achieved, wanted))
+    return found
+
+
+def session_plan(weights: dict[str, dict[str, float]], duration: float, think: float) -> dict[str, dict[str, float]]:
+    """How many valid values of each class a session should show: the actions it can do in the run (a little fewer than the
+    pause alone allows, the requests take time) times the share of the class in its weights."""
+    if think <= 0:
+        return {}
+    actions = duration / think * 0.8
+    plan = {}
+    for session, own in weights.items():
+        total = sum(own.values())
+        plan[session] = {kind: actions * weight / total for kind, weight in own.items() if weight > 0} if total > 0 else {}
+    return plan
+
+
+def coverage_gaps(samples: list[Sample], plan: dict[str, dict[str, float]], minimum_expected: float) -> list[tuple[str, str, float]]:
+    """The sessions without a single valid value of a class that the plan expects of them at least `minimum_expected` times."""
+    seen = {(s.session, s.kind) for s in samples if s.outcome == "ok"}
+    gaps = []
+    for session, classes in sorted(plan.items()):
+        for kind, count in classes.items():
+            if count >= minimum_expected and (session, "Ticketänderung Speichern" if kind == "Ticketänderung" else kind) not in seen:
+                gaps.append((session, kind, count))
+    return gaps
+
+
 def report_table(rows: list[dict]) -> list[str]:
     lines = [
-        "| Messklasse | Messwerte | abgewiesen | Fehler | p50 ms | p95 ms | p99 ms | Ziel p95 ms | erfüllt | mit Treffern | Treffer Median | Treffer max |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|",
+        "| Messklasse | Messwerte | gültig | abgewiesen | leer | Fehler | p50 ms | p95 ms | p99 ms | Ziel p95 ms | Ergebnis | mit Treffern | Treffer Median | Treffer max |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|",
     ]
     for r in rows:
-        met = "" if r["met"] is None else ("ja" if r["met"] else "nein")
         hits = r.get("hits")
         share = f"{hits['with_hits']} von {hits['with_hits'] + hits['without_hits']}" if hits else ""
-        lines.append(f"| {r['class']} | {r['samples']} | {r['rejected']} | {r['errors'] + r['unclear']} | {r['p50_ms']} | "
-                     f"{r['p95_ms']} | {r['p99_ms']} | {r['target_p95_ms'] or ''} | {met} | {share} | "
+        result = "" if r["status"] == "no_target" else STATUS_TEXT[r["status"]]
+        shown = lambda value: "" if value is None else value  # noqa: E731
+        lines.append(f"| {r['class']} | {r['samples']} | {r['ok']} | {r['rejected']} | {r['empty']} | {r['errors'] + r['unclear']} | "
+                     f"{shown(r['p50_ms'])} | {shown(r['p95_ms'])} | {shown(r['p99_ms'])} | {r['target_p95_ms'] or ''} | {result} | {share} | "
                      f"{hits['p50'] if hits else ''} | {hits['max'] if hits else ''} |")
     return lines
 
