@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-168](#task-168-behebung-der-befunde-der-prüfungen-von-task-134) | Behebung der Befunde der Prüfungen von TASK-134 | claude-20261220-releasefix-01 | 2026-12-20 |
 
 ### Blockiert – BLOCKIERT
 
@@ -112,3 +114,23 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 **Ergebnis (zur Prüfung):** Messwerkzeug erweitert (`tools/demo/demo.py`: T15 Profil mit Portalsitzungen, Zeitbuchung, Wiki bearbeiten, Mailzufuhr über GreenMail, Hintergrundzustand, `t15-setup`, `fill-files`), Workflow „Reference measurement“ mit den Aufträgen `reference`, `browser` und `vulnerabilities` (Profile smoke, medium, full über Labels), Nachbildung der Strecke mit `tc netem` (`tools/measure/lan.sh`, `browser-check.sh`: Loopback, LAN 2 ms und 100 Mbit/s, langsam 15 ms und 20 Mbit/s mit Wirkungsnachweis), `tools/restore/restore-check.sh` auf dem Referenzbestand mit Messung und Hochrechnung, `docs/RELEASE.md`, `docs/RELEASE_V1.md` (73 V1 Anforderungen mit Stand, Beleg und Lücke, 14 Entscheidungen für Holger), Rohdaten unter `docs/measurements/task-134/`, Abschnitt in `docs/DEMO.md`, eigene Gegenprüfung [docs/REVIEW_TASK-134_SELF.md](docs/REVIEW_TASK-134_SELF.md). Volllauf auf GitHub Standardrechnern (Lauf 50494016128, Stand f23e073): T15 mit 15 Sitzungen, Portal, Mailzufuhr, Servicefristen und Sicherungsschleife auf 90.043 Tickets, 5.444 Aktionen, Fehlerquote 0, alle 28 Klassen mit Ziel im Ziel (Mailverarbeitung 48,7 s p95 gegen 60 s); Browserlauf höchstens 322 ms p95 auf allen drei Strecken (F8 der Prüfung von TASK-104 erledigt); Wiederherstellung mit 90.123 Tickets 217 s bei 77 s Datenverlust, hochgerechnet 1,47 h für 234 GB Dateien; Update von v0.1.0 auf diesen Stand bestanden; alle elf Prüfungen grün. Ergebnis des Berichts: Version 1 ist nach der Regel noch nicht freigabefähig (Bedingungen 1, 2, 3, 6 und 7 offen oder nicht erfüllt, 4 und 5 auf dem Stand des Pull Requests belegt). Neu gefunden: ein kritischer Fund in `vite` (Entwicklungsabhängigkeit, nur Entwicklungsserver). Bekannte Grenzen: ein Lauf ohne Streuung, geteilte Rechner, synthetischer Bestand ohne vorab erzeugte Zeitbuchungen und Kommentare, Dateibestand nur hochgerechnet, Nachbildung ohne Verlust und Jitter, kein Git Nachweis gegen die echten Dienste, Maven Abhängigkeiten und Images ohne Schwachstellenprüfung. Keine Migration, kein Produktverhalten.
 
 **Nächster Schritt:** Prüfung durch Codex oder eine getrennte Claude Prüfung und Abnahme durch Holger; Holger entscheidet je Punkt des Berichts (nachholen, Abweichung bestätigen oder aus V1 nehmen). Danach entsteht der Freigabestand, auf dem Messung, Update und Wiederherstellung zu wiederholen sind.
+## TASK-168 Behebung der Befunde der Prüfungen von TASK-134
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261220-releasefix-01 · **Aktualisiert:** 2026-12-20
+
+**Bezug:** REQ-PERF-001 bis REQ-PERF-004, REQ-OPS-004, REQ-DEV-004, REQ-DEV-005; DEC-198, DEC-164; docs/REVIEW_TASK-134_PR-425.md (Codex), docs/REVIEW_TASK-134_CLAUDE.md (Claude). **Abhängigkeiten:** TASK-134 auf main (PR #425). **Arbeitsstand:** Holger wählt am 20. Dezember 2026 auf der Entscheidungskarte „Alles beheben als TASK-168“ nach der Codex Prüfung von TASK-134 (Empfehlung nachbessern, F1 bis F7, H1 bis H3) und der Claude Schlussprüfung von PR #425 (Empfehlung nachbessern, F1 bis F6, H1 bis H8). Branch claude/project-thread-kad1ku, Entscheidung DEC-198.
+
+**Umfang:** Alle Befunde und Hinweise beider Berichte, getrennt nach Werkzeug und Bericht:
+1. Messwerkzeug und Messlauf (rote Tests zuerst): im Messfenster fällige SLA Stufen deterministisch erzeugen, ihre Anzahl und die Zeit bis zur dauerhaften Anlage als Klasse ausweisen (Codex F1, Claude F3); erreichter Lastmix je Klasse ausweisen und gegen Toleranzen prüfen, auch mit Portal (Codex F1, Claude F2); Erfolgsregel von `summarize` mit Mindestzahl gültiger Werte je Klasse, getrennte Zählung von Fehlern, Fachablehnungen und leeren Sichten, Abbruch eines Threads und verfehltes Ziel im Ergebnis sichtbar (Codex F2, Claude F4); Mailmessung mit zufälligen Sendezeiten, Rohwerten, tatsächlichem Annahmezeitpunkt und Abgleich geplanter, angenommener, verarbeiteter und fehlender Mails (Codex F3, Claude F1); Nachweise der Strecke für Richtung, Bandbreite und Isolation, nur eigene Qdisc ersetzen und entfernen, Rückbau prüfen, laufbezogenes Compose Projekt (Codex F4, Claude H1); Rohdateien und Lauf, SHA und Stand der Messung in den Belegen (Claude H6, Codex H2); Auslöser und Gleichzeitigkeit des Workflows (Claude H4, Codex H1).
+2. Berichte (Texte und Tabellen): Hochrechnung als Szenario ausweisen (Codex F5, Claude H2); V1 Tabelle mit REQ-MIG-002, den Ständen von REQ-SEC-001, REQ-OPS-001, REQ-OPS-006, REQ-AI-001, REQ-I18N-002, REQ-DATA-004 und den Leistungszeilen, Zählung nachziehen (Codex F6, Claude F5); falscher Satz zum Faktor zehn entfällt (Claude F6); Regel in RELEASE.md mit Pflicht des Nachweises auf echter Hardware vor der ersten Kundenzusage, eindeutigem Messstand je Bedingung, Nachweis der Image Digests mit Syft und Grype und der Erweiterung von Regel 3 als Vorschlag für Holger (Codex F7, Claude H5); Einordnung von `vite` mit der Bindung an 127.0.0.1 (Claude H8, Codex H3); Hinweise zu Portalklassen, Bestandsangaben und Browserwerten (Claude H3, H7).
+3. Neuer Volllauf auf dem Stand nach den Behebungen mit ausgewiesenen Ergebnissen in Messbericht und V1 Bericht.
+
+**Nicht Teil:** Schließen der Lücken des Berichts, neues Produktverhalten, Migration, Entscheidungen für Holger (Abrufintervall oder Ziel der Mailverarbeitung, Ziel für den SLA Eskalationsauftrag; sie kommen auf die Liste des Berichts), Git Nachweis gegen die echten Dienste, Nachweis auf echter Hardware.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Jeder Befund und jeder Hinweis beider Berichte ist behoben, als benannte Grenze begründet oder ausdrücklich Holger vorgelegt; je Befund sind die abgedeckten Varianten der ganzen Klasse aufgeführt.
+2. Die Änderungen am Messwerkzeug haben Tests, die vor der Behebung rot waren, und eigene Gegenproben.
+3. Ein neuer Volllauf liegt vor, mit SLA Klasse, ausgewiesenem Mix, Rohwerten der Mailmessung und geprüften Nachweisen der Strecke; die Berichte nennen die Zahlen dieses Laufs.
+4. Eine getrennte Claude Prüfung liegt vor dem Ergebnis PR vor.
+
+**Nächster Schritt:** Reservierung durch Holger (Claim PR), danach Umsetzung.
