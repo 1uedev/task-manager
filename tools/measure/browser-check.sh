@@ -191,5 +191,9 @@ shaped slow "${MEASURE_SLOW_DELAY_MS:-15}" "${MEASURE_SLOW_RATE_MBIT:-20}" "an e
 container=
 echo "machine: $(uname -sm), $(nproc) vCPU; kind: emulation on one machine, tc netem, only the application port" > "$results/emulation.txt"
 cat "$results/emulation.jsonl"
+for report in "$results"/*/browser-*.md "$results"/*-proof-*.json; do
+  [ -f "$report" ] || continue
+  echo; echo "== $report"; cat "$report"
+done
 echo
 echo "Browser measurement done. Results: $results"

@@ -1738,11 +1738,23 @@ def measure(args) -> list[str]:
         lines += ["", f"Mails: {mail['planned']} geplant, {mail['accepted']} vom Mailserver angenommen, {mail['smtp_errors']} SMTP Fehler, "
                   f"{mail['processed']} verarbeitet, {mail['unfinished']} offen; im Messfenster {mail['in_window']}. Zeitpunkte zufällig je Zeitfenster "
                   f"von {60 / args.mails_per_minute:g} s (Startwert {mail['seed']}), Einzelwerte in der JSON Datei. "
-                  f"Postfach des Helpdesks: {mail['inbox'].get('ticket')} als Ticket, {mail['inbox'].get('review')} in Prüfung."]
+                  f"Postfach des Helpdesks: {mail['inbox'].get('ticket')} als Ticket, {mail['inbox'].get('review')} in Prüfung.",
+                  "", "Einzelwerte der Mails (Nummer, geplant und angenommen in Sekunden seit Beginn der Zufuhr, Verarbeitung nach Annahme in Millisekunden, SMTP Fehler):", "", "```"]
+        lines += [f"{row['serial']} {row['plannedAtSeconds']} {row['acceptedAtSeconds']} {row['processedAfterMs']} {row['smtpError'] or '-'}" for row in mail["raw"]]
+        lines += ["```"]
     if sla:
         lines += ["", f"SLA Eskalation: {sla['probes']} Proben mit Budget {sla['budgetMinutes']} Minuten (Kalender ohne Ruhezeiten), "
                   f"{sla['planned']} Stufen geplant, {sla['observed']} Stufen im Messfenster gespeichert, {len(sla['missing'])} fehlen, "
                   f"{sla['outside_window']} außerhalb des Fensters."]
+        others = sla.get("others")
+        if others:
+            lines += ["", f"Außerdem fielen {others['count']} Stufen anderer Tickets (Anfragen aus dem Aufbau, gemeinsam angelegt) im Fenster fällig, "
+                      f"gespeichert nach {others['delayMs']['min'] / 1000:g} bis {others['delayMs']['max'] / 1000:g} s (Median {others['delayMs']['median'] / 1000:g} s); "
+                      "sie zählen nicht zur Klasse, weil sie nicht unabhängig voneinander fällig werden." if others["delayMs"] else
+                      f"Außerdem fielen {others['count']} Stufen anderer Tickets im Fenster fällig."]
+        lines += ["", "Einzelwerte der Eskalationsstufen (Ticket, Stufe in Prozent, fällig, gespeichert, Verzug in Sekunden):", "", "```"]
+        lines += [f"{stage['number']} {stage['percent']} {stage['thresholdAt']} {stage['reachedAt']} {stage['delayMs'] / 1000:g}" for stage in sla["stages"]]
+        lines += ["```"]
     lines += ["", ("Ergebnis: bestanden." if not problems else "Ergebnis: NICHT bestanden.")]
     lines += [f"- {problem}" for problem in problems]
     report = "\n".join(lines) + "\n"
@@ -2137,10 +2149,13 @@ def sla_schedule(count: int, budget_minutes: int, measure_from: float, stop_at: 
     return [low + (index + rng.random()) * width for index in range(count)]
 
 
-def sla_samples(items: list[dict], planned: list[dict], window: tuple[datetime.datetime, datetime.datetime]) -> tuple[list[Sample], dict]:
+def sla_samples(items: list[dict], planned: list[dict], window: tuple[datetime.datetime, datetime.datetime],
+                only_planned: bool = False) -> tuple[list[Sample], dict]:
     """The class "SLA Eskalation": for every stage of the first response clock that fell due inside the window, the time from its
     due time (`thresholdAt`) until the watch stored it (`reachedAt`). A stage the probes planned and that never shows up is a
-    value that failed. The same stage seen twice counts once."""
+    value that failed. The same stage seen twice counts once. With `only_planned` the class holds only the stages of the probes;
+    the stages of other tickets (the set up creates many at once, so they fall due together and are stored by one run of the
+    watch) are counted and described in the report but are no independent values."""
     start, end = window
     unique: dict[tuple, dict] = {}
     for item in items:
@@ -2150,13 +2165,22 @@ def sla_samples(items: list[dict], planned: list[dict], window: tuple[datetime.d
     samples: list[Sample] = []
     outside = 0
     seen = set()
+    wanted = {(stage["number"], stage["percent"]) for stage in planned}
+    others: list[float] = []
+    stages: list[dict] = []
     for item in unique.values():
         seen.add((item["number"], item["percent"]))
         threshold, reached = parse_instant(item["thresholdAt"]), parse_instant(item["reachedAt"])
         if not start <= threshold <= end:
             outside += 1
             continue
-        samples.append(Sample(SLA_CLASS, max(0.0, (reached - threshold).total_seconds() * 1000.0), "ok"))
+        delay = max(0.0, (reached - threshold).total_seconds() * 1000.0)
+        if only_planned and (item["number"], item["percent"]) not in wanted:
+            others.append(delay)
+            continue
+        samples.append(Sample(SLA_CLASS, delay, "ok"))
+        stages.append({"number": item["number"], "percent": item["percent"], "thresholdAt": item["thresholdAt"], "reachedAt": item["reachedAt"],
+                       "delayMs": round(delay)})
     observed = len(samples)
     missing = [{"number": stage["number"], "percent": stage["percent"]} for stage in planned if (stage["number"], stage["percent"]) not in seen]
     samples.extend(Sample(SLA_CLASS, float("nan"), "error") for _ in missing)
@@ -2165,7 +2189,12 @@ def sla_samples(items: list[dict], planned: list[dict], window: tuple[datetime.d
         problems.append(f"{len(missing)} of {len(planned)} planned escalation stages were not stored")
     if observed == 0:
         problems.append("no stage fell due inside the measuring window")
-    return samples, {"planned": len(planned), "observed": observed, "outside_window": outside, "missing": missing, "problems": problems}
+    report = {"planned": len(planned), "observed": observed, "outside_window": outside, "missing": missing, "problems": problems,
+              "stages": sorted(stages, key=lambda stage: (stage["number"], stage["percent"]))}
+    if only_planned:
+        report["others"] = {"count": len(others), "delayMs": ({"min": round(min(others)), "median": round(percentile(others, 0.5)), "max": round(max(others))}
+                                                              if others else None)}
+    return samples, report
 
 
 class SlaProbe:
@@ -2254,7 +2283,7 @@ class SlaProbe:
         client.close()
 
     def result(self) -> tuple[list[Sample], dict]:
-        samples, report = sla_samples(list(self.items.values()), self.planned, self.window())
+        samples, report = sla_samples(list(self.items.values()), self.planned, self.window(), only_planned=True)
         report.update({"probes": len(self.created), "budgetMinutes": self.budget_minutes, "serverClockOffsetSeconds": self.offset.total_seconds(),
                        "probeNumbers": self.created})
         return samples, report

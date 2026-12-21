@@ -196,7 +196,8 @@ if [ -n "${RESTORE_CHECK_MEASURE:-}" ]; then
     --out "$measure_dir" --commit "${GITHUB_SHA:-unknown}" "${measure_args[@]}" \
     --build "tools/restore/restore-check.sh with RESTORE_CHECK_PROFILE=reference on $(uname -sm), $(nproc) vCPU" \
     > "$measure_dir/measure.log" 2>&1 || measure_status=$?
-  tail -n 40 "$measure_dir/measure.log"
+  # The whole report goes into the log: the artifact of a run cannot always be fetched, the log can.
+  cat "$measure_dir/measure.log"
   docker stop -t 60 "$loop_container" > /dev/null 2>&1 || true
   docker logs "$loop_container" > "$measure_dir/backup-loop.log" 2>&1 || true
   docker rm -f "$loop_container" > /dev/null

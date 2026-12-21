@@ -450,6 +450,21 @@ class SlaTests(unittest.TestCase):
         self.assertEqual(len(samples), 1)
         self.assertEqual(report["outside_window"], 2)
 
+    def test_with_probes_only_the_planned_stages_are_the_class_and_the_others_are_reported_apart(self):
+        """Tickets that the set up creates in one burst have stages that fall due within seconds of each other and are stored by
+        the same run of the watch; they are not independent values. They are counted and described, not mixed into the class."""
+        window = (datetime.datetime(2026, 12, 20, 10, 0, tzinfo=UTC), datetime.datetime(2026, 12, 20, 10, 30, tzinfo=UTC))
+        planned = [{"number": 5, "percent": 80, "due": datetime.datetime(2026, 12, 20, 10, 8, tzinfo=UTC)}]
+        items = [self.item(5, 80, "2026-12-20T10:08:00Z", "2026-12-20T10:08:20Z")]
+        items += [self.item(n, 80, "2026-12-20T10:10:00Z", "2026-12-20T10:10:01Z") for n in range(100, 110)]
+        samples, report = demo.sla_samples(items, planned, window, only_planned=True)
+        self.assertEqual([round(s.ms) for s in samples], [20000])
+        self.assertEqual(report["observed"], 1)
+        self.assertEqual(report["others"]["count"], 10)
+        self.assertEqual(report["others"]["delayMs"], {"min": 1000, "median": 1000, "max": 1000})
+        every, _ = demo.sla_samples(items, planned, window)
+        self.assertEqual(len(every), 11, "without the option every stage in the window counts")
+
     def test_a_planned_stage_that_never_arrives_is_an_error_value(self):
         window = (datetime.datetime(2026, 12, 20, 10, 0, tzinfo=UTC), datetime.datetime(2026, 12, 20, 10, 30, tzinfo=UTC))
         planned = [{"number": 5, "percent": 80, "due": datetime.datetime(2026, 12, 20, 10, 8, tzinfo=UTC)},
