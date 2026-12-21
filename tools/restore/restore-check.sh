@@ -431,8 +431,11 @@ dc up -d restored-app restored-worker > /dev/null 2>&1
 started=$(await_ready "$TASK_MANAGER_RESTORED_PORT" 60; echo $?)
 set -e
 [ "$started" -ne 0 ] || fail "the restored installation served requests before after-restore ran"
-dc logs restored-app 2>&1 | grep -q "was not released yet" || { dc logs restored-app; fail "the web server does not name the restore"; }
-dc logs restored-worker 2>&1 | grep -q "was not released yet" || { dc logs restored-worker; fail "the worker does not name the restore"; }
+# The log is read into a variable first: under pipefail a `dc logs | grep -q` ends with status 141 (grep stops reading at the first
+# hit, the writer gets SIGPIPE) and reports "not found" for a log that holds the text, the longer the log the likelier (TASK-168).
+log_has() { local text; text=$(dc logs "$1" 2>&1) || true; grep -q -- "$2" <<< "$text"; }
+log_has restored-app "was not released yet" || { dc logs restored-app; fail "the web server does not name the restore"; }
+log_has restored-worker "was not released yet" || { dc logs restored-worker; fail "the worker does not name the restore"; }
 dc stop restored-app restored-worker > /dev/null
 
 step "F2: the database is exactly at the boundary of the point"
@@ -469,7 +472,7 @@ drill verify --url "$restored_url" --state "$state" | tee "$results/verify.log"
 usable_at=$(date -u +%s)
 # The worker runs its jobs for a while; the mail server must see no delivery of a reply from before the failure.
 sleep 30
-dc logs restored-worker 2>&1 | grep -q "Started" || { dc logs restored-worker; fail "the restored worker did not start"; }
+log_has restored-worker "Started" || { dc logs restored-worker; fail "the restored worker did not start"; }
 [ "$(dc exec -T mail sh -c 'grep -c "connection in mode" /var/sink/sink.log || true' | tr -d '\r')" = "$connections" ] \
   || fail "the restored worker opened a connection to the mail server"
 [ -z "$(dc exec -T mail sh -c 'ls /var/sink/received 2>/dev/null' | tr -d '\r')" ] || fail "a mail reached the mail server"
