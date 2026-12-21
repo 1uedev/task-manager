@@ -266,5 +266,25 @@ class ProbeTests(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
 
 
+class ThroughputTests(unittest.TestCase):
+    def throughput(self, line):
+        with tempfile.TemporaryDirectory() as temp:
+            curl = Path(temp) / "curl"
+            curl.write_text(f"#!/usr/bin/env bash\necho '{line}'\n")
+            curl.chmod(0o755)
+            env = {"PATH": f"{temp}:{os.environ['PATH']}"}
+            return subprocess.run(["bash", str(SCRIPT), "throughput", "127.0.0.1:1", "/big", "6000000"], env=env, capture_output=True, text=True, timeout=60)
+
+    def test_a_complete_download_gives_mbit_per_second(self):
+        done = self.throughput("200 6000000 12500000.000")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.strip(), "100.0")
+
+    def test_an_error_answer_a_short_body_or_a_long_body_fail(self):
+        for line in ("503 6000000 1000", "200 5999999 1000", "200 6000001 1000", "000 0 0"):
+            with self.subTest(line=line):
+                self.assertNotEqual(self.throughput(line).returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

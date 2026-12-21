@@ -14,6 +14,7 @@
 #   tools/measure/lan.sh show CONTAINER                    print the queue disciplines and filters of both ends
 #   tools/measure/lan.sh counters CONTAINER                packets that went through the delayed band: "host=N inside=M"
 #   tools/measure/lan.sh probe HOST:PORT [PATH] [N]        mean time to the first byte of N requests in ms; every answer must be 200
+#   tools/measure/lan.sh throughput HOST:PORT PATH BYTES   speed of one download in Mbit/s; a 200 with exactly BYTES bytes
 #
 # LAN_PORTS (default "8080") lists the ports the filters cover. The script only replaces a root queue discipline that is its own
 # (handle 7a11:) or one that every interface has by default (noqueue, pfifo_fast, fq_codel, mq, pfifo, fq); a queue
@@ -159,6 +160,15 @@ case "$command" in
     for _ in $(seq "$count"); do
       curl -s -o /dev/null -w '%{http_code} %{time_starttransfer}\n' --max-time 10 "http://$address$path"
     done | awk '$1 != 200 { bad++ } { sum += $2 } END { if (bad || !NR) { print "lan: " (bad + 0) " of " NR " probe requests did not answer 200" > "/dev/stderr"; exit 1 } printf "%.2f\n", sum / NR * 1000 }'
+    ;;
+  throughput)
+    address=${2:-}
+    path=${3:-}
+    expected=${4:-}
+    [ -n "$address" ] && [ -n "$path" ] && [ -n "$expected" ] || usage
+    # One download of a file of known size; the answer must be a 200 with exactly that many bytes. Prints Mbit/s.
+    curl -s -o /dev/null -w '%{http_code} %{size_download} %{speed_download}\n' --max-time 120 "http://$address$path" \
+      | awk -v want="$expected" '$1 != 200 || $2 != want { print "lan: the download answered " $1 " with " $2 " of " want " bytes" > "/dev/stderr"; exit 1 } { printf "%.1f\n", $3 * 8 / 1000000 }'
     ;;
   *) usage ;;
 esac
