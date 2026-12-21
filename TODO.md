@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 2 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-168](#task-168-behebung-der-befunde-der-prüfungen-von-task-134) | Behebung der Befunde der Prüfungen von TASK-134 | claude-20261220-releasefix-01 | 2026-12-20 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -44,6 +42,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
 | [TASK-134](#task-134-referenzmessung-und-v1-freigabeprüfung-a18-teil-4) | Referenzmessung und V1 Freigabeprüfung (A18 Teil 4) | claude-20261219-release-01 | 2026-12-19 |
+| [TASK-168](#task-168-behebung-der-befunde-der-prüfungen-von-task-134) | Behebung der Befunde der Prüfungen von TASK-134 | claude-20261220-releasefix-01 | 2026-12-21 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -116,7 +115,7 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 **Nächster Schritt:** Prüfung durch Codex oder eine getrennte Claude Prüfung und Abnahme durch Holger; Holger entscheidet je Punkt des Berichts (nachholen, Abweichung bestätigen oder aus V1 nehmen). Danach entsteht der Freigabestand, auf dem Messung, Update und Wiederherstellung zu wiederholen sind.
 ## TASK-168 Behebung der Befunde der Prüfungen von TASK-134
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261220-releasefix-01 · **Aktualisiert:** 2026-12-20
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261220-releasefix-01 · **Aktualisiert:** 2026-12-21
 
 **Bezug:** REQ-PERF-001 bis REQ-PERF-004, REQ-OPS-004, REQ-DEV-004, REQ-DEV-005; DEC-198, DEC-164; docs/REVIEW_TASK-134_PR-425.md (Codex), docs/REVIEW_TASK-134_CLAUDE.md (Claude). **Abhängigkeiten:** TASK-134 auf main (PR #425). **Arbeitsstand:** Holger wählt am 20. Dezember 2026 auf der Entscheidungskarte „Alles beheben als TASK-168“ nach der Codex Prüfung von TASK-134 (Empfehlung nachbessern, F1 bis F7, H1 bis H3) und der Claude Schlussprüfung von PR #425 (Empfehlung nachbessern, F1 bis F6, H1 bis H8). Branch claude/project-thread-kad1ku, Entscheidung DEC-198.
 
@@ -133,4 +132,6 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 3. Ein neuer Volllauf liegt vor, mit SLA Klasse, ausgewiesenem Mix, Rohwerten der Mailmessung und geprüften Nachweisen der Strecke; die Berichte nennen die Zahlen dieses Laufs.
 4. Eine getrennte Claude Prüfung liegt vor dem Ergebnis PR vor.
 
-**Nächster Schritt:** Reservierung durch Holger (Claim PR), danach Umsetzung.
+**Ergebnis (zur Prüfung):** Alle Befunde und Hinweise beider Berichte behoben oder als Grenze beziehungsweise Entscheidung für Holger geführt, je Befund mit den Varianten der Klasse in [docs/REVIEW_TASK-168_SELF.md](docs/REVIEW_TASK-168_SELF.md). Messwerkzeug (`tools/demo/demo.py`): SLA Eskalation als Klasse mit im Fenster fälligen Stufen (Budget mindestens 6 Minuten, weil `sla.watch` bei mehreren fälligen Stufen nur die höchste speichert), erreichter Mix mit Toleranz, Erfolgsregel je Klasse (Mindestzahl gültiger Werte, Fehler, Abweisungen und leere Sichten getrennt, fehlgeschlagene Fäden im Exit Status), Portal Detail mit Konversation, Mailmessung mit zufälligen Sendezeiten, Rohwerten und Abgleich; Strecke (`tools/measure/lan.sh`, `linkproof.py`, `browser-check.sh`, `restore-check.sh`): nur eigene Qdisc, Rollback, Richtungen, Zähler, Bandbreite, Isolation, laufbezogenes Compose Projekt; Workflow `measure.yml`: Gleichzeitigkeit, Stand und Läufer im Protokoll. Rote Tests vor der Behebung: 61 Tests der Messlogik (81 Fehlschläge und 64 Fehler gegen `main`), 18 von 21 Tests von `lan.sh`; dazu 31 eigene Mutationen, alle erkannt. Neuer Volllauf auf GitHub Standardrechnern (Lauf 50790452160, Merge Stand 21a432e): 5.533 Aktionen ohne Fehler auf 90.132 Tickets, Mix 45,0 / 25,0 / 15,1 / 10,3 / 4,7 Prozent, alle 29 Klassen mit Ziel im Ziel, aber Mail (59,1 s p95 gegen 60 s) und SLA Eskalation (49 s gegen 60 s) am Takt; Browser höchstens 318 ms p95, Strecken in drei Richtungen bewiesen; Wiederherstellung 219 s bei 67 s Datenverlust, Hochrechnung als Szenario (1,23 h). Berichte: docs/RELEASE_V1.md (74 Anforderungen: 41 umgesetzt, 8 mit Grenze, 9 Nachweis offen, 13 teilweise, 3 nicht umgesetzt; 17 Entscheidungen für Holger, neu 15 bis 17), docs/RELEASE.md (Nachweis auf echter Hardware, Zustand je Bedingung, Syft und Grype als Vorschlag), Rohdaten unter `docs/measurements/task-168/`. Getrennte Claude Prüfung ([docs/REVIEW_TASK-168_CLAUDE.md](docs/REVIEW_TASK-168_CLAUDE.md), nachbessern, klein: F1 bis F4, H1 bis H8) eingearbeitet (Abschnitt „Nachbesserung“ der Selbstprüfung): Browserlauf mit Erfolgsregel und Exit Status, getrennte und getestete Auswertung `evaluate()` und `finish()`, Budgetregel ohne Vielfaches des Takts (Standard 7 Minuten), Texte zur Hochrechnung berichtigt; der Volllauf hat den Code von aba48f1 gemessen, die Änderungen danach belegt der Lauf `measure-medium` auf dem Kopf dda5907 (Lauf 50828735717, grün). Nicht gelaufen: das Profil smoke auf GitHub, Mailpfad und Docker Abläufe lokal; ein einmaliger Serverfehler 500 beim Anlegen des Bestands im Browserauftrag (Wiederholung grün, Ursache unbekannt). Keine Migration, kein Produktverhalten.
+
+**Nächster Schritt:** getrennte Claude Prüfung (Auftrag über die Koordination), danach Ergebnis PR, Abnahme durch Holger und Entscheidung zu den Punkten 15 bis 17 des Berichts.

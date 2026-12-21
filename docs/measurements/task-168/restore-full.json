@@ -1,0 +1,67 @@
+{
+  "task": "TASK-135 (drill), used as evidence of TASK-134",
+  "commit": "21a432e1c9183844d85565f6b0d618947aecde30",
+  "run": "50790452160",
+  "measurementStatus": 0,
+  "machine": "Linux x86_64, 4 vCPU",
+  "target": "sftp",
+  "points": {
+    "first": "20261221T122614Z",
+    "idle": [
+      "20261221T122623Z",
+      "20261221T122632Z"
+    ],
+    "restored": "20261221T122848Z",
+    "damaged": {
+      "replacedContent": "20261221T122905Z",
+      "missingSegment": "20261221T122919Z",
+      "lostBase": "20261221T122942Z"
+    }
+  },
+  "boundary": {
+    "time": "2026-12-21T12:28:48.383482Z",
+    "timeAfter": "2026-12-21T12:28:48.384009Z",
+    "confirmedBeforeChecked": 10
+  },
+  "confirmedWrites": 76,
+  "lastConfirmedWrite": {
+    "at": "2026-12-21T12:29:55.165534+00:00",
+    "ticket": 88
+  },
+  "newestWriteAfterRestore": {
+    "at": "2026-12-21T12:28:48.109819+00:00",
+    "ticket": 22
+  },
+  "dataLossSeconds": 67,
+  "recoverySeconds": 219,
+  "pointAgeAtFailureSeconds": 79,
+  "workerObservationSeconds": 30,
+  "profile": "reference",
+  "stock": {
+    "tickets": 90132,
+    "projects": 24,
+    "wikiPages": 2002,
+    "requirements": 10001,
+    "attachments": 600,
+    "attachmentBytes": 629145600,
+    "databaseBytes": 803223231
+  },
+  "restoreStep": {
+    "seconds": 85,
+    "bytes": 4695921459,
+    "note": "the restore step of the backup service including the three damaged points it drops first, so the throughput is a lower bound"
+  },
+  "scenarioFullFileStock": {
+    "fileStockBytes": 234000000000,
+    "throughputBytesPerSecond": 55246134,
+    "recoverySeconds": 4443,
+    "recoveryHours": 1.23,
+    "kind": "scenario, not a bound",
+    "assumptions": "constant throughput of the restore step for the added bytes; the target is a container on the same machine without a line; no growing cost of the later checks of the content; the throughput is that of the whole restored directory per second of the step, including three damaged points dropped first"
+  },
+  "recoveryEndsAfter": "the core flows of tools/restore/drill.py verify; the observation of the worker for 30 seconds follows and is not part of the recovery time",
+  "targets": {
+    "dataLossSeconds": 3600,
+    "recoverySeconds": 14400
+  }
+}

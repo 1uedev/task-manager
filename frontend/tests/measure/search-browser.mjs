@@ -3,7 +3,9 @@
 // with the reference data set. Each repetition opens its area anew, so that no earlier answer can count as the new one.
 // The time is taken in this process around the click and the wait for the visible result; it includes the protocol of the
 // browser automation and is an upper bound of what a person sees. Only synthetic reference accounts are used. A class meets
-// its target only with all repetitions valid (TASK-110, H4); --commit and --build name the measured build (H5).
+// its target only with valid repetitions (TASK-110, H4): an answer without a hit where hits must be is no valid value, and the
+// run ends with status 1 when a class does not meet its target, has no value or a page error happened (TASK-168, F1; the rule
+// is tests/measure/rules.ts). --commit and --build name the measured build (H5).
 //
 //   TASK_MANAGER_URL=http://localhost:8080 TASK_MANAGER_DEMO_PASSWORD=... TASKMANAGER_BROWSER=/path/to/chromium \
 //     npm run measure:search -- --repetitions 200 --user ref001 --out ../demo-results --commit 0123abc --build "./mvnw -Djava.version=21 package"
@@ -12,6 +14,8 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright-core';
+import { conclude, round } from './rules.ts';
+import { runClass } from './runner.ts';
 
 const { values: options } = parseArgs({
   options: {
@@ -23,6 +27,9 @@ const { values: options } = parseArgs({
     build: { type: 'string', default: process.env.TASK_MANAGER_BUILD ?? '' },
     // What lies between browser and server, named in the result (TASK-134): "loopback" or the emulated LAN link.
     network: { type: 'string', default: process.env.TASK_MANAGER_NETWORK ?? '' },
+    // The share of the attempts that may fail or show no hit. The reference stock has 2,000 wiki pages and finds something nearly
+    // always; the small stocks of the short profiles of the workflow need a larger share (never a larger target).
+    'max-empty-share': { type: 'string', default: '0.05' },
   },
 });
 const base = (process.env.TASK_MANAGER_URL ?? 'http://localhost:8080').replace(/\/$/, '');
@@ -44,6 +51,8 @@ const random = () => {
 const pick = (list) => list[Math.floor(random() * list.length)];
 
 const visibleResult = 'main [aria-live=polite] :is(ul.item-list li, p.empty)';
+// Where a hit shows: the first list of a search area, the lists of the areas of the overview.
+const hitSelector = 'main [aria-live=polite] ul.item-list li';
 
 /** Opens an address and waits until the application shows it, so no earlier page or answer is still on the screen (H3). */
 async function openPage(page, hash) {
@@ -55,6 +64,8 @@ async function openPage(page, hash) {
 function classes(tickets) {
   const area = (name, hash, form) => ({
     name,
+    // The class is about finding something: an answer of "Keine Treffer" shows no hit and is no valid value.
+    needsHit: true,
     async prepare(page) {
       await openPage(page, '#/start');
       await openPage(page, hash);
@@ -75,6 +86,8 @@ function classes(tickets) {
     area('Übersicht Alle', '#/search/all', 'Alles durchsuchen'),
     {
       name: 'Schnellsuche mit Kennung',
+      // The page of the ticket itself is the hit.
+      needsHit: false,
       ticket: null,
       async prepare(page) {
         await openPage(page, '#/start');
@@ -92,13 +105,6 @@ function classes(tickets) {
     },
   ];
 }
-
-function percentile(values, share) {
-  const ordered = [...values].sort((a, b) => a - b);
-  return ordered.length === 0 ? null : ordered[Math.max(0, Math.ceil(share * ordered.length) - 1)];
-}
-
-const round = (value) => (value === null ? null : Math.round(value * 10) / 10);
 
 const executablePath = process.env.TASKMANAGER_BROWSER;
 const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
@@ -134,30 +140,14 @@ try {
   console.log(`transport: ${transport.samples} requests of the page, p50 ${round(transport.p50_ms)} ms, max ${round(transport.max_ms)} ms`);
   const rows = [];
   for (const measured of classes(tickets)) {
-    const times = [];
-    let failures = 0;
-    for (let index = 0; index < warmup + repetitions; index += 1) {
-      await measured.prepare(page);
-      const started = performance.now();
-      try {
-        await measured.trigger(page);
-        await measured.visible(page);
-      } catch (error) {
-        failures += 1;
-        if (failures <= 3) console.error(`${measured.name}: ${error.message.split('\n')[0]}`);
-        continue;
-      }
-      if (index >= warmup) times.push(performance.now() - started);
-    }
-    const p95 = percentile(times, 0.95);
-    rows.push({ class: measured.name, samples: times.length, failures, p50_ms: round(percentile(times, 0.5)), p95_ms: round(p95),
-      p99_ms: round(percentile(times, 0.99)), max_ms: round(times.length ? Math.max(...times) : null), target_p95_ms: TARGET_MS,
-      // Too few valid values meet no target, however fast they were (H4).
-      met: p95 === null ? null : times.length === repetitions && p95 <= TARGET_MS });
-    console.log(`${measured.name}: ${times.length} values, p95 ${round(p95)} ms`);
+    const row = await runClass(measured, page, { warmup, repetitions, target: TARGET_MS, hitSelector, log: console, errorLimit: Number(options['max-empty-share']) });
+    rows.push(row);
   }
+  // The end of the run (TASK-168, F1): a class that misses its target, has too few values or no hit, and a page error make the
+  // run fail, after its files are written, so that the script of the job stops with the evidence in place.
+  const concluded = conclude(rows, problems, classes(tickets).length, console);
   const result = { started: new Date().toISOString(), server: base, user: options.user, repetitions, warmup,
-    commit: options.commit || null, build: options.build || null, network: options.network || null, browser: browser.version(), problems,
+    commit: options.commit || null, build: options.build || null, network: options.network || null, browser: browser.version(), pageErrors: problems, problems: concluded.problems, passed: concluded.passed,
     transport: { samples: transport.samples, p50_ms: round(transport.p50_ms), max_ms: round(transport.max_ms) }, classes: rows };
   await mkdir(options.out, { recursive: true });
   const stamp = result.started.replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
@@ -167,6 +157,7 @@ try {
   await writeFile(join(options.out, `browser-${stamp}.md`), `Browsermessung ${result.started}: ${options.user}, ${repetitions} Wiederholungen je Klasse nach ${warmup} zum Aufwärmen, ${result.browser}\n`
     + `Gemessener Stand: Commit ${result.commit ?? 'nicht angegeben'}, Build ${result.build ?? 'nicht angegeben'}, Netz ${result.network ?? 'nicht angegeben'}\nTransport der Seite: ${transport.samples} einfache Anfragen, p50 ${round(transport.p50_ms)} ms, Maximum ${round(transport.max_ms)} ms\n\n${table.join('\n')}\n`);
   console.log(table.join('\n'));
+  process.exitCode = concluded.exitCode;
 } finally {
   await browser.close();
 }

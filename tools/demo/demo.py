@@ -250,6 +250,9 @@ class Builder:
         self.workers = workers
         self.local = threading.local()
         self.credentials: tuple[str, str] | None = None
+        # The application locks the account row at every login. Eight sessions of one account started at once let the
+        # waiting ones run into the lock timeout of the database (answer 500), so the sessions are opened one by one.
+        self.login_lock = threading.Lock()
 
     def worker(self) -> Client:
         """Each thread works in its own administrator session, like several open browser windows."""
@@ -257,7 +260,8 @@ class Builder:
         if client is None:
             client = Client(f"{self.admin.scheme}://{self.admin.host}:{self.admin.port}")
             assert self.credentials is not None
-            client.login(*self.credentials)
+            with self.login_lock:
+                client.login(*self.credentials)
             self.local.client = client
         return client
 
@@ -1175,16 +1179,55 @@ T15_MIX = {kind: share * (100.0 - sum(T15_EXTRA_MIX.values())) / sum(MIX.values(
 PORTAL_MIX = {"Portal Liste": 40.0, "Portal Detail": 30.0, "Portal Aktivität": 15.0, "Portal Antwort": 15.0}
 # Targets: regular storing and the portal lists like the ticket classes; the mail share is the processing time of OPERATIONS.md
 # (p95 up to 60 seconds from the mail on the server to the finished entry, polling of the fetch included).
+# The escalation job is the stage that the recurring task sla.watch stores after its due time (OPERATIONS.md: p95 up to 60 seconds
+# after the due time, a proposal; the task runs once a minute, so its interval is part of what the value shows).
 TARGETS_T15 = {"Zeitbuchung": 1000, "Wiki bearbeiten": 1000, "Portal Liste": 500, "Portal Detail": 500, "Portal Aktivität": 500,
-               "Portal Antwort": 1000, "Mailverarbeitung": 60000}
+               "Portal Antwort": 1000, "Mailverarbeitung": 60000, "SLA Eskalation": 60000}
+
+# The five shares of the load profile in OPERATIONS.md ("Lastprofil"): reading and lists, search and filters, changes and answers,
+# time booking, wiki editing. Every class of a mix belongs to exactly one of them; a class that is not named here is a search.
+CATEGORY_TARGETS = {"read": 45.0, "search": 25.0, "change": 15.0, "time": 10.0, "wiki": 5.0}
+CATEGORY_LABELS = {"read": "Lesen und Listen", "search": "Suche und Filter", "change": "Ändern und Antworten", "time": "Zeitbuchung",
+                   "wiki": "Wiki bearbeiten"}
+_CATEGORY_OF = {"Ticketliste": "read", "Ticketdetail": "read", "Wikiseite lesen": "read", "Portal Liste": "read",
+                "Portal Detail": "read", "Portal Aktivität": "read", "Ticketänderung": "change", "Ticketänderung Speichern": "change",
+                "Portal Antwort": "change", "Zeitbuchung": "time", "Wiki bearbeiten": "wiki"}
+# Measured values that are no action of a session: the second value of a ticket change, the mails and the escalation stages.
+NOT_AN_ACTION = ("Ticketänderung gesamt", "Mailverarbeitung", "SLA Eskalation")
+# Classes whose answer must show something for the person (an empty view is no valid value) or, for the last one, nothing.
+MUST_FIND = frozenset({"Suche Kennung", "Suche häufiger Begriff", "Suche kurzer Präfix", "Komplexe Suche mit Treffern",
+                       "Anforderung Kennung", "Übersicht Alle", "Schnellsuche mit Kennung"})
+MUST_NOT_FIND = frozenset({"Suche ohne Treffer"})
+# Free searches may find nothing in one answer, but a class in which most answers are empty measures an empty projection
+# (TASK-168, review H4): they must find something in at least Rules.free_hit_share of their valid answers.
+FREE_SEARCH = frozenset({"Suche ein Wort", "Suche zwei Wörter", "Wiki ein Wort", "Wiki Entwürfe", "Anforderung ein Wort"})
+# Classes in which a version conflict is an expected business refusal.
+CONFLICT_KINDS = ("Ticketänderung", "Wiki bearbeiten")
 
 
 @dataclass
 class Sample:
     kind: str
     ms: float
-    outcome: str  # ok, rejected (expected business refusal such as a version conflict), unclear or error
+    outcome: str  # ok, rejected (expected business refusal such as a version conflict), empty (200 without the expected content), unclear or error
     hits: int | None = None  # total of a search answer
+    session: str | None = None  # the session that measured it: ref001, portal001; none for the mails and the escalation stages
+
+
+@dataclass(frozen=True)
+class Rules:
+    """What makes a measurement pass (TASK-168, DEC-198, after F2 of the Codex review of TASK-134). The defaults are those of the
+    full run; the smoke and medium profiles of the workflow loosen the counts and the mix, never the targets."""
+    min_values: int = 3            # valid values per class, at least
+    min_share: float = 0.3         # and this share of the count the plan expects for the class
+    error_limit: float = 0.005     # technical errors of all actions (OPERATIONS.md: under 0.5 percent)
+    class_error_limit: float = 0.05  # one class with more technical errors is broken, however few the others are
+    rejected_limit: float = 0.10   # expected refusals (conflicts) of one class
+    mix_tolerance: float = 0.2     # relative deviation of a share of the mix, with a floor of mix_floor percentage points
+    mix_floor: float = 2.0
+    coverage_expected: float = 12.0  # a session must show a valid value of every class it should have done about this often
+    no_values_below: float = 0.0   # a class without any value is excused when the plan expects fewer actions (short runs only)
+    free_hit_share: float = 0.5    # free searches: this share of the valid answers must show at least one hit
 
 
 @dataclass
@@ -1217,7 +1260,14 @@ def prepare_user(base: str, username: str, password: str) -> UserState:
     state.projects = client.call("GET", "/projects").body
     for project in state.projects:
         listed = client.call("GET", f"/projects/{project['id']}/tickets", query={"limit": 50}).body
-        state.tickets[project["id"]] = [t["number"] for t in listed] or [1]
+        if not listed:
+            raise SystemExit(f"{username} sees no ticket in the project {project['key']}; the reference stock is incomplete (TASK-168, F2)")
+        state.tickets[project["id"]] = [t["number"] for t in listed]
+        # The detail of a listed ticket must open in every project, not only in the first (F2): a project that answers
+        # with an error would otherwise show up as errors in the middle of the run.
+        probe = client.call("GET", f"/projects/{project['id']}/tickets/{listed[0]['number']}", expect=None)
+        if probe.status != 200 or not isinstance(probe.body, dict) or probe.body.get("number") != listed[0]["number"]:
+            raise SystemExit(f"{username} cannot open ticket {project['key']}-{listed[0]['number']} that the list shows (status {probe.status})")
         catalog = client.call("GET", f"/projects/{project['id']}/catalog/tags", query={"limit": 50}).body
         state.tags.extend(tag["id"] for tag in catalog)
         # Visible tickets with tags are the starting points of complex searches that must find something.
@@ -1272,13 +1322,23 @@ def run_portal_action(state: PortalState, kind: str, rng: random.Random) -> list
     if kind == "Portal Liste":
         response = client.call("GET", f"{base}/tickets", query={"limit": 50}, expect=None)
     elif kind == "Portal Detail":
-        response = client.call("GET", f"{base}/tickets/{number}/conversation", expect=None)
+        # The page of a request loads the request and its conversation; the value is the time of both.
+        detail = client.call("GET", f"{base}/tickets/{number}", expect=None)
+        conversation = client.call("GET", f"{base}/tickets/{number}/conversation", expect=None)
+        seconds = detail.seconds + conversation.seconds
+        for answer in (detail, conversation):
+            if outcome_of(kind, answer.status) != "ok":
+                return [Sample(kind, seconds * 1000, outcome_of(kind, answer.status))]
+        return [Sample(kind, seconds * 1000, classify_portal_detail(detail.body, conversation.body, number))]
     elif kind == "Portal Aktivität":
         response = client.call("GET", f"{base}/activity", expect=None)
     else:
         response = client.call("POST", f"{base}/tickets/{number}/conversation",
                                {"body": f"{zipf_word(rng).capitalize()} {rng.choice(VERBS)} {rng.choice(QUALIFIERS)}."}, expect=None)
-    return [Sample(kind, response.seconds * 1000, outcome_of(kind, response.status))]
+    outcome = outcome_of(kind, response.status)
+    if outcome == "ok":
+        outcome = classify_view(kind, response.body)
+    return [Sample(kind, response.seconds * 1000, outcome)]
 
 
 def complex_case(state: UserState, rng: random.Random) -> dict:
@@ -1306,11 +1366,38 @@ def selective_case(state: UserState, rng: random.Random) -> dict:
 
 
 def outcome_of(kind: str, status: int) -> str:
+    """ok, a refusal that the class expects (a version conflict of a changing class) or an error. A right that is missing (403)
+    is an error everywhere: the person was chosen because the right is there (TASK-168, F2)."""
     if status in (200, 201, 204):
         return "ok"
-    if status in (409, 412, 428) or (status == 403 and kind.startswith(("Ticketänderung", "Wiki bearbeiten"))):
+    if status in (409, 412) and kind.startswith(CONFLICT_KINDS):
         return "rejected"
     return "error"
+
+
+def classify_view(kind: str, body: object, expected: int | None = None, hits: int | None = None) -> str:
+    """Whether an answer with a success status shows what the class is about: "ok", "empty" (nothing where something must be, a
+    value that is no measure of the view) or "error" (a hit where none can be). TASK-168, F2: HTTP 200 with an empty list is
+    no valid value."""
+    if kind in ("Ticketliste", "Portal Liste"):
+        return "ok" if isinstance(body, list) and body else "empty"
+    if kind == "Ticketdetail":
+        return "ok" if isinstance(body, dict) and body and (expected is None or body.get("number") == expected) else "empty"
+    if kind == "Wikiseite lesen":
+        return "ok" if isinstance(body, dict) and body else "empty"
+    if kind in MUST_FIND:
+        return "ok" if hits else "empty"
+    if kind in MUST_NOT_FIND:
+        return "ok" if hits == 0 else "error"
+    return "ok"
+
+
+def classify_portal_detail(detail: object, conversation: object, expected: int) -> str:
+    """The detail of a request in the portal is the request and its conversation. The request must be the asked one; a request
+    without an entry has an empty list, which is a valid conversation (TASK-168, F2)."""
+    if not (isinstance(detail, dict) and detail.get("number") == expected):
+        return "empty"
+    return "ok" if isinstance(conversation, list) else "empty"
 
 
 def run_action(state: UserState, kind: str, rng: random.Random) -> list[Sample]:
@@ -1417,12 +1504,12 @@ def run_action(state: UserState, kind: str, rng: random.Random) -> list[Sample]:
         if kind == "Übersicht Alle":
             hits = sum(area["total"] for area in response.body.values() if isinstance(area, dict) and "total" in area)
         elif kind == "Schnellsuche mit Kennung":
-            hits = 0 if response.body.get("direct") is None else 1
             # The class succeeds only with the direct hit (TASK-104, rule 5); an answer without it is no valid value (TASK-110, H4).
-            if hits == 0:
-                outcome = "error"
+            hits = 0 if response.body.get("direct") is None else 1
         else:
             hits = response.body.get("total")
+    if outcome == "ok":
+        outcome = classify_view(kind, response.body, expected=number if kind == "Ticketdetail" else None, hits=hits)
     return [Sample(kind, response.seconds * 1000, outcome, hits)]
 
 
@@ -1452,19 +1539,34 @@ def machine() -> dict:
     return {"cpus": os.cpu_count(), "cpu": cpu, "memory_gb": memory, "system": platform.platform(), "python": platform.python_version()}
 
 
-def measure(args) -> None:
+def unavailable_classes(state: UserState) -> dict[str, bool]:
+    """The classes a session cannot do for lack of rights or data: a person without write rights does not try to change tickets,
+    one who sees no ticket with tags has no complex search with hits, and so on for the wiki, the requirements and time booking."""
+    return {"Ticketänderung": not state.can_edit, "Komplexe Suche mit Treffern": not state.cases,
+            "Wikiseite lesen": not state.pages, "Wiki ein Wort": not state.wiki, "Wiki Entwürfe": not state.wiki_drafts,
+            "Anforderung ein Wort": not state.requirements, "Anforderung Kennung": not state.requirements,
+            "Anforderung mit Filtern": not state.requirements, "Zeitbuchung": not state.time_projects,
+            "Wiki bearbeiten": not (state.wiki_edit and state.pages)}
+
+
+def measure(args) -> list[str]:
+    """Runs the measurement and writes its result. Returns the problems that stop it from passing (an empty list when it passes);
+    the caller turns them into the exit status (TASK-168, F2)."""
     password = demo_password()
     if args.portal_users and not args.t15:
         raise SystemExit("--portal-users belongs to the T15 profile; add --t15")
+    rules = Rules(min_values=args.min_values, min_share=args.min_share, mix_tolerance=args.mix_tolerance, coverage_expected=args.coverage_expected,
+                  no_values_below=args.no_values_below, free_hit_share=args.min_hit_share)
     mix = T15_MIX if args.t15 else MIX
-    targets = TARGETS_MS | (TARGETS_T15 if args.t15 else {})
+    targets = targets_for(args)
     internal = args.users - args.portal_users
     # Spread over the whole account list, so that all three reference groups and their field rules take part.
     users = [f"ref{1 + i * args.accounts // internal:03d}" for i in range(internal)]
+    portal_names = [f"portal{i + 1:03d}" for i in range(args.portal_users)]
     print(f"preparing {internal} internal and {args.portal_users} portal sessions")
     with concurrent.futures.ThreadPoolExecutor(args.users) as pool:
         futures = [pool.submit(prepare_user, args.url, name, password) for name in users]
-        portal_futures = [pool.submit(prepare_portal, args.url, f"portal{i + 1:03d}", password) for i in range(args.portal_users)]
+        portal_futures = [pool.submit(prepare_portal, args.url, name, password) for name in portal_names]
         states = [future.result() for future in futures]
         portal_states = [future.result() for future in portal_futures]
     admin = Client(args.url)
@@ -1478,10 +1580,29 @@ def measure(args) -> None:
     print(f"stock visible to {args.admin}: {projects} projects, {stock} tickets, {accounts} accounts, {pages} published and "
           f"{drafts} draft wiki versions, {requirements} requirements")
 
+    # The weights of every session: the classes of the profile in their proportions, a session without the right for a class
+    # does not do it, and the sessions together reach the five shares of OPERATIONS.md (TASK-168, F1).
     kinds = list(mix)
-    weights = [mix[k] for k in kinds]
+    eligible = [set(kinds) - {k for k, missing in unavailable_classes(state).items() if missing} for state in states]
+    if args.t15:
+        wanted = internal_targets(CATEGORY_TARGETS, internal, args.portal_users)
+        own_weights, fitted = fit_weights(mix, eligible, wanted)
+        print("internal sessions reach " + ", ".join(f"{CATEGORY_LABELS[c]} {fitted[c]:.1f}" for c in CATEGORY_TARGETS) + " percent")
+    else:
+        wanted = fitted = None
+        own_weights = [{k: (mix[k] if k in able else 0.0) for k in kinds} for able in eligible]
+    weights_by_session = dict(zip(users, own_weights)) | {name: dict(PORTAL_MIX) for name in portal_names}
+    plan = session_plan(weights_by_session, args.duration, args.think)
+    expected: dict[str, float] = {}
+    for classes in plan.values():
+        for kind, count in classes.items():
+            expected[kind] = expected.get(kind, 0.0) + count
+    expected["Ticketänderung Speichern"] = expected.get("Ticketänderung", 0.0)
+    expected["Ticketänderung gesamt"] = expected.get("Ticketänderung", 0.0)
+
     samples: list[Sample] = []
     actions = [0]
+    failures: list[tuple[str, str]] = []
     lock = threading.Lock()
     begin = time.monotonic()
     measure_from = begin + args.warmup
@@ -1489,15 +1610,8 @@ def measure(args) -> None:
 
     def user_loop(index: int, state: UserState) -> None:
         rng = random.Random(1000 + index)
-        # A person without write rights does not try to change tickets, and one who sees no ticket with tags has no
-        # complex search with hits; their shares go to the other actions.
-        # The same holds for the wiki and requirement classes of a person without these rights.
-        missing = {"Ticketänderung": not state.can_edit, "Komplexe Suche mit Treffern": not state.cases,
-                   "Wikiseite lesen": not state.pages, "Wiki ein Wort": not state.wiki, "Wiki Entwürfe": not state.wiki_drafts,
-                   "Anforderung ein Wort": not state.requirements, "Anforderung Kennung": not state.requirements,
-                   "Anforderung mit Filtern": not state.requirements, "Zeitbuchung": not state.time_projects,
-                   "Wiki bearbeiten": not (state.wiki_edit and state.pages)}
-        own = [0 if missing.get(k, False) else w for k, w in zip(kinds, weights)]
+        name = users[index]
+        own = [own_weights[index][k] for k in kinds]
         while True:
             pause = rng.expovariate(1 / args.think) if args.think > 0 else 0
             if time.monotonic() + pause >= stop_at:
@@ -1513,6 +1627,8 @@ def measure(args) -> None:
                 measured = [Sample("Ticketänderung Speichern" if kind == "Ticketänderung" else kind, float("nan"), "error")]
                 print(f"  {kind}: {error}", file=sys.stderr)
             if time.monotonic() >= measure_from:
+                for sample in measured:
+                    sample.session = name
                 with lock:
                     samples.extend(measured)
                     actions[0] += 1
@@ -1533,34 +1649,53 @@ def measure(args) -> None:
                 measured = [Sample(kind, float("nan"), "unclear" if isinstance(error, UnclearOutcome) else "error")]
                 print(f"  {kind}: {error}", file=sys.stderr)
             if time.monotonic() >= measure_from:
+                for sample in measured:
+                    sample.session = portal_names[index]
                 with lock:
                     samples.extend(measured)
                     actions[0] += 1
 
     background = {}
-    feeder = None
+    feeder = probe = None
     if args.t15 and args.mails_per_minute > 0:
         feeder = MailFeeder(args, admin)
+        expected["Mailverarbeitung"] = max(0.0, (stop_at - measure_from) / 60.0 * args.mails_per_minute)
+    if args.t15 and args.sla_probes > 0:
+        probe = SlaProbe(args, admin, measure_from, stop_at)
+        probe.prepare()
+        expected[SLA_CLASS] = 2.0 * args.sla_probes
     print(f"warm up {args.warmup} s, measure {args.duration} s, {args.users} users ({args.portal_users} of them portal), "
-          f"think time {args.think} s" + (f", {args.mails_per_minute} mails per minute" if feeder else ""))
+          f"think time {args.think} s" + (f", {args.mails_per_minute} mails per minute" if feeder else "")
+          + (f", {args.sla_probes} escalation probes" if probe else ""))
     if args.t15:
         background["before"] = background_state(admin)
-    threads = [threading.Thread(target=user_loop, args=(i, s), daemon=True) for i, s in enumerate(states)]
-    threads += [threading.Thread(target=portal_loop, args=(i, s), daemon=True) for i, s in enumerate(portal_states)]
+    bodies = [(f"user {users[i]}", (lambda i=i, s=s: user_loop(i, s))) for i, s in enumerate(states)]
+    bodies += [(f"portal {portal_names[i]}", (lambda i=i, s=s: portal_loop(i, s))) for i, s in enumerate(portal_states)]
     if feeder:
-        threads.append(threading.Thread(target=feeder.run, args=(stop_at, measure_from, samples, lock), daemon=True))
+        bodies.append(("mail feeder", lambda: feeder.run(stop_at)))
+    if probe:
+        bodies.append(("escalation probe", probe.run))
+    threads = [threading.Thread(target=run_guarded, args=(name, body, failures), daemon=True) for name, body in bodies]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
+    mail = sla = None
     if args.t15:
         background["after"] = background_state(admin)
-        if feeder:
-            background["mails"] = feeder.summary()
+    if feeder:
+        samples.extend(feeder.samples(measure_from))
+        mail = feeder.summary(measure_from)
+        background["mails"] = {k: v for k, v in mail.items() if k != "raw"}
+    if probe:
+        sla_values, sla = probe.result()
+        samples.extend(sla_values)
 
-    rows = summarize(samples, targets)
-    total = sum(r["samples"] for r in rows if r["class"] != "Ticketänderung gesamt")
-    errors = sum(r["errors"] + r["unclear"] for r in rows if r["class"] != "Ticketänderung gesamt")
+    verdict = evaluate(samples, plan=plan, targets=targets, rules=rules, expected=expected, failures=failures,
+                       feeder_failures=feeder.failures if feeder else [], mail=mail, sla=sla, t15=args.t15)
+    rows, rates, mix_result, gaps, problems = verdict["rows"], verdict["rates"], verdict["mix"], verdict["gaps"], verdict["problems"]
+    failures = verdict["failures"]
+    total = rates["actions"]
     if args.t15:
         print(f"background: {json.dumps(background, ensure_ascii=False)}")
     result = {
@@ -1572,8 +1707,14 @@ def measure(args) -> None:
         "stock": {"projects": projects, "tickets": stock, "accounts": accounts, "wiki_published": pages, "wiki_drafts": drafts,
                   "requirements": requirements},
         "client_machine": machine(), "server": args.url, "samples": total,
-        "error_rate": round(errors / total, 5) if total else None,
+        "error_rate": rates["error_rate"], "rejected_rate": rates["rejected_rate"],
         "actions": actions[0], "throughput_per_second": round(actions[0] / args.duration, 2), "classes": rows,
+        "rules": {k: getattr(rules, k) for k in rules.__dataclass_fields__},
+        "mix": {"target": CATEGORY_TARGETS, "achieved": mix_result, "internalTarget": wanted, "internalFitted": fitted,
+                "tolerance": {"relative": rules.mix_tolerance, "floorPoints": rules.mix_floor}} if args.t15 else None,
+        "coverage_gaps": [{"session": s_, "class": k, "expected": round(c, 1)} for s_, k, c in gaps],
+        "mail": mail, "sla": sla, "failures": [{"thread": n, "error": e} for n, e in failures],
+        "problems": problems, "passed": not problems,
     }
     os.makedirs(args.out, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
@@ -1582,19 +1723,118 @@ def measure(args) -> None:
     lines = [
         f"Messung {result['started']}: {args.users} Benutzer ({args.portal_users} Portal), Denkzeit {args.think} s, {args.warmup} s Aufwärmen, {args.duration} s Messung",
         f"Bestand: {projects} Projekte, {stock} Tickets, {accounts} Konten, {pages} veröffentlichte und {drafts} Entwurfsfassungen im Wiki, "
-        f"{requirements} Anforderungen; {actions[0]} Aktionen, Fehlerquote {result['error_rate']}",
+        f"{requirements} Anforderungen; {actions[0]} Aktionen, technische Fehlerquote {result['error_rate']}, abgewiesen {result['rejected_rate']}",
         f"Gemessener Stand: Commit {args.commit or 'nicht angegeben'}, Build {args.build or 'nicht angegeben'}",
         "",
     ]
-    report = "\n".join(lines + report_table(rows)) + "\n"
+    lines += report_table(rows)
+    if args.t15:
+        lines += ["", "Tatsächlicher Aktionsmix (Anteil der Aktionen, alle Sitzungen, Portal eingeschlossen) gegen das Profil:", "",
+                  "| Anteil | Profil | erreicht | davon intern | davon Portal |", "|---|---:|---:|---:|---:|"]
+        for category, share in CATEGORY_TARGETS.items():
+            lines.append(f"| {CATEGORY_LABELS[category]} | {share:g} % | {mix_result['shares'][category]:g} % | "
+                         f"{mix_result['internal']['shares'][category]:g} % | {mix_result['portal']['shares'][category]:g} % |")
+        lines.append(f"\n{mix_result['actions']} Aktionen, davon {mix_result['internal']['actions']} intern und {mix_result['portal']['actions']} im Portal.")
+    if mail:
+        lines += ["", f"Mails: {mail['planned']} geplant, {mail['accepted']} vom Mailserver angenommen, {mail['smtp_errors']} SMTP Fehler, "
+                  f"{mail['processed']} verarbeitet, {mail['unfinished']} offen; im Messfenster {mail['in_window']}. Zeitpunkte zufällig je Zeitfenster "
+                  f"von {60 / args.mails_per_minute:g} s (Startwert {mail['seed']}), Einzelwerte in der JSON Datei. "
+                  f"Postfach des Helpdesks: {mail['inbox'].get('ticket')} als Ticket, {mail['inbox'].get('review')} in Prüfung.",
+                  "", "Einzelwerte der Mails (Nummer, geplant und angenommen in Sekunden seit Beginn der Zufuhr, Verarbeitung nach Annahme in Millisekunden, SMTP Fehler):", "", "```"]
+        lines += [f"{row['serial']} {row['plannedAtSeconds']} {row['acceptedAtSeconds']} {row['processedAfterMs']} {row['smtpError'] or '-'}" for row in mail["raw"]]
+        lines += ["```"]
+    if sla:
+        lines += ["", f"SLA Eskalation: {sla['probes']} Proben mit Budget {sla['budgetMinutes']} Minuten (Kalender ohne Ruhezeiten), "
+                  f"{sla['planned']} Stufen geplant, {sla['observed']} Stufen im Messfenster gespeichert, {len(sla['missing'])} fehlen, "
+                  f"{sla['outside_window']} außerhalb des Fensters."]
+        others = sla.get("others")
+        if others:
+            lines += ["", f"Außerdem fielen {others['count']} Stufen anderer Tickets (Anfragen aus dem Aufbau, gemeinsam angelegt) im Fenster fällig, "
+                      f"gespeichert nach {others['delayMs']['min'] / 1000:g} bis {others['delayMs']['max'] / 1000:g} s (Median {others['delayMs']['median'] / 1000:g} s); "
+                      "sie zählen nicht zur Klasse, weil sie nicht unabhängig voneinander fällig werden." if others["delayMs"] else
+                      f"Außerdem fielen {others['count']} Stufen anderer Tickets im Fenster fällig."]
+        lines += ["", "Einzelwerte der Eskalationsstufen (Ticket, Stufe in Prozent, fällig, gespeichert, Verzug in Sekunden):", "", "```"]
+        lines += [f"{stage['number']} {stage['percent']} {stage['thresholdAt']} {stage['reachedAt']} {stage['delayMs'] / 1000:g}" for stage in sla["stages"]]
+        lines += ["```"]
+    lines += ["", ("Ergebnis: bestanden." if not problems else "Ergebnis: NICHT bestanden.")]
+    lines += [f"- {problem}" for problem in problems]
+    report = "\n".join(lines) + "\n"
     with open(os.path.join(args.out, f"measurement-{stamp}.md"), "w") as out:
         out.write(report)
     print(report)
+    return problems
 
 
-def summarize(samples: list[Sample], targets: dict | None = None) -> list[dict]:
-    """One row per measuring class with latency percentiles of the successful requests and, for searches, the hits."""
+def targets_for(args) -> dict:
+    """The classes that have a target in this run. The class of the escalation stages is judged only when probes are made and
+    the mail class only when mails are fed: a run without them has no value for them and no reason to ask for one."""
+    targets = TARGETS_MS | (TARGETS_T15 if args.t15 else {})
+    if not (args.t15 and args.sla_probes > 0):
+        targets.pop(SLA_CLASS, None)
+    if not (args.t15 and args.mails_per_minute > 0):
+        targets.pop("Mailverarbeitung", None)
+    return targets
+
+
+def evaluate(samples: list, *, plan: dict, targets: dict, rules: Rules, expected: dict, failures: list, feeder_failures: list,
+             mail: dict | None, sla: dict | None, t15: bool) -> dict:
+    """From the samples, the failures of the threads and the reports of mail and escalation probe to the verdict: the rows, the
+    rates, the achieved mix, the gaps and the sentences of everything that stops the measurement from passing (TASK-168).
+    Kept apart from measure() so that a test can feed it a failing run and see it fail."""
+    failures = list(failures) + list(feeder_failures)
+    rows = summarize(samples, targets, rules, expected)
+    rates = global_rates(rows)
+    mix_result = mix_of(samples)
+    deviations = mix_deviations(mix_result, rules.mix_tolerance, rules.mix_floor) if t15 else []
+    gaps = coverage_gaps(samples, plan, rules.coverage_expected)
+    problems = problems_of(rows, failures=failures, mix_deviations=deviations, gaps=gaps, rates=rates, mail=mail, sla=sla, rules=rules)
+    return {"rows": rows, "rates": rates, "mix": mix_result, "gaps": gaps, "problems": problems, "failures": failures,
+            "deviations": deviations}
+
+
+def finish(problems: list[str]) -> None:
+    """The exit status of the measurement: a run with a problem ends with a message and a status that is not 0."""
+    if problems:
+        raise SystemExit("the measurement did not pass:\n  " + "\n  ".join(problems))
+
+
+STATUS_TEXT = {
+    "met": "Ziel erfüllt", "target_missed": "Ziel verfehlt", "insufficient": "zu wenige gültige Werte", "failed": "Fehler oder leere Sichten",
+    "no_values": "keine Werte", "no_target": "ohne Ziel", "not_expected": "in diesem Lauf nicht erwartet",
+}
+
+
+def _finite(value: float) -> float | None:
+    return None if value != value else round(value, 1)
+
+
+def judge_class(row: dict, target: int | None, rules: Rules, expected: float | None = None) -> str:
+    """The result of one class (TASK-168, F2). A class meets its target only with enough valid values, no broken share of errors
+    and empty views, not too many refusals and a p95 within the target; one fast value is none of that."""
+    if target is None:
+        return "no_target"
+    attempts = row["ok"] + row["rejected"] + row["errors"] + row["unclear"] + row["empty"]
+    if attempts == 0:
+        return "not_expected" if expected is not None and expected < rules.no_values_below else "no_values"
+    technical = row["errors"] + row["unclear"] + row["empty"]
+    if technical and technical / (row["ok"] + technical) > rules.class_error_limit:
+        return "failed"
+    if row["rejected"] / attempts > rules.rejected_limit:
+        return "failed"
+    if row["ok"] < row["min_values"]:
+        return "insufficient"
+    hits = row.get("_hits")
+    if row["class"] in FREE_SEARCH and hits and hits[0] + hits[1] > 0 and hits[0] < rules.free_hit_share * (hits[0] + hits[1]):
+        return "failed"
+    return "met" if row["_p95"] <= target else "target_missed"
+
+
+def summarize(samples: list[Sample], targets: dict | None = None, rules: Rules | None = None, expected: dict | None = None) -> list[dict]:
+    """One row per measuring class with latency percentiles of the valid requests, the hits of searches and the result of the
+    class. `expected` names how many actions the plan gives each class; it raises the minimum of valid values."""
     targets = TARGETS_MS if targets is None else targets
+    rules = rules or Rules()
+    expected = expected or {}
     rows = []
     for kind in targets:
         chosen = [s for s in samples if s.kind == kind]
@@ -1602,15 +1842,20 @@ def summarize(samples: list[Sample], targets: dict | None = None) -> list[dict]:
         target = targets[kind]
         p95 = percentile(ok, 0.95)
         row = {
-            "class": kind, "samples": len(chosen), "ok": len(ok),
+            "class": kind, "samples": len(chosen), "ok": len(ok), "valid": len(ok),
             "rejected": sum(1 for s in chosen if s.outcome == "rejected"),
+            "empty": sum(1 for s in chosen if s.outcome == "empty"),
             "errors": sum(1 for s in chosen if s.outcome == "error"),
             "unclear": sum(1 for s in chosen if s.outcome == "unclear"),
-            "p50_ms": round(percentile(ok, 0.50), 1), "p95_ms": round(p95, 1), "p99_ms": round(percentile(ok, 0.99), 1),
+            "p50_ms": _finite(percentile(ok, 0.50)), "p95_ms": _finite(p95), "p99_ms": _finite(percentile(ok, 0.99)),
             "max_ms": round(max(ok), 1) if ok else None, "target_p95_ms": target,
-            "met": None if target is None or not ok else p95 <= target,
+            "min_values": max(rules.min_values, math.floor(rules.min_share * expected.get(kind, 0.0))), "_p95": p95,
         }
         hits = [s.hits for s in chosen if s.outcome == "ok" and s.hits is not None]
+        row["_hits"] = (sum(1 for h in hits if h > 0), sum(1 for h in hits if h == 0))
+        row["status"] = judge_class(row, target, rules, expected.get(kind))
+        row["met"] = None if target is None else row["status"] == "met"
+        del row["_p95"], row["_hits"]
         if hits:
             row["hits"] = {"with_hits": sum(1 for h in hits if h > 0), "without_hits": sum(1 for h in hits if h == 0),
                            "p50": percentile(hits, 0.50), "max": max(hits)}
@@ -1618,17 +1863,180 @@ def summarize(samples: list[Sample], targets: dict | None = None) -> list[dict]:
     return rows
 
 
+def global_rates(rows: list[dict]) -> dict:
+    """Technical errors and refusals over all actions of the sessions. The second value of a ticket change, the mails and the
+    escalation stages are no actions and have their own balance."""
+    chosen = [r for r in rows if r["class"] not in NOT_AN_ACTION]
+    technical = sum(r["errors"] + r["unclear"] + r["empty"] for r in chosen)
+    rejected = sum(r["rejected"] for r in chosen)
+    actions = sum(r["ok"] + r["rejected"] + r["errors"] + r["unclear"] + r["empty"] for r in chosen)
+    return {"actions": actions, "technical": technical, "rejected": rejected,
+            "error_rate": round(technical / actions, 5) if actions else None,
+            "rejected_rate": round(rejected / actions, 5) if actions else None}
+
+
+def problems_of(rows: list[dict], *, failures=(), mix_deviations=(), gaps=(), rates: dict | None = None, mail: dict | None = None,
+                sla: dict | None = None, rules: Rules | None = None) -> list[str]:
+    """Everything that stops a measurement from passing, as sentences for the log and the result file."""
+    rules = rules or Rules()
+    problems = []
+    for row in rows:
+        if row["status"] not in ("met", "no_target", "not_expected"):
+            detail = f" ({row['ok']} valid, {row['errors'] + row['unclear']} errors, {row['empty']} empty, {row['rejected']} refused)"
+            problems.append(f"{row['class']}: {STATUS_TEXT[row['status']]}{detail}")
+    if rates and rates.get("error_rate") is not None and rates["error_rate"] > rules.error_limit:
+        problems.append(f"technical error rate {rates['error_rate'] * 100:.2f} percent is above {rules.error_limit * 100:.1f} percent")
+    for name, error in failures:
+        problems.append(f"thread {name} ended with {error}")
+    for session, kind, count in gaps:
+        problems.append(f"{session} had no valid value of {kind} (expected about {count:.0f})")
+    for category, achieved, wanted in mix_deviations:
+        problems.append(f"mix {category}: {achieved:.1f} percent of the actions against {wanted:.1f} percent")
+    problems.extend((mail or {}).get("problems", []))
+    problems.extend((sla or {}).get("problems", []))
+    return problems
+
+
+def run_guarded(name: str, target, failures: list) -> None:
+    """Runs the body of a thread and records an unexpected end instead of losing it: join() alone never tells the main thread."""
+    try:
+        target()
+    except (Exception, SystemExit) as error:  # noqa: BLE001 - every end of a measuring thread has to be seen; a login that stops with SystemExit is one
+        import traceback
+        traceback.print_exc(file=sys.stderr)
+        failures.append((name, f"{type(error).__name__}: {error}"))
+
+
+# ---------------------------------------------------------------------- the mix of the profile (TASK-168, F1)
+
+def category_of(kind: str) -> str:
+    return _CATEGORY_OF.get(kind, "search")
+
+
+def portal_shares() -> dict[str, float]:
+    shares = {category: 0.0 for category in CATEGORY_TARGETS}
+    for kind, share in PORTAL_MIX.items():
+        shares[category_of(kind)] += share * 100.0 / sum(PORTAL_MIX.values())
+    return shares
+
+
+def internal_targets(targets: dict[str, float], internal: int, portal: int) -> dict[str, float]:
+    """The shares the internal sessions must reach so that all sessions together reach `targets`, once the portal sessions
+    have done what their own mix gives. A share the portal sessions already exceed becomes zero; the rest is scaled to 100."""
+    total = internal + portal
+    own = portal_shares()
+    wanted = {c: max(0.0, (targets[c] * total - own[c] * portal) / internal) for c in targets}
+    scale = 100.0 / sum(wanted.values())
+    return {c: share * scale for c, share in wanted.items()}
+
+
+def fit_weights(base: dict[str, float], eligible: list[set], targets: dict[str, float], iterations: int = 2000) -> tuple[list[dict], dict]:
+    """The weights of every session so that the classes of the profile keep their proportions inside a share and the sessions
+    together reach the shares of `targets`, although a session without the right for a class cannot do it (a third of the
+    people cannot change tickets, few edit the wiki). The old rule gave the weight of a missing class to all others, which
+    turned 45/25/15/10/5 into 55/24/10/8/3. Returns the weights per session and the share per category that they give."""
+    categories = list(targets)
+    sessions = [{kind: (weight if kind in able else 0.0) for kind, weight in base.items()} for able in eligible]
+    possible = {c: any(w > 0 and category_of(k) == c for own in sessions for k, w in own.items()) for c in categories}
+    wanted = {c: targets[c] if possible[c] else 0.0 for c in categories}
+    if sum(wanted.values()) <= 0:
+        raise ValueError("no session can do any class")
+    scale = 100.0 / sum(wanted.values())
+    wanted = {c: share * scale for c, share in wanted.items()}
+    factor = {c: 1.0 for c in categories}
+
+    def achieved_shares() -> dict[str, float]:
+        sums = {c: 0.0 for c in categories}
+        counted = 0
+        for own in sessions:
+            weighted = {k: w * factor[category_of(k)] for k, w in own.items()}
+            total = sum(weighted.values())
+            if total <= 0:
+                continue
+            counted += 1
+            for kind, weight in weighted.items():
+                sums[category_of(kind)] += weight / total * 100.0
+        return {c: sums[c] / counted for c in categories}
+
+    for _ in range(iterations):
+        current = achieved_shares()
+        if max(abs(current[c] - wanted[c]) for c in categories) < 0.005:
+            break
+        for category in categories:
+            if wanted[category] > 0 and current[category] > 0:
+                factor[category] *= wanted[category] / current[category]
+        top = max(factor.values())
+        factor = {c: f / top for c, f in factor.items()}
+    weights = [{k: w * factor[category_of(k)] for k, w in own.items()} for own in sessions]
+    return weights, achieved_shares()
+
+
+def _shares(counts: dict[str, int]) -> dict[str, float]:
+    actions = sum(counts.values())
+    return {c: round(100.0 * n / actions, 2) if actions else 0.0 for c, n in counts.items()}
+
+
+def mix_of(samples: list[Sample]) -> dict:
+    """The mix the sessions did: actions per category (each action once, refused and failed ones included), over all sessions,
+    over the internal ones and over the portal ones."""
+    parts = {"all": dict.fromkeys(CATEGORY_TARGETS, 0), "internal": dict.fromkeys(CATEGORY_TARGETS, 0), "portal": dict.fromkeys(CATEGORY_TARGETS, 0)}
+    for sample in samples:
+        if sample.kind in NOT_AN_ACTION:
+            continue
+        category = category_of(sample.kind)
+        parts["all"][category] += 1
+        parts["portal" if sample.kind.startswith("Portal") else "internal"][category] += 1
+    return {"actions": sum(parts["all"].values()), "counts": parts["all"], "shares": _shares(parts["all"]),
+            "internal": {"actions": sum(parts["internal"].values()), "counts": parts["internal"], "shares": _shares(parts["internal"])},
+            "portal": {"actions": sum(parts["portal"].values()), "counts": parts["portal"], "shares": _shares(parts["portal"])}}
+
+
+def mix_deviations(mix: dict, tolerance: float = 0.2, floor: float = 2.0) -> list[tuple[str, float, float]]:
+    """The categories whose share is further from the profile than the tolerance (relative, at least `floor` points)."""
+    found = []
+    for category, wanted in CATEGORY_TARGETS.items():
+        achieved = mix["shares"].get(category, 0.0)
+        if abs(achieved - wanted) > max(floor, tolerance * wanted):
+            found.append((category, achieved, wanted))
+    return found
+
+
+def session_plan(weights: dict[str, dict[str, float]], duration: float, think: float) -> dict[str, dict[str, float]]:
+    """How many valid values of each class a session should show: the actions it can do in the run (a little fewer than the
+    pause alone allows, the requests take time) times the share of the class in its weights."""
+    if think <= 0:
+        return {}
+    actions = duration / think * 0.8
+    plan = {}
+    for session, own in weights.items():
+        total = sum(own.values())
+        plan[session] = {kind: actions * weight / total for kind, weight in own.items() if weight > 0} if total > 0 else {}
+    return plan
+
+
+def coverage_gaps(samples: list[Sample], plan: dict[str, dict[str, float]], minimum_expected: float) -> list[tuple[str, str, float]]:
+    """The sessions without a single valid value of a class that the plan expects of them at least `minimum_expected` times."""
+    seen = {(s.session, s.kind) for s in samples if s.outcome == "ok"}
+    gaps = []
+    for session, classes in sorted(plan.items()):
+        for kind, count in classes.items():
+            if count >= minimum_expected and (session, "Ticketänderung Speichern" if kind == "Ticketänderung" else kind) not in seen:
+                gaps.append((session, kind, count))
+    return gaps
+
+
 def report_table(rows: list[dict]) -> list[str]:
     lines = [
-        "| Messklasse | Messwerte | abgewiesen | Fehler | p50 ms | p95 ms | p99 ms | Ziel p95 ms | erfüllt | mit Treffern | Treffer Median | Treffer max |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|",
+        "| Messklasse | Messwerte | gültig | abgewiesen | leer | Fehler | p50 ms | p95 ms | p99 ms | Ziel p95 ms | Ergebnis | mit Treffern | Treffer Median | Treffer max |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|",
     ]
     for r in rows:
-        met = "" if r["met"] is None else ("ja" if r["met"] else "nein")
         hits = r.get("hits")
         share = f"{hits['with_hits']} von {hits['with_hits'] + hits['without_hits']}" if hits else ""
-        lines.append(f"| {r['class']} | {r['samples']} | {r['rejected']} | {r['errors'] + r['unclear']} | {r['p50_ms']} | "
-                     f"{r['p95_ms']} | {r['p99_ms']} | {r['target_p95_ms'] or ''} | {met} | {share} | "
+        result = "" if r["status"] == "no_target" else STATUS_TEXT[r["status"]]
+        shown = lambda value: "" if value is None else value  # noqa: E731
+        lines.append(f"| {r['class']} | {r['samples']} | {r['ok']} | {r['rejected']} | {r['empty']} | {r['errors'] + r['unclear']} | "
+                     f"{shown(r['p50_ms'])} | {shown(r['p95_ms'])} | {shown(r['p99_ms'])} | {r['target_p95_ms'] or ''} | {result} | {share} | "
                      f"{hits['p50'] if hits else ''} | {hits['max'] if hits else ''} |")
     return lines
 
@@ -1687,15 +2095,6 @@ def t15_setup(args) -> None:
     for ticket_type in configuration["ticketTypes"]:
         ticket_type["portal"] = ticket_type["key"] == "task"
     admin.call("PUT", f"/projects/{project}/configuration", configuration, headers={"If-Match": current.headers.get("etag")})
-    office = [{"from": "08:00", "to": "17:00"}]
-    calendar = admin.call("POST", "/sla/calendars", {
-        "name": "Bürozeiten Messung", "timeZone": "Europe/Berlin", "week": [{"day": day, "hours": office} for day in range(1, 6)],
-        "exceptions": []}).body["id"]
-    budgets = {priority: {"firstResponse": 120, "resolution": 480} for priority in ("low", "normal", "high", "critical")}
-    stages = [{"clock": clock, "percent": percent, "groupId": groups[name]}
-              for clock in ("first_response", "resolution") for percent, name in ((80, "Referenz Projektleitung"), (100, "Referenz Verwaltung"))]
-    admin.call("POST", "/sla/rules", {"name": "Helpdesk Messung", "projectId": project, "calendarId": calendar, "budgets": budgets,
-                                      "escalations": stages})
     print("customers, contacts and portal accounts")
     customers = []
     for name, address, contact_name in T15_CUSTOMERS:
@@ -1716,6 +2115,26 @@ def t15_setup(args) -> None:
     for number in range(1, args.portal_tickets + 1):
         customer, _ = customers[number % len(customers)]
         admin.call("PUT", f"/projects/{project}/tickets/{number}/helpdesk/customer", {"customerId": customer, "contactId": None})
+    # The rule comes after the customers of the requests, so that their clocks do not all start at the same moment.
+    # A calendar without rest times in UTC: the stages of the probes fall due whatever the day and the time of the run (the
+    # reference run of 19 December 2026 was a Saturday under office hours, so no stage could fall due; TASK-168, F1). The budget
+    # of the first response is short (--sla-minutes) so that both stages of a probe fall due inside the window of the run.
+    everyday = [{"from": "00:00", "to": "24:00"}]
+    calendar = admin.call("POST", "/sla/calendars", {
+        "name": "Dauerbetrieb Messung", "timeZone": "UTC", "week": [{"day": day, "hours": everyday} for day in range(1, 8)],
+        "exceptions": []}).body["id"]
+    problem = sla_budget_problem(args.sla_minutes)
+    if problem:
+        raise SystemExit(f"--sla-minutes: {problem}")
+    budgets = {priority: {"firstResponse": args.sla_minutes, "resolution": 480} for priority in ("low", "normal", "high", "critical")}
+    stages = [{"clock": clock, "percent": percent, "groupId": groups[name]}
+              for clock in ("first_response", "resolution") for percent, name in ((80, "Referenz Projektleitung"), (100, "Referenz Verwaltung"))]
+    admin.call("POST", "/sla/rules", {"name": SLA_RULE, "projectId": project, "calendarId": calendar, "budgets": budgets,
+                                      "escalations": stages})
+    # The measuring account reads the list of escalations of both stage groups and the review queue of the helpdesk.
+    admin_id = account_id(admin, args.admin)
+    admin.call("PUT", f"/permissions/groups/{groups['Referenz Projektleitung']}/members/{admin_id}")
+    admin.call("PUT", f"/permissions/groups/{groups['Referenz Verwaltung']}/actions", {"action": "helpdesk.review", "projectId": None, "enabled": True})
     if args.imap_host:
         print("mailbox")
         admin.call("POST", "/helpdesk/mailboxes", {
@@ -1726,17 +2145,303 @@ def t15_setup(args) -> None:
           + (f", mailbox {args.mailbox_address}" if args.imap_host else ""))
 
 
-class MailFeeder:
-    """The mail share of the background load (TASK-134): mails of a known contact reach the mailbox at a steady rate over
-    SMTP; each one carries a marker word. The processing time is the time from the acceptance by the mail server until the
-    marker is found in the search for tickets, polled every two seconds, so it includes the interval of the fetch."""
+# ---------------------------------------------------------------------- escalation stages inside the window (TASK-168, F1)
 
-    def __init__(self, args, admin: Client):
+SLA_RULE = "Helpdesk Messung"
+SLA_CLASS = "SLA Eskalation"
+
+
+def clock_offset(date_header: str, client_now: datetime.datetime) -> datetime.timedelta:
+    """The server clock minus the clock of this machine, from the Date header of an answer (whole seconds)."""
+    import email.utils
+    return email.utils.parsedate_to_datetime(date_header) - client_now
+
+
+WATCH_SECONDS = 60
+
+
+def sla_budget_problem(minutes: int) -> str | None:
+    """Why a budget of the first response cannot be measured with both stages (80 and 100 percent), or None. `sla.watch` runs once
+    a minute and stores after an outage or a late run only the highest due stage, so two stages that fall due less than 1.2
+    watch cycles apart can be taken in one run and the lower one is then never stored (found in the local run of TASK-168)."""
+    if minutes * 60 * 0.2 < 1.2 * WATCH_SECONDS:
+        return f"a budget of {minutes} minutes puts its stages at 80 and 100 percent {minutes * 12} seconds apart; at least {int(1.2 * WATCH_SECONDS)} are needed (6 minutes)"
+    if (minutes * 12) % WATCH_SECONDS == 0:
+        # Both stages of a probe then fall due in the same phase of the watch and are stored with the same delay: the class would
+        # hold half as many independent values as it shows (TASK-168, review F3).
+        return (f"a budget of {minutes} minutes puts its stages {minutes * 12} seconds apart, a whole number of watch cycles of "
+                f"{WATCH_SECONDS} seconds: both stages would be stored with the same delay and count as one observation; choose a budget whose "
+                f"distance is no multiple of {WATCH_SECONDS} seconds (for example 7 minutes: 84 seconds)")
+    return None
+
+
+def sla_schedule(count: int, budget_minutes: int, measure_from: float, stop_at: float, seed: int, margin: float = 5.0,
+                 earliest: float | None = None) -> list[float]:
+    """The times (on the monotonic clock) at which probe tickets get their clock so that both stages of the first response
+    clock (80 and 100 percent of the budget) fall due inside [measure_from, stop_at - margin], spread over the window. A
+    window that cannot hold the stages of this budget is an error: the measurement would have no stage to measure."""
+    budget = budget_minutes * 60.0
+    low = measure_from - 0.8 * budget
+    if earliest is not None:
+        low = max(low, earliest)
+    high = stop_at - margin - budget
+    if count < 1 or high - low <= 0:
+        raise ValueError(f"a budget of {budget_minutes} minutes leaves no time inside a window of {stop_at - measure_from:.0f} seconds "
+                         f"for the stages of {count} probes")
+    rng = random.Random(seed)
+    width = (high - low) / count
+    return [low + (index + rng.random()) * width for index in range(count)]
+
+
+def sla_samples(items: list[dict], planned: list[dict], window: tuple[datetime.datetime, datetime.datetime],
+                only_planned: bool = False) -> tuple[list[Sample], dict]:
+    """The class "SLA Eskalation": for every stage of the first response clock that fell due inside the window, the time from its
+    due time (`thresholdAt`) until the watch stored it (`reachedAt`). A stage the probes planned and that never shows up is a
+    value that failed. The same stage seen twice counts once. With `only_planned` the class holds only the stages of the probes;
+    the stages of other tickets (the set up creates many at once, so they fall due together and are stored by one run of the
+    watch) are counted and described in the report but are no independent values."""
+    start, end = window
+    unique: dict[tuple, dict] = {}
+    for item in items:
+        if item.get("kind") != "first_response":
+            continue
+        unique.setdefault((item["projectKey"], item["number"], item["cycleNumber"], item["kind"], item["percent"], item["groupId"]), item)
+    samples: list[Sample] = []
+    outside = 0
+    seen = set()
+    wanted = {(stage["number"], stage["percent"]) for stage in planned}
+    others: list[float] = []
+    stages: list[dict] = []
+    planned_outside: list[dict] = []
+    for item in unique.values():
+        seen.add((item["number"], item["percent"]))
+        threshold, reached = parse_instant(item["thresholdAt"]), parse_instant(item["reachedAt"])
+        if not start <= threshold <= end:
+            outside += 1
+            if (item["number"], item["percent"]) in wanted:
+                planned_outside.append({"number": item["number"], "percent": item["percent"], "thresholdAt": item["thresholdAt"]})
+            continue
+        delay = max(0.0, (reached - threshold).total_seconds() * 1000.0)
+        if only_planned and (item["number"], item["percent"]) not in wanted:
+            others.append(delay)
+            continue
+        samples.append(Sample(SLA_CLASS, delay, "ok"))
+        stages.append({"number": item["number"], "percent": item["percent"], "thresholdAt": item["thresholdAt"], "reachedAt": item["reachedAt"],
+                       "delayMs": round(delay)})
+    observed = len(samples)
+    missing = [{"number": stage["number"], "percent": stage["percent"]} for stage in planned if (stage["number"], stage["percent"]) not in seen]
+    samples.extend(Sample(SLA_CLASS, float("nan"), "error") for _ in missing)
+    problems = []
+    if missing:
+        problems.append(f"{len(missing)} of {len(planned)} planned escalation stages were not stored")
+    if planned_outside:
+        # A stage of a probe that fell due outside the window is no value of the class: it must not vanish silently (a clock that
+        # differs from the one of the server, or a probe that was created late).
+        problems.append(f"{len(planned_outside)} planned escalation stages fell due outside the measuring window")
+    if observed == 0:
+        problems.append("no stage fell due inside the measuring window")
+    report = {"planned": len(planned), "observed": observed, "outside_window": outside, "planned_outside_window": planned_outside, "missing": missing, "problems": problems,
+              "stages": sorted(stages, key=lambda stage: (stage["number"], stage["percent"]))}
+    if only_planned:
+        report["others"] = {"count": len(others), "delayMs": ({"min": round(min(others)), "median": round(percentile(others, 0.5)), "max": round(max(others))}
+                                                              if others else None)}
+    return samples, report
+
+
+class SlaProbe:
+    """Gives the service deadlines a load that falls due in the measuring window (TASK-168, F1). The reference run happened on a
+    Saturday under a calendar of office hours, so no stage could fall due. The probe creates tickets of the first customer in
+    the project R01 at planned times so that both stages (80 and 100 percent) of every one fall due inside the window, and
+    reads the list "SLA Eskalationen" every five seconds. The measuring account is a member of both stage groups."""
+
+    POLL_SECONDS = 5.0
+
+    def __init__(self, args, admin: Client, measure_from: float, stop_at: float):
+        self.args = args
+        self.admin = admin
+        self.measure_from = measure_from
+        self.stop_at = stop_at
+        self.items: dict[tuple, dict] = {}
+        self.planned: list[dict] = []
+        self.created: list[int] = []
+        self.failures: list[tuple[str, str]] = []
+        self.offset = datetime.timedelta(0)
+        self.project = ""
+        self.customer = ""
+        self.budget_minutes = 0
+        self.starts: list[float] = []
+
+    def prepare(self) -> None:
+        projects = self.admin.call("GET", "/projects")
+        self.project = next((p["id"] for p in projects.body if p["key"] == T15_PROJECT), "")
+        rule = next((r for r in self.admin.call("GET", "/sla/rules").body if r["name"] == SLA_RULE), None)
+        customer = next((c["id"] for c in self.admin.call("GET", "/helpdesk/customers").body if c["name"] == T15_CUSTOMERS[0][0]), "")
+        if not (self.project and rule and customer):
+            raise SystemExit("the escalation probes need the project, the rule and the customer of t15-setup")
+        self.budget_minutes = rule["budgets"]["normal"]["firstResponse"]
+        problem = sla_budget_problem(self.budget_minutes)
+        if problem:
+            raise SystemExit(f"the rule {SLA_RULE}: {problem}")
+        self.offset = clock_offset(projects.headers["date"], datetime.datetime.now(datetime.timezone.utc))
+        self.customer = customer
+        self.starts = sla_schedule(self.args.sla_probes, self.budget_minutes, self.measure_from, self.stop_at, seed=168,
+                                   earliest=time.monotonic() + 2)
+
+    def wall(self, moment: float) -> datetime.datetime:
+        """The server time of a moment on the monotonic clock."""
+        return datetime.datetime.now(datetime.timezone.utc) + self.offset - datetime.timedelta(seconds=time.monotonic() - moment)
+
+    def window(self) -> tuple[datetime.datetime, datetime.datetime]:
+        return self.wall(self.measure_from), self.wall(self.stop_at)
+
+    def create(self, serial: int) -> None:
+        created = self.admin.call("POST", f"/projects/{self.project}/tickets",
+                                  {"type": "task", "title": f"SLA Messprobe {serial}", "description": "Synthetisches Ticket der Messung."})
+        number = created.body["number"]
+        now = time.monotonic()
+        self.admin.call("PUT", f"/projects/{self.project}/tickets/{number}/helpdesk/customer", {"customerId": self.customer, "contactId": None})
+        self.created.append(number)
+        for percent in (80, 100):
+            self.planned.append({"number": number, "percent": percent, "due": self.wall(now) + datetime.timedelta(minutes=self.budget_minutes * percent / 100)})
+
+    def poll(self, client: Client) -> None:
+        for item in client.call("GET", "/sla/escalations").body:
+            self.items.setdefault((item["projectKey"], item["number"], item["cycleNumber"], item["kind"], item["percent"], item["groupId"]), item)
+
+    def complete(self) -> bool:
+        have = {(item["number"], item["percent"]) for item in self.items.values() if item["kind"] == "first_response"}
+        return len(self.created) == len(self.starts) and all((s["number"], s["percent"]) in have for s in self.planned)
+
+    def run(self, grace: float = 180.0) -> None:
+        client = Client(self.args.url)
+        client.login(self.args.admin, demo_password())
+        next_poll = 0.0
+        done = 0
+        deadline = self.stop_at + grace
+        while time.monotonic() < deadline:
+            now = time.monotonic()
+            if done < len(self.starts) and now >= self.starts[done]:
+                self.create(done + 1)
+                done += 1
+                continue
+            if now >= next_poll:
+                self.poll(client)
+                next_poll = now + self.POLL_SECONDS
+            if now >= self.stop_at and self.complete():
+                break
+            time.sleep(0.2)
+        self.poll(client)
+        client.close()
+
+    def result(self) -> tuple[list[Sample], dict]:
+        samples, report = sla_samples(list(self.items.values()), self.planned, self.window(), only_planned=True)
+        report.update({"probes": len(self.created), "budgetMinutes": self.budget_minutes, "serverClockOffsetSeconds": self.offset.total_seconds(),
+                       "probeNumbers": self.created})
+        return samples, report
+
+
+# ---------------------------------------------------------------------- mails at random times (TASK-168, F3)
+
+@dataclass
+class MailRecord:
+    """One mail of the background load. The times are readings of the monotonic clock of this process."""
+    serial: int
+    marker: str
+    planned: float
+    submitted: float | None = None  # before the mail was handed to the mail server
+    accepted: float | None = None   # the answer of the mail server to the end of the mail, before the connection closes
+    found: float | None = None      # the marker appeared in the search for tickets
+    smtp_error: str | None = None
+    gave_up: bool = False
+
+
+def mail_schedule(rate_per_minute: float, start: float, stop: float, seed: int) -> list[float]:
+    """One mail at a random moment of every slot of 60/rate seconds: the rate is exact, the phase against the poll interval of
+    the fetch is not. A steady mail every 30 seconds met the same two phases of a 60 second poll every time (Codex F3)."""
+    interval = 60.0 / rate_per_minute
+    rng = random.Random(seed)
+    return [start + index * interval + rng.uniform(0.0, interval) for index in range(int((stop - start) // interval))]
+
+
+def mail_samples(records: list[MailRecord], measure_from: float) -> list[Sample]:
+    """The values of the class "Mailverarbeitung": every mail accepted inside the window, from its acceptance to the ticket; a mail
+    that never became a ticket and one the mail server refused are values that failed."""
+    samples = []
+    for record in records:
+        if record.accepted is not None and record.accepted >= measure_from:
+            if record.found is not None:
+                samples.append(Sample("Mailverarbeitung", (record.found - record.accepted) * 1000.0, "ok"))
+            else:
+                samples.append(Sample("Mailverarbeitung", float("nan"), "error"))
+        elif record.accepted is None and record.smtp_error is not None and record.planned >= measure_from:
+            samples.append(Sample("Mailverarbeitung", float("nan"), "error"))
+    return samples
+
+
+def mail_raw(records: list[MailRecord], start: float) -> list[dict]:
+    """Every mail with its times in seconds since `start`, so that a reader can recompute the percentile and the phase."""
+    def since(moment: float | None) -> float | None:
+        return None if moment is None else round(moment - start, 3)
+
+    return [{"serial": r.serial, "marker": r.marker, "plannedAtSeconds": since(r.planned), "submittedAtSeconds": since(r.submitted),
+             "acceptedAtSeconds": since(r.accepted), "processedAtSeconds": since(r.found),
+             "processedAfterMs": None if r.accepted is None or r.found is None else round((r.found - r.accepted) * 1000.0, 1),
+             "smtpError": r.smtp_error} for r in records]
+
+
+def reconcile_mails(records: list[MailRecord], inbox: dict, measure_from: float) -> dict:
+    """The balance of the mail load: planned, accepted by the mail server, processed, still open and missing, against what the
+    review queue and the processed list of the helpdesk hold. Anything that does not add up is a problem."""
+    accepted = [r for r in records if r.accepted is not None]
+    processed = [r for r in accepted if r.found is not None]
+    errors = [r for r in records if r.smtp_error is not None and r.accepted is None]
+    unfinished = [r for r in accepted if r.found is None]
+    report = {"planned": len(records), "accepted": len(accepted), "smtp_errors": len(errors), "processed": len(processed),
+              "unfinished": len(unfinished), "in_window": sum(1 for r in accepted if r.accepted >= measure_from), "inbox": inbox, "problems": []}
+    if errors:
+        report["problems"].append(f"{len(errors)} of {len(records)} mails were refused by the mail server (SMTP errors)")
+    if unfinished:
+        report["problems"].append(f"{len(unfinished)} accepted mails stayed unfinished")
+    if inbox.get("review"):
+        report["problems"].append(f"{inbox['review']} mails of the measurement wait in the review queue")
+    if inbox.get("ticket") != len(processed):
+        report["problems"].append(f"the helpdesk lists {inbox.get('ticket')} processed mails of the measurement, the search found {len(processed)}")
+    return report
+
+
+def inbox_counts(client: Client, token: str) -> dict:
+    """The mails of the measurement (the token is in their subject) per state in the inbox of the helpdesk."""
+    counts = {"ticket": 0, "review": 0, "automatic": 0, "discarded": 0}
+    for state in counts:
+        before = None
+        for _ in range(40):
+            query = {"state": state, "limit": 100}
+            if before:
+                query["before"] = before
+            page = client.call("GET", "/helpdesk/inbox", query=query).body
+            counts[state] += sum(1 for message in page if token in (message.get("subject") or ""))
+            if len(page) < 100:
+                break
+            before = page[-1]["receivedAt"]
+    return counts
+
+
+class MailFeeder:
+    """The mail share of the background load (TASK-134, TASK-168): mails of a known contact reach the mailbox over SMTP, one at a
+    random moment of every slot of 60/rate seconds. Each carries a marker word. The processing time is the time from the
+    answer of the mail server to the end of the mail until the marker is found in the search for tickets, polled every
+    second, so it includes the interval of the fetch. Every mail is kept with its times; the balance of planned, accepted,
+    processed and open mails goes into the result."""
+
+    def __init__(self, args, admin: Client | None):
         self.args = args
         self.token = f"tm{int(time.time()) % 10**8:08d}"
-        self.sent: dict[str, float] = {}
-        self.unfinished = 0
-        self.total = 0
+        self.seed = getattr(args, "mail_seed", 134)
+        self.records: list[MailRecord] = []
+        self.errors = 0
+        self.failures: list[tuple[str, str]] = []
+        self.inbox: dict = {}
+        self.start = 0.0
 
     def mail(self, marker: str) -> bytes:
         domain = self.args.mail_from.split("@", 1)[1]
@@ -1746,48 +2451,59 @@ class MailFeeder:
                 f"Message-ID: <{marker}@{domain}>\r\nDate: {email_date()}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"
                 f"Guten Tag, bitte prüfen Sie {marker}. Der Drucker meldet einen Fehler.\r\n").encode("utf-8")
 
-    def run(self, stop_at: float, measure_from: float, samples: list, lock: threading.Lock) -> None:
+    def send(self, record: MailRecord) -> None:
+        """Hands the mail to the mail server; the acceptance is the answer to the end of the mail, not the end of the connection."""
+        record.submitted = time.monotonic()
+        try:
+            with smtplib.SMTP(self.args.smtp_host, self.args.smtp_port, timeout=15) as smtp:
+                smtp.sendmail(self.args.mail_from, [self.args.mailbox_address], self.mail(record.marker))
+                record.accepted = time.monotonic()
+        except (OSError, smtplib.SMTPException) as error:
+            if record.accepted is None:  # a failure while closing a connection does not undo an accepted mail
+                record.smtp_error = f"{type(error).__name__}: {error}"
+                self.errors += 1
+                print(f"  mail {record.marker}: {record.smtp_error}", file=sys.stderr)
+
+    def poll(self, sending_done: threading.Event, deadline: float) -> None:
         poller = Client(self.args.url)
         poller.login(self.args.admin, demo_password())
-        interval = 60.0 / self.args.mails_per_minute
-        next_send = time.monotonic() + 1
-        pending: dict[str, float] = {}
-        serial = 0
-        deadline = stop_at + 240
         while time.monotonic() < deadline:
-            now = time.monotonic()
-            if now >= next_send and now < stop_at:
-                serial += 1
-                marker = f"{self.token}n{serial}"
-                try:
-                    with smtplib.SMTP(self.args.smtp_host, self.args.smtp_port, timeout=15) as smtp:
-                        smtp.sendmail(self.args.mail_from, [self.args.mailbox_address], self.mail(marker))
-                    pending[marker] = time.monotonic()
-                    self.total += 1
-                except (OSError, smtplib.SMTPException) as error:
-                    print(f"  mail {marker}: {error}", file=sys.stderr)
-                next_send += interval
-            for marker, sent_at in list(pending.items()):
-                found = poller.call("GET", "/search/tickets", query={"q": marker, "limit": 1}, expect=None)
-                waited = time.monotonic() - sent_at
-                if found.status == 200 and found.body.get("total", 0) >= 1:
-                    outcome, ms = "ok", waited * 1000
-                elif waited > 300:
-                    outcome, ms = "error", float("nan")
-                else:
-                    continue
-                del pending[marker]
-                if sent_at >= measure_from:
-                    with lock:
-                        samples.append(Sample("Mailverarbeitung", ms, outcome))
-            if not pending and time.monotonic() >= stop_at:
+            pending = [r for r in self.records if r.accepted is not None and r.found is None and not r.gave_up]
+            if sending_done.is_set() and not pending:
                 break
-            time.sleep(2)
-        self.unfinished = len(pending)
+            for record in pending:
+                found = poller.call("GET", "/search/tickets", query={"q": record.marker, "limit": 1}, expect=None)
+                now = time.monotonic()
+                if found.status == 200 and found.body.get("total", 0) >= 1:
+                    record.found = now
+                elif now - record.accepted > 300:
+                    record.gave_up = True
+            time.sleep(1)
+        self.inbox = inbox_counts(poller, self.token)
         poller.close()
 
-    def summary(self) -> dict:
-        return {"sent": self.total, "unfinished": self.unfinished, "rate_per_minute": self.args.mails_per_minute}
+    def run(self, stop_at: float) -> None:
+        self.start = time.monotonic() + 1
+        times = mail_schedule(self.args.mails_per_minute, self.start, stop_at, self.seed)
+        self.records = [MailRecord(index + 1, f"{self.token}n{index + 1}", planned) for index, planned in enumerate(times)]
+        sending_done = threading.Event()
+        poller = threading.Thread(target=run_guarded, args=("mail poll", lambda: self.poll(sending_done, stop_at + 360), self.failures), daemon=True)
+        poller.start()
+        for record in self.records:
+            while (wait := record.planned - time.monotonic()) > 0:
+                time.sleep(min(wait, 0.2))
+            self.send(record)
+        sending_done.set()
+        poller.join()
+
+    def samples(self, measure_from: float) -> list[Sample]:
+        return mail_samples(self.records, measure_from)
+
+    def summary(self, measure_from: float) -> dict:
+        report = reconcile_mails(self.records, self.inbox, measure_from)
+        report.update({"rate_per_minute": self.args.mails_per_minute, "seed": self.seed, "token": self.token,
+                       "raw": mail_raw(self.records, self.start)})
+        return report
 
 
 def email_date() -> str:
@@ -1839,6 +2555,16 @@ def main(argv: list[str]) -> None:
                      "mails in the background (run t15-setup before)")
     run.add_argument("--portal-users", type=int, default=0, help="sessions of portal accounts among --users (T15)")
     run.add_argument("--mails-per-minute", type=float, default=2.0, help="mails per minute from the background feeder (T15)")
+    run.add_argument("--sla-probes", type=int, default=10, help="tickets that make escalation stages fall due inside the window (T15)")
+    run.add_argument("--mail-seed", type=int, default=134, help="start value of the random send times of the mails (T15)")
+    run.add_argument("--min-values", type=int, default=3, help="valid values per class, at least (the smoke profile lowers it)")
+    run.add_argument("--min-share", type=float, default=0.3, help="and this share of the count the plan expects for the class")
+    run.add_argument("--min-hit-share", type=float, default=0.5, help="free searches: share of the valid answers that must show a hit")
+    run.add_argument("--no-values-below", type=float, default=0.0,
+                     help="a class without any value is excused when the plan expects fewer actions of it (short runs only)")
+    run.add_argument("--mix-tolerance", type=float, default=0.2, help="relative tolerance of a share of the mix, at least 2 points")
+    run.add_argument("--coverage-expected", type=float, default=12.0,
+                     help="a session needs a valid value of every class it should have done about this often")
     run.add_argument("--smtp-host", default="imap")
     run.add_argument("--smtp-port", type=int, default=3025)
     run.add_argument("--mail-from", default=T15_CUSTOMERS[0][1])
@@ -1850,6 +2576,7 @@ def main(argv: list[str]) -> None:
     setup = commands.add_parser("t15-setup", help="prepare the reference set for the full T15 profile (TASK-134)")
     setup.add_argument("--portal-accounts", type=int, default=3)
     setup.add_argument("--portal-tickets", type=int, default=60, help="requests of the customers in the project R01")
+    setup.add_argument("--sla-minutes", type=int, default=7, help="budget of the first response in the rule of the measurement, minutes")
     setup.add_argument("--imap-host", help="IMAP server of the measurement mailbox; without it no mailbox is set up")
     setup.add_argument("--imap-port", type=int, default=3143)
     setup.add_argument("--imap-user", default="helpdesk")
@@ -1882,7 +2609,7 @@ def main(argv: list[str]) -> None:
     elif args.command == "fill-files":
         fill_files(args)
     else:
-        measure(args)
+        finish(measure(args))
 
 
 if __name__ == "__main__":
