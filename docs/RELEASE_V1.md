@@ -10,7 +10,7 @@ Nach der Regel in [RELEASE.md](RELEASE.md) ist Version 1 **noch nicht freigabef�
 
 - Von 74 Anforderungen mit Zuordnung zu V1 sind 41 umgesetzt, 8 mit einer benannten Grenze umgesetzt, 9 umgesetzt mit noch offenem Nachweis, 13 teilweise und 3 nicht umgesetzt. 15 weitere Anforderungen sind Planung, spätere Ausbaustufen oder Entwicklungsregeln. Die Stände sind gegenüber der ersten Fassung des Berichts strenger geworden (REQ-SEC-001, REQ-OPS-001, REQ-OPS-006, REQ-AI-001, REQ-I18N-002, REQ-DATA-004) und REQ-MIG-002 ist neu in der Tabelle; die Aussage zu Bedingung 1 bleibt „offen“.
 - Offen sind vor allem Kommentare und interne Notizen, Beziehungen zwischen Tickets, Benachrichtigungen, gespeicherte Ansichten, Formulare und Automationen, Projektvorlagen und Archivierung, Portal Wiki, der KI Prüfsatz (TASK-128), Aufbewahrungsregeln (OPEN-016) und der Nachweis der Git Anbindung gegen die echten Dienste. Jeder Punkt braucht Ihre Entscheidung: nachholen, als Abweichung bestätigen oder aus V1 herausnehmen.
-- Messung (Abschnitt unten, nach den Prüfungen neu gemessen): Das vollständige T15 Profil mit 15 Sitzungen, Portal, zufällig eintreffenden Mails, belasteten Servicefristen und laufender Sicherung auf 90.000 Tickets hatte 5.533 Aktionen ohne Fehler, der erreichte Mix liegt bei 45,0 / 25,0 / 15,1 / 10,3 / 4,7 Prozent gegen 45 / 25 / 15 / 10 / 5. Alle 29 Klassen mit Ziel sind nach der strengeren Regel des Werkzeugs im Ziel; **zwei liegen am Takt und nicht mit Abstand: die Mailverarbeitung (59,1 s p95 gegen 60 s) und die SLA Eskalation (49 s gegen 60 s)**. Beide hängen am Takt von Abruf und Überwachung (eine Minute); über das Ziel entscheiden Sie (Punkte 16 und 17). Alle anderen Klassen liegen beim 3 fachen oder weiter unter dem Ziel. Die Wiederherstellung mit vollem Ticketbestand brauchte 219 s bei 67 s Datenverlust; die Zeit für 234 GB Dateien ist ein Szenario (1,23 h), kein Nachweis. Der Browserlauf liegt auf Loopback, nachgebildetem LAN und langsamer Strecke bei BROWSERMAX ms p95; die Nachbildung ist jetzt nach Richtung, Bandbreite und Isolation bewiesen. Das Update von v0.1.0 auf diesen Stand lief durch.
+- Messung (Abschnitt unten, nach den Prüfungen neu gemessen): Das vollständige T15 Profil mit 15 Sitzungen, Portal, zufällig eintreffenden Mails, belasteten Servicefristen und laufender Sicherung auf 90.000 Tickets hatte 5.533 Aktionen ohne Fehler, der erreichte Mix liegt bei 45,0 / 25,0 / 15,1 / 10,3 / 4,7 Prozent gegen 45 / 25 / 15 / 10 / 5. Alle 29 Klassen mit Ziel sind nach der strengeren Regel des Werkzeugs im Ziel; **zwei liegen am Takt und nicht mit Abstand: die Mailverarbeitung (59,1 s p95 gegen 60 s) und die SLA Eskalation (49 s gegen 60 s)**. Beide hängen am Takt von Abruf und Überwachung (eine Minute); über das Ziel entscheiden Sie (Punkte 16 und 17). Alle anderen Klassen liegen beim 3 fachen oder weiter unter dem Ziel. Die Wiederherstellung mit vollem Ticketbestand brauchte 219 s bei 67 s Datenverlust; die Zeit für 234 GB Dateien ist ein Szenario (1,23 h), kein Nachweis. Der Browserlauf liegt auf Loopback, nachgebildetem LAN und langsamer Strecke bei höchstens 318 ms p95 (Ziel 1.000 ms); die Nachbildung ist jetzt nach Richtung, Bandbreite und Isolation bewiesen. Das Update von v0.1.0 auf diesen Stand lief durch.
 - Schwachstellen: Produktionsabhängigkeiten des Frontends ohne Fund; ein kritischer Fund in `vite` (nur Entwicklungsserver, 8.3.4, behoben ab 8.3.7). Maven Abhängigkeiten und Images sind ohne Dependabot und Code Scanning ungeprüft.
 - Zwei Aufgaben sind nicht abgenommen: TASK-128 (blockiert, kein Auftrag) und TASK-151 (blockiert, kein Auftrag); TASK-134 ist dieser Bericht.
 
@@ -22,7 +22,7 @@ Nach der Regel in [RELEASE.md](RELEASE.md) ist Version 1 **noch nicht freigabef�
 | 2 | Alle Aufgaben in DONE.md abgenommen | offen | TODO.md enthält TASK-128 (blockiert), TASK-151 (blockiert) und TASK-134 (dieser Bericht). Alle anderen Aufgaben stehen in DONE.md. |
 | 3 | Keine offenen Prüfbefunde ohne Entscheidung | offen | Zurückgestellte Hinweise ohne Auftrag sind im Abschnitt „Hinweise ohne Auftrag“ gelistet; Ihre Entscheidung steht aus. |
 | 4 | CI grün auf dem Stand | siehe Stand der Prüfung | Die Workflows laufen auf dem Pull Request; maßgeblich ist der Lauf auf `main` nach dem Merge. |
-| 5 | Wiederherstellung, Update und Messung auf diesem Stand | belegt auf dem Stand des Pull Requests, offen auf dem Freigabestand | Messung, Wiederherstellung und Update bestanden (Abschnitt „Messung, Wiederherstellung, Update und Schwachstellen“). Gelten nur für den gemessenen Stand f23e073; für den Freigabestand sind sie zu wiederholen. Der Nachweis mit vollem Daten und Dateibestand auf echter Hardware (DEC-038) fehlt. |
+| 5 | Wiederherstellung, Update und Messung auf diesem Stand | belegt auf dem Stand des Pull Requests, offen auf dem Freigabestand | Messung, Wiederherstellung und Update bestanden (Abschnitt „Messung, Wiederherstellung, Update und Schwachstellen“). Gelten nur für den gemessenen Stand 21a432e (Merge Stand des Pull Requests #428, Kopf aba48f1); für den Freigabestand sind sie zu wiederholen. Der Nachweis mit vollem Daten und Dateibestand auf echter Hardware (DEC-038) fehlt. |
 | 6 | Keine offenen kritischen oder hohen Schwachstellen | nicht erfüllt | Ein kritischer Fund in einer Entwicklungsabhängigkeit des Frontends (`vite`, nur Entwicklungsserver); Maven Abhängigkeiten und Images ungeprüft. Abschnitt „Schwachstellen“. |
 | 7 | Fachliche Abnahme durch Holger | offen | Nach Ihren Entscheidungen zu Bedingung 1. |
 
@@ -212,7 +212,7 @@ Außerdem zu bestätigen: die Zielwerte der Leistung (OPEN-014) sind Vorschläge
 
 ## Messung, Wiederherstellung, Update und Schwachstellen
 
-Alle Läufe sind Läufe des Workflows „Reference measurement“ (Lauf 50494016128) und der Workflows auf dem Pull Request #425 auf dem Stand f23e073; die Rohausgaben stehen unter [`docs/measurements/task-134/`](measurements/task-134/). Die Rechner sind die Standardrechner von GitHub für öffentliche Repositories (Ubuntu 24.04, 4 vCPU, 16 GB). Die Zielwerte sind die Vorschläge aus [OPERATIONS.md](OPERATIONS.md) (OPEN-014), von Ihnen nicht bestätigt.
+Die Messungen, die Wiederherstellung und der Browserlauf stammen aus dem Lauf 50790452160 des Workflows „Reference measurement“ auf dem Pull Request #428 (Merge Stand 21a432e), die Rohausgaben stehen unter [`docs/measurements/task-168/`](measurements/task-168/). Der erste Stand dieses Berichts (Lauf 50494016128 auf f23e073, Pull Request #425) ist ersetzt, seine Rohdaten liegen unter [`docs/measurements/task-134/`](measurements/task-134/). Die Rechner sind die Standardrechner von GitHub für öffentliche Repositories (Ubuntu 24.04, 4 vCPU, 16 GB). Die Zielwerte sind die Vorschläge aus [OPERATIONS.md](OPERATIONS.md) (OPEN-014), von Ihnen nicht bestätigt.
 
 ### Das vollständige T15 Profil (O14, nach der Prüfung neu gemessen)
 
@@ -263,39 +263,50 @@ Bestand: 24 Projekte, 90.043 Tickets, 110 Konten (20 Projekte und 100 Konten des
 
 ### Browserlauf über die nachgebildete Strecke (O15, F8 der Prüfung von TASK-104)
 
-Dieselbe Installation mit 90.000 Tickets, 2.000 Wikiseiten und 10.000 Anforderungen, gemessen mit Chromium und je 200 Wiederholungen: über die Loopback Strecke, über ein nachgebildetes LAN (2 ms je Richtung, 100 Mbit/s) und über eine langsame Strecke (15 ms je Richtung, 20 Mbit/s, ein Büro über VPN). Die Strecke wird mit `tc netem` nur für den Port der Anwendung nachgebildet. Dass sie wirkt, ist vor jedem Durchlauf geprüft: einfache Anfragen der Seite brauchen p50 2,7 ms über Loopback, 5,8 ms über das LAN und 32,6 ms über die langsame Strecke, die Antwort auf eine Gesundheitsanfrage 0,72 ms, 8,96 ms und 61,41 ms.
+Dieselbe Installation mit 90.000 Tickets, 2.000 Wikiseiten und 10.000 Anforderungen, gemessen mit Chromium und je 200 Wiederholungen (nach 10 zum Aufwärmen): über die Loopback Strecke, über ein nachgebildetes LAN (2 ms je Richtung, 100 Mbit/s) und über eine langsame Strecke (15 ms je Richtung, 20 Mbit/s, ein Büro über VPN). Lauf 50790452160, Auftrag „browser“ (wiederholt, weil der erste Versuch beim Anlegen des Bestands einmalig mit einem Serverfehler 500 abbrach), Merge Stand 21a432e. Die Strecke wird mit `tc netem` nur für die Ports der Anwendung nachgebildet, ein zweiter Port derselben Anwendung bleibt als Kontrolle ungeformt. Rohausgabe mit allen Nachweisen: [`docs/measurements/task-168/browser-full.md`](measurements/task-168/browser-full.md).
+
+**Nachweis der Nachbildung** (vor jedem Durchlauf, Prüfwerkzeug `tools/measure/linkproof.py`, jede Prüfung muss bestehen):
+
+| Strecke und Richtung | Antwortzeit des geformten Ports | Erwartung | Kontrollport | Pakete im verzögerten Band | Durchsatz geformt / Kontrolle |
+|---|---|---|---|---|---|
+| LAN, nur eingehend | 0,81 auf 4,71 ms (+3,90) | +2,80 bis +6,00 ms | 0,48 auf 0,42 ms | 292 am Hostende, 0 im Container | nicht beurteilt |
+| LAN, nur ausgehend | 0,76 auf 4,92 ms (+4,16) | +2,80 bis +6,00 ms | 0,47 auf 0,43 ms | 0 am Hostende, 4.323 im Container | 94,3 / 12.628 Mbit/s |
+| LAN, beide (Messung) | 0,69 auf 8,84 ms (+8,15) | +6,00 bis +12,00 ms | 0,42 auf 0,41 ms | 702 am Hostende, 4.323 im Container | 92,7 / 12.645 Mbit/s |
+| Langsam, beide (Messung) | 0,71 auf 61,51 ms (+60,80) | +45,00 bis +90,00 ms | 0,41 auf 0,48 ms | 2.262 am Hostende, 4.323 im Container | 18,3 / 12.533 Mbit/s |
+
+Die Richtungen wirken, wie sie sollen: eingehend zählt nur das Hostende, ausgehend nur der Container, bei beiden wirken beide Enden, und die Verzögerung ist bei einer Richtung etwa das Doppelte, bei beiden das Vierfache der Einstellung. Der Kontrollport bleibt unverändert (höchstens 0,07 ms Änderung). Die Bandbreite wird dort beurteilt, wo der Datenstrom die geformte Richtung nimmt (ausgehend und beide): 94,3 und 92,7 Mbit/s für 100 Mbit/s, 18,3 Mbit/s für 20 Mbit/s, die Kontrolle läuft mit dem 130fachen oder mehr. Einfache Anfragen der Seite brauchen p50 2,8 ms über Loopback, 5,6 ms über das LAN und 32,8 ms über die langsame Strecke.
 
 #### Loopback
 
 | Messklasse | Messwerte | Fehler | p50 ms | p95 ms | p99 ms | Ziel p95 ms | erfüllt |
 |---|---:|---:|---:|---:|---:|---:|---|
-| Tickets ein Wort | 200 | 0 | 72 | 212.7 | 220.9 | 1000 | ja |
-| Wiki ein Wort | 200 | 0 | 117.8 | 210.9 | 316.5 | 1000 | ja |
-| Anforderung ein Wort | 200 | 0 | 70 | 212.1 | 318.4 | 1000 | ja |
-| Übersicht Alle | 200 | 0 | 214 | 314.6 | 328 | 1000 | ja |
-| Schnellsuche mit Kennung | 200 | 0 | 100.8 | 228.7 | 365.2 | 1000 | ja |
+| Tickets ein Wort | 200 | 0 | 67 | 209,8 | 219,2 | 1000 | ja |
+| Wiki ein Wort | 200 | 0 | 118,2 | 139,3 | 147,9 | 1000 | ja |
+| Anforderung ein Wort | 200 | 0 | 71,7 | 124,1 | 148,6 | 1000 | ja |
+| Übersicht Alle | 200 | 0 | 207,9 | 308,1 | 324,9 | 1000 | ja |
+| Schnellsuche mit Kennung | 200 | 0 | 90,4 | 126 | 172,9 | 1000 | ja |
 
 #### Nachgebildetes LAN (2 ms je Richtung, 100 Mbit/s)
 
 | Messklasse | Messwerte | Fehler | p50 ms | p95 ms | p99 ms | Ziel p95 ms | erfüllt |
 |---|---:|---:|---:|---:|---:|---:|---|
-| Tickets ein Wort | 200 | 0 | 104.5 | 214.6 | 222.8 | 1000 | ja |
-| Wiki ein Wort | 200 | 0 | 135.4 | 207.3 | 320.6 | 1000 | ja |
-| Anforderung ein Wort | 200 | 0 | 96.7 | 214.8 | 313.4 | 1000 | ja |
-| Übersicht Alle | 200 | 0 | 208.2 | 310.4 | 811.4 | 1000 | ja |
-| Schnellsuche mit Kennung | 200 | 0 | 107.7 | 259.6 | 393 | 1000 | ja |
+| Tickets ein Wort | 200 | 0 | 105 | 209,6 | 220,2 | 1000 | ja |
+| Wiki ein Wort | 200 | 0 | 136,8 | 142,2 | 148,7 | 1000 | ja |
+| Anforderung ein Wort | 200 | 0 | 75,1 | 140,6 | 147,5 | 1000 | ja |
+| Übersicht Alle | 200 | 0 | 214,8 | 315,8 | 817,8 | 1000 | ja |
+| Schnellsuche mit Kennung | 200 | 0 | 100,5 | 117,4 | 142,2 | 1000 | ja |
 
 #### Langsame Strecke (15 ms je Richtung, 20 Mbit/s)
 
 | Messklasse | Messwerte | Fehler | p50 ms | p95 ms | p99 ms | Ziel p95 ms | erfüllt |
 |---|---:|---:|---:|---:|---:|---:|---|
-| Tickets ein Wort | 200 | 0 | 115.9 | 220.2 | 314.2 | 1000 | ja |
-| Wiki ein Wort | 200 | 0 | 156.5 | 251.7 | 309.5 | 1000 | ja |
-| Anforderung ein Wort | 200 | 0 | 115.4 | 222.8 | 255.6 | 1000 | ja |
-| Übersicht Alle | 200 | 0 | 211 | 322.2 | 817.6 | 1000 | ja |
-| Schnellsuche mit Kennung | 200 | 0 | 182.1 | 308 | 347.8 | 1000 | ja |
+| Tickets ein Wort | 200 | 0 | 112,6 | 220,1 | 309,8 | 1000 | ja |
+| Wiki ein Wort | 200 | 0 | 122,9 | 218,8 | 251,5 | 1000 | ja |
+| Anforderung ein Wort | 200 | 0 | 110,9 | 208,1 | 253,4 | 1000 | ja |
+| Übersicht Alle | 200 | 0 | 210,1 | 318,2 | 815,4 | 1000 | ja |
+| Schnellsuche mit Kennung | 200 | 0 | 178,3 | 190,9 | 200 | 1000 | ja |
 
-**Ergebnis:** Alle Klassen liegen auf allen drei Strecken im Ziel von 1.000 ms (höchster p95: 322,2 ms). Die Strecke ändert die Zeiten der Suche kaum, weil sie von Rechenzeit und nicht von der Strecke bestimmt wird; nur die Schnellsuche mit Kennung (p50 100,8 auf 182,1 ms) und der p99 der Übersicht „Alle“ (328 auf 817,6 ms) zeigen den Einfluss. Die Nachbildung ist keine echte Strecke: sie kennt weder Verlust noch Jitter noch WLAN.
+**Ergebnis:** Alle Klassen liegen auf allen drei Strecken im Ziel von 1.000 ms (höchster p95: 318,2 ms). Die Strecke ändert die Zeiten der Suche kaum, weil sie von Rechenzeit und nicht von der Strecke bestimmt wird; sichtbar ist der Einfluss nur beim p50 der Schnellsuche mit Kennung (90,4 auf 178,3 ms) und beim p99 der Übersicht „Alle“ (325 auf 815 bis 818 ms, in beiden nachgebildeten Strecken). Die Nachbildung ist keine echte Strecke: sie kennt weder Verlust noch Jitter noch WLAN, und der Browser läuft auf demselben Rechner wie die Anwendung.
 
 ### Wiederherstellung mit vollem Ticketbestand (O08, O14, nach der Prüfung neu gemessen)
 
@@ -313,11 +324,11 @@ Die 30 Sekunden Beobachtung des Workers auf ausbleibende Mailwiederholungen folg
 
 ### Update
 
-Der Workflow „Update“ hat auf dem Pull Request die veröffentlichte Version **v0.1.0** (Migrationen bis V0073, aus dem Release geladen) auf den Stand dieses Pull Requests (V0074) aktualisiert, mit Inhaltsvergleich vor und nach dem Update (912 Zeilen in 51 Tabellen, 3 Dateien) und dem Weg zurück über eine künstlich scheiternde Folgeversion. Ergebnis: bestanden (Lauf 50494016195). Das ist der erste Lauf mit einer echten veröffentlichten Version als Basis.
+Der Workflow „Update“ hat auf dem Pull Request die veröffentlichte Version **v0.1.0** (Migrationen bis V0073, aus dem Release geladen) auf den Stand dieses Pull Requests (V0074) aktualisiert, mit Inhaltsvergleich vor und nach dem Update (912 Zeilen in 51 Tabellen, 3 Dateien) und dem Weg zurück über eine künstlich scheiternde Folgeversion. Ergebnis auf dem ersten Stand dieses Berichts: bestanden (Lauf 50494016195, Stand f23e073), der erste Lauf mit einer echten veröffentlichten Version als Basis. Auf dem Stand dieser Nachbesserung (Kopf aba48f1) ist der Workflow „Update“ ebenfalls grün (Lauf 50790452123); die Zahlen des Inhaltsvergleichs oben stammen aus dem ersten Lauf.
 
 ### Stand der Prüfung
 
-Auf dem Stand f23e073 des Pull Requests sind alle elf Prüfungen grün: backend, frontend, image, update, restore, gitlab (GitLab 16 mit eigener CA), repository-checks, qualification und die drei Aufträge von „Reference measurement“. Maßgeblich für Bedingung 4 ist der Lauf auf `main` nach dem Merge. Ein Hinweis zu Lauf und Zuverlässigkeit: Maven Central antwortet den GitHub Rechnern mehrfach mit 429. Das hat beim ersten Versuch des Messauftrags das Bauen des Images unterbrochen; der zweite Versuch lief durch. Das ist ein Zustand des Dienstes, kein Fehler des Produkts, und kann jeden Lauf treffen.
+Auf dem Kopf aba48f1 des Pull Requests #428 (gemessen wird sein Merge Stand 21a432e, weil `GITHUB_SHA` bei `pull_request` der Merge Stand ist) sind alle Prüfungen grün: Backend, Frontend, Image, Update, Restore, GitLab 16 (mit eigener CA), Repository checks, Technical qualification und die drei Aufträge von „Reference measurement“ (Lauf 50790452160; der Auftrag „browser“ musste einmal wiederholt werden, siehe oben). Der erste Bericht galt dem Stand f23e073 und war ebenfalls vollständig grün. Maßgeblich für Bedingung 4 ist der Lauf auf `main` nach dem Merge. Ein Hinweis zu Lauf und Zuverlässigkeit: Maven Central antwortet den GitHub Rechnern mehrfach mit 429. Das hat beim ersten Versuch des Messauftrags das Bauen des Images unterbrochen; der zweite Versuch lief durch. Das ist ein Zustand des Dienstes, kein Fehler des Produkts, und kann jeden Lauf treffen.
 
 ### Schwachstellen
 
