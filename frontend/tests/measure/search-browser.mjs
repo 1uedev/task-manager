@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright-core';
-import { conclude, round } from './rules.ts';
+import { BROWSER_CLASSES, conclude, emptyShareOf, round } from './rules.ts';
 import { runClass } from './runner.ts';
 
 const { values: options } = parseArgs({
@@ -35,6 +35,8 @@ const { values: options } = parseArgs({
 const base = (process.env.TASK_MANAGER_URL ?? 'http://localhost:8080').replace(/\/$/, '');
 const password = process.env.TASK_MANAGER_DEMO_PASSWORD ?? '';
 if (password.length < 12) throw new Error('TASK_MANAGER_DEMO_PASSWORD must hold the password of the reference accounts');
+// A value that is no share stops the run before anything is measured (TASK-169, F5).
+const emptyLimit = emptyShareOf(options['max-empty-share']);
 const repetitions = Number(options.repetitions);
 const warmup = Number(options.warmup);
 const TARGET_MS = 1000;
@@ -140,12 +142,12 @@ try {
   console.log(`transport: ${transport.samples} requests of the page, p50 ${round(transport.p50_ms)} ms, max ${round(transport.max_ms)} ms`);
   const rows = [];
   for (const measured of classes(tickets)) {
-    const row = await runClass(measured, page, { warmup, repetitions, target: TARGET_MS, hitSelector, log: console, errorLimit: Number(options['max-empty-share']) });
+    const row = await runClass(measured, page, { warmup, repetitions, target: TARGET_MS, hitSelector, log: console, emptyLimit });
     rows.push(row);
   }
   // The end of the run (TASK-168, F1): a class that misses its target, has too few values or no hit, and a page error make the
   // run fail, after its files are written, so that the script of the job stops with the evidence in place.
-  const concluded = conclude(rows, problems, classes(tickets).length, console);
+  const concluded = conclude(rows, problems, BROWSER_CLASSES, console);
   const result = { started: new Date().toISOString(), server: base, user: options.user, repetitions, warmup,
     commit: options.commit || null, build: options.build || null, network: options.network || null, browser: browser.version(), pageErrors: problems, problems: concluded.problems, passed: concluded.passed,
     transport: { samples: transport.samples, p50_ms: round(transport.p50_ms), max_ms: round(transport.max_ms) }, classes: rows };

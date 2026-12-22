@@ -164,8 +164,8 @@ Parallel laufen reale Hintergrundmuster: Mailabruf, SLA-Fälligkeiten und Sicher
 | Komplexe freigegebene Suche / reguläre Speicherung | p95 höchstens 1 Sekunde; komplexe erlaubte Rechtefilter enthalten. |
 | Sichtbare reguläre Suche | p95 höchstens 1 Sekunde einschließlich Debounce, Netz und Darstellung unter dokumentiertem Referenzprofil; TASK-018. |
 | Sichtbare Kernbedienung | p95 höchstens 2 Sekunden vom Auslösen bis zum verwendbaren Ergebnis im Referenzbrowser und festgehaltenen Netzprofil. |
-| Mailverarbeitung | p95 höchstens 60 Sekunden vom Abrufbereitstehen im Testpostfach bis zum verarbeiteten Eingang, einschließlich Polling. Prüfwarteschlangen bleiben sichtbar. |
-| SLA-Eskalationsauftrag | p95 höchstens 60 Sekunden nach Fälligkeit dauerhaft angelegt; Zustellung und SMTP-Annahme separat messen. |
+| Mailverarbeitung | p95 höchstens 120 Sekunden vom Abrufbereitstehen im Testpostfach bis zum verarbeiteten Eingang, einschließlich Polling (Entscheidung von Holger am 22. Dezember 2026, vorher 60 Sekunden; das Abrufintervall von 60 Sekunden bleibt). Prüfwarteschlangen bleiben sichtbar. |
+| SLA-Eskalationsauftrag | p95 höchstens 120 Sekunden nach Fälligkeit dauerhaft angelegt (Entscheidung von Holger am 22. Dezember 2026, vorher 60 Sekunden; die Überwachung läuft einmal in der Minute); Zustellung und SMTP-Annahme separat messen. |
 | Technische Fehler bei zulässigen Aktionen | Unter 0,5 Prozent; erwartete Fachablehnungen separat zählen. Kein stiller Datenverlust. |
 | Sicherung / Wiederherstellung | Bestätigtes RPO ≤ 60 Minuten, RTO ≤ 240 Minuten für den geprüften vollständigen Ausfallfall. |
 

@@ -501,7 +501,8 @@ for attempt in 1 2 3 4 5; do
   # Waits until a point of the loop is in its base backup, then asks for one of its own.
   since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   deadline=$((SECONDS + 120))
-  until dc logs --since "$since" backup 2> /dev/null | grep -q "backup: base backup [0-9]"; do
+  # The log is read completely first: `dc logs | grep -q` ends with status 141 under pipefail when the log goes on (TASK-169, H3).
+  until text=$(dc logs --since "$since" backup 2> /dev/null) && grep -q "backup: base backup [0-9]" <<< "$text"; do
     [ "$SECONDS" -lt "$deadline" ] || { dc logs backup | tail -30; fail "the service made no point"; }
     sleep 0.2
   done
@@ -752,7 +753,8 @@ case "$newest" in
   gescheitert-20200101T000000Z-*) ;;
   *) fail "the registered newest attempt $newest is not the failed one with the clock set back" ;;
 esac
-[ "$(find "$return_dir" -mindepth 1 -maxdepth 1 -name 'gescheitert-*' -printf '%f\n' | sort | head -n 1)" = "$newest" ] \
+attempts=$(find "$return_dir" -mindepth 1 -maxdepth 1 -name 'gescheitert-*' -printf '%f\n' | sort)
+[ "$(awk 'NR == 1 { print; exit }' <<< "$attempts")" = "$newest" ] \
   || fail "the failed attempt under the clock set back does not have the oldest name"
 [ ! -e "$return_dir/$newest/satz" ] && [ ! -e "$return_dir/$newest/files-data.tar.gz" ] \
   || fail "the failed attempt $newest went on after its first archive"
