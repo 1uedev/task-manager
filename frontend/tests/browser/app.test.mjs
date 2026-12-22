@@ -78,6 +78,21 @@ describe('login', () => {
     });
   });
 
+  test('a login that waited too long for a lock says to try again, keeps the input and succeeds with the next attempt', async () => {
+    await withApp({}, async (page, backend) => {
+      backend.state.loginBusy = 1;
+      await page.getByLabel(/^Anmeldename/).fill(ANNA.username);
+      await page.getByLabel(/^Passwort/).fill(ANNA.password);
+      await page.keyboard.press('Enter');
+      assert.match(await page.getByTestId('login-error').innerText(), /Bitte gleich noch einmal versuchen/);
+      assert.equal(await page.locator('.shell').count(), 0, 'no session was started');
+      assert.equal(await page.getByLabel(/^Passwort/).inputValue(), ANNA.password, 'the typed password is kept for the repetition');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.shell');
+      assert.equal(await heading(page), 'Willkommen, Anna Admin');
+    });
+  });
+
   test('the first login asks for an own password before anything else', async () => {
     await withApp({}, async (page) => {
       await page.getByLabel(/^Anmeldename/).fill(NORA.username);

@@ -1,0 +1,389 @@
+package taskmanager.identity;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import taskmanager.AdministrationFixture;
+import taskmanager.TestDatabase;
+import taskmanager.identity.ApiClient.Response;
+import taskmanager.identity.account.AccountService;
+import taskmanager.identity.account.AccountService.Issued;
+import taskmanager.identity.session.LoginThrottle;
+import taskmanager.platform.AdministrationRight;
+import taskmanager.platform.CompanyContext;
+
+/**
+ * TASK-170 (DEC-200): a lock that the database does not grant in time ends every HTTP path of the identity module with
+ * 503 {@code auth.busy} and {@code Retry-After}, never with 500. The runs of TASK-168 showed it for the login of one account
+ * from several threads: the login locks the account row, a second one waited longer than the lock timeout and was answered
+ * with 500 {@code server.internal_error}.
+ *
+ * <p>Every test holds exactly one lock from a second transaction, like a slow concurrent request, and calls one path. The
+ * lock timeout of the connections is 400 ms here instead of 5 s so the cases stay short; the rights check keeps its own 5 s. Each case
+ * also proves what the refused request left behind: no session, no failed attempt, an unused one time password, an unchanged
+ * password or account. Afterwards the lock is released and the same request succeeds, so 503 really means "repeat".
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = { "taskmanager.identity.source-failure-threshold=100000", "taskmanager.identity.user-failure-threshold=100000",
+        "spring.datasource.hikari.connection-init-sql=SET lock_timeout = '400ms'" })
+class IdentityBusyApiTest {
+    private static final String DATABASE = freshDatabase();
+    private static final String STRONG = "Correct-Horse-Battery-9";
+    private static final String OTHER = "Another-Strong-Password-41";
+    private static final AtomicInteger COUNTER = new AtomicInteger();
+    private static final ExecutorService POOL = Executors.newCachedThreadPool();
+    /** The key of the advisory lock of the administration, see {@code AccountRepository}. */
+    private static final long ADMINISTRATION_LOCK = 7_240_001L;
+
+    private static String freshDatabase() {
+        try {
+            return TestDatabase.createEmptyDatabase();
+        } catch (SQLException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", () -> DATABASE);
+        registry.add("spring.datasource.username", TestDatabase::username);
+        registry.add("spring.datasource.password", TestDatabase::password);
+    }
+
+    @AfterAll
+    static void stopThreads() {
+        POOL.shutdownNow();
+    }
+
+    @Value("${local.server.port}") int port;
+    @Autowired AccountService accounts;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired CompanyContext companies;
+    @Autowired PlatformTransactionManager transactions;
+
+    private record Person(ApiClient browser, UUID id, String username) {
+    }
+
+    private Issued create() {
+        return accounts.create("test", "busy-" + COUNTER.incrementAndGet(), null);
+    }
+
+    /** A visitor who has fetched the session state, so the CSRF cookie is set like in a browser. */
+    private ApiClient visitor() {
+        ApiClient browser = new ApiClient(port);
+        assertEquals(200, browser.get("/api/v1/session").status());
+        return browser;
+    }
+
+    private Person login(Issued issued, String password) {
+        ApiClient browser = visitor();
+        Response login = browser.post("/api/v1/session", Map.of("username", issued.account().username(), "password", password));
+        assertEquals(200, login.status(), login.body());
+        return new Person(browser, issued.account().id(), issued.account().username());
+    }
+
+    /** A person with a complete login who has chosen their own password. */
+    private Person person(AdministrationRight... rights) {
+        Issued issued = create();
+        if (rights.length > 0) {
+            AdministrationFixture.grant(jdbc, companies, transactions, issued.account().id(), false, rights);
+        }
+        Person first = login(issued, issued.oneTimePassword());
+        Response changed = first.browser().post("/api/v1/session/password", Map.of("currentPassword", issued.oneTimePassword(), "newPassword", STRONG));
+        assertEquals(200, changed.status(), changed.body());
+        return first;
+    }
+
+    /** A lock held by a transaction of its own until {@link #close()}. */
+    private final class Held implements AutoCloseable {
+        private final CountDownLatch release = new CountDownLatch(1);
+        private final Future<?> transaction;
+
+        Held(String sql, Object... arguments) {
+            CountDownLatch locked = new CountDownLatch(1);
+            transaction = POOL.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                jdbc.queryForList(sql, arguments);
+                locked.countDown();
+                try {
+                    assertTrue(release.await(60, TimeUnit.SECONDS));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            try {
+                assertTrue(locked.await(15, TimeUnit.SECONDS), "the lock was not taken");
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(interrupted);
+            }
+        }
+
+        @Override
+        public void close() {
+            release.countDown();
+            try {
+                transaction.get(15, TimeUnit.SECONDS);
+            } catch (Exception failure) {
+                throw new IllegalStateException(failure);
+            }
+        }
+    }
+
+    private static Held accountRow(IdentityBusyApiTest test, UUID account) {
+        return test.new Held("select id from identity_account where id = ? for update", account);
+    }
+
+    private static void assertBusy(Response response, String what) {
+        assertEquals(503, response.status(), what + ": " + response.body());
+        assertEquals("auth.busy", response.code(), what);
+        assertEquals("1", response.header("Retry-After"), what);
+    }
+
+    private int sessionsOf(UUID account) {
+        return jdbc.queryForObject("select count(*) from identity_session where account_id = ?", Integer.class, account);
+    }
+
+    private int throttleRows() {
+        return jdbc.queryForObject("select count(*) from identity_login_throttle", Integer.class);
+    }
+
+    // ------------------------------------------------------------------------------------------------ login
+
+    @Test
+    void aLoginThatWaitsLongerThanTheLockTimeoutForTheAccountRowIsBusyAndLeavesNothing() {
+        Person target = person();
+        int sessions = sessionsOf(target.id());
+        int throttles = throttleRows();
+        try (Held row = accountRow(this, target.id())) {
+            Response busy = visitor().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG));
+            assertBusy(busy, "login");
+            assertEquals(sessions, sessionsOf(target.id()), "no session was started");
+            assertEquals(throttles, throttleRows(), "a refused wait is no failed attempt");
+        }
+        ApiClient again = visitor();
+        assertEquals(200, again.post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)).status());
+        assertEquals(sessions + 1, sessionsOf(target.id()));
+    }
+
+    @Test
+    void aLoginWaitingForTheSettingRowOfTheSessionDurationIsBusy() {
+        Person target = person();
+        try (Held setting = new Held("select value from identity_setting where name = 'session_duration_hours' for update")) {
+            assertBusy(visitor().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)), "login");
+        }
+        assertEquals(200, visitor().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)).status());
+    }
+
+    @Test
+    void aBusyLoginWithTheOneTimePasswordDoesNotConsumeIt() {
+        Issued created = create();
+        UUID id = created.account().id();
+        try (Held row = accountRow(this, id)) {
+            Response busy = visitor().post("/api/v1/session", Map.of("username", created.account().username(), "password", created.oneTimePassword()));
+            assertBusy(busy, "login with the one time password");
+            assertNull(jdbc.queryForObject("select one_time_used_at from identity_account where id = ?", java.sql.Timestamp.class, id),
+                "the one time password is unused");
+            assertEquals(0, sessionsOf(id));
+        }
+        ApiClient again = visitor();
+        assertEquals(200, again.post("/api/v1/session",
+            Map.of("username", created.account().username(), "password", created.oneTimePassword())).status());
+        assertNotNull(jdbc.queryForObject("select one_time_used_at from identity_account where id = ?", java.sql.Timestamp.class, id));
+    }
+
+    @Test
+    void aWrongPasswordThatCannotBeCountedInTimeIsBusyNotAnInternalError() {
+        Person target = person();
+        String subject = LoginThrottle.userSubject(target.username());
+        // An uncommitted counter row of the same login name: the count of the failed attempt waits for it.
+        try (Held counter = new Held("insert into identity_login_throttle (subject, failures, last_failure_at) values (?, 1, now()) returning subject", subject)) {
+            assertBusy(visitor().post("/api/v1/session", Map.of("username", target.username(), "password", "wrong-password-1")), "wrong password");
+        }
+        Response refused = visitor().post("/api/v1/session", Map.of("username", target.username(), "password", "wrong-password-2"));
+        assertEquals(401, refused.status());
+        assertEquals("auth.invalid_credentials", refused.code());
+    }
+
+    @Test
+    void aSuccessfulLoginIsNotLostWhenItsCounterCannotBeClearedInTime() {
+        Person target = person();
+        String subject = LoginThrottle.userSubject(target.username());
+        jdbc.update("insert into identity_login_throttle (subject, failures, last_failure_at) values (?, 1, now())", subject);
+        try (Held counter = new Held("select subject from identity_login_throttle where subject = ? for update", subject)) {
+            ApiClient browser = visitor();
+            Response login = browser.post("/api/v1/session", Map.of("username", target.username(), "password", STRONG));
+            assertEquals(200, login.status(), "the session is committed, so the answer reports it: " + login.body());
+            assertEquals(200, browser.get("/api/v1/session").status());
+            assertEquals(true, browser.get("/api/v1/session").json().get("authenticated").asBoolean());
+        }
+    }
+
+    @Test
+    void aLoginThatCannotEndTheSessionItReplacesInTimeIsBusy() {
+        Person target = person();
+        UUID previous = jdbc.queryForObject("select id from identity_session where account_id = ? and revoked_at is null order by created_at desc limit 1",
+            UUID.class, target.id());
+        try (Held old = new Held("select id from identity_session where id = ? for update", previous)) {
+            assertBusy(target.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)), "login over a session");
+        }
+        assertEquals(200, target.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)).status());
+    }
+
+    @Test
+    void severalLoginsOfOneAccountAtOnceNeverEndInAnInternalError() throws Exception {
+        Person target = person();
+        int threads = 8;
+        List<Future<Integer>> results = new ArrayList<>();
+        CountDownLatch start = new CountDownLatch(1);
+        try (Held row = accountRow(this, target.id())) {
+            for (int i = 0; i < threads; i++) {
+                results.add(POOL.submit(() -> {
+                    start.await();
+                    return visitor().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)).status();
+                }));
+            }
+            start.countDown();
+            for (Future<Integer> result : results) {
+                assertEquals(503, result.get(30, TimeUnit.SECONDS));
+            }
+        }
+        List<Future<Integer>> repeated = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            repeated.add(POOL.submit(() -> visitor().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)).status()));
+        }
+        for (Future<Integer> result : repeated) {
+            int status = result.get(30, TimeUnit.SECONDS);
+            assertTrue(status == 200 || status == 503, "status " + status);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ password change
+
+    @Test
+    void aPasswordChangeWaitingForTheAccountRowIsBusyAndChangesNothing() {
+        Person person = person();
+        String before = jdbc.queryForObject("select password_hash from identity_account where id = ?", String.class, person.id());
+        try (Held row = accountRow(this, person.id())) {
+            assertBusy(person.browser().post("/api/v1/session/password", Map.of("currentPassword", STRONG, "newPassword", OTHER)), "password change");
+            assertEquals(before, jdbc.queryForObject("select password_hash from identity_account where id = ?", String.class, person.id()));
+        }
+        assertEquals(200, person.browser().post("/api/v1/session/password", Map.of("currentPassword", STRONG, "newPassword", OTHER)).status());
+    }
+
+    // ------------------------------------------------------------------------------------------------ accounts
+
+    private record Call(String name, Supplier<Response> run) {
+    }
+
+    @Test
+    void everyAdministrationCallOnAHeldAccountIsBusyAndKeepsTheAccount() {
+        Person admin = person(AdministrationRight.ACCOUNTS_MANAGE);
+        UUID target = create().account().id();
+        String audit = "select count(*) from identity_audit_event";
+        List<Call> calls = List.of(
+            new Call("rename", () -> admin.browser().put("/api/v1/accounts/" + target, Map.of("displayName", "Neuer Name"))),
+            new Call("clear login delay", () -> admin.browser().post("/api/v1/accounts/" + target + "/clear-login-delay", Map.of())),
+            new Call("deactivate", () -> admin.browser().post("/api/v1/accounts/" + target + "/deactivate", Map.of())),
+            new Call("reactivate", () -> admin.browser().post("/api/v1/accounts/" + target + "/reactivate", Map.of())),
+            new Call("convert to local", () -> admin.browser().post("/api/v1/accounts/" + target + "/convert-to-local", Map.of())),
+            new Call("reset password", () -> admin.browser().post("/api/v1/accounts/" + target + "/password-reset", Map.of())));
+        int events = jdbc.queryForObject(audit, Integer.class);
+        String hash = jdbc.queryForObject("select password_hash from identity_account where id = ?", String.class, target);
+        try (Held row = accountRow(this, target)) {
+            for (Call call : calls) {
+                assertBusy(call.run().get(), call.name());
+            }
+        }
+        assertEquals(events, jdbc.queryForObject(audit, Integer.class), "no refused call wrote an entry of the audit trail");
+        assertEquals(hash, jdbc.queryForObject("select password_hash from identity_account where id = ?", String.class, target));
+        assertEquals(200, admin.browser().post("/api/v1/accounts/" + target + "/password-reset", Map.of()).status());
+    }
+
+    @Test
+    void creatingAnAccountWhoseNameIsBeingTakenByASlowRequestIsBusy() {
+        Person admin = person(AdministrationRight.ACCOUNTS_MANAGE);
+        String name = "busy-new-" + COUNTER.incrementAndGet();
+        // An uncommitted account of the same name: the unique index makes the second insert wait for it.
+        try (Held slow = new Held("""
+                insert into identity_account (id, username, password_hash, password_change_required, active, created_at, updated_at, auth_kind, kind)
+                values (gen_random_uuid(), ?, 'not-a-hash', false, true, now(), now(), 'local', 'internal') returning id
+                """, name)) {
+            assertBusy(admin.browser().post("/api/v1/accounts", Map.of("username", name)), "create account");
+        }
+        jdbc.update("delete from identity_account where username = ?", name);
+        assertEquals(201, admin.browser().post("/api/v1/accounts", Map.of("username", name)).status());
+    }
+
+    @Test
+    void anAdministrationRequestWaitingForTheAdministrationLockIsBusy() {
+        Person admin = person(AdministrationRight.ACCOUNTS_MANAGE);
+        UUID target = create().account().id();
+        try (Held lock = new Held("select pg_advisory_xact_lock(?)", ADMINISTRATION_LOCK)) {
+            assertBusy(admin.browser().put("/api/v1/accounts/" + target, Map.of("displayName", "Wartet")), "rename");
+            assertBusy(admin.browser().post("/api/v1/accounts/" + target + "/deactivate", Map.of()), "deactivate");
+        }
+        assertEquals(200, admin.browser().put("/api/v1/accounts/" + target, Map.of("displayName", "Wartet")).status());
+    }
+
+    @Test
+    void anAdministrationRequestWhoseOwnAccountRowIsHeldIsBusy() {
+        Person admin = person(AdministrationRight.ACCOUNTS_MANAGE);
+        try (Held row = accountRow(this, admin.id())) {
+            assertBusy(admin.browser().get("/api/v1/accounts"), "list accounts");
+        }
+        assertEquals(200, admin.browser().get("/api/v1/accounts").status());
+    }
+
+    @Test
+    void changingTheSessionDurationWhileItsSettingRowIsHeldIsBusy() {
+        Person admin = person(AdministrationRight.SESSION_DURATION_MANAGE);
+        try (Held setting = new Held("select value from identity_setting where name = 'session_duration_hours' for update")) {
+            assertBusy(admin.browser().put("/api/v1/settings/session-duration", Map.of("hours", 12)), "session duration");
+        }
+        assertEquals("24", jdbc.queryForObject("select value from identity_setting where name = 'session_duration_hours'", String.class));
+        assertEquals(200, admin.browser().put("/api/v1/settings/session-duration", Map.of("hours", 12)).status());
+        jdbc.update("update identity_setting set value = '24' where name = 'session_duration_hours'");
+    }
+
+    @Test
+    void changingTheLdapSettingsWhileTheirRowIsHeldIsBusy() {
+        Person admin = person(AdministrationRight.ACCOUNTS_MANAGE);
+        jdbc.update("""
+            insert into identity_ldap_setting (id, enabled, url, security, bind_dn, search_base, user_filter, id_attribute, name_attribute, updated_at)
+            values (1, false, 'ldap://127.0.0.1:1', 'none', null, 'ou=people,dc=example,dc=test', '(uid={0})', 'entryUUID', null, now())
+            on conflict (id) do nothing
+            """);
+        Map<String, Object> input = Map.of("enabled", false, "url", "ldap://127.0.0.1:1", "security", "none", "bindDn", "cn=search,dc=example,dc=test",
+            "searchBase", "ou=people,dc=example,dc=test", "userFilter", "(uid={0})", "idAttribute", "entryUUID", "nameAttribute", "cn");
+        try (Held row = new Held("select id from identity_ldap_setting where id = 1 for update")) {
+            Response busy = admin.browser().put("/api/v1/settings/ldap", input);
+            assertBusy(busy, "ldap settings");
+        }
+        assertNotEquals(500, admin.browser().put("/api/v1/settings/ldap", input).status());
+    }
+}

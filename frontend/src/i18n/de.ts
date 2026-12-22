@@ -723,6 +723,7 @@ export const de = {
   'accounts.audit.event.password.emergency_reset': 'Einmalpasswort für {account} per Containerbefehl neu ausgegeben',
   'accounts.audit.event.password.changed': 'Passwort von {account} geändert',
   'login.error.directory': 'Das Verzeichnis antwortet gerade nicht. Konten mit eigenem Passwort sind davon nicht betroffen. Bitte später erneut versuchen.',
+  'login.error.busy': 'Die Anmeldung konnte gerade nicht abgeschlossen werden, weil das Konto noch von einer anderen Anfrage verwendet wird. Bitte gleich noch einmal versuchen.',
   'accounts.fromDirectory': 'Aktiv, Konto aus dem Verzeichnis (Passwort und Name kommen von dort)',
   'accounts.portal': 'Portalkonto',
   'portalAccounts.title': 'Portalkonten',

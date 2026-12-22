@@ -71,6 +71,7 @@ class LdapLoginTest {
     private static final String DATABASE = freshDatabase();
     private static final AtomicInteger COUNTER = new AtomicInteger();
     private static final InMemoryDirectoryServer DIRECTORY = directory();
+    private static final ExecutorService HELD = Executors.newCachedThreadPool();
 
     private static String freshDatabase() {
         try {
@@ -99,6 +100,7 @@ class LdapLoginTest {
 
     @AfterAll
     static void stopDirectory() {
+        HELD.shutdownNow();
         DIRECTORY.shutDown(true);
     }
 
@@ -319,6 +321,58 @@ class LdapLoginTest {
         assertEquals(200, login(again, uid, "anna-pass-123").status());
         assertEquals(account.id(), accountOf(uid).id());
         assertEquals(1, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, uid));
+    }
+
+    /**
+     * TASK-170 (DEC-200): a directory login that waits longer than the lock timeout for a row is answered 503 {@code auth.busy},
+     * not 500, and leaves nothing: no account for a person who never logged in, no session for one who did. The directory was
+     * asked outside of every transaction, so repeating the request asks it again and then succeeds.
+     */
+    @Test
+    void aDirectoryLoginWaitingForALockLongerThanTheTimeoutIsBusyAndLeavesNothing() throws Exception {
+        String known = person("busy-known", "known-pass-123", "Bekannt");
+        assertEquals(200, login(browser(), known, "known-pass-123").status());
+        UUID knownId = UUID.fromString(accountOf(known).id());
+        int sessions = jdbc.queryForObject("select count(*) from identity_session where account_id = ?", Integer.class, knownId);
+        try (var row = holding("select id from identity_account where id = ? for update", knownId)) {
+            Response busy = login(browser(), known, "known-pass-123");
+            assertEquals(503, busy.status(), busy.body());
+            assertEquals("auth.busy", busy.code());
+            assertEquals("1", busy.header("Retry-After"));
+        }
+        assertEquals(sessions, jdbc.queryForObject("select count(*) from identity_session where account_id = ?", Integer.class, knownId));
+        assertEquals(200, login(browser(), known, "known-pass-123").status());
+
+        String fresh = person("busy-fresh", "fresh-pass-123", "Neu");
+        try (var setting = holding("select value from identity_setting where name = 'session_duration_hours' for update")) {
+            Response busy = login(browser(), fresh, "fresh-pass-123");
+            assertEquals(503, busy.status(), busy.body());
+            assertEquals("auth.busy", busy.code());
+            assertEquals(0, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, fresh),
+                "no account was created for the person");
+        }
+        assertEquals(200, login(browser(), fresh, "fresh-pass-123").status());
+        assertEquals(1, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, fresh));
+    }
+
+    /** A lock held by a transaction of its own until closed. */
+    private AutoCloseable holding(String sql, Object... arguments) throws Exception {
+        java.util.concurrent.CountDownLatch locked = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        Future<?> transaction = HELD.submit(() -> new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> {
+            jdbc.queryForList(sql, arguments);
+            locked.countDown();
+            try {
+                release.await(60, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        assertTrue(locked.await(15, java.util.concurrent.TimeUnit.SECONDS), "the lock was not taken");
+        return () -> {
+            release.countDown();
+            transaction.get(15, java.util.concurrent.TimeUnit.SECONDS);
+        };
     }
 
     private static List<String> toList(tools.jackson.databind.JsonNode node) {

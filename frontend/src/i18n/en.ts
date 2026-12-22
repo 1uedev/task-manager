@@ -723,6 +723,7 @@ export const en: Record<MessageKey, Message> = {
   'accounts.audit.event.password.emergency_reset': 'New one time password issued for {account} with the container command',
   'accounts.audit.event.password.changed': 'Password of {account} changed',
   'login.error.directory': 'The directory is not answering right now. Accounts with their own password are not affected. Please try again later.',
+  'login.error.busy': 'Signing in could not be completed just now because another request is still using the account. Please try again in a moment.',
   'accounts.fromDirectory': 'Active, account from the directory (password and name come from there)',
   'accounts.portal': 'Portal account',
   'portalAccounts.title': 'Portal accounts',

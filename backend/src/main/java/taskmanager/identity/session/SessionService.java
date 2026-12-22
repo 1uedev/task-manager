@@ -133,7 +133,7 @@ public class SessionService {
             }
             throw refused;
         }
-        throttle.recordSuccess(userSubject);
+        forgetFailures(userSubject);
         return issued;
     }
 
@@ -172,8 +172,22 @@ public class SessionService {
             }
             throw refused;
         }
-        throttle.recordSuccess(userSubject);
+        forgetFailures(userSubject);
         return issued;
+    }
+
+    /**
+     * Clears the counter of failed attempts of a login name after a login or a password change that is committed already
+     * (TASK-170). A counter row another request holds for longer than the lock timeout must not turn the committed session
+     * into an error: the person would not receive the cookie of a session that exists. The counter then stays as it is and
+     * forgets its failures by itself after an hour.
+     */
+    private void forgetFailures(String userSubject) {
+        try {
+            throttle.recordSuccess(userSubject);
+        } catch (org.springframework.dao.DataAccessException busy) {
+            log.warn("The counter of failed logins could not be cleared after a successful login: {}", busy.getClass().getSimpleName());
+        }
     }
 
     private Issued startDirectorySession(DirectoryUser person, String name, Instant now) {
@@ -284,7 +298,7 @@ public class SessionService {
             String currentSecret = current == null ? "" : current;
             String nextSecret = next == null ? "" : next;
             Issued issued = transaction.execute(status -> replacePassword(sessionId, currentSecret, nextSecret, now));
-            throttle.recordSuccess(userSubject);
+            forgetFailures(userSubject);
             return issued;
         } catch (ApiProblemException e) {
             if ("password.current_incorrect".equals(e.code())) {
