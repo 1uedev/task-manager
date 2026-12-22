@@ -663,6 +663,24 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-171 Kritische Meldung zu vite im Frontend beheben (Bedingung 6)
+
+**Bezug:** REQ-SEC-001; DEC-197 (Schnellablauf); docs/RELEASE_V1.md, Bedingung 6 und Abschnitt „Schwachstellen“. **Verantwortlich:** claude-20261222-vitefix-01. **Abgeschlossen:** 2026-12-22.
+
+**Abnahmekriterien:** (1) Die Entwicklungsabhängigkeit `vite` liegt auf einer Version ab 8.3.7. (2) `npm audit` einschließlich Entwicklungsabhängigkeiten zeigt für das Frontend keinen Fund. (3) Bauen, Typprüfung und Frontend Tests laufen unverändert. (4) Kein Produktcode, keine Migration, kein Vertrag.
+
+**Umfang:** `frontend/package.json` und `frontend/package-lock.json`, die Versionsangabe in `docs/TECHNICAL_BASELINE.md` und der Stand von Bedingung 6 in `docs/RELEASE_V1.md`.
+
+**Ergebnis:** `vite` von 8.3.4 auf 8.3.8 angehoben (gleiche Nebenversion, nur Patch). Die Sperrdatei wurde mit npm 11.19.1 erneuert; mitgezogen wurden nur die Abhängigkeiten von `vite` (`rolldown` 1.2.14 auf 1.2.19 mit seinen Bindungen und `@rolldown/pluginutils`, `@oxc-project/types`, `postcss` 8.5.30 auf 8.5.35, `source-map-js`) sowie die neuen optionalen WASI Hilfspakete von `rolldown` (`@emnapi/*`, `@napi-rs/wasm-runtime`, `@tybys/wasm-util`, `tslib`). Bedingung 6 bleibt im Bericht offen, aber nur noch wegen der Maven Abhängigkeiten und Images, für die Dependabot und Code Scanning aktiviert werden müssen (Handgriff von Holger). Der Eintrag in `qualification/frontend/` (eigene, vom Frontend getrennte Qualifikationsumgebung nach DEC-054) wurde nicht angefasst.
+
+**Prüfungen:** `npm ci` mit npm 11.19.1, `npm audit` (einschließlich Entwicklung): 0 Funde; `npm run verify` (Erzeugung der Typen ohne Änderung, Typprüfung, 186 Frontend Tests grün, `vite build` erfolgreich); `tests/browser/app.test.mjs` gegen den neuen Bau: 31 von 31 grün. Nicht ausgeführt: weitere Browser Dateien, Backend und Image (laufen in der CI). Ein dauerhafter roter Test für „alte Version“ ist nicht sinnvoll; der Nachweis ist der Audit. Lokal lief Node 22.24.0 statt der gepinnten 24.22.0.
+
+**Review:** Keine getrennte KI Prüfung beauftragt (Schnellablauf).
+
+**Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197); der Auftrag stammt aus seinem „ja“ im Projektgespräch am 2026-12-22.
+
+**Referenz:** Dieser PR als einziger PR.
+
 ## TASK-169 Befunde der Schlussprüfung von TASK-168 beheben (A18)
 
 **Bezug:** REQ-PERF-001 bis REQ-PERF-004, REQ-OPS-004, REQ-DEV-004, REQ-DEV-005; DEC-199, DEC-198; docs/REVIEW_TASK-168_PR-428.md. **Verantwortlich:** claude-20261222-releasefix-02. **Abgeschlossen:** 2026-12-22.
