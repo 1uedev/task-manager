@@ -234,7 +234,8 @@ class T15ProfileTests(unittest.TestCase):
     def test_every_class_of_the_profile_has_a_target(self):
         for kind in set(demo.T15_EXTRA_MIX) | set(demo.PORTAL_MIX):
             self.assertIn(kind, demo.TARGETS_T15)
-        self.assertEqual(demo.TARGETS_T15["Mailverarbeitung"], 60000)
+        self.assertEqual(demo.TARGETS_T15["Mailverarbeitung"], 120000)
+        self.assertEqual(demo.TARGETS_T15["SLA Eskalation"], 120000)
 
     def test_the_summary_uses_the_targets_it_is_given(self):
         samples = [demo.Sample("Zeitbuchung", float(ms), "ok") for ms in (100, 200, 300, 400, 5000)]

@@ -39,3 +39,6 @@ gitlab-results/
 
 # The mail server jar of the reference measurement (TASK-134), fetched and checked by tools/measure/fetch-greenmail.sh
 tools/measure/greenmail-standalone.jar
+
+# Output of local measurement runs (tools/demo, frontend/tests/measure)
+/results/
