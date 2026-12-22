@@ -87,4 +87,3 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 3. Dokumentation liegt vor; OPEN-003 und OPEN-019 sind fortgeschrieben.
 
 **Nächster Schritt:** Nach dem Ergebnis von TASK-127 auf main die Blockade aufheben und umsetzen.
-
