@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-170](#task-170-gleichzeitige-anmeldung-eines-kontos-wiederholbare-antwort-statt-500) | Gleichzeitige Anmeldung eines Kontos: wiederholbare Antwort statt 500 | claude-20261222-loginlock-01 | 2026-12-22 |
 
 ### Blockiert – BLOCKIERT
 
@@ -87,3 +89,27 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 3. Dokumentation liegt vor; OPEN-003 und OPEN-019 sind fortgeschrieben.
 
 **Nächster Schritt:** Nach dem Ergebnis von TASK-127 auf main die Blockade aufheben und umsetzen.
+
+## TASK-170 Gleichzeitige Anmeldung eines Kontos: wiederholbare Antwort statt 500
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261222-loginlock-01 · **Aktualisiert:** 2026-12-22
+
+**Bezug:** REQ-AUTH-001, REQ-OPS-004; DEC-200, DEC-058, DEC-064; Befund aus den Läufen von TASK-168 (docs/REVIEW_TASK-168_SELF.md, docs/RELEASE_V1.md, Abschnitt „Hinweise ohne Auftrag“). **Abhängigkeiten:** TASK-168 und TASK-169 auf main (PR #433). **Arbeitsstand:** Holger bestätigt am 22. Dezember 2026 „ja“ zur Anlage einer Aufgabe für den Befund. Branch claude/project-thread-wawjf8, Entscheidung DEC-200. Der schnelle Ablauf gilt nicht (Anmeldung und Sitzungen, Vertrag).
+
+**Befund:** `SessionService.startSession` sperrt die Kontozeile mit `select ... for update` (`AccountRepository.findByIdForUpdate`). Wartet eine zweite Anmeldung desselben Kontos länger als die Sperrfrist der Datenbank (`lock_timeout` 5 s), endet sie mit `PSQLException` (SQLSTATE 55P03) und wird vom allgemeinen Handler als 500 `server.internal_error` beantwortet, statt wiederholbar mit 503 und `Retry-After` wie in den anderen Modulen. Sichtbar wurde es im Browserauftrag mit acht gleichzeitigen Anmeldungen derselben Verwaltung (drei von fünf Läufen), betroffen sind auch Mail Poller und Eskalationsprobe der Messung.
+
+**Umfang:**
+1. Roter Test zuerst: eine Anmeldung, die auf eine gehaltene Sperre der Kontozeile länger wartet als die Sperrfrist, endet auf `main` mit 500 (Lauf mit der Sperre aus einer zweiten Verbindung); dazu der Test mit mehreren gleichzeitigen Anmeldungen desselben Kontos.
+2. Ganze Klasse: jeder HTTP Weg des Identitätsmoduls, der Kontozeilen, die Einstellungszeile der Sitzungsdauer oder die Verwaltungssperre nimmt, beantwortet einen wiederholbaren Datenbankfehler (55P03, 40P01, 40001, `PessimisticLockingFailureException`, an jeder Stelle der Ursachenkette) mit 503 `auth.busy` und `Retry-After`: Anmeldung mit lokalem Konto, Anmeldung über das Verzeichnis (auch der zweite Versuch nach `DuplicateKeyException`), Passwortänderung, Konten (anlegen, umbenennen, deaktivieren, wieder aktivieren, auf lokal umstellen, Passwort zurücksetzen, Wartezeit aufheben), Sitzungsdauer, LDAP Einstellungen und Verzeichnisliste. Der Weg der Anmeldung zählt einen solchen Fehler weder als Fehlversuch noch verbraucht er ein Einmalpasswort; die Transaktion macht keine halbe Sitzung.
+3. Vertrag `contracts/identity.openapi.yaml` (503 `auth.busy` mit `Retry-After`), erzeugte Typen, Meldung auf Anmeldeseite und Passwortänderung, Testersatz der Oberfläche, README und Zuordnung der 503 Codes.
+4. Eigene Gegenprüfung: alle Reihenfolgen (Sperre vor der Anmeldung, während des Einfügens, beim zweiten Versuch des Verzeichnisses, Wiederholung nach dem 503 gelingt), alle Wege der Klasse aufgezählt mit Nachweis je Weg.
+
+**Nicht Teil:** Migration, Änderung der Sperrfrist oder der Sperrreihenfolge der Rechte, andere Module (haben ihre eigene Abbildung), neues Verhalten der Anmeldung, serverseitige Wiederholung.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Eine Anmeldung, die eine Sperre nicht rechtzeitig bekommt, endet nie mit 500, sondern mit 503 `auth.busy` und `Retry-After`; die Wiederholung gelingt, sobald die Sperre frei ist.
+2. Jeder Weg der Klasse nach Umfang 2 hat einen Test, der vor der Behebung rot war.
+3. Ein verlorener Fehlversuch, ein verbrauchtes Einmalpasswort oder eine halbe Sitzung entstehen durch den 503 nie.
+4. Vertrag, Oberfläche und README stimmen mit dem Verhalten überein; gezielte Tests laufen, die übrigen Prüfungen übernimmt die CI.
+
+**Nächster Schritt:** Reservierung durch Holger (Claim PR), danach Umsetzung.
