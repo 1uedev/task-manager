@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 2 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-169](#task-169-behebung-der-befunde-der-schlussprüfung-von-task-168) | Behebung der Befunde der Schlussprüfung von TASK-168 | claude-20261222-releasefix-02 | 2026-12-22 |
 
 ### Blockiert – BLOCKIERT
 
@@ -135,3 +137,24 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 **Ergebnis (zur Prüfung):** Alle Befunde und Hinweise beider Berichte behoben oder als Grenze beziehungsweise Entscheidung für Holger geführt, je Befund mit den Varianten der Klasse in [docs/REVIEW_TASK-168_SELF.md](docs/REVIEW_TASK-168_SELF.md). Messwerkzeug (`tools/demo/demo.py`): SLA Eskalation als Klasse mit im Fenster fälligen Stufen (Budget mindestens 6 Minuten, weil `sla.watch` bei mehreren fälligen Stufen nur die höchste speichert), erreichter Mix mit Toleranz, Erfolgsregel je Klasse (Mindestzahl gültiger Werte, Fehler, Abweisungen und leere Sichten getrennt, fehlgeschlagene Fäden im Exit Status), Portal Detail mit Konversation, Mailmessung mit zufälligen Sendezeiten, Rohwerten und Abgleich; Strecke (`tools/measure/lan.sh`, `linkproof.py`, `browser-check.sh`, `restore-check.sh`): nur eigene Qdisc, Rollback, Richtungen, Zähler, Bandbreite, Isolation, laufbezogenes Compose Projekt; Workflow `measure.yml`: Gleichzeitigkeit, Stand und Läufer im Protokoll. Rote Tests vor der Behebung: 61 Tests der Messlogik (81 Fehlschläge und 64 Fehler gegen `main`), 18 von 21 Tests von `lan.sh`; dazu 31 eigene Mutationen, alle erkannt. Neuer Volllauf auf GitHub Standardrechnern (Lauf 50790452160, Merge Stand 21a432e): 5.533 Aktionen ohne Fehler auf 90.132 Tickets, Mix 45,0 / 25,0 / 15,1 / 10,3 / 4,7 Prozent, alle 29 Klassen mit Ziel im Ziel, aber Mail (59,1 s p95 gegen 60 s) und SLA Eskalation (49 s gegen 60 s) am Takt; Browser höchstens 318 ms p95, Strecken in drei Richtungen bewiesen; Wiederherstellung 219 s bei 67 s Datenverlust, Hochrechnung als Szenario (1,23 h). Berichte: docs/RELEASE_V1.md (74 Anforderungen: 41 umgesetzt, 8 mit Grenze, 9 Nachweis offen, 13 teilweise, 3 nicht umgesetzt; 17 Entscheidungen für Holger, neu 15 bis 17), docs/RELEASE.md (Nachweis auf echter Hardware, Zustand je Bedingung, Syft und Grype als Vorschlag), Rohdaten unter `docs/measurements/task-168/`. Getrennte Claude Prüfung ([docs/REVIEW_TASK-168_CLAUDE.md](docs/REVIEW_TASK-168_CLAUDE.md), nachbessern, klein: F1 bis F4, H1 bis H8) eingearbeitet (Abschnitt „Nachbesserung“ der Selbstprüfung): Browserlauf mit Erfolgsregel und Exit Status, getrennte und getestete Auswertung `evaluate()` und `finish()`, Budgetregel ohne Vielfaches des Takts (Standard 7 Minuten), Texte zur Hochrechnung berichtigt; der Volllauf hat den Code von aba48f1 gemessen, die Änderungen danach belegt der Lauf `measure-medium` auf dem Kopf dda5907 (Lauf 50828735717, grün). Nicht gelaufen: das Profil smoke auf GitHub, Mailpfad und Docker Abläufe lokal; ein einmaliger Serverfehler 500 beim Anlegen des Bestands im Browserauftrag (Wiederholung grün, Ursache unbekannt). Keine Migration, kein Produktverhalten.
 
 **Nächster Schritt:** getrennte Claude Prüfung (Auftrag über die Koordination), danach Ergebnis PR, Abnahme durch Holger und Entscheidung zu den Punkten 15 bis 17 des Berichts.
+
+## TASK-169 Behebung der Befunde der Schlussprüfung von TASK-168
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261222-releasefix-02 · **Aktualisiert:** 2026-12-22
+
+**Bezug:** REQ-PERF-001 bis REQ-PERF-004, REQ-OPS-004, REQ-DEV-004, REQ-DEV-005; DEC-199, DEC-198; docs/REVIEW_TASK-168_PR-428.md (Claude Schlussprüfung). **Abhängigkeiten:** TASK-168 auf main (PR #428, #429). **Arbeitsstand:** Holger wählt am 22. Dezember 2026 auf der Entscheidungskarte „Alles beheben als TASK-169“ nach der Claude Schlussprüfung von PR #428 (Empfehlung nachbessern, klein, F1 bis F5, H1 bis H8). Branch claude/project-thread-kad1ku, Entscheidung DEC-199. Der schnelle Ablauf gilt nicht (das Skript der Wiederherstellung wird berührt).
+
+**Umfang:** Alle Befunde und Hinweise des Berichts:
+1. Berichte: alle Läufe des Profils medium und des Volllaufs mit Mail und Eskalationswert samt rotem Versuch (Lauf 50862230176, Versuch 1) in `docs/RELEASE_V1.md`, TODO.md und der Selbstprüfung, mit der Zahl der Versuche und Fehlschläge (F1); Browserteil mit dem Vermerk, dass der Volllauf ohne die Trefferregel gemessen wurde, Aussage „ändern sich dadurch nicht“ auf T15 beschränkt, und die offene Frage zu „Wiki ein Wort“ im Volllauf entweder durch einen Volllauf mit der Regel beantwortet oder als Grenze geführt (F2); Begründung der Budgetregel und Meldung von `sla_budget_problem` berichtigt, keine Zusage von 20 Beobachtungen, Empfehlung von mehr Proben (F3); fünf Texte in RELEASE.md und DEMO.md (Dateibestand 600 MiB statt „4 GB“, Dauer, Zeitpunkt der Prüfungen im Browser, `lan.sh` mit ganzer Zahl, Stand im Kopf) (F4); Reste im Handoff, Notiz in `restore-full.json`, Fehler der gleichzeitigen Anmeldung in der Messung selbst (H5); Beweise der Strecke genau benannt (H6); Entscheidung 13 und Bedingung 6 mit beiden Wegen (H8).
+2. Werkzeug (rote Tests zuerst): Wert von `--max-empty-share` prüfen (F5); feste Liste der Klassen des Browserlaufs und der Klassen mit Ziel statt Zählung derselben Liste (H1); getrennte Grenzen für Ausfälle und leere Antworten (H2); verbleibende Pipe unter `pipefail` in `restore-check.sh` und ein Test für alle Formen eines früh endenden Lesers hinter einem Schreiber (H3); Identität der Treffer und leere Sichten der Klassen „Portal Aktivität“, „Tagvorschlag“, „Suche Kennung“ und „Anforderung Kennung“ (H7).
+3. Aufräumen: `results/reference-content.json` entfernen oder ausschließen (H4).
+
+**Nicht Teil:** Schließen der Lücken des Berichts, neues Produktverhalten, Migration, Behebung des Fehlers der gleichzeitigen Anmeldung der Anwendung, Entscheidungen für Holger (15 bis 17 und die Frage zu Bedingung 6), Git Nachweis gegen die echten Dienste, Nachweis auf echter Hardware.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Jeder Befund und jeder Hinweis des Berichts ist behoben, als benannte Grenze begründet oder ausdrücklich Holger vorgelegt; je Befund sind die abgedeckten Varianten der ganzen Klasse aufgeführt.
+2. Änderungen am Werkzeug haben Tests, die vor der Behebung rot waren, und eigene Gegenproben.
+3. Die Berichte nennen alle Läufe mit Zahl und Ausgang, auch den roten, und stützen keine Aussage mit einem Lauf, den sie nicht zeigen.
+4. Eine getrennte Claude Prüfung liegt vor dem Ergebnis PR vor.
+
+**Nächster Schritt:** Reservierung durch Holger (Claim PR), danach Umsetzung.
