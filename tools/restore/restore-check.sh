@@ -80,7 +80,8 @@ cleanup() {
 trap cleanup EXIT
 
 api() { curl -fsS --connect-timeout 5 --max-time 60 "$@"; }
-ready() { api "http://127.0.0.1:$1/actuator/health/readiness" 2>/dev/null | grep -q '"UP"'; }
+# The answer is read completely first, then searched: a reader that stops early ends its writer with SIGPIPE (TASK-169, H3).
+ready() { local text; text=$(api "http://127.0.0.1:$1/actuator/health/readiness" 2>/dev/null) || return 1; grep -q '"UP"' <<< "$text"; }
 await_ready() {
   local port=$1 deadline=$((SECONDS + ${2:-240}))
   until ready "$port"; do
@@ -372,8 +373,11 @@ restic_in "set -e
   restic --quiet forget \$id > /dev/null
   rm -rf \$work" > "$results/damage-third.log" 2>&1 || { cat "$results/damage-third.log"; fail "the third point could not be damaged"; }
 # The fourth point: the segment after the start of its base is missing from its archive.
-missing=$(restic_in "restic --quiet ls \$(restic --quiet snapshots --tag point=$fourth_point --json | grep -o '\"id\":\"[0-9a-f]\\{64\\}\"' | head -n 1 | cut -d'\"' -f4)" \
-  | sed -n 's#^/archive/\([0-9A-F]\{24\}\)$#\1#p' | sort | awk -v start="$fourth_base_start" '$1 > start' | head -n 1)
+# The listing is read completely first and the first later segment is taken from the text: `... | awk | head -n 1` ends awk with
+# SIGPIPE as soon as two segments follow the start, and under pipefail that stopped the whole check (TASK-169, H3).
+listing=$(restic_in "restic --quiet ls \$(restic --quiet snapshots --tag point=$fourth_point --json | grep -o '\"id\":\"[0-9a-f]\\{64\\}\"' | head -n 1 | cut -d'\"' -f4)" \
+  | sed -n 's#^/archive/\([0-9A-F]\{24\}\)$#\1#p' | sort)
+missing=$(awk -v start="$fourth_base_start" '$1 > start { print; exit }' <<< "$listing")
 [ -n "$missing" ] || fail "the fourth point holds no segment after the start of its base"
 restic_in "restic --quiet rewrite --forget --exclude /archive/$missing --tag point=$fourth_point" > "$results/damage-fourth.log" 2>&1 \
   || { cat "$results/damage-fourth.log"; fail "the fourth point could not be damaged"; }

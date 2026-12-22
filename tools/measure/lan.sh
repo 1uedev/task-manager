@@ -80,7 +80,10 @@ clear_dev() {
 # Packets that went through the netem band of an end ("0" without the band).
 sent_of() {
   local where=$1 dev=$2
-  at "$where" tc -s qdisc show dev "$dev" 2> /dev/null | awk '/^qdisc netem/ { band = 1; next } band && /Sent/ { print $4; found = 1; exit } END { if (!found) print 0 }'
+  # The output of tc is read completely first: an awk that exits early would end tc with SIGPIPE under pipefail (TASK-169, H3).
+  local text
+  text=$(at "$where" tc -s qdisc show dev "$dev" 2> /dev/null)
+  awk '/^qdisc netem/ { band = 1; next } band && /Sent/ { print $4; found = 1; exit } END { if (!found) print 0 }' <<< "$text"
 }
 
 case "$command" in

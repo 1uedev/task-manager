@@ -1178,11 +1178,13 @@ T15_MIX = {kind: share * (100.0 - sum(T15_EXTRA_MIX.values())) / sum(MIX.values(
 # Portal sessions read the requests of their organization and answer in the conversation.
 PORTAL_MIX = {"Portal Liste": 40.0, "Portal Detail": 30.0, "Portal Aktivität": 15.0, "Portal Antwort": 15.0}
 # Targets: regular storing and the portal lists like the ticket classes; the mail share is the processing time of OPERATIONS.md
-# (p95 up to 60 seconds from the mail on the server to the finished entry, polling of the fetch included).
-# The escalation job is the stage that the recurring task sla.watch stores after its due time (OPERATIONS.md: p95 up to 60 seconds
-# after the due time, a proposal; the task runs once a minute, so its interval is part of what the value shows).
+# (p95 up to 120 seconds from the mail on the server to the finished entry, polling of the fetch included).
+# The escalation job is the stage that the recurring task sla.watch stores after its due time (OPERATIONS.md: p95 up to 120 seconds
+# after the due time; the task runs once a minute, so its interval is part of what the value shows). Both targets were 60 seconds
+# until Holger raised them on 22 December 2026 (TASK-169, decisions 16 and 17): the interval of 60 seconds alone puts the value at
+# about 57 to 61 seconds, so the old target was met by chance (59.1, 53.8, 56.0 and, red, 60.2 seconds over four runs).
 TARGETS_T15 = {"Zeitbuchung": 1000, "Wiki bearbeiten": 1000, "Portal Liste": 500, "Portal Detail": 500, "Portal Aktivität": 500,
-               "Portal Antwort": 1000, "Mailverarbeitung": 60000, "SLA Eskalation": 60000}
+               "Portal Antwort": 1000, "Mailverarbeitung": 120000, "SLA Eskalation": 120000}
 
 # The five shares of the load profile in OPERATIONS.md ("Lastprofil"): reading and lists, search and filters, changes and answers,
 # time booking, wiki editing. Every class of a mix belongs to exactly one of them; a class that is not named here is a search.
@@ -1198,6 +1200,11 @@ NOT_AN_ACTION = ("Ticketänderung gesamt", "Mailverarbeitung", "SLA Eskalation")
 MUST_FIND = frozenset({"Suche Kennung", "Suche häufiger Begriff", "Suche kurzer Präfix", "Komplexe Suche mit Treffern",
                        "Anforderung Kennung", "Übersicht Alle", "Schnellsuche mit Kennung"})
 MUST_NOT_FIND = frozenset({"Suche ohne Treffer"})
+# Classes that search for one key: the hit must be that object, not any hit (TASK-169, H7).
+IDENTITY = frozenset({"Suche Kennung", "Anforderung Kennung", "Schnellsuche mit Kennung"})
+# The texts typed into the tag suggestion. The reference stock names its company tags "bereich 0001" and so on, so each of them
+# matches a tag; a text that could never match would be an empty view in every answer (TASK-169, H7).
+TAG_QUERIES = ("ber", "bere", "bereich 0", "bereich 00")
 # Free searches may find nothing in one answer, but a class in which most answers are empty measures an empty projection
 # (TASK-168, review H4): they must find something in at least Rules.free_hit_share of their valid answers.
 FREE_SEARCH = frozenset({"Suche ein Wort", "Suche zwei Wörter", "Wiki ein Wort", "Wiki Entwürfe", "Anforderung ein Wort"})
@@ -1251,6 +1258,9 @@ class PortalState:
     client: Client
     project: str = ""
     numbers: list[int] = field(default_factory=list)
+    # The fewest rows the activity of the portal must show: 1 once the organization has an entry in a conversation (seen at the
+    # start, or written by this session), else 0 (TASK-169, H7).
+    activity_rows: int = 0
 
 
 def prepare_user(base: str, username: str, password: str) -> UserState:
@@ -1312,6 +1322,8 @@ def prepare_portal(base: str, username: str, password: str) -> PortalState:
     state.numbers = [ticket["number"] for ticket in listed]
     if not state.numbers:
         raise SystemExit(f"{username} sees no request of the organization; run t15-setup first")
+    seen = client.call("GET", f"/portal/projects/{state.project}/activity", expect=None)
+    state.activity_rows = 1 if seen.status == 200 and isinstance(seen.body, list) and seen.body else 0
     return state
 
 
@@ -1337,7 +1349,9 @@ def run_portal_action(state: PortalState, kind: str, rng: random.Random) -> list
                                {"body": f"{zipf_word(rng).capitalize()} {rng.choice(VERBS)} {rng.choice(QUALIFIERS)}."}, expect=None)
     outcome = outcome_of(kind, response.status)
     if outcome == "ok":
-        outcome = classify_view(kind, response.body)
+        outcome = classify_view(kind, response.body, expected=state.activity_rows if kind == "Portal Aktivität" else None)
+    if kind == "Portal Antwort" and outcome == "ok":
+        state.activity_rows = 1
     return [Sample(kind, response.seconds * 1000, outcome)]
 
 
@@ -1375,16 +1389,51 @@ def outcome_of(kind: str, status: int) -> str:
     return "error"
 
 
-def classify_view(kind: str, body: object, expected: int | None = None, hits: int | None = None) -> str:
+def _sought(kind: str, body: object, wanted: str) -> bool:
+    """Whether the answer of a search for a key holds exactly the object that was asked for (TASK-169, H7)."""
+    if not isinstance(body, dict):
+        return False
+    if kind == "Schnellsuche mit Kennung":
+        direct = body.get("direct")
+        return isinstance(direct, dict) and direct.get("key") == wanted
+    items = body.get("items")
+    if not isinstance(items, list):
+        return False
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        if kind == "Suche Kennung" and item.get("key") == wanted:
+            return True
+        if kind == "Anforderung Kennung" and f"{item.get('projectKey')} {item.get('key')}" == wanted:
+            return True
+    return False
+
+
+def classify_view(kind: str, body: object, expected: int | None = None, hits: int | None = None, wanted: str | None = None) -> str:
     """Whether an answer with a success status shows what the class is about: "ok", "empty" (nothing where something must be, a
     value that is no measure of the view) or "error" (a hit where none can be). TASK-168, F2: HTTP 200 with an empty list is
-    no valid value."""
+    no valid value. `expected` is the number of the ticket of a detail, or the fewest rows the activity of the portal must
+    show; `wanted` is the key a search for a key asked for (TASK-169, H7)."""
     if kind in ("Ticketliste", "Portal Liste"):
         return "ok" if isinstance(body, list) and body else "empty"
     if kind == "Ticketdetail":
         return "ok" if isinstance(body, dict) and body and (expected is None or body.get("number") == expected) else "empty"
     if kind == "Wikiseite lesen":
         return "ok" if isinstance(body, dict) and body else "empty"
+    if kind == "Portal Aktivität":
+        # Before the person wrote an entry the list may be empty; afterwards it holds that request. Every row names its request.
+        if not isinstance(body, list) or len(body) < (expected or 0):
+            return "empty"
+        well_formed = all(isinstance(row, dict) and isinstance(row.get("number"), int) and not isinstance(row.get("number"), bool)
+                          and isinstance(row.get("unread"), bool) for row in body)
+        return "ok" if well_formed else "empty"
+    if kind == "Tagvorschlag":
+        named = isinstance(body, list) and body and all(isinstance(tag, dict) and isinstance(tag.get("name"), str) and tag["name"] for tag in body)
+        return "ok" if named else "empty"
+    if kind in IDENTITY:
+        if wanted is None:
+            raise ValueError(f"{kind} is a search for a key: say which key was asked for")
+        return "ok" if hits and _sought(kind, body, wanted) else "empty"
     if kind in MUST_FIND:
         return "ok" if hits else "empty"
     if kind in MUST_NOT_FIND:
@@ -1443,7 +1492,7 @@ def run_action(state: UserState, kind: str, rng: random.Random) -> list[Sample]:
                                {"title": draft["title"], "content": reference_doc(rng, rng.randrange(10**9), "w", 2)},
                                query={"language": "de"}, headers={"If-Match": current.headers.get("etag", "")}, expect=None)
     elif kind == "Tagvorschlag":
-        response = client.call("GET", "/tags", query={"q": rng.choice(["ber", "bere", "bereich 0", "the"]), "limit": 10}, expect=None)
+        response = client.call("GET", "/tags", query={"q": rng.choice(TAG_QUERIES), "limit": 10}, expect=None)
     elif kind == "Wikiseite lesen":
         response = client.call("GET", f"/wiki/pages/{rng.choice(state.pages)}", query={"language": rng.choice(["de", "en"])}, expect=None)
     elif kind in ("Wiki ein Wort", "Wiki Entwürfe"):
@@ -1509,7 +1558,8 @@ def run_action(state: UserState, kind: str, rng: random.Random) -> list[Sample]:
         else:
             hits = response.body.get("total")
     if outcome == "ok":
-        outcome = classify_view(kind, response.body, expected=number if kind == "Ticketdetail" else None, hits=hits)
+        outcome = classify_view(kind, response.body, expected=number if kind == "Ticketdetail" else None, hits=hits,
+                                wanted=search["q"] if kind in IDENTITY else None)
     return [Sample(kind, response.seconds * 1000, outcome, hits)]
 
 
@@ -2167,11 +2217,13 @@ def sla_budget_problem(minutes: int) -> str | None:
     if minutes * 60 * 0.2 < 1.2 * WATCH_SECONDS:
         return f"a budget of {minutes} minutes puts its stages at 80 and 100 percent {minutes * 12} seconds apart; at least {int(1.2 * WATCH_SECONDS)} are needed (6 minutes)"
     if (minutes * 12) % WATCH_SECONDS == 0:
-        # Both stages of a probe then fall due in the same phase of the watch and are stored with the same delay: the class would
-        # hold half as many independent values as it shows (TASK-168, review F3).
+        # Both stages of a probe then fall due in the same phase of the watch and are stored with the same delay. A distance that is
+        # no multiple only makes the two delays differ: the second still follows from the first (delay2 = delay1 - distance mod
+        # the cycle), so a probe stays one observation (TASK-169, F3; the first wording promised twice as many).
         return (f"a budget of {minutes} minutes puts its stages {minutes * 12} seconds apart, a whole number of watch cycles of "
-                f"{WATCH_SECONDS} seconds: both stages would be stored with the same delay and count as one observation; choose a budget whose "
-                f"distance is no multiple of {WATCH_SECONDS} seconds (for example 7 minutes: 84 seconds)")
+                f"{WATCH_SECONDS} seconds: both stages would be stored with the same delay; choose a budget whose "
+                f"distance is no multiple of {WATCH_SECONDS} seconds (for example 7 minutes: 84 seconds). Even then the second delay "
+                f"follows from the first: one observation per probe, so ask for more probes, not for another budget")
     return None
 
 
@@ -2555,7 +2607,7 @@ def main(argv: list[str]) -> None:
                      "mails in the background (run t15-setup before)")
     run.add_argument("--portal-users", type=int, default=0, help="sessions of portal accounts among --users (T15)")
     run.add_argument("--mails-per-minute", type=float, default=2.0, help="mails per minute from the background feeder (T15)")
-    run.add_argument("--sla-probes", type=int, default=10, help="tickets that make escalation stages fall due inside the window (T15)")
+    run.add_argument("--sla-probes", type=int, default=20, help="tickets that make escalation stages fall due inside the window (T15)")
     run.add_argument("--mail-seed", type=int, default=134, help="start value of the random send times of the mails (T15)")
     run.add_argument("--min-values", type=int, default=3, help="valid values per class, at least (the smoke profile lowers it)")
     run.add_argument("--min-share", type=float, default=0.3, help="and this share of the count the plan expects for the class")

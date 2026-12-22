@@ -76,11 +76,58 @@ class ViewTests(unittest.TestCase):
                 self.assertEqual(demo.classify_portal_detail(detail, conversation, expected=7), "empty")
 
     def test_searches_that_must_find_something_need_a_hit(self):
-        for kind in demo.MUST_FIND:
+        for kind in demo.MUST_FIND - demo.IDENTITY:
             with self.subTest(kind=kind):
                 self.assertEqual(demo.classify_view(kind, {"total": 0}, hits=0), "empty")
                 self.assertEqual(demo.classify_view(kind, {"total": 3}, hits=3), "ok")
                 self.assertEqual(demo.classify_view(kind, None, hits=None), "empty")
+
+    # TASK-169, H7: a search for a key is valid only when the hit is the object that was asked for.
+    def test_a_search_for_a_key_needs_the_sought_object_not_any_hit(self):
+        ticket = {"total": 2, "items": [{"key": "PLAT-7"}, {"key": "PLAT-70"}]}
+        self.assertEqual(demo.classify_view("Suche Kennung", ticket, hits=2, wanted="PLAT-7"), "ok")
+        self.assertEqual(demo.classify_view("Suche Kennung", ticket, hits=2, wanted="PLAT-1"), "empty")
+        self.assertEqual(demo.classify_view("Suche Kennung", {"total": 1, "items": [{"key": "PLAT-70"}]}, hits=1, wanted="PLAT-7"), "empty")
+        requirement = {"total": 1, "items": [{"projectKey": "PLAT", "key": "ANF-3"}]}
+        self.assertEqual(demo.classify_view("Anforderung Kennung", requirement, hits=1, wanted="PLAT ANF-3"), "ok")
+        self.assertEqual(demo.classify_view("Anforderung Kennung", requirement, hits=1, wanted="PLAT ANF-30"), "empty")
+        self.assertEqual(demo.classify_view("Anforderung Kennung", requirement, hits=1, wanted="HELP ANF-3"), "empty")
+        self.assertEqual(demo.classify_view("Schnellsuche mit Kennung", {"direct": {"key": "PLAT-7"}}, hits=1, wanted="PLAT-7"), "ok")
+        self.assertEqual(demo.classify_view("Schnellsuche mit Kennung", {"direct": {"key": "PLAT-8"}}, hits=1, wanted="PLAT-7"), "empty")
+        self.assertEqual(demo.classify_view("Schnellsuche mit Kennung", {"direct": None}, hits=0, wanted="PLAT-7"), "empty")
+
+    def test_the_identity_classes_are_exactly_the_searches_for_a_key_and_each_needs_what_it_asked_for(self):
+        self.assertEqual(demo.IDENTITY, frozenset({"Suche Kennung", "Anforderung Kennung", "Schnellsuche mit Kennung"}))
+        self.assertLessEqual(demo.IDENTITY, demo.MUST_FIND)
+        for kind in demo.IDENTITY:
+            with self.subTest(kind=kind):
+                # A class that forgets to say what was asked for must not pass unchecked.
+                with self.assertRaises(ValueError):
+                    demo.classify_view(kind, {"total": 3, "items": [{"key": "PLAT-7"}]}, hits=3)
+                for malformed in (None, [], "x", {"items": "x"}, {"items": [None, 3, "x"]}, {"direct": "x"}, {"direct": {}}):
+                    self.assertEqual(demo.classify_view(kind, malformed, hits=1, wanted="PLAT-7"), "empty", malformed)
+
+    # TASK-169, H7: the activity of the portal and the tag suggestion are views of their own.
+    def test_the_portal_activity_is_a_list_of_rows_and_is_not_empty_once_the_person_answered(self):
+        row = {"number": 1, "unread": False, "lastActivityAt": None}
+        self.assertEqual(demo.classify_view("Portal Aktivität", [row], expected=1), "ok")
+        self.assertEqual(demo.classify_view("Portal Aktivität", [], expected=1), "empty")
+        self.assertEqual(demo.classify_view("Portal Aktivität", [], expected=0), "ok", "before any entry exists the list is empty and valid")
+        self.assertEqual(demo.classify_view("Portal Aktivität", [], expected=None), "ok")
+        for body in (None, {}, "x", {"number": 1, "unread": False}, [{}], [{"number": 1}], [{"number": "1", "unread": False}], [{"number": 1, "unread": "no"}], [row, None]):
+            with self.subTest(body=body):
+                self.assertEqual(demo.classify_view("Portal Aktivität", body, expected=0), "empty")
+
+    def test_the_tag_suggestion_must_suggest_a_tag(self):
+        self.assertEqual(demo.classify_view("Tagvorschlag", [{"name": "bereich 0001"}]), "ok")
+        for body in ([], None, {}, "x", [{}], [{"name": ""}], [{"name": 3}], [None]):
+            with self.subTest(body=body):
+                self.assertEqual(demo.classify_view("Tagvorschlag", body), "empty")
+
+    def test_every_typed_query_of_the_tag_suggestion_finds_a_tag_of_the_reference_stock(self):
+        # The stock names its company tags "bereich 0001" and so on; a query that cannot match would be an empty view every time.
+        for query in demo.TAG_QUERIES:
+            self.assertTrue(any(f"bereich {number:04d}".startswith(query) or query in f"bereich {number:04d}" for number in range(1, 101)), query)
 
     def test_the_class_without_hits_must_have_none(self):
         self.assertEqual(demo.classify_view("Suche ohne Treffer", {"total": 0}, hits=0), "ok")
@@ -94,6 +141,32 @@ class ViewTests(unittest.TestCase):
     def test_every_class_that_must_find_is_a_class_of_the_profile(self):
         for kind in demo.MUST_FIND | demo.MUST_NOT_FIND:
             self.assertIn(kind, demo.T15_MIX)
+
+
+class ClassListTests(unittest.TestCase):
+    """TASK-169, H1: the classes a run must measure are a fixed list written in the test, not the list the tool builds itself.
+    A class that is deleted from the tool (and with it from its targets) must fail here, not pass by comparing a list with itself."""
+
+    TICKETS = ["Ticketliste", "Ticketdetail", "Ticketänderung Speichern", "Ticketänderung gesamt"]
+    SEARCHES = ["Suche Kennung", "Suche ein Wort", "Suche zwei Wörter", "Suche häufiger Begriff", "Suche kurzer Präfix", "Suche ohne Treffer",
+                "Suche mit Filtern", "Komplexe Suche mit Treffern", "Komplexe Suche selektiv", "Tagvorschlag", "Wikiseite lesen",
+                "Wiki ein Wort", "Wiki Entwürfe", "Anforderung ein Wort", "Anforderung Kennung", "Anforderung mit Filtern", "Übersicht Alle",
+                "Schnellsuche mit Kennung"]
+    T15_ONLY = ["Zeitbuchung", "Wiki bearbeiten", "Portal Liste", "Portal Detail", "Portal Aktivität", "Portal Antwort", "Mailverarbeitung",
+                "SLA Eskalation"]
+
+    def test_the_classes_with_a_target_are_exactly_these(self):
+        self.assertEqual(sorted(demo.TARGETS_MS), sorted(self.TICKETS + self.SEARCHES))
+        self.assertEqual(sorted(demo.TARGETS_T15), sorted(self.T15_ONLY))
+
+    def test_the_classes_of_the_mixes_are_exactly_these(self):
+        self.assertEqual(sorted(demo.MIX), sorted(set(self.TICKETS + self.SEARCHES) - {"Ticketänderung Speichern", "Ticketänderung gesamt"} | {"Ticketänderung"}))
+        self.assertEqual(sorted(demo.PORTAL_MIX), ["Portal Aktivität", "Portal Antwort", "Portal Detail", "Portal Liste"])
+        self.assertEqual(sorted(demo.T15_EXTRA_MIX), ["Wiki bearbeiten", "Zeitbuchung"])
+
+    def test_every_class_with_a_view_check_is_a_class_of_the_profile(self):
+        for kind in demo.MUST_FIND | demo.MUST_NOT_FIND | demo.IDENTITY | {"Portal Aktivität", "Tagvorschlag"}:
+            self.assertTrue(kind in demo.TARGETS_MS or kind in demo.TARGETS_T15, kind)
 
 
 class SummaryRuleTests(unittest.TestCase):
@@ -412,6 +485,34 @@ class SlaTests(unittest.TestCase):
                 self.assertIsNotNone(problem)
                 self.assertIn("same delay", problem)
         self.assertIsNone(demo.sla_budget_problem(7), "84 seconds apart: different phases")
+
+    def test_a_budget_that_passes_the_rule_still_gives_one_observation_per_probe_and_the_text_says_so(self):
+        """TASK-169, F3: the rule only keeps the two delays of a probe from being equal. The second follows from the first (the
+        watch runs on a fixed grid, the stage lies 84 seconds later: delay2 = (delay1 - 24) mod 60), so a probe is one observation
+        whatever the budget, and the message must not promise otherwise."""
+        grid = 60.0
+        for first in (0.0, 5.0, 24.0, 30.0, 59.5):
+            due1 = 1000.0 + 0.25 * first
+            reached1 = grid * (-(-due1 // grid)) + 0.0
+            due2 = due1 + 84.0
+            reached2 = grid * (-(-due2 // grid))
+            delay1, delay2 = reached1 - due1, reached2 - due2
+            self.assertAlmostEqual(delay2, (delay1 - 24.0) % grid, places=6)
+        for minutes in (10, 20):
+            problem = demo.sla_budget_problem(minutes)
+            self.assertIn("one observation per probe", problem)
+            self.assertNotIn("20 observations", problem)
+        # And the message of a budget that is too short names the minimum.
+        self.assertIn("6 minutes", demo.sla_budget_problem(5))
+
+    def test_the_default_number_of_probes_gives_twenty_independent_observations_in_a_full_run(self):
+        """TASK-169, F3: ten probes are ten observations, which a p95 can hardly bear; twenty at the standard budget are enough
+        for a rough statement, and they fit the window of the full profile."""
+        with mock.patch.object(sys, "argv", ["demo.py", "measure"]), mock.patch.object(demo, "measure", return_value=[]) as run:
+            demo.main(["measure"])
+        self.assertEqual(run.call_args.args[0].sla_probes, 20)
+        starts = demo.sla_schedule(20, 7, 600.0, 2400.0, seed=168)
+        self.assertEqual(len(starts), 20)
 
     def test_the_default_budget_of_the_setup_passes_the_rule(self):
         with mock.patch.object(sys, "argv", ["demo.py", "t15-setup"]), mock.patch.object(demo, "t15_setup") as setup:
