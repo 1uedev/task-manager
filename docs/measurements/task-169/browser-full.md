@@ -46,23 +46,23 @@ proof lan (both): application port 0.63 -> 8.74 ms, control port 0.42 -> 0.42 ms
 -- host end veth8a28911
 qdisc prio 7a11: root refcnt 5 bands 3 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
 qdisc netem 30: parent 7a11:3 limit 20000 delay 2ms rate 100Mbit
-filter protocol ip pref 1 u32 chain 0 
-filter protocol ip pref 1 u32 chain 0 fh 800: ht divisor 1 
-filter protocol ip pref 1 u32 chain 0 fh 800::800 order 2048 key ht 800 bkt 0 *flowid 7a11:3 not_in_hw 
+filter protocol ip pref 1 u32 chain 0
+filter protocol ip pref 1 u32 chain 0 fh 800: ht divisor 1
+filter protocol ip pref 1 u32 chain 0 fh 800::800 order 2048 key ht 800 bkt 0 *flowid 7a11:3 not_in_hw
   match 00060000/00ff0000 at 8
   match 00001f90/0000ffff at 20
-filter protocol ip pref 1 u32 chain 0 fh 800::801 order 2049 key ht 800 bkt 0 *flowid 7a11:3 not_in_hw 
+filter protocol ip pref 1 u32 chain 0 fh 800::801 order 2049 key ht 800 bkt 0 *flowid 7a11:3 not_in_hw
   match 00060000/00ff0000 at 8
   match 00001f91/0000ffff at 20
 -- eth0 inside 8724a350a18183f9fa29d18a3280cee285268870b3bfb15b076723f0797668ad
 qdisc prio 7a11: root refcnt 5 bands 3 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
 qdisc netem 30: parent 7a11:3 limit 20000 delay 2ms rate 100Mbit
-filter protocol ip pref 1 u32 chain 0 
-filter protocol ip pref 1 u32 chain 0 fh 800: ht divisor 1 
-filter protocol ip pref 1 u32 chain 0 fh 800::800 order 2048 key ht 800 bkt 0 *flowid 7a11:3 not_in_hw 
+filter protocol ip pref 1 u32 chain 0
+filter protocol ip pref 1 u32 chain 0 fh 800: ht divisor 1
+filter protocol ip pref 1 u32 chain 0 fh 800::800 order 2048 key ht 800 bkt 0 *flowid 7a11:3 not_in_hw
   match 00060000/00ff0000 at 8
   match 1f900000/ffff0000 at 20
-filter protocol ip pref 1 u32 chain 0 fh 800::801 order 2049 key ht 800 bkt 0 *flowid 7a11:3 not_in_hw 
+filter protocol ip pref 1 u32 chain 0 fh 800::801 order 2049 key ht 800 bkt 0 *flowid 7a11:3 not_in_hw
   match 00060000/00ff0000 at 8
   match 1f910000/ffff0000 at 20
 transport: 50 requests of the page, p50 5.5 ms, max 5.7 ms
@@ -92,23 +92,23 @@ proof slow (both): application port 0.59 -> 61.45 ms, control port 0.42 -> 0.43 
 -- host end veth8a28911
 qdisc prio 7a11: root refcnt 5 bands 3 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
 qdisc netem 30: parent 7a11:3 limit 20000 delay 15ms rate 20Mbit
-filter protocol ip pref 1 u32 chain 0 
-filter protocol ip pref 1 u32 chain 0 fh 800: ht divisor 1 
-filter protocol ip pref 1 u32 chain 0 fh 800::800 order 2048 key ht 800 bkt 0 *flowid 7a11:3 not_in_hw 
+filter protocol ip pref 1 u32 chain 0
+filter protocol ip pref 1 u32 chain 0 fh 800: ht divisor 1
+filter protocol ip pref 1 u32 chain 0 fh 800::800 order 2048 key ht 800 bkt 0 *flowid 7a11:3 not_in_hw
   match 00060000/00ff0000 at 8
   match 00001f90/0000ffff at 20
-filter protocol ip pref 1 u32 chain 0 fh 800::801 order 2049 key ht 800 bkt 0 *flowid 7a11:3 not_in_hw 
+filter protocol ip pref 1 u32 chain 0 fh 800::801 order 2049 key ht 800 bkt 0 *flowid 7a11:3 not_in_hw
   match 00060000/00ff0000 at 8
   match 00001f91/0000ffff at 20
 -- eth0 inside 8724a350a18183f9fa29d18a3280cee285268870b3bfb15b076723f0797668ad
 qdisc prio 7a11: root refcnt 5 bands 3 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
 qdisc netem 30: parent 7a11:3 limit 20000 delay 15ms rate 20Mbit
-filter protocol ip pref 1 u32 chain 0 
-filter protocol ip pref 1 u32 chain 0 fh 800: ht divisor 1 
-filter protocol ip pref 1 u32 chain 0 fh 800::800 order 2048 key ht 800 bkt 0 *flowid 7a11:3 not_in_hw 
+filter protocol ip pref 1 u32 chain 0
+filter protocol ip pref 1 u32 chain 0 fh 800: ht divisor 1
+filter protocol ip pref 1 u32 chain 0 fh 800::800 order 2048 key ht 800 bkt 0 *flowid 7a11:3 not_in_hw
   match 00060000/00ff0000 at 8
   match 1f900000/ffff0000 at 20
-filter protocol ip pref 1 u32 chain 0 fh 800::801 order 2049 key ht 800 bkt 0 *flowid 7a11:3 not_in_hw 
+filter protocol ip pref 1 u32 chain 0 fh 800::801 order 2049 key ht 800 bkt 0 *flowid 7a11:3 not_in_hw
   match 00060000/00ff0000 at 8
   match 1f910000/ffff0000 at 20
 transport: 50 requests of the page, p50 32.3 ms, max 33.5 ms
