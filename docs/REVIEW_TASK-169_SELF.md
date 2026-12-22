@@ -4,7 +4,7 @@ Stand 22. Dezember 2026 · Session claude-20261222-releasefix-02 · DEC-199 · M
 
 ## Vorgehen
 
-Für jede Änderung am Werkzeug wurde zuerst der Test geschrieben und gegen den alten Stand rot gesehen (Import oder Behauptung schlug fehl), dann behoben. Zu jedem Befund steht unten die Klasse, die ich aufgezählt habe, bevor ich ein „alle“ oder „nur“ schreibe, und der Beleg je Variante. Gelaufen sind nur gezielte Tests (`tests.test_demo_measurement`, `tests.test_demo_tool`, `tests.test_restore_script`, `tests.test_lan_script`, `frontend/tests/browserMeasureRules.test.ts`, `npx tsc --noEmit`) sowie `validate_repository.py`, `task_board.py --check` und `git diff --check origin/main...HEAD`; keine ganzen Suiten, kein Mutationswerkzeug. Die Gegenproben sind 19 einzelne, von Hand gesetzte Mutationen (Tabelle unten), alle erkannt. Auf GitHub lief der Volllauf (Label `measure-full`) mit dem neuen Code.
+Für jede Änderung am Werkzeug wurde zuerst der Test geschrieben und gegen den alten Stand rot gesehen (Import oder Behauptung schlug fehl), dann behoben. Zu jedem Befund steht unten die Klasse, die ich aufgezählt habe, bevor ich ein „alle“ oder „nur“ schreibe, und der Beleg je Variante. Gelaufen sind nur gezielte Tests (`tests.test_demo_measurement`, `tests.test_demo_tool`, `tests.test_restore_script`, `tests.test_lan_script`, `frontend/tests/browserMeasureRules.test.ts`, `npx tsc --noEmit`) sowie `validate_repository.py`, `task_board.py --check` und `git diff --check origin/main...HEAD`; keine ganzen Suiten, kein Mutationswerkzeug. Die Gegenproben sind 19 einzelne, von Hand gesetzte Mutationen (Tabelle unten), alle erkannt. Auf GitHub lief der Volllauf (Label `measure-full`, Lauf 51003364804 auf dem Kopf 9c1910a) mit dem neuen Code; alle drei Aufträge waren beim ersten Versuch grün, ebenso die acht übrigen Prüfungen des Kopfes.
 
 ## Befunde
 
@@ -35,6 +35,10 @@ Für jede Änderung am Werkzeug wurde zuerst der Test geschrieben und gegen den 
 **H7 Leere Sichten und Identität.** `classify_view` kennt `wanted` (gesuchte Kennung): „Suche Kennung“ (Eintrag mit dieser Kennung), „Anforderung Kennung“ (Projekt und Kennung) und „Schnellsuche mit Kennung“ (`direct.key`); ein Aufruf ohne `wanted` ist ein Fehler (`ValueError`), damit keine Klasse ungeprüft durchrutscht. „Portal Aktivität“: eine Liste von Zeilen mit ganzzahligem `number` und boolschem `unread`; ab dem ersten Eintrag der Organisation (beim Start gelesen oder von der Sitzung geschrieben) mindestens eine Zeile. Vorher darf die Liste leer sein (das ist ein gültiger Zustand, den das Werkzeug nicht erzwingen kann). „Tagvorschlag“: eine nicht leere Liste benannter Tags; die Suchtexte `TAG_QUERIES` passen alle auf den Referenzbestand (der alte Text „the“ konnte nie passen).
 
 **H8 Bedingung 6.** Entscheidung 13 nennt beide Wege (anheben, oder Bedingung 6 so fassen, dass eine bestätigte Entwicklungsabhängigkeit sie nicht verletzt).
+
+## Der Volllauf mit der Trefferregel (zu F2)
+
+Alle fünf Klassen des Browserlaufs hatten in allen drei Strecken 0 Antworten ohne Treffer (je 210 Versuche), auch „Wiki ein Wort“ beim vollen Bestand (2.000 Wikiseiten); die Sorge aus dem Lauf mit 200 Seiten (5 von 52) bestätigt sich nicht. Die Tabellen des Berichts sind die dieses Laufs. Mail: 59,5 s p95 (größter Wert 61,3 s), SLA Eskalation: 51 s (40 Werte aus 20 Proben, alle 40 Stufen im Fenster gespeichert); beides gegen 120 Sekunden. Mix 45,14 / 24,42 / 15,37 / 10,40 / 4,67, 5.529 Aktionen, Fehler 0, Wiederherstellung 224 s bei 77 s Datenverlust. Das alte Ziel von 60 Sekunden hätte der p95 mit 59,5 s knapp eingehalten, der größte Wert lag darüber: auch dieser Lauf zeigt die Lage am Takt.
 
 ## Entscheidungen von Holger (22. Dezember 2026)
 
