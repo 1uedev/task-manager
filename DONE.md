@@ -663,6 +663,77 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-169 Befunde der Schlussprüfung von TASK-168 beheben (A18)
+
+**Bezug:** REQ-PERF-001 bis REQ-PERF-004, REQ-OPS-004, REQ-DEV-004, REQ-DEV-005; DEC-199, DEC-198; docs/REVIEW_TASK-168_PR-428.md. **Verantwortlich:** claude-20261222-releasefix-02. **Abgeschlossen:** 2026-12-22.
+
+**Abnahmekriterien:**
+1. Jeder Befund (F1 bis F5) und jeder Hinweis (H1 bis H8) der Schlussprüfung ist behoben, als benannte Grenze begründet oder ausdrücklich Holger vorgelegt, mit den Varianten der ganzen Klasse je Befund.
+2. Änderungen am Werkzeug haben Tests, die vor der Behebung rot waren, und eigene Gegenproben.
+3. Die Berichte nennen alle Läufe mit Zahl und Ausgang, auch den roten, und stützen keine Aussage mit einem Lauf, den sie nicht zeigen.
+4. Eine getrennte Claude Prüfung liegt vor dem Ergebnis PR vor.
+
+**Umfang:** Berichte, Messwerkzeug, Skripte der Wiederherstellung, Aufräumen der Rohdatei und die von Holger am 22. Dezember 2026 entschiedenen Ziele. Nicht Teil: Schließen der Lücken des Berichts, neues Produktverhalten, Migration, der Fehler der gleichzeitigen Anmeldung, Git Nachweis gegen die echten Dienste, Nachweis auf echter Hardware.
+
+**Ergebnis:** Werkzeug mit zuerst roten Tests: `--max-empty-share` wird geprüft (nur Dezimalzahl über 0 und unter 0,5), feste Klassenlisten für den Browserlauf und die Klassen mit Ziel, getrennte Grenzen für Ausfälle (5 Prozent, von keinem Profil gelockert) und leere Antworten, Kennungssuchen prüfen das gesuchte Objekt, „Portal Aktivität“ und „Tagvorschlag“ gelten bei leerer Sicht nicht als gültiger Wert, die Meldung der Budgetregel ist berichtigt und der Standard sind 20 Proben. Früh endende Leser hinter Schreibern unter `pipefail` sind in `restore-check.sh`, `update-check.sh` und `lan.sh` behoben, ein Test prüft alle fünf Formen und alle Werkzeugskripte unter `tools/`; `results/` ist ausgeschlossen. Die Ziele von Mailverarbeitung und SLA Eskalation sind nach Holgers Entscheidung vom 22. Dezember 2026 auf 120 Sekunden p95 angehoben (das Abrufintervall bleibt bei 60 Sekunden), REQ-MIG-002 bleibt für V1 wie dargestellt. Berichte: alle sechs Versuche mit Mail und Eskalation einschließlich des roten Versuchs (Lauf 50862230176, 60,2 s gegen das alte Ziel), Browserteil mit der Trefferregel, fünf Texte in RELEASE.md und DEMO.md, Handoff, Reichweite der Beweise der Strecke, Entscheidung 13 mit beiden Wegen. Neuer Volllauf mit der Trefferregel (Lauf 51003364804, Kopf 9c1910a): 5.529 Aktionen ohne Fehler, alle 29 Klassen mit Ziel im Ziel, Mail 59,5 s und SLA Eskalation 51 s (20 unabhängige Beobachtungen) gegen 120 s, Browser höchstens 311 ms p95 ohne eine Antwort ohne Treffer, Wiederherstellung 224 s bei 77 s Datenverlust. Rohdaten unter `docs/measurements/task-169/`.
+
+**Prüfungen:** Autor, gezielt: `tests.test_demo_measurement`, `tests.test_demo_tool`, `tests.test_restore_script`, `tests.test_lan_script` (151 Tests), `browserMeasureRules.test.ts` (23 Tests), `tsc --noEmit`, 19 Gegenproben von Hand, alle erkannt. CI des Ergebnis PR #431 (Kopf cf7656c): alle elf Prüfungen grün, nach Behebung eines Fehlers der Prüfung „repository-checks“ auf dem Zwischenstand (Leerzeichen am Zeilenende in einer Rohdatei). Nicht gelaufen: ganze Suiten, Mutationswerkzeug, ein Test des Browserskripts selbst, `.github/` und `deploy/` bei der Klasse der früh endenden Leser (benannte Grenze).
+
+**Review:** Eigene Gegenprüfung docs/REVIEW_TASK-169_SELF.md. Getrennte Claude Prüfung vor dem Ergebnis PR (docs/REVIEW_TASK-169_CLAUDE.md): Empfehlung annehmen, ein Befund F1 nur im Text (Verweis auf die Rohdaten, Dauer des Browserauftrags, Zählung der Versuche), im selben PR berichtigt, dazu fünf Hinweise. Diese Prüfung ersetzt Codex und ist keine unabhängige Instanz im Sinne von DEC-040.
+
+**Abnahme:** Holger, 2026-12-22, im Projektgespräch mit „alle zusammen abnehmen“ für TASK-134, TASK-168 und TASK-169; bestätigt durch Merge dieses PR.
+
+**Offen und Folgeaufgaben:** Hinweise ohne Auftrag: die Grenze 0,49 des Smoke Profils stammt aus der neuen Pflicht unter 0,5 und nicht aus einer Messung, zwei Klassen mit Filtern verlangen keinen Treffer, kleine Rundungshinweise. Offen für Holger: die Frage zu Bedingung 6 und `vite`, eine Aufgabe für den Fehler der gleichzeitigen Anmeldung (Antwort 500 statt Wiederholung, Sperrfrist der Kontozeile), Nachweis gegen GitHub.com und GitLab.com mit registrierten Anwendungen, Dependabot, Code Scanning, GHCR öffentlich. Die Abnahme der Aufgabe sagt nicht, dass Version 1 freigabefähig ist; maßgeblich ist docs/RELEASE_V1.md.
+
+**Referenz:** Reservierung #430 (9857e54), Ergebnis #431 (e44175b); DEC-199.
+
+## TASK-168 Befunde der Prüfungen von TASK-134 beheben (A18)
+
+**Bezug:** REQ-PERF-001 bis REQ-PERF-004, REQ-OPS-004, REQ-DEV-004, REQ-DEV-005; DEC-198, DEC-164; docs/REVIEW_TASK-134_PR-425.md (Codex), docs/REVIEW_TASK-134_CLAUDE.md (Claude). **Verantwortlich:** claude-20261220-releasefix-01. **Abgeschlossen:** 2026-12-22.
+
+**Abnahmekriterien:**
+1. Jeder Befund und jeder Hinweis beider Berichte ist behoben, als benannte Grenze begründet oder ausdrücklich Holger vorgelegt, mit den Varianten der ganzen Klasse je Befund.
+2. Änderungen am Messwerkzeug haben Tests, die vor der Behebung rot waren, und eigene Gegenproben.
+3. Ein neuer Volllauf liegt vor, mit SLA Klasse, ausgewiesenem Mix, Rohwerten der Mailmessung und geprüften Nachweisen der Strecke; die Berichte nennen die Zahlen dieses Laufs.
+4. Eine getrennte Claude Prüfung liegt vor dem Ergebnis PR vor.
+
+**Umfang:** Messwerkzeug, Strecke, Workflow und Berichte zu den Befunden F1 bis F7 und H1 bis H3 der Codex Prüfung und F1 bis F6 und H1 bis H8 der Claude Prüfung von TASK-134. Nicht Teil: Schließen der Lücken des Berichts, neues Produktverhalten, Migration, Entscheidungen für Holger, Git Nachweis gegen die echten Dienste, Nachweis auf echter Hardware.
+
+**Ergebnis:** Messwerkzeug (`tools/demo/demo.py`): SLA Eskalation als Klasse mit im Messfenster fälligen Stufen (Budget mindestens 6 Minuten, weil `sla.watch` bei mehreren fälligen Stufen nur die höchste speichert), erreichter Lastmix mit Toleranz, Erfolgsregel je Klasse (Mindestzahl gültiger Werte, Fehler, Abweisungen und leere Sichten getrennt, fehlgeschlagene Fäden im Exit Status), Portal Detail mit Konversation, Mailmessung mit zufälligen Sendezeiten, Rohwerten und Abgleich. Strecke (`tools/measure/lan.sh`, `linkproof.py`, `browser-check.sh`, `restore-check.sh`): nur eigene Qdisc, Rückbau, Richtungen, Zähler, Bandbreite, Isolation, laufbezogenes Compose Projekt. Workflow `measure.yml`: Gleichzeitigkeit, Stand und Läufer im Protokoll. Berichte: docs/RELEASE_V1.md (74 Anforderungen: 41 umgesetzt, 8 mit Grenze, 9 Nachweis offen, 13 teilweise, 3 nicht umgesetzt; Entscheidungen für Holger, neu 15 bis 17), docs/RELEASE.md (Nachweis auf echter Hardware, Zustand je Bedingung, Syft und Grype als Vorschlag), Hochrechnung als Szenario. Volllauf 50790452160 (Merge Stand 21a432e): 5.533 Aktionen ohne Fehler, alle 29 Klassen mit Ziel im Ziel, Mail 59,1 s und SLA Eskalation 49 s gegen damals 60 s am Takt, Browser höchstens 318 ms p95, Wiederherstellung 219 s bei 67 s Datenverlust. Die Schlussprüfung (Claude) fand Reste derselben Klassen, die TASK-169 behoben hat; die dort geführten Zahlen ersetzen die dieses Laufs.
+
+**Prüfungen:** Autor: 61 Tests der Messlogik waren vor der Behebung rot (81 Fehlschläge und 64 Fehler gegen `main`), 18 von 21 Tests von `lan.sh`; 31 eigene Mutationen, alle erkannt; CI des Ergebnis PR #428 (Merge Commit 37a3963): alle Prüfungen grün, der Lauf `measure-medium` auf dem Kopf dda5907 grün. Schlussprüfung (Claude, PR #429): 153 Tests und 18 Browser Regeltests gezielt grün, Zahlen gegen Rohdaten geprüft. Nicht gelaufen: ganze Suiten, das Profil smoke auf GitHub zum Zeitpunkt des Berichts, Mailpfad und Docker Abläufe lokal.
+
+**Review:** Eigene Gegenprüfung docs/REVIEW_TASK-168_SELF.md. Getrennte Claude Prüfung vor dem Ergebnis PR (docs/REVIEW_TASK-168_CLAUDE.md, nachbessern, klein, F1 bis F4 und H1 bis H8, eingearbeitet) und Schlussprüfung nach dem Merge (docs/REVIEW_TASK-168_PR-428.md, nachbessern, klein, F1 bis F5 und H1 bis H8, in TASK-169 behoben und dort von einer weiteren getrennten Claude Prüfung bestätigt). Codex stand nicht zur Verfügung; die Claude Prüfungen ersetzen ihn und sind keine unabhängige Instanz im Sinne von DEC-040.
+
+**Abnahme:** Holger, 2026-12-22, im Projektgespräch mit „alle zusammen abnehmen“ für TASK-134, TASK-168 und TASK-169; bestätigt durch Merge dieses PR.
+
+**Offen und Folgeaufgaben:** Der gefundene Fehler der Anwendung bei gleichzeitigen Anmeldungen desselben Kontos (Sperrfrist der Kontozeile, Antwort 500) ist nicht behoben und hat noch keine Aufgabe. Entscheidungen 15 bis 17 hat Holger am 22. Dezember 2026 getroffen (TASK-169). Grenzen: ein Lauf je Stand ohne Streuung, geteilte Rechner, Nachbildung der Strecke ohne Verlust und Jitter.
+
+**Referenz:** Reservierung #427 (cb83e6a), Ergebnis #428 (37a3963), Schlussprüfung #429 (ab789dd); DEC-198.
+
+## TASK-134 Referenzmessung und V1 Freigabeprüfung (A18 Teil 4)
+
+**Bezug:** REQ-PERF-001 bis REQ-PERF-004, REQ-OPS-004, REQ-DEV-004, REQ-DEV-005; DEC-038, DEC-040, DEC-047, DEC-164; OPEN-014, OPEN-017; docs/OPERATIONS.md (Lastprofil und Messziele, Prüffälle O14, O15), docs/TAGS_SEARCH.md (T15), F8 der Prüfung von TASK-104. **Verantwortlich:** claude-20261219-release-01 (übernommen von claude-20261123-ops-01). **Abgeschlossen:** 2026-12-22.
+
+**Abnahmekriterien:**
+1. Der Messbericht weist je Klasse p50, p95, p99 und Ziel für das vollständige T15 Profil und den Browserlauf mit nachgebildeter LAN Strecke aus (O14, O15).
+2. Der Wiederherstellungsnachweis mit vollem Ticketbestand und hochgerechneter Dateizeit liegt vor.
+3. docs/RELEASE.md und docs/RELEASE_V1.md liegen vor; jede V1 Anforderung hat Stand, Nachweis und Lücke.
+
+**Umfang:** Messung des vollständigen T15 Profils und des Browserlaufs über eine nachgebildete LAN Strecke auf einem Rechner mit 4 vCPU und 16 GB, Wiederherstellungsnachweis mit vollem Ticketbestand, die Freigaberegel docs/RELEASE.md und der Bericht docs/RELEASE_V1.md. Nicht Teil: das Schließen der im Bericht gefundenen Lücken, der Nachweis mit vollem Dateibestand auf Kundenhardware, eine zusätzliche menschliche technische Prüfung.
+
+**Ergebnis:** Messwerkzeug erweitert (`tools/demo/demo.py`: T15 Profil mit Portalsitzungen, Zeitbuchung, Wiki bearbeiten, Mailzufuhr über GreenMail, Hintergrundzustand, `t15-setup`, `fill-files`), Workflow „Reference measurement“ mit den Aufträgen `reference`, `browser` und `vulnerabilities` (Profile smoke, medium, full über Labels), Nachbildung der Strecke mit `tc netem` (Loopback, LAN, langsam), `tools/restore/restore-check.sh` auf dem Referenzbestand mit Hochrechnung, `docs/RELEASE.md` (Freigaberegel) und `docs/RELEASE_V1.md` (Anforderungen mit Stand, Beleg und Lücke, Entscheidungen für Holger), Rohdaten unter `docs/measurements/task-134/`, Abschnitt in `docs/DEMO.md`. Der erste Volllauf (Lauf 50494016128) lieferte auf 90.043 Tickets 5.444 Aktionen ohne Fehler, einen Browserlauf mit höchstens 322 ms p95, eine Wiederherstellung in 217 s bei 77 s Datenverlust und das bestandene Update von v0.1.0. Ergebnis des Berichts: Version 1 ist nach der Regel noch nicht freigabefähig; neu gefunden wurde ein kritischer Fund in `vite` (Entwicklungsabhängigkeit). Die Messung ist nach den Prüfungen in TASK-168 und TASK-169 neu erfolgt; maßgeblich sind die Zahlen des Laufs 51003364804 in docs/RELEASE_V1.md.
+
+**Prüfungen:** Autor: Messwerkzeug gezielt getestet, CI des Ergebnis PR #425 (Merge Commit c7f3073) mit allen elf Prüfungen grün, Volllauf wie oben. Codex Prüfung (docs/REVIEW_TASK-134_PR-425.md, Empfehlung nachbessern, F1 bis F7, H1 bis H3) und Claude Schlussprüfung (docs/REVIEW_TASK-134_CLAUDE.md, nachbessern, F1 bis F6, H1 bis H8) sind in TASK-168 und TASK-169 behoben. Nicht gelaufen: ganze Suiten, Nachweis auf echter Hardware, Nachweis gegen GitHub.com und GitLab.com.
+
+**Review:** Eigene Gegenprüfung docs/REVIEW_TASK-134_SELF.md; Codex Prüfung und getrennte Claude Prüfung wie oben; die Claude Prüfung ist keine unabhängige Instanz im Sinne von DEC-040.
+
+**Abnahme:** Holger, 2026-12-22, im Projektgespräch mit „alle zusammen abnehmen“ für TASK-134, TASK-168 und TASK-169; bestätigt durch Merge dieses PR. Die Abnahme der Aufgabe bedeutet, dass Messung, Freigaberegel und Bericht geliefert und nachgebessert sind; sie erklärt Version 1 nicht für freigabefähig.
+
+**Offen und Folgeaufgaben:** Die im Bericht genannten Lücken und Entscheidungen für Holger bleiben bei ihm (docs/RELEASE_V1.md), darunter die Anwendungen für GitHub.com und GitLab.com, Dependabot und Code Scanning, GHCR öffentlich, `vite` und der Nachweis auf echter Hardware vor der ersten Kundenzusage. Der Fehler bei gleichzeitigen Anmeldungen desselben Kontos hat noch keine Aufgabe.
+
+**Referenz:** Reservierung #424 (6311033), Ergebnis #425 (c7f3073), Claude Prüfung #426; DEC-164.
+
 ## TASK-133 Betriebszustand und Überwachung (A18 Teil 3)
 
 **Bezug:** REQ-OPS-006, REQ-SEC-001; OPEN-012; DEC-163; docs/OPERATIONS.md (Betriebsverantwortung, Ressourcen und Speicherrechnung, Prüffälle O03, O04, O12, O16). **Verantwortlich:** claude-20261218-ops-02 (übernommen von claude-20261123-ops-01). **Abgeschlossen:** 2026-12-19.
