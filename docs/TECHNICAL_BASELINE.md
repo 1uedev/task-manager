@@ -18,7 +18,7 @@ Holgers Fortsetzung nach TASK-032 beauftragt den angekündigten begrenzten Werkz
 | Node / npm | 24.22.0 / 11.19.1 | Buildwerkzeuge; [offizielles Versionsarchiv](https://nodejs.org/dist/v24.22.0/) |
 | React / React DOM | 19.3.1 | Synthetischer UI-Build; [Versionen](https://react.dev/versions) |
 | TypeScript | 5.9.3 | Kompatibilitätsvariante nach dem unten beschriebenen Konflikt |
-| Vite | 8.3.4 | Frontend-Build; [offizielle Dokumentation](https://vite.dev/guide/) |
+| Vite | 8.3.8 | Frontend-Build; [offizielle Dokumentation](https://vite.dev/guide/) |
 | openapi-typescript / openapi-fetch | 7.13.0 / 0.17.0 | Typgenerator / typisierter Transportclient; [Herstellerdokumentation](https://openapi-ts.dev/introduction) |
 | OpenAPI | 3.1.1 | Gewählte Versuchsfassung; [Spezifikation](https://spec.openapis.org/oas/v3.1.1.html) |
 
