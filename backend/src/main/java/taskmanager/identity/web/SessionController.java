@@ -95,6 +95,7 @@ class SessionController {
                 body == null || body.username() == null ? List.of("username.required") : List.of("password.required"));
         }
         // The session the browser brings ends in the transaction of the login (TASK-172): all or nothing, never an undelivered session.
+        // Exception (TASK-173): when its row is held by another transaction it is skipped and ended after the commit, and may stay valid.
         Resolved previous = (Resolved) request.getAttribute(AuthenticationFilter.RESOLVED);
         Issued issued = sessions.login(body.username(), body.password(), request.getRemoteAddr(), previous == null ? null : previous.sessionId());
         return issue(issued, response);

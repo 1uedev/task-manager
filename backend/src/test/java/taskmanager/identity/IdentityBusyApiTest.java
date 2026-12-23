@@ -279,19 +279,23 @@ class IdentityBusyApiTest {
         assertEquals(200, target.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)).status());
     }
 
-    /** The old session is ended after the commit when its row is held only for a short time: the login waits for it then, but nobody waits for the login. */
+    /**
+     * The old session is ended after the commit when its row is held only for a short time: the login commits first (its new session
+     * is visible), the end of the old one then waits for the row, and nobody waits for the login. The row is released only when that
+     * concrete wait of the end statement is seen, not when any request waits for any lock.
+     */
     @Test
     void aSkippedOldSessionIsEndedAfterTheCommitWhenItsRowIsFreedInTime() throws Exception {
         Person target = person();
         UUID previous = latestSession(target.id());
+        int sessions = sessionsOf(target.id());
         Held old = new Held("select id from identity_session where id = ? for update", previous);
         Future<Response> login = POOL.submit(() -> target.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)));
         try {
-            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            while (jdbc.queryForObject("select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'", Integer.class) < 1
-                    && System.nanoTime() < end) {
-                Thread.sleep(10);
-            }
+            waitForWaiters("update identity_session set revoked_at = $1, revoke_reason = 'logout' where id = $2", 1);
+            assertEquals(sessions + 1, sessionsOf(target.id()), "the new session was committed before the old one is ended");
+            assertNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous),
+                "the old session is still open while its row is held");
         } finally {
             old.close();
         }
@@ -306,47 +310,170 @@ class IdentityBusyApiTest {
     void aLoginIntoAnAccountThatAnActionOfTheOldSessionAlsoWantsNeitherDeadlocksNorFails() throws Exception {
         Person admin = person(AdministrationRight.ACCOUNTS_MANAGE);
         Person target = person();
+        // Two tabs of the same session, each with a client of its own: the cookie jars of one client are not made for two requests at once.
+        ApiClient loginTab = admin.browser().sameSession();
+        ApiClient actionTab = admin.browser().sameSession();
         long before = deadlocks();
         Future<Response> login;
         Future<Response> action;
         try (Held row = accountRow(this, target.id())) {
-            login = POOL.submit(() -> admin.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)));
-            waitForLockWaiters(1);
-            action = POOL.submit(() -> admin.browser().post("/api/v1/accounts/" + target.id() + "/clear-login-delay", Map.of()));
-            waitForLockWaiters(2);
+            login = POOL.submit(() -> loginTab.post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)));
+            waitForWaiters(ACCOUNT_LOCK, 1);
+            action = POOL.submit(() -> actionTab.post("/api/v1/accounts/" + target.id() + "/clear-login-delay", Map.of()));
+            waitForWaiters(ACCOUNT_LOCK, 2);
         }
         // Both requests were queued behind the held account row; whichever is first, none may wait for the other.
         Response l = login.get(30, TimeUnit.SECONDS);
         Response a = action.get(30, TimeUnit.SECONDS);
         assertEquals(200, l.status(), l.body());
         assertTrue(a.status() < 300, a.body());
-        Thread.sleep(1500);
-        assertEquals(before, deadlocks(), "PostgreSQL detected no deadlock");
+        assertEquals(before, deadlocksAfterTheStatisticsCaughtUp(), "PostgreSQL detected no deadlock");
+    }
+
+    /** An open session row of an account that expired long ago, the kind the clean up of a login deletes. */
+    private UUID expiredOpenSession(UUID account) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+            insert into identity_session (id, account_id, token_hash, csrf_hash, started_at, expires_at, restricted, created_at)
+            values (?, ?, decode(md5(random()::text) || md5(random()::text), 'hex'), decode(md5(random()::text) || md5(random()::text), 'hex'),
+                    now() - interval '20 days', now() - interval '10 days', false, now() - interval '20 days')
+            """, id, account);
+        return id;
+    }
+
+    private int rows(UUID session) {
+        return jdbc.queryForObject("select count(*) from identity_session where id = ?", Integer.class, session);
+    }
+
+    /** A trigger that fails every insert of a session with a lock timeout, after everything a login wrote before it (TASK-173, review F3). */
+    private final class FailingSessionInsert implements AutoCloseable {
+        FailingSessionInsert() {
+            jdbc.execute("create or replace function t173_fail_session_insert() returns trigger language plpgsql as $$ "
+                + "begin raise exception 'lock not available' using errcode = '55P03'; end $$");
+            jdbc.execute("create trigger t173_fail_session_insert before insert on identity_session for each row execute function t173_fail_session_insert()");
+        }
+
+        @Override
+        public void close() {
+            jdbc.execute("drop trigger if exists t173_fail_session_insert on identity_session");
+            jdbc.execute("drop function if exists t173_fail_session_insert()");
+        }
+    }
+
+    /**
+     * TASK-173, review F1: once the old session row is locked a login waits for no row any more, so the clean up of expired sessions
+     * skips a row that another transaction holds. A held expired row is no reason to wait or to fail: the login succeeds, ends the
+     * session it came with, and the skipped row is removed by the next login.
+     */
+    @Test
+    void aLoginNeverWaitsForAnExpiredSessionRowThatAnotherTransactionHolds() {
+        Person target = person();
+        Person other = person();
+        UUID expired = expiredOpenSession(other.id());
+        UUID previous = latestSession(target.id());
+        try (Held row = new Held("select id from identity_session where id = ? for update", expired)) {
+            long started = System.nanoTime();
+            Response response = target.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG));
+            assertEquals(200, response.status(), "an expired row held by someone else is skipped: " + response.body());
+            assertTrue(System.nanoTime() - started < TimeUnit.SECONDS.toNanos(3), "the login did not wait");
+            assertNotNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous),
+                "the old session ended with the login");
+            assertEquals(1, rows(expired), "the held row stays");
+        }
+        assertEquals(200, visitor().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)).status());
+        assertEquals(0, rows(expired), "the next login removes it");
+    }
+
+    /**
+     * TASK-173, review F3: an error after the first successful writes of a login with a one time password. The consumption of the
+     * password, the end of the session the request came with and every other write are rolled back together; the person gets 503
+     * and can repeat the login with the same password.
+     */
+    @Test
+    void aFailureAfterTheFirstWritesOfALoginWithTheOneTimePasswordRollsBackEverything() {
+        Person old = person();
+        UUID previous = latestSession(old.id());
+        Issued created = create();
+        UUID id = created.account().id();
+        try (FailingSessionInsert failing = new FailingSessionInsert()) {
+            Response busy = old.browser().post("/api/v1/session",
+                Map.of("username", created.account().username(), "password", created.oneTimePassword()));
+            assertBusy(busy, "insert of the session fails");
+        }
+        assertNull(jdbc.queryForObject("select one_time_used_at from identity_account where id = ?", java.sql.Timestamp.class, id),
+            "the one time password is not consumed");
+        assertEquals(0, sessionsOf(id));
+        assertNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous),
+            "the session the request came with stays open");
+        assertEquals(0, jdbc.queryForObject("select count(*) from identity_login_throttle where subject = ?", Integer.class,
+            LoginThrottle.userSubject(created.account().username())), "no failed attempt was counted");
+        ApiClient again = visitor();
+        assertEquals(200, again.post("/api/v1/session",
+            Map.of("username", created.account().username(), "password", created.oneTimePassword())).status());
+        assertNotNull(jdbc.queryForObject("select one_time_used_at from identity_account where id = ?", java.sql.Timestamp.class, id));
+    }
+
+    /** The same failure at a login with the ordinary password: nothing of it is committed and the old session stays open. */
+    @Test
+    void aFailureAfterTheFirstWritesOfALoginWithThePasswordLeavesTheOldSessionOpen() {
+        Person target = person();
+        UUID previous = latestSession(target.id());
+        int sessions = sessionsOf(target.id());
+        try (FailingSessionInsert failing = new FailingSessionInsert()) {
+            assertBusy(target.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)), "insert fails");
+        }
+        assertEquals(sessions, sessionsOf(target.id()));
+        assertNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous));
+        assertEquals(200, target.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)).status());
     }
 
     private long deadlocks() {
         return jdbc.queryForObject("select deadlocks from pg_stat_database where datname = current_database()", Long.class);
     }
 
-    private void waitForLockWaiters(int count) throws InterruptedException {
+    /**
+     * The deadlock counter after the statistics of the database caught up. A deadlock ends one of its requests with 503, which the
+     * status checks of the tests catch first; the counter is the second line and needs the pause because the backend that detects a
+     * deadlock reports it to the statistics up to a second later.
+     */
+    private long deadlocksAfterTheStatisticsCaughtUp() throws InterruptedException {
+        Thread.sleep(2500);
+        return deadlocks();
+    }
+
+    /** Waits until {@code count} requests wait for a lock in a statement that contains {@code statement}; other waiters do not count. */
+    private void waitForWaiters(String statement, int count) throws InterruptedException {
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (System.nanoTime() < end && jdbc.queryForObject(
-                "select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'", Integer.class) < count) {
+        int waiting = 0;
+        while (System.nanoTime() < end) {
+            waiting = jdbc.queryForObject("select count(*) from pg_stat_activity where datname = current_database() "
+                + "and wait_event_type = 'Lock' and strpos(query, ?) > 0", Integer.class, statement);
+            if (waiting >= count) {
+                return;
+            }
             Thread.sleep(10);
         }
+        throw new AssertionError(count + " requests were to wait in '" + statement + "', saw " + waiting);
     }
+
+    private static final String ACCOUNT_LOCK = "from identity_account where id = $1 for update";
 
     @Test
     void severalLoginsOfOneAccountAtOnceNeverEndInAnInternalError() throws Exception {
         Person target = person();
         int threads = 8;
+        // The clients are ready before anything starts, and all requests are released together.
+        List<ApiClient> clients = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            clients.add(visitor());
+        }
         List<Future<Integer>> results = new ArrayList<>();
         CountDownLatch start = new CountDownLatch(1);
         try (Held row = accountRow(this, target.id())) {
-            for (int i = 0; i < threads; i++) {
+            for (ApiClient client : clients) {
                 results.add(POOL.submit(() -> {
                     start.await();
-                    return visitor().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)).status();
+                    return client.post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)).status();
                 }));
             }
             start.countDown();
@@ -354,10 +481,19 @@ class IdentityBusyApiTest {
                 assertEquals(503, result.get(30, TimeUnit.SECONDS));
             }
         }
-        List<Future<Integer>> repeated = new ArrayList<>();
+        List<ApiClient> again = new ArrayList<>();
         for (int i = 0; i < threads; i++) {
-            repeated.add(POOL.submit(() -> visitor().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)).status()));
+            again.add(visitor());
         }
+        CountDownLatch second = new CountDownLatch(1);
+        List<Future<Integer>> repeated = new ArrayList<>();
+        for (ApiClient client : again) {
+            repeated.add(POOL.submit(() -> {
+                second.await();
+                return client.post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)).status();
+            }));
+        }
+        second.countDown();
         for (Future<Integer> result : repeated) {
             int status = result.get(30, TimeUnit.SECONDS);
             assertTrue(status == 200 || status == 503, "status " + status);

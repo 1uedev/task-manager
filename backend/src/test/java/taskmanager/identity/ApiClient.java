@@ -47,6 +47,13 @@ final class ApiClient {
         this.base = "http://localhost:" + port;
     }
 
+    /** A second client with the same cookies, that is the same session in another tab; it never shares state with this one afterwards. */
+    ApiClient sameSession() {
+        ApiClient other = new ApiClient(Integer.parseInt(base.substring(base.lastIndexOf(':') + 1)));
+        other.cookies.putAll(cookies);
+        return other;
+    }
+
     Response get(String path) {
         return send("GET", path, null);
     }
