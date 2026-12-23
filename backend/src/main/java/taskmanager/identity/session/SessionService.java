@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -102,6 +103,15 @@ public class SessionService {
      *        that nobody received.
      */
     public Issued login(String rawUsername, String password, String sourceAddress, UUID replaced) {
+        AtomicBoolean left = new AtomicBoolean();
+        Issued issued = login(rawUsername, password, sourceAddress, replaced, left);
+        if (left.get()) {
+            endLeftover(replaced);
+        }
+        return issued;
+    }
+
+    private Issued login(String rawUsername, String password, String sourceAddress, UUID replaced, AtomicBoolean left) {
         Instant now = clock.instant();
         String attempted = rawUsername == null ? "" : rawUsername;
         String userSubject = LoginThrottle.userSubject(attempted);
@@ -117,7 +127,7 @@ public class SessionService {
         if (found.isEmpty() && UsernameRules.isValid(normalized)) {
             LdapSettings settings = ldapSettings.find().filter(LdapSettings::enabled).orElse(null);
             if (settings != null) {
-                return loginWithDirectory(settings, normalized, secret, userSubject, sourceSubject, now, replaced);
+                return loginWithDirectory(settings, normalized, secret, userSubject, sourceSubject, now, replaced, left);
             }
         }
         boolean valid = found.filter(AccountRecord::active).filter(a -> hasher.matches(secret, a.passwordHash())).isPresent();
@@ -134,7 +144,7 @@ public class SessionService {
         }
         Issued issued;
         try {
-            issued = transaction.execute(status -> startSession(verified, now, replaced));
+            issued = transaction.execute(status -> startSession(verified, now, replaced, left));
         } catch (ApiProblemException refused) {
             if ("auth.invalid_credentials".equals(refused.code())) {
                 // The password was correct when it was checked but is no longer the account's password.
@@ -152,7 +162,7 @@ public class SessionService {
      * The account is found by the identifier of the directory entry or created, and its session starts in one transaction.
      */
     private Issued loginWithDirectory(LdapSettings settings, String name, String secret, String userSubject, String sourceSubject, Instant now,
-            UUID replaced) {
+            UUID replaced, AtomicBoolean left) {
         Optional<DirectoryUser> person;
         try {
             person = directory.authenticate(settings, name, secret);
@@ -167,10 +177,10 @@ public class SessionService {
         Issued issued;
         try {
             try {
-                issued = transaction.execute(status -> startDirectorySession(person.get(), name, now, replaced));
+                issued = transaction.execute(status -> startDirectorySession(person.get(), name, now, replaced, left));
             } catch (DuplicateKeyException race) {
                 // The same person logged in for the first time twice at once; the other one has created the account by now.
-                issued = transaction.execute(status -> startDirectorySession(person.get(), name, now, replaced));
+                issued = transaction.execute(status -> startDirectorySession(person.get(), name, now, replaced, left));
             }
         } catch (DuplicateKeyException conflict) {
             // The name or the entry is taken by an account that is not the person's.
@@ -201,10 +211,10 @@ public class SessionService {
         }
     }
 
-    private Issued startDirectorySession(DirectoryUser person, String name, Instant now, UUID replaced) {
+    private Issued startDirectorySession(DirectoryUser person, String name, Instant now, UUID replaced, AtomicBoolean left) {
         // Setting row first, shared, as in every login: see startSession.
         duration.hoursForShare();
-        return startSession(directoryAccounts.assign(person, name, now), now, replaced);
+        return startSession(directoryAccounts.assign(person, name, now), now, replaced, left);
     }
 
     /**
@@ -213,7 +223,7 @@ public class SessionService {
      * since the check. Only the credential that was verified may start a session, and a one time password is
      * consumed here, in the same transaction that creates its restricted session.
      */
-    private Issued startSession(AccountRecord verified, Instant now, UUID replaced) {
+    private Issued startSession(AccountRecord verified, Instant now, UUID replaced, AtomicBoolean left) {
         // Setting row first, shared: a concurrent shortening of the period waits and then also shortens this session.
         int hours = duration.hoursForShare();
         AccountRecord account = accounts.findByIdForUpdate(verified.id()).orElse(null);
@@ -231,8 +241,10 @@ public class SessionService {
             accounts.markOneTimeUsed(account.id(), now);
         }
         if (replaced != null) {
-            // Lock order: setting row, account row, then the row of the session that ends; the rights check locks account row before session row.
-            endSession(replaced, now);
+            // Never wait for the row of the old session (TASK-172, review F1): a request of that session holds it (share) and then
+            // takes other account rows, so waiting here while holding this account would close a lock cycle. A row that is
+            // held is skipped and ended after the commit.
+            left.set(!endSessionWithoutWaiting(replaced, now));
         }
         purgeOld(now);
         Instant expires = now.plus(Duration.ofHours(hours));
@@ -294,6 +306,33 @@ public class SessionService {
     @Transactional
     public void logout(UUID sessionId) {
         endSession(sessionId, clock.instant());
+    }
+
+    /**
+     * Ends the session in this transaction when its row is free. Returns false only when the row exists, is still open and is
+     * held by another transaction; a session that is gone or ended already counts as ended.
+     */
+    private boolean endSessionWithoutWaiting(UUID sessionId, Instant now) {
+        boolean locked = jdbc.sql("select id from identity_session where id = ? and revoked_at is null for update skip locked")
+            .param(sessionId).query(UUID.class).optional().isPresent();
+        if (locked) {
+            endSession(sessionId, now);
+            return true;
+        }
+        return jdbc.sql("select count(*) from identity_session where id = ? and revoked_at is null").param(sessionId)
+            .query(Integer.class).single() == 0;
+    }
+
+    /**
+     * Ends the session of a login that was skipped because another request held its row, once, after the commit of the new one. A
+     * failure (the row stays held) is logged and leaves the old session open until it expires; the person has their new session.
+     */
+    private void endLeftover(UUID sessionId) {
+        try {
+            transaction.executeWithoutResult(status -> endSession(sessionId, clock.instant()));
+        } catch (org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException busy) {
+            log.warn("The session a login replaced stays open until it expires: {}", busy.getClass().getSimpleName());
+        }
     }
 
     private void endSession(UUID sessionId, Instant now) {

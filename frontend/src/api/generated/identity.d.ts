@@ -40,9 +40,10 @@ export interface paths {
          *     zählt nicht als Fehlversuch, verbraucht kein Einmalpasswort und lässt keine Sitzung zurück; dieselbe Anfrage wird wiederholt.
          *     Ist die Sitzung angelegt und kann nur der Zähler der Fehlversuche nicht mehr gelöscht werden, ist die Anmeldung gelungen (200).
          *     Meldet sich eine Person mit einer offenen Sitzung neu an, endet diese Sitzung in derselben Transaktion, die die neue anlegt
-         *     (TASK-172). Wartet das Beenden auf eine Sperre, endet die Anfrage mit 503 `auth.busy`: dann besteht keine neue Sitzung, ein
-         *     Einmalpasswort des angemeldeten Kontos ist nicht verbraucht, bei einer ersten Anmeldung aus dem Verzeichnis entsteht kein Konto,
-         *     und die alte Sitzung bleibt unverändert.
+         *     (TASK-172). Die Anmeldung wartet dabei nie auf die Zeile der alten Sitzung: Hält eine andere Anfrage dieser Sitzung die Zeile
+         *     gerade, wird sie übersprungen, die Anmeldung gelingt, und die alte Sitzung wird nach dem Festschreiben einmal bestmöglich
+         *     beendet; gelingt auch das nicht, bleibt sie bis zu ihrem Ablauf offen (bekannte Grenze). Deshalb gibt es an dieser Stelle weder
+         *     ein 503 noch ein verbrauchtes Einmalpasswort des Kontos, bei dem sich die Person anmeldet, ohne dass sie die neue Sitzung erhält.
          */
         post: operations["login"];
         /**
@@ -577,8 +578,9 @@ export interface components {
          * @description Eine Sperre der Datenbank wurde nicht rechtzeitig vergeben (auth.busy, TASK-170, TASK-172): ein Konto, eine Sitzung, die
          *     Einstellung der Sitzungsdauer, die LDAP Einstellung, ein Zähler der Anmeldungen oder die Sperre der Verwaltung wird gerade von
          *     einer anderen Anfrage gehalten, oder die Datenbank hat ein Zurücksetzen verlangt (Verklemmung, Serialisierungsfehler). Das gilt
-         *     für jeden Weg unter `/api`, auch für die Suche der Sitzung vor der Weiterleitung und für die Rechteprüfung der Wege, die
-         *     ein Recht verlangen. Die Anfrage hat nichts verändert und kann unverändert wiederholt werden.
+         *     für die Wege dieses Vertrags, für die Rechteprüfung der Wege, die ein Recht verlangen, und für die Suche der Sitzung vor der
+         *     Weiterleitung, die vor jedem Weg unter `/api` läuft. Andere Module behalten ihre eigene Abbildung von Sperrfehlern. Die Anfrage
+         *     hat nichts verändert und kann unverändert wiederholt werden.
          */
         Busy: {
             headers: {

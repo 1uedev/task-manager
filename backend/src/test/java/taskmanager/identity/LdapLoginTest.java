@@ -366,12 +366,12 @@ class LdapLoginTest {
     @MockitoSpyBean LoginThrottle throttle;
 
     /**
-     * TASK-172, F1 of both reviews: a directory login from a browser that already has a session ends that session in the
-     * transaction of the login. When its row cannot be had in time the answer is 503, no session and no account exists
-     * afterwards and the same request then succeeds, for a known person and for one who logs in the first time.
+     * TASK-172, F1 of both reviews and the review F1 of the separate check: a directory login from a browser that already has a
+     * session never waits for the row of that session. A held row is skipped, so the login succeeds, for a known person and for one
+     * who logs in the first time, and the old session stays open until it expires (a named limit).
      */
     @Test
-    void aDirectoryLoginThatCannotEndTheSessionItReplacesLeavesNothingAndSucceedsWhenRepeated() throws Exception {
+    void aDirectoryLoginOverASessionWhoseRowIsHeldDoesNotWaitForItAndSucceeds() throws Exception {
         String known = person("replace-known", "known-pass-123", "Bekannt");
         String fresh = person("replace-fresh", "fresh-pass-123", "Neu");
         ApiClient current = browser();
@@ -379,26 +379,56 @@ class LdapLoginTest {
         UUID knownId = UUID.fromString(accountOf(known).id());
         UUID previous = jdbc.queryForObject("select id from identity_session where account_id = ? and revoked_at is null", UUID.class, knownId);
         try (var old = holding("select id from identity_session where id = ? for update", previous)) {
-            Response busy = login(current, fresh, "fresh-pass-123");
+            Response response = login(current, fresh, "fresh-pass-123");
+            assertEquals(200, response.status(), response.body());
+            assertTrue(response.setCookies().size() >= 2, "the cookies of the new session are handed out");
+            assertEquals(1, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, fresh));
+            assertNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous));
+        }
+        // Without the hold the same login from a session ends that session.
+        ApiClient second = browser();
+        assertEquals(200, login(second, known, "known-pass-123").status());
+        UUID secondSession = jdbc.queryForObject("select id from identity_session where account_id = ? and revoked_at is null order by created_at desc limit 1",
+            UUID.class, knownId);
+        assertEquals(200, login(second, fresh, "fresh-pass-123").status());
+        assertNotNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, secondSession));
+    }
+
+    /**
+     * TASK-172, hint H3 of the separate check: the first directory login of a person waits at the insert of the account for an
+     * open transaction that holds the same name. That is 503, nothing is created, and the repetition succeeds once the other
+     * transaction has rolled back.
+     */
+    @Test
+    void aFirstDirectoryLoginWaitingForAnOpenAccountOfTheSameNameIsBusyAndLeavesNothing() throws Exception {
+        String uid = person("insert-wait", "insert-pass-123", "Einfuegen");
+        java.util.concurrent.CountDownLatch inserted = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        Future<?> open = HELD.submit(() -> new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> {
+            jdbc.update("insert into identity_account (id, username, password_hash, password_change_required, active, created_at, updated_at) "
+                + "values (?, ?, 'x', false, true, now(), now())", UUID.randomUUID(), uid);
+            inserted.countDown();
+            try {
+                release.await(60, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            status.setRollbackOnly();
+        }));
+        try {
+            assertTrue(inserted.await(15, java.util.concurrent.TimeUnit.SECONDS));
+            Response busy = login(browser(), uid, "insert-pass-123");
             assertEquals(503, busy.status(), busy.body());
             assertEquals("auth.busy", busy.code());
             assertEquals("1", busy.header("Retry-After"));
             assertEquals(List.of(), busy.setCookies());
-            assertEquals(0, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, fresh),
-                "no account was created for the person, the writes already made were rolled back");
-            assertEquals(0, jdbc.queryForObject("select count(*) from identity_audit_event where actor = ? or detail = ?", Integer.class, fresh, fresh),
-                "no audit entry of the creation");
-            assertNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous));
-            // The same for a known person: no session is left that nobody received.
-            int sessions = jdbc.queryForObject("select count(*) from identity_session where account_id = ?", Integer.class, knownId);
-            ApiClient other = browser();
-            assertEquals(200, login(other, known, "known-pass-123").status(), "a browser without a session does not need the row");
-            assertEquals(sessions + 1, jdbc.queryForObject("select count(*) from identity_session where account_id = ?", Integer.class, knownId));
+        } finally {
+            release.countDown();
+            open.get(15, java.util.concurrent.TimeUnit.SECONDS);
         }
-        Response again = login(current, fresh, "fresh-pass-123");
-        assertEquals(200, again.status(), again.body());
-        assertEquals(1, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, fresh));
-        assertNotNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous));
+        assertEquals(0, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, uid), "the open account was rolled back");
+        assertEquals(200, login(browser(), uid, "insert-pass-123").status());
+        assertEquals(1, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, uid));
     }
 
     /** TASK-172, F3 of the Codex review: a transaction of the counter that cannot be opened or committed after the commit of a directory login. */

@@ -172,12 +172,15 @@ class IdentityBusyConcurrencyTest {
                 return statuses;
             }));
         }
+        // The administration works on the same accounts the people log in to: each action locks its target account after the rights check
+        // has taken the session row of the administrator, the pairing review F1 of TASK-172 found a cycle for.
         runs.add(POOL.submit(() -> {
             List<Integer> statuses = new ArrayList<>();
             for (int round = 0; round < 40; round++) {
                 statuses.add(admin.browser().get("/api/v1/accounts").status());
                 statuses.add(admin.browser().get("/api/v1/accounts/audit").status());
                 statuses.add(admin.browser().get("/api/v1/settings/session-duration").status());
+                statuses.add(admin.browser().post("/api/v1/accounts/" + people.get(round % people.size()).id() + "/clear-login-delay", Map.of()).status());
             }
             return statuses;
         }));
@@ -185,9 +188,12 @@ class IdentityBusyConcurrencyTest {
         for (Future<List<Integer>> run : runs) {
             for (int status : run.get(120, TimeUnit.SECONDS)) {
                 answers++;
-                assertTrue(status == 200 || status == 204 || status == 503 || status == 401, "unexpected status " + status);
+                // Only success: a 503 here would be a lock wait that ran out, possibly a deadlock; a 401 a failed login.
+                assertTrue(status == 200 || status == 204, "unexpected status " + status);
             }
         }
+        // The statistics of the database lag by up to a second.
+        Thread.sleep(1500);
         assertTrue(answers > 300);
         assertEquals(before, deadlocks(), "PostgreSQL detected no deadlock; a 503 would hide one");
     }

@@ -255,20 +255,85 @@ class IdentityBusyApiTest {
         }
     }
 
+    /**
+     * TASK-172, review F1: the login never waits for the row of the session it replaces, because a request of that session
+     * holds the row (share) while it takes other account rows, and waiting here with the account held would be a lock cycle.
+     * A held row is skipped; the login succeeds and ends the old session after its commit, if it can.
+     */
     @Test
-    void aLoginThatCannotEndTheSessionItReplacesInTimeIsBusy() {
+    void aLoginOverASessionWhoseRowIsHeldDoesNotWaitForItAndSucceeds() {
         Person target = person();
-        UUID previous = jdbc.queryForObject("select id from identity_session where account_id = ? and revoked_at is null order by created_at desc limit 1",
-            UUID.class, target.id());
+        UUID previous = latestSession(target.id());
         int sessions = sessionsOf(target.id());
         try (Held old = new Held("select id from identity_session where id = ? for update", previous)) {
-            Response busy = target.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG));
-            assertBusy(busy, "login over a session");
-            assertEquals(List.of(), busy.setCookies(), "no cookie of a session is handed out");
-            assertEquals(sessions, sessionsOf(target.id()), "no session is left behind that nobody received (TASK-172)");
+            long started = System.nanoTime();
+            Response response = target.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG));
+            assertEquals(200, response.status(), response.body());
+            assertTrue(response.setCookies().size() >= 2, "the cookies of the new session are handed out");
+            assertEquals(sessions + 1, sessionsOf(target.id()), "the new session exists and was delivered");
+            assertNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous),
+                "the held old session stays open until it expires, a named limit");
+            assertTrue(System.nanoTime() - started < TimeUnit.SECONDS.toNanos(5));
         }
+        // The request after the release is a login like any other and ends the session it comes with.
         assertEquals(200, target.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)).status());
-        assertEquals(sessions + 1, sessionsOf(target.id()), "the old session ended, the new one exists");
+    }
+
+    /** The old session is ended after the commit when its row is held only for a short time: the login waits for it then, but nobody waits for the login. */
+    @Test
+    void aSkippedOldSessionIsEndedAfterTheCommitWhenItsRowIsFreedInTime() throws Exception {
+        Person target = person();
+        UUID previous = latestSession(target.id());
+        Held old = new Held("select id from identity_session where id = ? for update", previous);
+        Future<Response> login = POOL.submit(() -> target.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)));
+        try {
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (jdbc.queryForObject("select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'", Integer.class) < 1
+                    && System.nanoTime() < end) {
+                Thread.sleep(10);
+            }
+        } finally {
+            old.close();
+        }
+        Response response = login.get(30, TimeUnit.SECONDS);
+        assertEquals(200, response.status(), response.body());
+        assertNotNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous),
+            "the session the login came with ended after the commit");
+    }
+
+    /** TASK-172, review F1 (Claude): the old session never closes a cycle with an action of that session that locks the account logged in to. */
+    @Test
+    void aLoginIntoAnAccountThatAnActionOfTheOldSessionAlsoWantsNeitherDeadlocksNorFails() throws Exception {
+        Person admin = person(AdministrationRight.ACCOUNTS_MANAGE);
+        Person target = person();
+        long before = deadlocks();
+        Future<Response> login;
+        Future<Response> action;
+        try (Held row = accountRow(this, target.id())) {
+            login = POOL.submit(() -> admin.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)));
+            waitForLockWaiters(1);
+            action = POOL.submit(() -> admin.browser().post("/api/v1/accounts/" + target.id() + "/clear-login-delay", Map.of()));
+            waitForLockWaiters(2);
+        }
+        // Both requests were queued behind the held account row; whichever is first, none may wait for the other.
+        Response l = login.get(30, TimeUnit.SECONDS);
+        Response a = action.get(30, TimeUnit.SECONDS);
+        assertEquals(200, l.status(), l.body());
+        assertTrue(a.status() < 300, a.body());
+        Thread.sleep(1500);
+        assertEquals(before, deadlocks(), "PostgreSQL detected no deadlock");
+    }
+
+    private long deadlocks() {
+        return jdbc.queryForObject("select deadlocks from pg_stat_database where datname = current_database()", Long.class);
+    }
+
+    private void waitForLockWaiters(int count) throws InterruptedException {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < end && jdbc.queryForObject(
+                "select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'", Integer.class) < count) {
+            Thread.sleep(10);
+        }
     }
 
     @Test
@@ -411,30 +476,41 @@ class IdentityBusyApiTest {
             UUID.class, account);
     }
 
-    /** F1 of both reviews of TASK-170: the 503 of a replacement must not use up the one time password of the account logged in to. */
+    /**
+     * F1 of both reviews of TASK-170: a login with a one time password over another session never ends in a 503 that has
+     * used the password up. The session row is not waited for any more (TASK-172, review F1), so the login succeeds; the
+     * one time password is consumed together with a session the person really receives.
+     */
     @Test
-    void aBusyReplacementOfASessionLeavesTheOneTimePasswordOfTheNewAccountUnused() {
+    void aReplacementOverAHeldSessionDeliversTheSessionOfTheNewAccountAndConsumesItsOneTimePasswordWithIt() {
         Person current = person();
         Issued other = create();
         UUID previous = latestSession(current.id());
         try (Held old = new Held("select id from identity_session where id = ? for update", previous)) {
-            Response busy = current.browser().post("/api/v1/session",
+            Response response = current.browser().post("/api/v1/session",
                 Map.of("username", other.account().username(), "password", other.oneTimePassword()));
-            assertBusy(busy, "login with a one time password over a session");
-            assertEquals(List.of(), busy.setCookies(), "no cookie of a session is handed out");
-            assertNull(jdbc.queryForObject("select one_time_used_at from identity_account where id = ?", java.sql.Timestamp.class, other.account().id()),
-                "the one time password is unused");
-            assertEquals(0, sessionsOf(other.account().id()), "no session of the new account exists that nobody received");
-            assertNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous),
-                "the session that was to end is untouched");
+            assertEquals(200, response.status(), response.body());
+            assertTrue(response.setCookies().size() >= 2, "the cookies are handed out");
+            assertNotNull(jdbc.queryForObject("select one_time_used_at from identity_account where id = ?", java.sql.Timestamp.class, other.account().id()));
+            assertEquals(1, sessionsOf(other.account().id()), "the session that was delivered");
         }
-        Response again = current.browser().post("/api/v1/session",
-            Map.of("username", other.account().username(), "password", other.oneTimePassword()));
-        assertEquals(200, again.status(), "the same request repeated: " + again.body());
-        assertEquals(1, sessionsOf(other.account().id()));
-        assertNotNull(jdbc.queryForObject("select one_time_used_at from identity_account where id = ?", java.sql.Timestamp.class, other.account().id()));
-        assertNotNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous),
-            "the old session ended with the login");
+    }
+
+    /** A password change takes the session rows of the account; one held by another browser makes it busy and changes nothing. */
+    @Test
+    void aPasswordChangeWaitingForAnotherSessionRowOfTheSameAccountIsBusyAndChangesNothing() {
+        Person first = person();
+        ApiClient second = visitor();
+        assertEquals(200, second.post("/api/v1/session", Map.of("username", first.username(), "password", STRONG)).status());
+        UUID other = latestSession(first.id());
+        String hash = jdbc.queryForObject("select password_hash from identity_account where id = ?", String.class, first.id());
+        try (Held row = new Held("select id from identity_session where id = ? for update", other)) {
+            Response busy = first.browser().post("/api/v1/session/password", Map.of("currentPassword", STRONG, "newPassword", OTHER));
+            assertBusy(busy, "password change");
+            assertEquals(hash, jdbc.queryForObject("select password_hash from identity_account where id = ?", String.class, first.id()));
+        }
+        Response again = first.browser().post("/api/v1/session/password", Map.of("currentPassword", STRONG, "newPassword", OTHER));
+        assertEquals(200, again.status(), again.body());
     }
 
     /** The session a login replaces ends in the same transaction: it is gone exactly when the new one exists. */
