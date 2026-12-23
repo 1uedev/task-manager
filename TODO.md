@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-170](#task-170-gleichzeitige-anmeldung-eines-kontos-wiederholbare-antwort-statt-500) | Gleichzeitige Anmeldung eines Kontos: wiederholbare Antwort statt 500 | claude-20261222-loginlock-01 | 2026-12-22 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -41,7 +39,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-170](#task-170-gleichzeitige-anmeldung-eines-kontos-wiederholbare-antwort-statt-500) | Gleichzeitige Anmeldung eines Kontos: wiederholbare Antwort statt 500 | claude-20261222-loginlock-01 | 2026-12-22 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -92,7 +92,7 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-170 Gleichzeitige Anmeldung eines Kontos: wiederholbare Antwort statt 500
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261222-loginlock-01 · **Aktualisiert:** 2026-12-22
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261222-loginlock-01 · **Aktualisiert:** 2026-12-22
 
 **Bezug:** REQ-AUTH-001, REQ-OPS-004; DEC-200, DEC-058, DEC-064; Befund aus den Läufen von TASK-168 (docs/REVIEW_TASK-168_SELF.md, docs/RELEASE_V1.md, Abschnitt „Hinweise ohne Auftrag“). **Abhängigkeiten:** TASK-168 und TASK-169 auf main (PR #433). **Arbeitsstand:** Holger bestätigt am 22. Dezember 2026 „ja“ zur Anlage einer Aufgabe für den Befund. Branch claude/project-thread-wawjf8, Entscheidung DEC-200. Der schnelle Ablauf gilt nicht (Anmeldung und Sitzungen, Vertrag).
 
@@ -112,4 +112,6 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 3. Ein verlorener Fehlversuch, ein verbrauchtes Einmalpasswort oder eine halbe Sitzung entstehen durch den 503 nie.
 4. Vertrag, Oberfläche und README stimmen mit dem Verhalten überein; gezielte Tests laufen, die übrigen Prüfungen übernimmt die CI.
 
-**Nächster Schritt:** Reservierung durch Holger (Claim PR), danach Umsetzung.
+**Ergebnis (zur Prüfung):** `identity.web.BusyResponses` beantwortet 55P03, 40P01 und 40001 (auch als `PessimisticLockingFailureException`, an jeder Stelle der Ursachenkette) an jeder Route des Identitätsmoduls mit 503 `auth.busy` und `Retry-After: 1`. Das Löschen des Fehlversuchszählers nach einer gelungenen Anmeldung ist nicht mehr fatal (`SessionService.forgetFailures`). `IdentityBusyApiTest` (14 Fälle mit gehaltenen Zeilen, auf main alle rot mit 500), ein Fall in `LdapLoginTest`, `BusyResponsesTest` und ein Browsertest; Vertrag mit 503 `Busy` an 18 Operationen, erzeugte Typen, Meldung `login.error.busy`, Testersatz und README. Gegenprüfung mit Weg für Weg Nachweis, Mutationen und Grenzen: docs/REVIEW_TASK-170_SELF.md. Keine Migration. Gezielt gelaufen: die genannten Klassen sowie `IdentityApiTest`, `IdentityContractTest`, `IdentityHardeningTest` und `AdministrationRightsWiringTest`; den Rest übernimmt die CI.
+
+**Nächster Schritt:** Prüfung und Abnahme durch Holger; getrennte Prüfung auf Wunsch.

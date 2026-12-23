@@ -14,6 +14,7 @@ const LOGIN_CODES: Readonly<Record<string, MessageKey>> = {
   'auth.one_time_password_expired': 'login.error.oneTimeExpired',
   'auth.too_many_attempts': 'login.error.tooMany',
   'auth.directory_unavailable': 'login.error.directory',
+  'auth.busy': 'login.error.busy',
 };
 
 const PASSWORD_REASONS: Readonly<Record<string, MessageKey>> = {

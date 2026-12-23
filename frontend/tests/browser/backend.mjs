@@ -159,6 +159,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     ldap: null,
     ldapBindPasswordSet: true,
     directoryDown: false,
+    // TASK-170: how many correct logins are answered 503 auth.busy before the lock is free again, like the server under a held account row.
+    loginBusy: 0,
     // The rights log, newest last; pages are cut by rightsVersion like on the server.
     audit: [],
     accountAudit: [],
@@ -466,6 +468,10 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       const account = state.accounts.find((item) => item.username === body.username);
       if (!account && state.ldap?.enabled && state.directoryDown) return problem(503, 'auth.directory_unavailable');
       if (!account || !account.active || account.password !== body.password) return problem(401, 'auth.invalid_credentials');
+      if (state.loginBusy > 0) {
+        state.loginBusy -= 1;
+        return problem(503, 'auth.busy');
+      }
       session.account = account;
       return ok(sessionBody(session));
     }

@@ -46,6 +46,13 @@ paths:
         ohne Rechte (`authKind` = `ldap`). Gibt es ein lokales Konto dieses Namens, entscheidet allein dessen Passwort; ein
         Konto aus dem Verzeichnis nimmt nie ein lokales Passwort an. Antwortet das Verzeichnis nicht, scheitert diese Anmeldung mit
         503 `auth.directory_unavailable`; das zählt nicht als Fehlversuch. Lokale Konten und offene Sitzungen sind davon nicht betroffen.
+
+        Wartet die Anmeldung (lokal oder über das Verzeichnis) länger auf eine Sperre der Datenbank, als deren Sperrfrist erlaubt,
+        etwa weil dasselbe Konto gleichzeitig mehrfach anmeldet, endet sie mit 503 `auth.busy` und `Retry-After` (TASK-170). Das
+        zählt nicht als Fehlversuch, verbraucht kein Einmalpasswort und lässt keine Sitzung zurück; dieselbe Anfrage wird wiederholt.
+        Ist die Sitzung angelegt und kann nur der Zähler der Fehlversuche nicht mehr gelöscht werden, ist die Anmeldung gelungen (200).
+        Meldet sich eine Person mit einer offenen Sitzung neu an und deren Beenden wartet auf eine Sperre, endet die Anfrage ebenfalls
+        mit 503 `auth.busy`; die neu angelegte Sitzung wurde der Person nicht übergeben und läuft ungenutzt ab.
       security: []
       requestBody:
         required: true
@@ -62,7 +69,18 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '429': {$ref: '#/components/responses/TooManyAttempts'}
-        '503': {$ref: '#/components/responses/Problem'}
+        '503':
+          description: |
+            `auth.directory_unavailable` (das Verzeichnis antwortet nicht) oder `auth.busy` (eine Sperre der Datenbank wurde nicht
+            rechtzeitig vergeben, mit `Retry-After`).
+          headers:
+            Retry-After:
+              description: Nur bei `auth.busy`, Sekunden bis zum nächsten möglichen Versuch.
+              schema: {type: integer, minimum: 1}
+            X-Correlation-Id: {schema: {type: string, format: uuid}}
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
     delete:
       operationId: logout
       summary: Abmelden
@@ -72,6 +90,7 @@ paths:
         '204':
           description: Abgemeldet. Löscht beide Cookies.
         '403': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
   /session/password:
     post:
       operationId: changeOwnPassword
@@ -96,6 +115,7 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
         '429': {$ref: '#/components/responses/TooManyAttempts'}
+        '503': {$ref: '#/components/responses/Busy'}
   /accounts:
     get:
       operationId: listAccounts
@@ -110,6 +130,7 @@ paths:
                 items: {$ref: '#/components/schemas/Account'}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
     post:
       operationId: createAccount
       summary: Konto anlegen (Recht accounts.manage)
@@ -129,6 +150,7 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
   /accounts/audit:
     get:
       operationId: listAccountAudit
@@ -155,6 +177,7 @@ paths:
         '400': {$ref: '#/components/responses/Problem'}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
   /accounts/{accountId}:
     parameters:
       - {$ref: '#/components/parameters/AccountId'}
@@ -185,6 +208,7 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
   /accounts/{accountId}/clear-login-delay:
     parameters:
       - {$ref: '#/components/parameters/AccountId'}
@@ -204,6 +228,7 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
   /accounts/{accountId}/deactivate:
     parameters:
       - {$ref: '#/components/parameters/AccountId'}
@@ -221,6 +246,7 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
   /accounts/{accountId}/reactivate:
     parameters:
       - {$ref: '#/components/parameters/AccountId'}
@@ -236,6 +262,7 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
   /accounts/{accountId}/convert-to-local:
     parameters:
       - {$ref: '#/components/parameters/AccountId'}
@@ -259,6 +286,7 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
   /accounts/{accountId}/password-reset:
     parameters:
       - {$ref: '#/components/parameters/AccountId'}
@@ -278,6 +306,7 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
   /directory/accounts:
     get:
       operationId: listDirectory
@@ -297,6 +326,7 @@ paths:
                 items: {$ref: '#/components/schemas/DirectoryEntry'}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
   /settings/session-duration:
     get:
       operationId: getSessionDuration
@@ -309,6 +339,7 @@ paths:
               schema: {$ref: '#/components/schemas/SessionDuration'}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
     put:
       operationId: setSessionDuration
       summary: Feste Sitzungsdauer ändern (Recht session_duration.manage)
@@ -332,6 +363,7 @@ paths:
         '400': {$ref: '#/components/responses/Problem'}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
   /settings/ldap:
     get:
       operationId: getLdapSettings
@@ -347,6 +379,7 @@ paths:
               schema: {$ref: '#/components/schemas/LdapSettings'}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
     put:
       operationId: setLdapSettings
       summary: Anbindung des LDAP Verzeichnisses speichern (Recht accounts.manage)
@@ -369,6 +402,7 @@ paths:
         '400': {$ref: '#/components/responses/Problem'}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
   /settings/ldap/test:
     post:
       operationId: testLdapSettings
@@ -398,6 +432,7 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
 components:
   securitySchemes:
     sessionCookie:
@@ -418,13 +453,27 @@ components:
         auth.one_time_password_expired, auth.one_time_password_used, auth.password_change_required, auth.csrf_invalid, auth.forbidden,
         password.current_incorrect, password.policy_violation (mit violations), account.not_found,
         account.username_taken, account.last_administrator, account.not_administrator, account.directory_managed, account.already_local, ldap.not_configured,
-        auth.directory_unavailable (503, das Verzeichnis antwortet nicht). Gründe in `violations` der Konten: username.invalid,
+        auth.directory_unavailable (503, das Verzeichnis antwortet nicht), auth.busy (503 mit Retry-After, siehe `Busy`). Gründe in `violations` der Konten: username.invalid,
         username.required, displayName.too_long, displayName.invalid, paging.invalid.
       headers:
         X-Correlation-Id: {schema: {type: string, format: uuid}}
         WWW-Authenticate:
           description: Nur bei 401, `Session realm="task-manager"`.
           schema: {type: string}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Busy:
+      description: |
+        Eine Sperre der Datenbank wurde nicht rechtzeitig vergeben (auth.busy, TASK-170): ein Konto, die Einstellung der
+        Sitzungsdauer, die LDAP Einstellung, ein Zähler der Anmeldungen oder die Sperre der Verwaltung wird gerade von einer
+        anderen Anfrage gehalten, oder die Datenbank hat ein Zurücksetzen verlangt (Verklemmung, Serialisierungsfehler). Die Anfrage
+        hat nichts verändert und kann unverändert wiederholt werden.
+      headers:
+        Retry-After:
+          description: Sekunden bis zum nächsten möglichen Versuch.
+          schema: {type: integer, minimum: 1}
+        X-Correlation-Id: {schema: {type: string, format: uuid}}
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}

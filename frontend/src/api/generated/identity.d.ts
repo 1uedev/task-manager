@@ -31,6 +31,13 @@ export interface paths {
          *     ohne Rechte (`authKind` = `ldap`). Gibt es ein lokales Konto dieses Namens, entscheidet allein dessen Passwort; ein
          *     Konto aus dem Verzeichnis nimmt nie ein lokales Passwort an. Antwortet das Verzeichnis nicht, scheitert diese Anmeldung mit
          *     503 `auth.directory_unavailable`; das zählt nicht als Fehlversuch. Lokale Konten und offene Sitzungen sind davon nicht betroffen.
+         *
+         *     Wartet die Anmeldung (lokal oder über das Verzeichnis) länger auf eine Sperre der Datenbank, als deren Sperrfrist erlaubt,
+         *     etwa weil dasselbe Konto gleichzeitig mehrfach anmeldet, endet sie mit 503 `auth.busy` und `Retry-After` (TASK-170). Das
+         *     zählt nicht als Fehlversuch, verbraucht kein Einmalpasswort und lässt keine Sitzung zurück; dieselbe Anfrage wird wiederholt.
+         *     Ist die Sitzung angelegt und kann nur der Zähler der Fehlversuche nicht mehr gelöscht werden, ist die Anmeldung gelungen (200).
+         *     Meldet sich eine Person mit einer offenen Sitzung neu an und deren Beenden wartet auf eine Sperre, endet die Anfrage ebenfalls
+         *     mit 503 `auth.busy`; die neu angelegte Sitzung wurde der Person nicht übergeben und läuft ungenutzt ab.
          */
         post: operations["login"];
         /**
@@ -545,7 +552,7 @@ export interface components {
          *     auth.one_time_password_expired, auth.one_time_password_used, auth.password_change_required, auth.csrf_invalid, auth.forbidden,
          *     password.current_incorrect, password.policy_violation (mit violations), account.not_found,
          *     account.username_taken, account.last_administrator, account.not_administrator, account.directory_managed, account.already_local, ldap.not_configured,
-         *     auth.directory_unavailable (503, das Verzeichnis antwortet nicht). Gründe in `violations` der Konten: username.invalid,
+         *     auth.directory_unavailable (503, das Verzeichnis antwortet nicht), auth.busy (503 mit Retry-After, siehe `Busy`). Gründe in `violations` der Konten: username.invalid,
          *     username.required, displayName.too_long, displayName.invalid, paging.invalid.
          */
         Problem: {
@@ -553,6 +560,23 @@ export interface components {
                 "X-Correlation-Id"?: string;
                 /** @description Nur bei 401, `Session realm="task-manager"`. */
                 "WWW-Authenticate"?: string;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
+         * @description Eine Sperre der Datenbank wurde nicht rechtzeitig vergeben (auth.busy, TASK-170): ein Konto, die Einstellung der
+         *     Sitzungsdauer, die LDAP Einstellung, ein Zähler der Anmeldungen oder die Sperre der Verwaltung wird gerade von einer
+         *     anderen Anfrage gehalten, oder die Datenbank hat ein Zurücksetzen verlangt (Verklemmung, Serialisierungsfehler). Die Anfrage
+         *     hat nichts verändert und kann unverändert wiederholt werden.
+         */
+        Busy: {
+            headers: {
+                /** @description Sekunden bis zum nächsten möglichen Versuch. */
+                "Retry-After"?: number;
+                "X-Correlation-Id"?: string;
                 [name: string]: unknown;
             };
             content: {
@@ -627,7 +651,21 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             429: components["responses"]["TooManyAttempts"];
-            503: components["responses"]["Problem"];
+            /**
+             * @description `auth.directory_unavailable` (das Verzeichnis antwortet nicht) oder `auth.busy` (eine Sperre der Datenbank wurde nicht
+             *     rechtzeitig vergeben, mit `Retry-After`).
+             */
+            503: {
+                headers: {
+                    /** @description Nur bei `auth.busy`, Sekunden bis zum nächsten möglichen Versuch. */
+                    "Retry-After"?: number;
+                    "X-Correlation-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     logout: {
@@ -647,6 +685,7 @@ export interface operations {
                 content?: never;
             };
             403: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
         };
     };
     changeOwnPassword: {
@@ -676,6 +715,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             429: components["responses"]["TooManyAttempts"];
+            503: components["responses"]["Busy"];
         };
     };
     listAccounts: {
@@ -698,6 +738,7 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
         };
     };
     createAccount: {
@@ -726,6 +767,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
         };
     };
     listAccountAudit: {
@@ -752,6 +794,7 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
         };
     };
     renameAccount: {
@@ -785,6 +828,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
         };
     };
     clearAccountLoginDelay: {
@@ -810,6 +854,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
         };
     };
     deactivateAccount: {
@@ -836,6 +881,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
         };
     };
     reactivateAccount: {
@@ -861,6 +907,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
         };
     };
     convertAccountToLocal: {
@@ -887,6 +934,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
         };
     };
     resetAccountPassword: {
@@ -913,6 +961,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
         };
     };
     listDirectory: {
@@ -935,6 +984,7 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
         };
     };
     getSessionDuration: {
@@ -957,6 +1007,7 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
         };
     };
     setSessionDuration: {
@@ -986,6 +1037,7 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
         };
     };
     getLdapSettings: {
@@ -1008,6 +1060,7 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
         };
     };
     setLdapSettings: {
@@ -1035,6 +1088,7 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
         };
     };
     testLdapSettings: {
@@ -1067,6 +1121,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
         };
     };
 }
