@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 2 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-173](#task-173-befunde-der-codex-prüfung-von-task-172-beheben) | Befunde der Codex Prüfung von TASK-172 beheben | claude-20261223-busyfix-02 | 2026-12-23 |
 
 ### Blockiert – BLOCKIERT
 
@@ -144,3 +146,28 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 **Ergebnis (zur Prüfung):** Das Beenden der Sitzung, mit der eine Anfrage kommt, liegt in der Transaktion der Anmeldung (lokal und Verzeichnis, nach Konto und vor dem Einfügen), wartet aber nie auf deren Zeile (`skip locked`, sonst Sperrkreis mit Aktionen der alten Sitzung, Befund F1 der getrennten Prüfung); eine gehaltene Zeile wird nach dem Commit einmal bestmöglich beendet und bleibt sonst bis zum Ablauf offen (benannte Grenze), ein Einmalpasswort wird nur mit einer ausgelieferten Sitzung verbraucht. `forgetFailures` fängt auch `TransactionException`. `AuthenticationFilter` beantwortet wiederholbare Fehler der Sitzungssuche mit 503 `auth.busy` und `Retry-After`. Vertrag (503 bei `GET /session`, Texte von Login, Abmelden und `Busy`), erzeugte Typen, README, Meldung `login.error.busy` (ohne „Anmeldung“ und ohne das Konto als alleinigen Grund), Testersatz mit `Retry-After` und Fällen für Passwortwechsel und Sitzungszustand sowie zwei Browsertests sind angeglichen. Rote Tests auf main: 6 (F1 lokal und Verzeichnis, F3 lokal und Verzeichnis, Filter, verschärfter Altfall); weitere Wege und die Fälle H3 der Prüfung sind Nachweise, die auf main schon grün waren und so benannt sind. Eigene Gegenprüfung mit Weg für Weg Tabelle und Berichtigung der Wegetabelle von TASK-170: docs/REVIEW_TASK-172_SELF.md. Keine Migration. Getrennte Claude Prüfung (docs/REVIEW_TASK-172_CLAUDE.md): F1 und H1 bis H3 behoben.
 
 **Nächster Schritt:** Prüfung und Abnahme durch Holger (Codex oder getrennte Claude Prüfung nach Holgers Wahl).
+
+## TASK-173 Befunde der Codex Prüfung von TASK-172 beheben
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261223-busyfix-02 · **Aktualisiert:** 2026-12-23
+
+**Bezug:** REQ-AUTH-001, REQ-OPS-004; DEC-202, DEC-201; docs/REVIEW_TASK-172_PR-439.md (Codex, F1 bis F3, H1 bis H4). **Abhängigkeiten:** TASK-172 auf main (PR #439). **Arbeitsstand:** Der Bericht lautet „nachbessern“. Holger wählt am 23. Dezember 2026 auf der Entscheidungskarte „Alles beheben als TASK-173“. Branch claude/project-thread-wawjf8, Entscheidung DEC-202. Der schnelle Ablauf gilt nicht (Anmeldung und Sitzungen, Vertrag).
+
+**Befund (Kurzfassung):** (F1) Die Anmeldung hält die frei vorgefundene alte Sitzung bis zum Commit und löscht danach mit `purgeOld` abgelaufene Sitzungen; ein gleichzeitiger Sammelwiderruf (Passwortwechsel, Deaktivieren, Zurücksetzen, Konvertieren, Notreset) kann eine solche Zeile halten und auf die alte Sitzung warten: ein weiterer Sperrkreis. (F2) Die neue Grenze, dass eine übersprungene alte Sitzung bis zu ihrem Ablauf gültig bleiben kann, steht noch im Widerspruch zum Umfang 2 und zur Abnahme von TASK-172 und braucht eine ausdrückliche Fassung. (F3) Mehrere Nachweise waren auf main schon grün; es fehlen ein Fehler nach den ersten erfolgreichen Writes (lokal mit Einmalpasswort und bei der ersten Verzeichnisanmeldung samt Konto und Audit), der zweite Versuch der Verzeichnisanmeldung als HTTP Test und ein Test, der den Rollback eines schon eingefügten Kontos belegt. Hinweise: H1 Wegetabelle ergänzen (Sammelwiderrufe, Kontoanlage, Betriebswege, genaue Verweise), H2 Aussagen zum Zustand nach 503 und zur Diagnose, H3 festere Tests (konkreter Wartender, Commit vor Freigabe, getrennte Clients, vorbereitete Clients mit gemeinsamer Startfreigabe, Statistik und Verklemmungszähler), H4 Texte in Vertrag, README, Javadoc und Controller Kommentar (Reichweite der Sitzungssuche, Halter der Zeile, Wartezeit des Nachlaufs).
+
+**Umfang:**
+1. Rote Tests zuerst, jeweils auf main rot: F1 (Sammelwiderruf einer abgelaufenen, noch nicht widerrufenen Sitzung von A gehalten, der wartet auf die alte Sitzung S, die Anmeldung in B über S wartet beim Löschen auf diese Zeile; feste Warteschlange, kein Kreis, kein 503), F3 (Fehler nach den ersten erfolgreichen Writes, lokal mit Einmalpasswort und bei der ersten Verzeichnisanmeldung: Rollback von Verbrauch, Konto, Audit und Sitzung; zweiter Versuch der Verzeichnisanmeldung über HTTP mit kontrolliertem Dienst Doppel, das beide Fehler nacheinander auslöst).
+2. F1 ganz schließen: Nach dem Sperren der alten Sitzung wartet die Anmeldung auf keine weitere Zeile; das Löschen abgelaufener Sitzungen läuft ohne Warten (`skip locked`) und vor dem Sperren der alten Sitzung; die Sperrfolge aller Schreibschritte der Anmeldung ist aufgezählt und geprüft, auch gegen die Sammelwiderrufe aller Wege.
+3. F2: Die Grenze der verbleibenden alten Sitzung wird in Umfang, Abnahme, Vertrag und README ausdrücklich so gefasst, dass der Fortbestand eines zuvor gültigen Tokens nur bei einer zum Zeitpunkt der Anmeldung gehaltenen Zeile und dem Scheitern des Nachlaufs möglich ist; dem Fall, in dem der Nachlauf auch an anderen Datenzugriffsfehlern scheitert, und der Wartezeit des Nachlaufs bis zur Sperrfrist sind Text und Test gewidmet. Die Entscheidung, den Fortbestand zuzulassen, trifft Holger mit der Abnahme.
+4. F3 und H1 bis H4: Wegetabelle ergänzt und berichtigt, Aussagen zum Zustand nach 503 und zur Diagnose bei verschlucktem Fehler (Logzeile mit Klasse), Tests mit festem Warter und Commit vor der Freigabe, getrennten Clients und gemeinsamer Startfreigabe, Wartezeit der Statistik bis zum Fortschritt des Zählers statt fester Pause, Texte in Vertrag (Reichweite der Sitzungssuche „bei vorhandenem Sitzungscookie, vor dem Dispatcher unter /api“, Halter der Zeile), README, Javadoc und Kommentar des Controllers.
+5. Eigene Gegenprüfung mit Weg für Weg Tabelle und Sperrfolge aller Schreibschritte, getrennte Claude Prüfung vor dem Ergebnis PR.
+
+**Nicht Teil:** Migration, Änderung der Sperrfrist oder der Sperrfolge der Rechteprüfung, andere Module, serverseitige Wiederholung, neues Anmeldeverhalten. Hinweis H4 des Codex Berichts zu TASK-170 (`retryable()` anderer Module bei SQLSTATE `null`) ist weiter nicht Teil.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Nach dem Sperren der alten Sitzung wartet die Anmeldung auf keine Zeile mehr; kein Sammelwiderruf, keine Verwaltungsaktion und kein Passwortwechsel bildet mit ihr einen Sperrkreis; die Sonde dazu ist ein Test.
+2. Ein Fehler nach den ersten erfolgreichen Writes rollt Verbrauch, Konto, Audit und Sitzung zurück, lokal und bei der ersten Verzeichnisanmeldung; der zweite Versuch der Verzeichnisanmeldung hat einen HTTP Nachweis.
+3. Der Fortbestand einer alten Sitzung ist in Umfang, Vertrag und README genau und einheitlich beschrieben.
+4. Wegetabelle, Texte und Tests stimmen mit dem Code überein; gezielte Tests laufen, die übrigen Prüfungen übernimmt die CI.
+
+**Nächster Schritt:** Reservierung durch Holger (Claim PR), danach Umsetzung mit roten Tests vor der Behebung und getrennter Claude Prüfung vor dem Ergebnis PR.
