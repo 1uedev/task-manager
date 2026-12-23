@@ -94,11 +94,9 @@ class SessionController {
             throw ApiProblemException.withViolations(400, "request.invalid",
                 body == null || body.username() == null ? List.of("username.required") : List.of("password.required"));
         }
-        Issued issued = sessions.login(body.username(), body.password(), request.getRemoteAddr());
+        // The session the browser brings ends in the transaction of the login (TASK-172): all or nothing, never an undelivered session.
         Resolved previous = (Resolved) request.getAttribute(AuthenticationFilter.RESOLVED);
-        if (previous != null) {
-            sessions.logout(previous.sessionId());
-        }
+        Issued issued = sessions.login(body.username(), body.password(), request.getRemoteAddr(), previous == null ? null : previous.sessionId());
         return issue(issued, response);
     }
 

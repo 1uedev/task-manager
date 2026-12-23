@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 2 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-172](#task-172-befunde-der-prüfungen-von-task-170-beheben) | Befunde der Prüfungen von TASK-170 beheben | claude-20261223-busyfix-01 | 2026-12-23 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -44,6 +42,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
 | [TASK-170](#task-170-gleichzeitige-anmeldung-eines-kontos-wiederholbare-antwort-statt-500) | Gleichzeitige Anmeldung eines Kontos: wiederholbare Antwort statt 500 | claude-20261222-loginlock-01 | 2026-12-22 |
+| [TASK-172](#task-172-befunde-der-prüfungen-von-task-170-beheben) | Befunde der Prüfungen von TASK-170 beheben | claude-20261223-busyfix-01 | 2026-12-23 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -120,7 +119,7 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-172 Befunde der Prüfungen von TASK-170 beheben
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261223-busyfix-01 · **Aktualisiert:** 2026-12-23
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261223-busyfix-01 · **Aktualisiert:** 2026-12-23
 
 **Bezug:** REQ-AUTH-001, REQ-OPS-004; DEC-201, DEC-200; docs/REVIEW_TASK-170_CODEX_PR-436.md (Codex, F1 bis F4, H1 bis H4) und docs/REVIEW_TASK-170_PR-436.md (Claude, F1, F2, H1 bis H4, PR #437). **Abhängigkeiten:** TASK-170 auf main (PR #436). **Arbeitsstand:** Beide Berichte lauten „nachbessern“. Holger bestätigt am 23. Dezember 2026 mit „ja“ den Vorschlag, alle Befunde und Hinweise beider Berichte als eine Aufgabe zu beheben. Branch claude/project-thread-wawjf8, Entscheidung DEC-201. Der schnelle Ablauf gilt nicht (Anmeldung und Sitzungen, Vertrag).
 
@@ -142,4 +141,6 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 3. Die gelungene Anmeldung und der Passwortwechsel bleiben nach einem Fehler der Zählerbereinigung bei 200, auch bei einem Transaktionsfehler.
 4. Vertrag, erzeugte Typen, README, Meldung und Testersatz stimmen mit dem Verhalten überein; gezielte Tests laufen, die übrigen Prüfungen übernimmt die CI.
 
-**Nächster Schritt:** Reservierung durch Holger (Claim PR), danach Umsetzung mit roten Tests vor der Behebung und getrennter Claude Prüfung vor dem Ergebnis PR.
+**Ergebnis (zur Prüfung):** Das Beenden der Sitzung, mit der eine Anfrage kommt, liegt in der Transaktion der Anmeldung (lokal und Verzeichnis, nach Konto und vor dem Einfügen), wartet aber nie auf deren Zeile (`skip locked`, sonst Sperrkreis mit Aktionen der alten Sitzung, Befund F1 der getrennten Prüfung); eine gehaltene Zeile wird nach dem Commit einmal bestmöglich beendet und bleibt sonst bis zum Ablauf offen (benannte Grenze), ein Einmalpasswort wird nur mit einer ausgelieferten Sitzung verbraucht. `forgetFailures` fängt auch `TransactionException`. `AuthenticationFilter` beantwortet wiederholbare Fehler der Sitzungssuche mit 503 `auth.busy` und `Retry-After`. Vertrag (503 bei `GET /session`, Texte von Login, Abmelden und `Busy`), erzeugte Typen, README, Meldung `login.error.busy` (ohne „Anmeldung“ und ohne das Konto als alleinigen Grund), Testersatz mit `Retry-After` und Fällen für Passwortwechsel und Sitzungszustand sowie zwei Browsertests sind angeglichen. Rote Tests auf main: 6 (F1 lokal und Verzeichnis, F3 lokal und Verzeichnis, Filter, verschärfter Altfall); weitere Wege und die Fälle H3 der Prüfung sind Nachweise, die auf main schon grün waren und so benannt sind. Eigene Gegenprüfung mit Weg für Weg Tabelle und Berichtigung der Wegetabelle von TASK-170: docs/REVIEW_TASK-172_SELF.md. Keine Migration. Getrennte Claude Prüfung (docs/REVIEW_TASK-172_CLAUDE.md): F1 und H1 bis H3 behoben.
+
+**Nächster Schritt:** Prüfung und Abnahme durch Holger (Codex oder getrennte Claude Prüfung nach Holgers Wahl).

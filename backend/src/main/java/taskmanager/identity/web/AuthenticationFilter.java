@@ -8,9 +8,13 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.Optional;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.server.PathContainer;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.util.ServletRequestPathUtils;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -31,6 +35,7 @@ import taskmanager.platform.ProblemWriter;
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 class AuthenticationFilter extends OncePerRequestFilter {
+    private static final Logger log = LoggerFactory.getLogger(AuthenticationFilter.class);
     static final String RESOLVED = AuthenticationFilter.class.getName() + ".resolved";
     private static final String SESSION_PATH = "/api/v1/session";
     private static final String PASSWORD_PATH = "/api/v1/session/password";
@@ -64,7 +69,18 @@ class AuthenticationFilter extends OncePerRequestFilter {
         }
         response.setHeader("Cache-Control", "no-store");
         String token = Cookies.read(request, Cookies.SESSION);
-        Optional<Resolved> resolved = token == null ? Optional.empty() : sessions.resolve(token);
+        Optional<Resolved> resolved;
+        try {
+            resolved = token == null ? Optional.empty() : sessions.resolve(token);
+        } catch (DataAccessException | TransactionException failure) {
+            // The lookup runs before the dispatcher, so the advice of the controllers never sees its failure (TASK-172).
+            if (!BusyResponses.retryable(failure)) {
+                throw failure;
+            }
+            log.warn("The lookup of a session waited too long for a database lock: {}", failure.getClass().getSimpleName());
+            problems.write(request, response, ApiProblemException.retryAfter(503, "auth.busy", 1));
+            return;
+        }
         resolved.ifPresent(value -> request.setAttribute(RESOLVED, value));
 
         ApiProblemException denial = authorizationProblem(request.getMethod(), path, token != null, resolved);

@@ -161,6 +161,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     directoryDown: false,
     // TASK-170: how many correct logins are answered 503 auth.busy before the lock is free again, like the server under a held account row.
     loginBusy: 0,
+    // The same for the password change and for the state of the session (TASK-172): the next answers are 503 auth.busy with Retry-After.
+    passwordBusy: 0,
+    sessionBusy: 0,
     // The rights log, newest last; pages are cut by rightsVersion like on the server.
     audit: [],
     accountAudit: [],
@@ -460,17 +463,25 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   const problem = (status, code, extra = {}) => ({ status, body: { code, status, correlationId: '0f8b7c1e-1111-4222-8333-444455556666', ...extra } });
   const ok = (body, etag) => ({ status: 200, body, etag });
   const empty = () => ({ status: 204 });
+  // Like the server: 503 auth.busy always names the time to wait (TASK-172).
+  const busy = () => ({ ...problem(503, 'auth.busy'), headers: { 'Retry-After': '1' } });
 
   function handle(session, method, path, query, headers, body, transport = null) {
     let p = path.replace(/^\/api\/v1/, '');
-    if (p === '/session' && method === 'GET') return ok(sessionBody(session));
+    if (p === '/session' && method === 'GET') {
+      if (state.sessionBusy > 0) {
+        state.sessionBusy -= 1;
+        return busy();
+      }
+      return ok(sessionBody(session));
+    }
     if (p === '/session' && method === 'POST') {
       const account = state.accounts.find((item) => item.username === body.username);
       if (!account && state.ldap?.enabled && state.directoryDown) return problem(503, 'auth.directory_unavailable');
       if (!account || !account.active || account.password !== body.password) return problem(401, 'auth.invalid_credentials');
       if (state.loginBusy > 0) {
         state.loginBusy -= 1;
-        return problem(503, 'auth.busy');
+        return busy();
       }
       session.account = account;
       return ok(sessionBody(session));
@@ -493,6 +504,10 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       return problem(401, 'auth.required');
     }
     if (p === '/session/password' && method === 'POST') {
+      if (state.passwordBusy > 0) {
+        state.passwordBusy -= 1;
+        return busy();
+      }
       if (body.currentPassword !== account.password) return problem(400, 'password.current_incorrect');
       if (body.newPassword.length < 12) return problem(400, 'password.policy_violation', { violations: ['password.too_short'] });
       account.password = body.newPassword;
