@@ -93,6 +93,42 @@ describe('login', () => {
     });
   });
 
+  test('a password change that waited too long for a lock says to try again, keeps the input and succeeds with the next attempt', async () => {
+    await withApp({}, async (page, backend) => {
+      await page.getByLabel(/^Anmeldename/).fill(NORA.username);
+      await page.getByLabel(/^Passwort/).fill(NORA.password);
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('h1:has-text("Eigenes Passwort festlegen")');
+      backend.state.passwordBusy = 1;
+      await page.getByLabel(/^Einmalpasswort/).fill(NORA.password);
+      await page.getByLabel(/^Neues Passwort \(/).fill('Nora Passwort 2026');
+      await page.getByLabel(/^Neues Passwort wiederholen/).fill('Nora Passwort 2026');
+      await page.getByRole('button', { name: 'Passwort speichern' }).click();
+      await page.waitForFunction(() => /Bitte gleich noch einmal versuchen/.test(document.querySelector('main')?.textContent ?? ''));
+      assert.equal(await page.locator('.shell').count(), 0, 'the password was not changed');
+      assert.equal(await page.getByLabel(/^Neues Passwort \(/).inputValue(), 'Nora Passwort 2026', 'the typed password is kept for the repetition');
+      await page.getByRole('button', { name: 'Passwort speichern' }).click();
+      await page.waitForSelector('.shell');
+      assert.equal(await heading(page), 'Willkommen, Nora Neu');
+    });
+  });
+
+  test('a session state that waited too long for a lock offers a retry instead of ending the visit', async () => {
+    await withApp({}, async (page, backend) => {
+      await page.getByLabel(/^Anmeldename/).fill(ANNA.username);
+      await page.getByLabel(/^Passwort/).fill(ANNA.password);
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.shell');
+      backend.state.sessionBusy = 2;
+      await page.reload();
+      await page.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
+      assert.equal(await page.locator('.shell').count(), 0, 'the state is unknown, no stale shell is shown');
+      await page.getByRole('button', { name: 'Erneut versuchen' }).click();
+      await page.waitForSelector('.shell');
+      assert.equal(await heading(page), 'Willkommen, Anna Admin');
+    });
+  });
+
   test('the first login asks for an own password before anything else', async () => {
     await withApp({}, async (page) => {
       await page.getByLabel(/^Anmeldename/).fill(NORA.username);

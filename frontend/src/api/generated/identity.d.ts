@@ -13,7 +13,10 @@ export interface paths {
         };
         /**
          * Zustand der eigenen Sitzung
-         * @description Für Besucher ohne Sitzung wird beim ersten Aufruf ein CSRF Cookie gesetzt und das Token im Körper genannt.
+         * @description Für Besucher ohne Sitzung wird beim ersten Aufruf ein CSRF Cookie gesetzt und das Token im Körper genannt. Bei einer Sitzung
+         *     prüft der Server die Rechte der Person und sperrt dazu deren Konto und Sitzung kurz; wartet das länger als die Sperrfrist,
+         *     antwortet der Aufruf mit 503 `auth.busy` (TASK-172). Der Zustand ist dann unbekannt und wird erneut gelesen, die Sitzung
+         *     bleibt bestehen.
          */
         get: operations["getSession"];
         put?: never;
@@ -36,13 +39,17 @@ export interface paths {
          *     etwa weil dasselbe Konto gleichzeitig mehrfach anmeldet, endet sie mit 503 `auth.busy` und `Retry-After` (TASK-170). Das
          *     zählt nicht als Fehlversuch, verbraucht kein Einmalpasswort und lässt keine Sitzung zurück; dieselbe Anfrage wird wiederholt.
          *     Ist die Sitzung angelegt und kann nur der Zähler der Fehlversuche nicht mehr gelöscht werden, ist die Anmeldung gelungen (200).
-         *     Meldet sich eine Person mit einer offenen Sitzung neu an und deren Beenden wartet auf eine Sperre, endet die Anfrage ebenfalls
-         *     mit 503 `auth.busy`; die neu angelegte Sitzung wurde der Person nicht übergeben und läuft ungenutzt ab.
+         *     Meldet sich eine Person mit einer offenen Sitzung neu an, endet diese Sitzung in derselben Transaktion, die die neue anlegt
+         *     (TASK-172). Wartet das Beenden auf eine Sperre, endet die Anfrage mit 503 `auth.busy`: dann besteht keine neue Sitzung, ein
+         *     Einmalpasswort des angemeldeten Kontos ist nicht verbraucht, bei einer ersten Anmeldung aus dem Verzeichnis entsteht kein Konto,
+         *     und die alte Sitzung bleibt unverändert.
          */
         post: operations["login"];
         /**
          * Abmelden
-         * @description Beendet die Sitzung auf dem Server. Wiederholbar; ohne Sitzung ebenfalls 204.
+         * @description Beendet die Sitzung auf dem Server. Wiederholbar; ohne Sitzung ebenfalls 204. Wartet das Beenden auf die Zeile der Sitzung
+         *     länger als die Sperrfrist, antwortet der Aufruf mit 503 `auth.busy` (TASK-172): die Sitzung besteht dann noch und die Cookies
+         *     bleiben gesetzt; der Aufruf wird wiederholt.
          */
         delete: operations["logout"];
         options?: never;
@@ -567,10 +574,11 @@ export interface components {
             };
         };
         /**
-         * @description Eine Sperre der Datenbank wurde nicht rechtzeitig vergeben (auth.busy, TASK-170): ein Konto, die Einstellung der
-         *     Sitzungsdauer, die LDAP Einstellung, ein Zähler der Anmeldungen oder die Sperre der Verwaltung wird gerade von einer
-         *     anderen Anfrage gehalten, oder die Datenbank hat ein Zurücksetzen verlangt (Verklemmung, Serialisierungsfehler). Die Anfrage
-         *     hat nichts verändert und kann unverändert wiederholt werden.
+         * @description Eine Sperre der Datenbank wurde nicht rechtzeitig vergeben (auth.busy, TASK-170, TASK-172): ein Konto, eine Sitzung, die
+         *     Einstellung der Sitzungsdauer, die LDAP Einstellung, ein Zähler der Anmeldungen oder die Sperre der Verwaltung wird gerade von
+         *     einer anderen Anfrage gehalten, oder die Datenbank hat ein Zurücksetzen verlangt (Verklemmung, Serialisierungsfehler). Das gilt
+         *     für jeden Weg unter `/api`, auch für die Suche der Sitzung vor der Weiterleitung und für die Rechteprüfung der Wege, die
+         *     ein Recht verlangen. Die Anfrage hat nichts verändert und kann unverändert wiederholt werden.
          */
         Busy: {
             headers: {
@@ -623,6 +631,7 @@ export interface operations {
                     "application/json": components["schemas"]["Session"];
                 };
             };
+            503: components["responses"]["Busy"];
         };
     };
     login: {

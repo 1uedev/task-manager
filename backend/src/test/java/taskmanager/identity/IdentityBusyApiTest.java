@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.reset;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -23,6 +26,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -85,6 +91,8 @@ class IdentityBusyApiTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired CompanyContext companies;
     @Autowired PlatformTransactionManager transactions;
+    /** The counter of failed logins; a spy so the transaction of its clean up can be made to fail like a database that cannot open one. */
+    @MockitoSpyBean LoginThrottle throttle;
 
     private record Person(ApiClient browser, UUID id, String username) {
     }
@@ -127,7 +135,11 @@ class IdentityBusyApiTest {
         Held(String sql, Object... arguments) {
             CountDownLatch locked = new CountDownLatch(1);
             transaction = POOL.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
-                jdbc.queryForList(sql, arguments);
+                if (sql.startsWith("lock ")) {
+                    jdbc.execute(sql);
+                } else {
+                    jdbc.queryForList(sql, arguments);
+                }
                 locked.countDown();
                 try {
                     assertTrue(release.await(60, TimeUnit.SECONDS));
@@ -248,10 +260,15 @@ class IdentityBusyApiTest {
         Person target = person();
         UUID previous = jdbc.queryForObject("select id from identity_session where account_id = ? and revoked_at is null order by created_at desc limit 1",
             UUID.class, target.id());
+        int sessions = sessionsOf(target.id());
         try (Held old = new Held("select id from identity_session where id = ? for update", previous)) {
-            assertBusy(target.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)), "login over a session");
+            Response busy = target.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG));
+            assertBusy(busy, "login over a session");
+            assertEquals(List.of(), busy.setCookies(), "no cookie of a session is handed out");
+            assertEquals(sessions, sessionsOf(target.id()), "no session is left behind that nobody received (TASK-172)");
         }
         assertEquals(200, target.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)).status());
+        assertEquals(sessions + 1, sessionsOf(target.id()), "the old session ended, the new one exists");
     }
 
     @Test
@@ -385,5 +402,151 @@ class IdentityBusyApiTest {
             assertBusy(busy, "ldap settings");
         }
         assertNotEquals(500, admin.browser().put("/api/v1/settings/ldap", input).status());
+    }
+
+    // ------------------------------------------------------------------------------------------------ TASK-172
+
+    private UUID latestSession(UUID account) {
+        return jdbc.queryForObject("select id from identity_session where account_id = ? and revoked_at is null order by created_at desc limit 1",
+            UUID.class, account);
+    }
+
+    /** F1 of both reviews of TASK-170: the 503 of a replacement must not use up the one time password of the account logged in to. */
+    @Test
+    void aBusyReplacementOfASessionLeavesTheOneTimePasswordOfTheNewAccountUnused() {
+        Person current = person();
+        Issued other = create();
+        UUID previous = latestSession(current.id());
+        try (Held old = new Held("select id from identity_session where id = ? for update", previous)) {
+            Response busy = current.browser().post("/api/v1/session",
+                Map.of("username", other.account().username(), "password", other.oneTimePassword()));
+            assertBusy(busy, "login with a one time password over a session");
+            assertEquals(List.of(), busy.setCookies(), "no cookie of a session is handed out");
+            assertNull(jdbc.queryForObject("select one_time_used_at from identity_account where id = ?", java.sql.Timestamp.class, other.account().id()),
+                "the one time password is unused");
+            assertEquals(0, sessionsOf(other.account().id()), "no session of the new account exists that nobody received");
+            assertNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous),
+                "the session that was to end is untouched");
+        }
+        Response again = current.browser().post("/api/v1/session",
+            Map.of("username", other.account().username(), "password", other.oneTimePassword()));
+        assertEquals(200, again.status(), "the same request repeated: " + again.body());
+        assertEquals(1, sessionsOf(other.account().id()));
+        assertNotNull(jdbc.queryForObject("select one_time_used_at from identity_account where id = ?", java.sql.Timestamp.class, other.account().id()));
+        assertNotNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous),
+            "the old session ended with the login");
+    }
+
+    /** The session a login replaces ends in the same transaction: it is gone exactly when the new one exists. */
+    @Test
+    void theReplacedSessionEndsWithTheNewOneAndNotBefore() {
+        Person current = person();
+        UUID previous = latestSession(current.id());
+        assertEquals(200, current.browser().post("/api/v1/session", Map.of("username", current.username(), "password", STRONG)).status());
+        assertNotNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous));
+        assertEquals("logout", jdbc.queryForObject("select revoke_reason from identity_session where id = ?", String.class, previous));
+        // A wrong password does not end the session the visitor has.
+        UUID second = latestSession(current.id());
+        assertEquals(401, current.browser().post("/api/v1/session", Map.of("username", current.username(), "password", "wrong-password-3")).status());
+        assertNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, second));
+    }
+
+    /** F3 of the Codex review: the clean up of the counter after the commit fails in the transaction itself, not in a statement. */
+    @Test
+    void aCommittedLoginAndPasswordChangeStayCommittedWhenTheCounterTransactionFails() {
+        List<RuntimeException> failures = List.of(new CannotCreateTransactionException("no connection for the transaction of the counter"),
+            new TransactionSystemException("commit of the counter failed", new SQLException("could not obtain lock", "55P03")),
+            new TransactionSystemException("commit of the counter failed", new SQLException("something else", "08006")));
+        for (RuntimeException failure : failures) {
+            Person target = person();
+            try {
+                doThrow(failure).when(throttle).recordSuccess(anyString());
+                ApiClient browser = visitor();
+                Response login = browser.post("/api/v1/session", Map.of("username", target.username(), "password", STRONG));
+                assertEquals(200, login.status(), failure + ": " + login.body());
+                assertTrue(browser.get("/api/v1/session").json().get("authenticated").asBoolean(), "the session was handed out");
+                Response changed = browser.post("/api/v1/session/password", Map.of("currentPassword", STRONG, "newPassword", OTHER));
+                assertEquals(200, changed.status(), failure + ": " + changed.body());
+                assertTrue(browser.get("/api/v1/session").json().get("authenticated").asBoolean());
+            } finally {
+                reset(throttle);
+            }
+        }
+    }
+
+    /** H2 of the Codex review: the two counters of a failed attempt are written in one transaction, so a refusal at the second leaves none. */
+    @Test
+    void aFailedAttemptThatCannotBeCountedAtTheSourceLeavesNoCounterOfTheNameEither() {
+        Person target = person();
+        String name = LoginThrottle.userSubject(target.username());
+        String source = LoginThrottle.sourceSubject("127.0.0.1");
+        jdbc.update("delete from identity_login_throttle where subject in (?, ?)", name, source);
+        try (Held counter = new Held("insert into identity_login_throttle (subject, failures, last_failure_at) values (?, 1, now()) returning subject", source)) {
+            assertBusy(visitor().post("/api/v1/session", Map.of("username", target.username(), "password", "wrong-password-1")), "wrong password");
+        }
+        jdbc.update("delete from identity_login_throttle where subject = ?", source);
+        assertEquals(0, jdbc.queryForObject("select count(*) from identity_login_throttle where subject = ?", Integer.class, name),
+            "the count of the name was rolled back with the refused count of the source");
+    }
+
+    /** H1 of the Codex review: the filter resolves the session before any controller; a lock that cannot be had there is 503 as well. */
+    @Test
+    void aSessionLookupThatWaitsForATableLockIsBusyBeforeAnyRouteRuns() {
+        Person person = person();
+        try (Held table = new Held("lock table identity_session in access exclusive mode")) {
+            assertBusy(person.browser().get("/api/v1/directory/accounts"), "directory list");
+            assertBusy(person.browser().get("/api/v1/session"), "session state");
+            assertBusy(person.browser().get("/api/v1/does-not-exist"), "unknown path");
+        }
+        assertEquals(200, person.browser().get("/api/v1/directory/accounts").status());
+    }
+
+    /** F2 of the Codex review: the rights check behind these routes locks the account of the requester; each one is 503 then. */
+    @Test
+    void everyRouteThatChecksARightIsBusyWhileTheAccountRowOfTheRequesterIsHeld() throws Exception {
+        Person admin = person(AdministrationRight.ACCOUNTS_MANAGE, AdministrationRight.SESSION_DURATION_MANAGE);
+        Person plain = person();
+        Map<String, Object> ldap = Map.of("enabled", false, "url", "ldap://127.0.0.1:1", "security", "none", "bindDn", "cn=search,dc=example,dc=test",
+            "searchBase", "ou=people,dc=example,dc=test", "userFilter", "(uid={0})", "idAttribute", "entryUUID", "nameAttribute", "cn");
+        List<Call> calls = List.of(
+            new Call("GET /session of an administrator", () -> admin.browser().get("/api/v1/session")),
+            new Call("GET /session of a person without rights", () -> plain.browser().get("/api/v1/session")),
+            new Call("GET /accounts/audit", () -> admin.browser().get("/api/v1/accounts/audit")),
+            new Call("GET /settings/session-duration", () -> admin.browser().get("/api/v1/settings/session-duration")),
+            new Call("PUT /settings/session-duration", () -> admin.browser().put("/api/v1/settings/session-duration", Map.of("hours", 12))),
+            new Call("GET /settings/ldap", () -> admin.browser().get("/api/v1/settings/ldap")),
+            new Call("PUT /settings/ldap", () -> admin.browser().put("/api/v1/settings/ldap", ldap)),
+            new Call("POST /settings/ldap/test", () -> admin.browser().post("/api/v1/settings/ldap/test", Map.of())));
+        List<Future<Response>> answers = new ArrayList<>();
+        try (Held first = accountRow(this, admin.id()); Held second = accountRow(this, plain.id())) {
+            for (Call call : calls) {
+                answers.add(POOL.submit(() -> call.run().get()));
+            }
+            for (int i = 0; i < calls.size(); i++) {
+                assertBusy(answers.get(i).get(60, TimeUnit.SECONDS), calls.get(i).name());
+            }
+            // No lock is taken for the directory list: it is answered while both rows are held.
+            assertEquals(200, admin.browser().get("/api/v1/directory/accounts").status());
+        }
+        for (Call call : calls) {
+            Response again = call.run().get();
+            assertTrue(again.status() == 200, call.name() + " again: " + again.status() + " " + again.body());
+        }
+        jdbc.update("update identity_setting set value = '24' where name = 'session_duration_hours'");
+    }
+
+    /** H1 of the Claude review: logout writes the session row; a lock on it is 503 and keeps the cookies. */
+    @Test
+    void aLogoutWaitingForTheSessionRowIsBusyAndKeepsTheCookies() {
+        Person person = person();
+        UUID session = latestSession(person.id());
+        try (Held row = new Held("select id from identity_session where id = ? for update", session)) {
+            Response busy = person.browser().delete("/api/v1/session");
+            assertBusy(busy, "logout");
+            assertEquals(List.of(), busy.setCookies(), "the cookies stay: the session is not ended yet");
+            assertNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, session));
+        }
+        assertEquals(204, person.browser().delete("/api/v1/session").status());
+        assertNotNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, session));
     }
 }

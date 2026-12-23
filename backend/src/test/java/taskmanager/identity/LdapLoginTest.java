@@ -3,7 +3,11 @@ package taskmanager.identity;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.reset;
 
 import com.unboundid.ldap.listener.InMemoryDirectoryServer;
 import com.unboundid.ldap.listener.InMemoryDirectoryServerConfig;
@@ -32,6 +36,9 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.PlatformTransactionManager;
 import taskmanager.AdministrationFixture;
 import taskmanager.TestDatabase;
@@ -40,6 +47,7 @@ import taskmanager.identity.account.AccountService;
 import taskmanager.identity.account.AccountService.Issued;
 import taskmanager.identity.directory.DirectoryClient;
 import taskmanager.identity.directory.LdapSettings;
+import taskmanager.identity.session.LoginThrottle;
 import taskmanager.platform.AdministrationRight;
 import taskmanager.platform.CompanyContext;
 
@@ -353,6 +361,64 @@ class LdapLoginTest {
         }
         assertEquals(200, login(browser(), fresh, "fresh-pass-123").status());
         assertEquals(1, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, fresh));
+    }
+
+    @MockitoSpyBean LoginThrottle throttle;
+
+    /**
+     * TASK-172, F1 of both reviews: a directory login from a browser that already has a session ends that session in the
+     * transaction of the login. When its row cannot be had in time the answer is 503, no session and no account exists
+     * afterwards and the same request then succeeds, for a known person and for one who logs in the first time.
+     */
+    @Test
+    void aDirectoryLoginThatCannotEndTheSessionItReplacesLeavesNothingAndSucceedsWhenRepeated() throws Exception {
+        String known = person("replace-known", "known-pass-123", "Bekannt");
+        String fresh = person("replace-fresh", "fresh-pass-123", "Neu");
+        ApiClient current = browser();
+        assertEquals(200, login(current, known, "known-pass-123").status());
+        UUID knownId = UUID.fromString(accountOf(known).id());
+        UUID previous = jdbc.queryForObject("select id from identity_session where account_id = ? and revoked_at is null", UUID.class, knownId);
+        try (var old = holding("select id from identity_session where id = ? for update", previous)) {
+            Response busy = login(current, fresh, "fresh-pass-123");
+            assertEquals(503, busy.status(), busy.body());
+            assertEquals("auth.busy", busy.code());
+            assertEquals("1", busy.header("Retry-After"));
+            assertEquals(List.of(), busy.setCookies());
+            assertEquals(0, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, fresh),
+                "no account was created for the person, the writes already made were rolled back");
+            assertEquals(0, jdbc.queryForObject("select count(*) from identity_audit_event where actor = ? or detail = ?", Integer.class, fresh, fresh),
+                "no audit entry of the creation");
+            assertNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous));
+            // The same for a known person: no session is left that nobody received.
+            int sessions = jdbc.queryForObject("select count(*) from identity_session where account_id = ?", Integer.class, knownId);
+            ApiClient other = browser();
+            assertEquals(200, login(other, known, "known-pass-123").status(), "a browser without a session does not need the row");
+            assertEquals(sessions + 1, jdbc.queryForObject("select count(*) from identity_session where account_id = ?", Integer.class, knownId));
+        }
+        Response again = login(current, fresh, "fresh-pass-123");
+        assertEquals(200, again.status(), again.body());
+        assertEquals(1, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, fresh));
+        assertNotNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous));
+    }
+
+    /** TASK-172, F3 of the Codex review: a transaction of the counter that cannot be opened or committed after the commit of a directory login. */
+    @Test
+    void aCommittedDirectoryLoginStaysCommittedWhenTheCounterTransactionFails() throws Exception {
+        String uid = person("counter-fails", "counter-pass-123", "Zaehler");
+        try {
+            doThrow(new CannotCreateTransactionException("no connection for the transaction of the counter")).when(throttle).recordSuccess(anyString());
+            ApiClient browser = browser();
+            Response first = login(browser, uid, "counter-pass-123");
+            assertEquals(200, first.status(), first.body());
+            assertTrue(browser.get("/api/v1/session").json().get("authenticated").asBoolean());
+            reset(throttle);
+            doThrow(new TransactionSystemException("commit of the counter failed", new SQLException("could not obtain lock", "55P03")))
+                .when(throttle).recordSuccess(anyString());
+            Response second = login(browser(), uid, "counter-pass-123");
+            assertEquals(200, second.status(), second.body());
+        } finally {
+            reset(throttle);
+        }
     }
 
     /** A lock held by a transaction of its own until closed. */
