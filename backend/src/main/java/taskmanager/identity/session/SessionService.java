@@ -102,7 +102,8 @@ public class SessionService {
      *        a lock failure then rolls back the whole login, so no one time password is used up and no session exists that nobody
      *        received. The login never waits for the row of that session, and from its lock on waits for no row at all (TASK-173):
      *        a row some other transaction holds is skipped and ended once after the commit, which waits up to the lock timeout and
-     *        can fail on any data access error. Then the old session stays valid until it expires, the named limit of this method.
+     *        can fail on any data access or transaction error. Then the old session stays valid until its own end (its start plus the
+     *        fixed duration at most), the named limit of this method.
      */
     public Issued login(String rawUsername, String password, String sourceAddress, UUID replaced) {
         AtomicBoolean left = new AtomicBoolean();
@@ -242,7 +243,8 @@ public class SessionService {
             }
             accounts.markOneTimeUsed(account.id(), now);
         }
-        // The clean up of old sessions comes before the old session is locked and never waits (TASK-173, review F1): a mass revoke
+        // The clean up of old sessions never waits (TASK-173, review F1; skip locked alone makes it cycle free, the place before the old
+        // session is a precaution that no test pins): a mass revoke
         // (password change, deactivation, reset, conversion, restore) that holds an expired row and then waits for the old session
         // this login holds would close a lock cycle with a clean up that waited for that row. From the lock of the old session on,
         // this transaction waits for no row any more: only its own row is updated and the new session is inserted.

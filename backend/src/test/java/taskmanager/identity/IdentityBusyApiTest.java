@@ -23,6 +23,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -54,6 +57,7 @@ import taskmanager.platform.CompanyContext;
  * also proves what the refused request left behind: no session, no failed attempt, an unused one time password, an unchanged
  * password or account. Afterwards the lock is released and the same request succeeds, so 503 really means "repeat".
  */
+@ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = { "taskmanager.identity.source-failure-threshold=100000", "taskmanager.identity.user-failure-threshold=100000",
         "spring.datasource.hikari.connection-init-sql=SET lock_timeout = '400ms'" })
@@ -425,6 +429,55 @@ class IdentityBusyApiTest {
         assertEquals(sessions, sessionsOf(target.id()));
         assertNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous));
         assertEquals(200, target.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)).status());
+    }
+
+    /**
+     * TASK-173 (Claude review F1): the end of a skipped old session after the commit fails for a reason that is no held row. The login
+     * is committed, so the answer stays 200 with the cookies of the new session; the old session stays open and the log names the
+     * class of the error. {@code trigger} makes the update of the old session fail, once it gets the row after the hold ended.
+     */
+    private void aFailingEndOfTheOldSessionAfterTheCommitDoesNotTurnTheLoginIntoAnError(String trigger, CapturedOutput output) throws Exception {
+        Person target = person();
+        UUID previous = latestSession(target.id());
+        int sessions = sessionsOf(target.id());
+        jdbc.execute("create or replace function t173_fail_session_update() returns trigger language plpgsql as $$ "
+            + "begin raise exception 'internal failure' using errcode = 'XX000'; end $$");
+        jdbc.execute(trigger);
+        Response response;
+        try {
+            Held old = new Held("select id from identity_session where id = ? for update", previous);
+            Future<Response> login = POOL.submit(() -> target.browser().post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)));
+            try {
+                waitForWaiters("update identity_session set revoked_at = $1, revoke_reason = 'logout' where id = $2", 1);
+            } finally {
+                old.close();
+            }
+            response = login.get(30, TimeUnit.SECONDS);
+        } finally {
+            jdbc.execute("drop trigger if exists t173_fail_session_update on identity_session");
+            jdbc.execute("drop function if exists t173_fail_session_update()");
+        }
+        assertEquals(200, response.status(), "the login is committed, so it is answered: " + response.body());
+        assertTrue(response.setCookies().size() >= 2, "the cookies of the new session are handed out");
+        assertEquals(sessions + 1, sessionsOf(target.id()));
+        assertNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous),
+            "the old session stays open until it expires, a named limit");
+        assertTrue(output.getAll().contains("The session a login replaced stays open until it expires"), "the log names the failure");
+    }
+
+    /** An error of the database that is no lock failure: the update of the old session fails inside its own transaction. */
+    @Test
+    void anErrorThatIsNoLockFailureWhenTheOldSessionIsEndedAfterTheCommitKeepsTheLogin(CapturedOutput output) throws Exception {
+        aFailingEndOfTheOldSessionAfterTheCommitDoesNotTurnTheLoginIntoAnError(
+            "create trigger t173_fail_session_update before update on identity_session for each row execute function t173_fail_session_update()", output);
+    }
+
+    /** The transaction of the end fails when it is committed; Spring translates that into a {@code DataAccessException}. */
+    @Test
+    void aFailureAtTheCommitWhenTheOldSessionIsEndedAfterTheCommitKeepsTheLogin(CapturedOutput output) throws Exception {
+        aFailingEndOfTheOldSessionAfterTheCommitDoesNotTurnTheLoginIntoAnError(
+            "create constraint trigger t173_fail_session_update after update on identity_session deferrable initially deferred "
+                + "for each row execute function t173_fail_session_update()", output);
     }
 
     private long deadlocks() {

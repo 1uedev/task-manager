@@ -525,6 +525,31 @@ class LdapLoginTest {
         assertEquals(200, login(browser(), busyUid, "second-pass-123").status(), "the repetition after the lock failure succeeds");
     }
 
+    /**
+     * TASK-173 (Claude review H4): the first attempt of a first directory login meets a duplicate key, the second one finds the old
+     * session of the browser held. The login succeeds, the held old session is skipped (it stays open, a named limit) and the account
+     * exists once.
+     */
+    @Test
+    void aSecondAttemptOverASessionWhoseRowIsHeldSucceedsAndSkipsIt() throws Exception {
+        String known = person("second-held-known", "known-pass-123", "Bekannt");
+        String fresh = person("second-held-fresh", "fresh-pass-123", "Neu");
+        ApiClient current = browser();
+        assertEquals(200, login(current, known, "known-pass-123").status());
+        UUID knownId = UUID.fromString(accountOf(known).id());
+        UUID previous = jdbc.queryForObject("select id from identity_session where account_id = ? and revoked_at is null", UUID.class, knownId);
+        try (var old = holding("select id from identity_session where id = ? for update", previous)) {
+            PausableAccountRepository.script(new org.springframework.dao.DuplicateKeyException("the other login was first"), null);
+            Response response = login(current, fresh, "fresh-pass-123");
+            assertEquals(200, response.status(), response.body());
+            assertTrue(response.setCookies().size() >= 2);
+            assertEquals(1, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, fresh));
+            assertNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous));
+        } finally {
+            PausableAccountRepository.clearScript();
+        }
+    }
+
     /** TASK-173, hint H3: the counter row of a directory login held for real, not only an injected exception. */
     @Test
     void aCommittedDirectoryLoginStaysCommittedWhenTheCounterRowIsHeld() throws Exception {

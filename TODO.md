@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 2 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 3 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-173](#task-173-befunde-der-codex-prüfung-von-task-172-beheben) | Befunde der Codex Prüfung von TASK-172 beheben | claude-20261223-busyfix-02 | 2026-12-23 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -45,6 +43,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 |---|---|---|---|
 | [TASK-170](#task-170-gleichzeitige-anmeldung-eines-kontos-wiederholbare-antwort-statt-500) | Gleichzeitige Anmeldung eines Kontos: wiederholbare Antwort statt 500 | claude-20261222-loginlock-01 | 2026-12-22 |
 | [TASK-172](#task-172-befunde-der-prüfungen-von-task-170-beheben) | Befunde der Prüfungen von TASK-170 beheben | claude-20261223-busyfix-01 | 2026-12-23 |
+| [TASK-173](#task-173-befunde-der-codex-prüfung-von-task-172-beheben) | Befunde der Codex Prüfung von TASK-172 beheben | claude-20261223-busyfix-02 | 2026-12-23 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -149,7 +148,7 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-173 Befunde der Codex Prüfung von TASK-172 beheben
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261223-busyfix-02 · **Aktualisiert:** 2026-12-23
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261223-busyfix-02 · **Aktualisiert:** 2026-12-23
 
 **Bezug:** REQ-AUTH-001, REQ-OPS-004; DEC-202, DEC-201; docs/REVIEW_TASK-172_PR-439.md (Codex, F1 bis F3, H1 bis H4). **Abhängigkeiten:** TASK-172 auf main (PR #439). **Arbeitsstand:** Der Bericht lautet „nachbessern“. Holger wählt am 23. Dezember 2026 auf der Entscheidungskarte „Alles beheben als TASK-173“. Branch claude/project-thread-wawjf8, Entscheidung DEC-202. Der schnelle Ablauf gilt nicht (Anmeldung und Sitzungen, Vertrag).
 
@@ -170,4 +169,6 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 3. Der Fortbestand einer alten Sitzung ist in Umfang, Vertrag und README genau und einheitlich beschrieben.
 4. Wegetabelle, Texte und Tests stimmen mit dem Code überein; gezielte Tests laufen, die übrigen Prüfungen übernimmt die CI.
 
-**Nächster Schritt:** Reservierung durch Holger (Claim PR), danach Umsetzung mit roten Tests vor der Behebung und getrennter Claude Prüfung vor dem Ergebnis PR.
+**Ergebnis (zur Prüfung):** Die Bereinigung abgelaufener Sitzungen (`purgeOld`) überspringt Zeilen, die eine andere Transaktion hält (`skip locked`), und läuft vorsorglich vor der alten Sitzung; ab dem Sperren der alten Sitzung wartet die Anmeldung auf keine Zeile mehr (F1). Der Kreis war am echten Code belegt (`deadlock detected` zwischen `delete from identity_session` und dem Sammelwiderruf, Test mit fester Warteschlange auf main rot). Die Grenze der alten Sitzung (Zeile gehalten und Nachlauf gescheitert: gültig bis zu ihrem eigenen Ende, Beginn plus feste Dauer höchstens) ist in Vertrag, README, Javadoc und Kommentar einheitlich gefasst; Holger hat sie am 23. Dezember 2026 im Thread bestätigt (F2). F3: Fehler nach den ersten Writes lokal (Einmalpasswort) und bei der ersten Verzeichnisanmeldung (Konto, Audit), zweiter Versuch der Verzeichnisanmeldung über HTTP mit skriptbarem Testersatz des Kontospeichers (drei Ausgänge), Nachlauf bei Fehlern ohne Sperrfehler, beim Festschreiben und bei nicht öffenbarer Transaktion, zweiter Versuch über gehaltene alte Sitzung. Rot auf main sind nur die zwei Tests von F1; alle anderen waren auf main grün und sind Nachweise, deren Wirksamkeit je durch eine Mutation gezeigt ist. H1 bis H4 des Codex Berichts: Wegetabelle und Sperrfolge, Aussagen zum Zustand nach 503, festere Tests (konkrete Wartende, Commit vor Freigabe, getrennte Clients, gemeinsame Startfreigabe), Texte. Benannte Abweichung: Die Statistik des Verklemmungszählers wartet mit einer festen Pause von 2,5 Sekunden statt bis zum Fortschritt des Zählers (kein Signal dafür; zweite Linie hinter den Statusprüfungen). Eigene Gegenprüfung: docs/REVIEW_TASK-173_SELF.md. Getrennte Claude Prüfung: docs/REVIEW_TASK-173_CLAUDE.md (nachbessern, klein: F1, H1 bis H5 behoben). Keine Migration.
+
+**Nächster Schritt:** Merge des Ergebnis PR durch Holger nach grüner CI, danach Prüfung (Codex oder getrennte Claude Prüfung) und Abnahme durch Holger; er sieht dabei die Grenze der alten Sitzung (bestätigt am 23. Dezember 2026) und die Abweichung der festen Statistikpause.

@@ -40,13 +40,13 @@ export interface paths {
          *     zählt nicht als Fehlversuch, verbraucht kein Einmalpasswort und lässt keine Sitzung zurück; dieselbe Anfrage wird wiederholt.
          *     Ist die Sitzung angelegt und kann nur der Zähler der Fehlversuche nicht mehr gelöscht werden, ist die Anmeldung gelungen (200).
          *     Meldet sich eine Person mit einer offenen Sitzung neu an, endet diese Sitzung in derselben Transaktion, die die neue anlegt
-         *     (TASK-172). Die Anmeldung wartet auf keine Zeile der Sitzungen (TASK-173): Die Bereinigung abgelaufener Sitzungen läuft vor
-         *     der alten Sitzung und überspringt Zeilen, die eine andere Transaktion hält; ab dem Sperren der alten Sitzung wartet die
-         *     Anmeldung auf keine Zeile mehr. Hält irgendeine andere Transaktion die Zeile der alten Sitzung gerade (eine Anfrage dieser
+         *     (TASK-172). Die Anmeldung wartet auf keine Zeile der Sitzungen (TASK-173): Die Bereinigung abgelaufener Sitzungen überspringt
+         *     Zeilen, die eine andere Transaktion hält (allein das macht sie kreisfrei) und läuft vorsorglich vor der alten Sitzung; ab dem
+         *     Sperren der alten Sitzung wartet die Anmeldung auf keine Zeile mehr. Hält irgendeine andere Transaktion die Zeile der alten Sitzung gerade (eine Anfrage dieser
          *     Sitzung mit Rechteprüfung, eine Verwaltungsaktion oder ein Sammelwiderruf), wird sie übersprungen, die Anmeldung gelingt, und
          *     die alte Sitzung wird nach dem Festschreiben einmal beendet. Dieses Beenden wartet höchstens bis zur Sperrfrist der
          *     Datenbank und kann die Antwort entsprechend verzögern; scheitert es an einem Fehler der Datenbank, bleibt die alte Sitzung
-         *     bis zu ihrem Ablauf (spätestens nach der festen Sitzungsdauer) gültig. Das ist eine bekannte und bestätigte Grenze. Deshalb
+         *     bis zu ihrem eigenen Ende gültig, das ihr Beginn plus die feste Sitzungsdauer nie übersteigt. Das ist eine bekannte und bestätigte Grenze. Deshalb
          *     gibt es an dieser Stelle weder ein 503 noch ein verbrauchtes Einmalpasswort des Kontos, bei dem sich die Person anmeldet,
          *     ohne dass sie die neue Sitzung erhält.
          */
