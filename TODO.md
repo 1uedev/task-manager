@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-172](#task-172-befunde-der-prüfungen-von-task-170-beheben) | Befunde der Prüfungen von TASK-170 beheben | claude-20261223-busyfix-01 | 2026-12-23 |
 
 ### Blockiert – BLOCKIERT
 
@@ -115,3 +117,29 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 **Ergebnis (zur Prüfung):** `identity.web.BusyResponses` beantwortet 55P03, 40P01 und 40001 (auch als `PessimisticLockingFailureException`, an jeder Stelle der Ursachenkette) an jeder Route des Identitätsmoduls mit 503 `auth.busy` und `Retry-After: 1`. Das Löschen des Fehlversuchszählers nach einer gelungenen Anmeldung ist nicht mehr fatal (`SessionService.forgetFailures`). `IdentityBusyApiTest` (14 Fälle mit gehaltenen Zeilen, auf main alle rot mit 500), ein Fall in `LdapLoginTest`, `BusyResponsesTest` und ein Browsertest; Vertrag mit 503 `Busy` an 18 Operationen, erzeugte Typen, Meldung `login.error.busy`, Testersatz und README. Gegenprüfung mit Weg für Weg Nachweis, Mutationen und Grenzen: docs/REVIEW_TASK-170_SELF.md. Keine Migration. Gezielt gelaufen: die genannten Klassen sowie `IdentityApiTest`, `IdentityContractTest`, `IdentityHardeningTest` und `AdministrationRightsWiringTest`; den Rest übernimmt die CI.
 
 **Nächster Schritt:** Prüfung und Abnahme durch Holger; getrennte Prüfung auf Wunsch.
+
+## TASK-172 Befunde der Prüfungen von TASK-170 beheben
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261223-busyfix-01 · **Aktualisiert:** 2026-12-23
+
+**Bezug:** REQ-AUTH-001, REQ-OPS-004; DEC-201, DEC-200; docs/REVIEW_TASK-170_CODEX_PR-436.md (Codex, F1 bis F4, H1 bis H4) und docs/REVIEW_TASK-170_PR-436.md (Claude, F1, F2, H1 bis H4, PR #437). **Abhängigkeiten:** TASK-170 auf main (PR #436). **Arbeitsstand:** Beide Berichte lauten „nachbessern“. Holger bestätigt am 23. Dezember 2026 mit „ja“ den Vorschlag, alle Befunde und Hinweise beider Berichte als eine Aufgabe zu beheben. Branch claude/project-thread-wawjf8, Entscheidung DEC-201. Der schnelle Ablauf gilt nicht (Anmeldung und Sitzungen, Vertrag).
+
+**Befund (Kurzfassung):** Die Behebung der Hauptklasse trägt, aber: (F1, beide Berichte) Beim Ersetzen einer Sitzung wird die neue Sitzung samt verbrauchtem Einmalpasswort festgeschrieben, bevor die alte Sitzung beendet wird; wartet deren Zeile zu lange, antwortet der Server 503, die Person erhält kein Cookie und die Wiederholung scheitert mit 401 `auth.one_time_password_used`. (Codex F2, Claude F2 und H1, H3) `GET /session` und `DELETE /session` nehmen Sperren und können `auth.busy` liefern, sind in der Eigenprüfung aber als sperrfrei geführt, im Vertrag fehlt der 503 bei `GET /session`, und für mehrere Wege (Audit Liste, Sitzungsdauer lesen, LDAP Einstellungen lesen und prüfen, zweiter LDAP Versuch, Warten beim Einfügen der ersten Verzeichnisanmeldung) gibt es keinen HTTP Nachweis. (Codex F3) `forgetFailures` fängt nur `DataAccessException`; ein Transaktionsfehler der eigenen Zählertransaktion kann nach dem Commit die gelungene Anmeldung noch kippen. (Codex F4, Claude H2) Vertrag, README und Meldung der Oberfläche versprechen mehr als der Ablauf, die Meldung nennt auf der Seite der Passwortänderung die Anmeldung, der Testersatz hat weder `Retry-After` noch einen Fall beim Passwortwechsel.
+
+**Umfang:**
+1. Rote Tests zuerst, jeweils auf main rot: F1 (Wechsel von Konto A auf neu angelegtes Konto B mit Einmalpasswort, alte Sitzungszeile gehalten: 503, danach Sitzungszahl, `one_time_used_at`, kein Cookie, unveränderte Wiederholung gelingt), F2 (je ein HTTP Fall für `GET /session`, `DELETE /session`, `GET /accounts/audit`, `GET` und `PUT /settings/session-duration`, `GET /settings/ldap`, `POST /settings/ldap/test`; der zweite Versuch der ersten Verzeichnisanmeldung mit erzwungener `DuplicateKeyException` und gehaltener Kontozeile; Warten beim Einfügen der ersten Verzeichnisanmeldung mit Rollback aller schon begonnenen Schreibvorgänge), F3 (Transaktionsfehler beim Öffnen und beim Festschreiben der Zählertransaktion, bei Anmeldung, Verzeichnisanmeldung und Passwortwechsel).
+2. F1 ganz schließen: Das Beenden der vorherigen Sitzung gehört in die Transaktion der Anmeldung (Anlage, Verbrauch des Einmalpassworts und Beenden der alten Sitzung gemeinsam, Sperrfolge wie die der Rechteprüfung geprüft, Gegenlauf mit einer Verwaltungsabfrage derselben Person), für lokale Anmeldung, Verzeichnisanmeldung und Passwortänderung; die genannte Grenze der unbenutzt ablaufenden Sitzung entfällt samt Vertragssatz und README.
+3. F3: Transaktionsfehler der nachgelagerten Zählerbereinigung (`TransactionException`) werden wie `DataAccessException` behandelt und lassen die gelungene Anmeldung und den Passwortwechsel bei 200; Test für den 200 Pfad.
+4. F2 und F4: Vertrag und erzeugte Typen (503 bei `GET /session`, Text der gemeinsamen Antwort `Busy` mit den betroffenen Rechte- und Sitzungszeilen, `Retry-After` bei `auth.directory_unavailable` geprüft und beschrieben), README und die Wegetabelle der Eigenprüfung (`GET /session` und `DELETE /session` nicht mehr als sperrfrei, Audit Liste, LDAP lesen und prüfen), Meldung `login.error.busy` ohne das Wort „Anmeldung“ und ohne das Konto als alleinigen Grund auf beiden Seiten, Testersatz mit `Retry-After` und einem Fall beim Passwortwechsel, Browsertest für den Passwortwechsel.
+5. Hinweise: der Filter `AuthenticationFilter` löst die Sitzung vor dem Dispatcher auf; ein wiederholbarer Datenbankfehler dort (zum Beispiel Tabellensperre bei Wartung) wird beantwortet wie im Advice (503 `auth.busy`) oder, wo das nicht sauber geht, als benannte Grenze mit Test beschrieben (Codex H1); Rollback der Zähler für Name und Quelle bei einem Fehler während der Zählung direkt geprüft (Codex H2); der Acht Anfragen Test belegt über `pg_stat_activity` oder `pg_locks`, dass alle Anfragen warten, und prüft in beiden Wellen Status, Code und Header (Codex H3); die Oberfläche beim Laden des Sitzungszustands mit 503 von `GET /session` geprüft und bei Bedarf geführt (Claude H4); die Rechteprüfung `JdbcPermissions` mit ihren 5 s bleibt unverändert.
+6. Eigene Gegenprüfung mit Weg für Weg Tabelle (alle Wege, auch die der beiden Berichte, je mit Nachweis), getrennte Claude Prüfung vor dem Ergebnis PR.
+
+**Nicht Teil:** Migration, Änderung der Sperrfrist oder der Sperrfolge der Rechteprüfung, andere Module, serverseitige Wiederholung, neues Anmeldeverhalten. Hinweis H4 des Codex Berichts (`retryable()` anderer Module wirft bei SQLSTATE `null` eine `NullPointerException`) ist nicht Teil dieser Aufgabe.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Eine Anmeldung, die eine Sperre nicht rechtzeitig bekommt, endet nie mit 500 und hinterlässt nie ein verbrauchtes Einmalpasswort, eine festgeschriebene unzugestellte Sitzung oder eine halb beendete alte Sitzung; die unveränderte Wiederholung gelingt, sobald die Sperre frei ist, auch beim Wechsel auf ein Konto mit Einmalpasswort.
+2. Jeder HTTP Weg der Klasse nach TASK-170 und nach beiden Berichten hat einen Test, der auf main rot war; die Tabelle der Wege stimmt mit dem Code überein.
+3. Die gelungene Anmeldung und der Passwortwechsel bleiben nach einem Fehler der Zählerbereinigung bei 200, auch bei einem Transaktionsfehler.
+4. Vertrag, erzeugte Typen, README, Meldung und Testersatz stimmen mit dem Verhalten überein; gezielte Tests laufen, die übrigen Prüfungen übernimmt die CI.
+
+**Nächster Schritt:** Reservierung durch Holger (Claim PR), danach Umsetzung mit roten Tests vor der Behebung und getrennter Claude Prüfung vor dem Ergebnis PR.
