@@ -679,7 +679,7 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197).
 
-**Referenz:** PR folgt; Review Dokument „UI und UX Review Task Manager“ (Befunde B13, B23).
+**Referenz:** PR #447; Review Dokument „UI und UX Review Task Manager“ (Befunde B13, B23).
 
 ## TASK-176 Einheitliche Anrede mit Sie in allen deutschen Texten der Oberfläche
 
