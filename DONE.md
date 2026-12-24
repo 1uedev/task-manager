@@ -663,6 +663,24 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-176 Einheitliche Anrede mit Sie in allen deutschen Texten der Oberfläche
+
+**Bezug:** REQ-UX-001; DEC-197 (Schnellablauf); Befund B5 des UI und UX Reviews vom 24. Dezember 2026 (Welle 1), Holgers Entscheidung „einheitlich Sie“ vom selben Tag. **Verantwortlich:** claude-20261224-uxreview-01. **Abgeschlossen:** 2026-12-24.
+
+**Abnahmekriterien:** (1) Kein deutscher Text der Oberfläche spricht die Person mit Du an, weder mit Pronomen noch mit Befehlsformen; (2) die Texte behalten ihre Bedeutung und ihre Platzhalter; (3) ein Test hält die Regel dauerhaft ein und ist auf main rot; (4) die Browsertests, die einen geänderten Text erwarten, sind angepasst und grün.
+
+**Umfang:** 53 Texte in `frontend/src/i18n/de.ts` (Zeiten, Wiki, Anforderungen, Git, KI und KI Unterstützung); gleiche Wörter in den erwartenden Browsertests (`time`, `git`, `gitLinks`, `requirementLinks`, `requirements`, `ai`, `ai-assist`). Eine Wortlaut Korrektur nebenbei: „Es gibt es nicht“ in `git.reason.object_not_found` heißt jetzt „Es existiert nicht“. Nicht geändert: die englischen Texte, die Anweisungen an das Modell im Backend (`BuiltinSkills`, `AiFrame`, kein Text der Oberfläche) und der erzeugte Typ `git.d.ts`.
+
+**Ergebnis:** Alle Stellen mit Du Formen wurden durch Suche nach den Pronomen und nach den Befehlsformen gefunden (53 Texte, vorher etwa 45 Zeilen mit Pronomen plus die Befehlsformen „Wähle“, „Prüfe“, „Verbinde“, „Lege“ und „speichere“). Der neue Test `German texts address the reader formally with Sie` prüft jeden deutschen Text gegen die Pronomen und die Liste der Befehlsformen; „ihr“ bleibt erlaubt, weil es auch das Possessivpronomen der dritten Person ist.
+
+**Prüfungen:** Gezielt, Autor: `node --test tests/i18n.test.ts` (12 von 12; der neue Test ist mit dem alten `de.ts` rot, Fall `time.noProjects`), `tsc --noEmit`, `vite build`, danach die Browsertests `time` (7), `git` (3), `gitLinks` (6), `requirementLinks` (4), `requirements` (24), `ai` (9) und `ai-assist` (65), alle grün (Chromium, Playwright). Nicht gelaufen: die übrigen Browsertests und die Backend Suiten, die übernimmt die CI. Grenze: Der Test erkennt die Befehlsformen nur aus der Liste; ein neues Verb in der Du Form würde er nicht finden.
+
+**Review:** Keine getrennte KI Prüfung angefordert (Schnellablauf).
+
+**Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197).
+
+**Referenz:** PR folgt mit dem Push; Review Dokument „UI und UX Review Task Manager“ (Befund B5).
+
 ## TASK-175 Log Einstellungen nach Kommandotests wiederherstellen
 
 **Bezug:** REQ-DEV-004; DEC-197. **Verantwortlich:** claude-20261223-busyfix-02. **Abgeschlossen:** 2026-12-24.

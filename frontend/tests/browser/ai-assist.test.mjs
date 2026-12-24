@@ -93,7 +93,7 @@ describe('summary of a ticket', () => {
       const writesBefore = backend.state.history.length;
       await panel.getByRole('button', { name: 'Zusammenfassen' }).click();
       const summary = panel.getByTestId('assist-summary');
-      await summary.getByText('Vorschlag der KI, bitte prüfen. Er ist nicht gespeichert und nur für dich sichtbar.').waitFor();
+      await summary.getByText('Vorschlag der KI, bitte prüfen. Er ist nicht gespeichert und nur für Sie sichtbar.').waitFor();
       const state = summary.getByTestId('assist-state');
       await state.getByText('Der Drucker im zweiten Stock druckt nicht.').waitFor();
       await state.getByRole('button', { name: 'S1: Ticketfelder' }).waitFor();
@@ -547,7 +547,7 @@ describe('overtaken checks change nothing (TASK-143, F2)', () => {
       backend.state.ai.draftAnswer = { body: 'Guten Tag,\nder zweite Entwurf.', questions: [], notes: [], sources: ['S2'] };
       await draft.getByRole('button', { name: 'Entwurf mit KI' }).click();
       await until(() => backend.state.ai.runs.length === 2, 'the second draft');
-      await offer.getByText('Der Entwurf liegt vor. Dein Text im Feld bleibt, bis du ihn ersetzt.').waitFor();
+      await offer.getByText('Der Entwurf liegt vor. Ihr Text im Feld bleibt, bis Sie ihn ersetzen.').waitFor();
       held[0].release();
       await held[0];
       await pause(300);
@@ -569,7 +569,7 @@ describe('draft of an answer', () => {
       const draft = form.getByTestId('assist-draft-mail');
       await draft.getByLabel('Ziel der Antwort (optional)').fill('Termin nennen');
       await draft.getByLabel('Ziel der Antwort (optional)').press('Enter');
-      await draft.getByText('Der Entwurf steht im Textfeld. Bitte prüfen und anpassen, gesendet wird erst nach deiner Bestätigung.').waitFor();
+      await draft.getByText('Der Entwurf steht im Textfeld. Bitte prüfen und anpassen, gesendet wird erst nach Ihrer Bestätigung.').waitFor();
       assert.equal(await form.getByLabel('Text').inputValue(), 'Guten Tag,\nwir prüfen den Drucker heute noch.');
       assert.equal(await form.getByTestId('reply-check').count(), 0, 'Enter in the goal neither checks nor sends');
       assert.equal(backend.state.helpdesk.replies.length, 0);
@@ -619,7 +619,7 @@ describe('draft of an answer', () => {
       const draft = form.getByTestId('assist-draft-mail');
       await draft.getByRole('button', { name: 'Entwurf mit KI' }).click();
       const replace = draft.getByTestId('assist-replace');
-      await replace.getByText('Der Entwurf liegt vor. Dein Text im Feld bleibt, bis du ihn ersetzt.').waitFor();
+      await replace.getByText('Der Entwurf liegt vor. Ihr Text im Feld bleibt, bis Sie ihn ersetzen.').waitFor();
       assert.equal(await text.inputValue(), 'Mein eigener Anfang');
       const notes = draft.getByTestId('assist-notes');
       await notes.getByText('Rückfrage: Which floor exactly?').waitFor();
@@ -652,7 +652,7 @@ describe('draft of an answer', () => {
       await section.getByRole('button', { name: 'Im Portal antworten' }).click();
       const answer = section.getByTestId('portal-answer');
       await answer.getByTestId('assist-draft-portal').getByRole('button', { name: 'Entwurf mit KI' }).click();
-      await answer.getByText('Der Entwurf steht im Textfeld. Bitte prüfen und anpassen, gesendet wird erst nach deiner Bestätigung.').waitFor();
+      await answer.getByText('Der Entwurf steht im Textfeld. Bitte prüfen und anpassen, gesendet wird erst nach Ihrer Bestätigung.').waitFor();
       const [context] = backend.state.ai.contexts;
       assert.deepEqual(context.sources.map((source) => source.kind), ['ticket', 'mail', 'post']);
       assert.ok(context.sources.every((source) => !source.text.includes('Fremder Beitrag')));
@@ -684,7 +684,7 @@ describe('draft of an answer', () => {
       await text.fill('Mein Text während des Wartens');
       release(backend);
       const replace = draft.getByTestId('assist-replace');
-      await replace.getByText('Der Entwurf liegt vor. Dein Text im Feld bleibt, bis du ihn ersetzt.').waitFor();
+      await replace.getByText('Der Entwurf liegt vor. Ihr Text im Feld bleibt, bis Sie ihn ersetzen.').waitFor();
       assert.equal(await text.inputValue(), 'Mein Text während des Wartens');
       await replace.getByRole('button', { name: 'Text ersetzen' }).click();
       await draft.getByText('Der Entwurf steht im Textfeld.', { exact: false }).waitFor();
@@ -711,7 +711,7 @@ describe('draft of an answer', () => {
       await text.fill('Eigener Portaltext');
       release(backend);
       const replace = draft.getByTestId('assist-replace');
-      await replace.getByText('Der Entwurf liegt vor. Dein Text im Feld bleibt, bis du ihn ersetzt.').waitFor();
+      await replace.getByText('Der Entwurf liegt vor. Ihr Text im Feld bleibt, bis Sie ihn ersetzen.').waitFor();
       assert.equal(await text.inputValue(), 'Eigener Portaltext');
 
       // The customer wrote again before the person replaces the text: the held draft no longer counts and is not inserted.
@@ -836,7 +836,7 @@ describe('draft of an answer', () => {
       await section.getByRole('button', { name: 'Dem Kunden antworten' }).click();
       const draft = section.getByTestId('assist-draft-mail');
       await draft.getByRole('button', { name: 'Entwurf mit KI' }).click();
-      await draft.getByText('Deine Tagesgrenze ist erreicht.', { exact: false }).waitFor();
+      await draft.getByText('Ihre Tagesgrenze ist erreicht.', { exact: false }).waitFor();
       assert.equal(await section.getByLabel('Text').inputValue(), '');
     });
   });
@@ -1437,7 +1437,7 @@ const REPLACE_CHANNELS = [
     }, actor: (backend) => backend.anna },
 ];
 const DRAFT_TEXT = 'Guten Tag,\nwir prüfen den Drucker heute noch.';
-const TEXT_CHANGED = 'Dein Text im Feld hat sich geändert, während der Entwurf geprüft wurde.';
+const TEXT_CHANGED = 'Ihr Text im Feld hat sich geändert, während der Entwurf geprüft wurde.';
 
 for (const setup of REPLACE_CHANNELS) {
   describe(`"Text ersetzen" in the ${setup.channel} answer binds the text of the click (TASK-149, F1)`, () => {
