@@ -648,7 +648,7 @@ describe('requirements', () => {
       assert.equal(await page.getByTestId('requirement-custom-editor').count(), 0, 'no control without a write rule');
       await page.getByRole('button', { name: 'Bearbeitung schließen' }).click();
       await page.getByTestId('requirement-submit').click();
-      await page.getByText('Ein Pflichtfeld für „Zur Prüfung“ darfst du nicht lesen oder ändern.', { exact: false }).waitFor();
+      await page.getByText('Ein Pflichtfeld für „Zur Prüfung“ dürfen Sie nicht lesen oder ändern.', { exact: false }).waitFor();
       assert.equal(item.status, 'draft');
     });
   });

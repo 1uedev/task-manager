@@ -227,13 +227,13 @@ describe('AI administration', () => {
       await page.getByText('Grenzen gespeichert.').waitFor();
       await page.getByTestId('ai-trial').getByLabel('Beispieltext').fill('Probe');
       await page.getByTestId('ai-trial').getByRole('button', { name: 'Probelauf starten' }).click();
-      await page.getByText('Deine Tagesgrenze ist erreicht.').waitFor();
+      await page.getByText('Ihre Tagesgrenze ist erreicht.').waitFor();
       await limits.getByText('Noch keine Nutzung.').waitFor();
 
       // TASK-129, F12: the refused start is in the record, without model and skill.
       const records = page.getByTestId('ai-records');
       await records.getByRole('button', { name: 'Aktualisieren' }).click();
-      await records.getByTestId('ai-run-list').getByText('Abgelehnt: Deine Tagesgrenze ist erreicht.').waitFor();
+      await records.getByTestId('ai-run-list').getByText('Abgelehnt: Ihre Tagesgrenze ist erreicht.').waitFor();
       await records.getByTestId('ai-run-list').getByText('Kein Modell').waitFor();
     });
   });

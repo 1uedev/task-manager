@@ -136,7 +136,7 @@ describe('Git links', () => {
       const panel = page.getByTestId('git-links');
       await panel.getByText('Git Objekt nicht verfügbar').waitFor();
       await panel.getByText('(Commit)').waitFor();
-      await panel.getByText(/Du bist mit diesem Anbieter nicht verbunden/).waitFor();
+      await panel.getByText(/Sie sind mit diesem Anbieter nicht verbunden/).waitFor();
       assert.equal(await panel.getByRole('link', { name: 'Zu meinen Verbindungen' }).getAttribute('href'), '#/git');
       const text = await panel.textContent();
       assert.doesNotMatch(text, /alpha|a1b2c3d|Anmeldung/, 'neither path, SHA nor message');
@@ -187,7 +187,7 @@ describe('Git links', () => {
       backend.state.git.connections.set(`${GITHUB}:${backend.anna.id}`, { state: 'renew', connectedAt: '2026-11-13T08:00:00Z' });
       await panel.getByLabel(/^Adresse aus Git/).fill(`https://github.com/acme/alpha/commit/${SHA}`);
       await panel.getByRole('button', { name: 'Verknüpfen' }).click();
-      await panel.getByText('Deine Verbindung muss erneuert werden.').waitFor();
+      await panel.getByText('Ihre Verbindung muss erneuert werden.').waitFor();
       await panel.getByRole('button', { name: 'Aus freigegebenem Repository wählen' }).click();
       await panel.getByText(/Für dieses Projekt ist kein Repository freigegeben/).waitFor();
       backend.state.git.connections.set(`${GITHUB}:${backend.anna.id}`, { state: 'active', connectedAt: '2026-11-13T08:00:00Z' });

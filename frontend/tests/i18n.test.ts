@@ -31,6 +31,16 @@ test('texts contain no dash characters used as punctuation and no empty values',
   }
 });
 
+test('German texts address the reader formally with Sie, never with du forms', () => {
+  // One form of address for the whole interface (TASK-176): the personal pronouns of du and the imperative forms that
+  // occurred in earlier texts. "ihr" stays allowed because it is also the possessive of the third person.
+  const informal = /(^|[^\p{L}])(du|dir|dich|dein|deine|deinen|deinem|deiner|deines|euch|wähle|prüfe|verbinde|lege|speichere|ersetze|öffne|füge|klicke|entferne|lösche|bestätige|kopiere|trenne|aktualisiere|wiederhole|beachte|ändere|trage)(?![\p{L}])/iu;
+  for (const [key, message] of Object.entries(de)) {
+    const texts = typeof message === 'string' ? [message] : Object.values(message);
+    for (const text of texts) assert.ok(!informal.test(text), `de:${key} is not formal: ${text}`);
+  }
+});
+
 test('selected language is used', () => {
   assert.equal(translate(registry, 'de', 'nav.start'), 'Start');
   assert.equal(translate(registry, 'en', 'nav.start'), 'Home');

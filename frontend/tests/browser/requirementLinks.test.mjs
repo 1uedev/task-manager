@@ -67,7 +67,7 @@ describe('requirement links', () => {
       assert.equal(await links.getByTestId('requirement-links-summary').textContent(), '0 Tickets, davon 0 erledigt');
       await links.getByLabel('Ticketnummer').fill('9');
       await links.getByRole('button', { name: 'Ticket verknüpfen' }).click();
-      await links.getByText('Ein Ticket mit dieser Nummer gibt es in diesem Projekt nicht oder du darfst es nicht sehen.').waitFor();
+      await links.getByText('Ein Ticket mit dieser Nummer gibt es in diesem Projekt nicht oder Sie dürfen es nicht sehen.').waitFor();
       await links.getByLabel('Ticketnummer').fill('1');
       await links.getByRole('button', { name: 'Ticket verknüpfen' }).click();
       const link = links.getByTestId('requirement-ticket-link');
@@ -150,7 +150,7 @@ describe('requirement links', () => {
     }, async (page) => {
       const links = page.getByTestId('requirement-links');
       await links.getByText('Seite nicht verfügbar').waitFor();
-      await links.getByText('Die Tickets dieses Projekts darfst du nicht sehen.').waitFor();
+      await links.getByText('Die Tickets dieses Projekts dürfen Sie nicht sehen.').waitFor();
       assert.equal(await links.getByTestId('requirement-ticket-link').count(), 0);
       assert.equal(await links.getByTestId('requirement-links-summary').count(), 0);
       assert.equal(await links.getByRole('button').count(), 0, 'no changes without requirement.edit');

@@ -47,7 +47,7 @@ const today = () => {
 describe('time entries', () => {
   test('without a time action the ticket shows no times and the page offers nothing', async () => {
     await withApp({ hash: '#/time' }, async (page, backend) => {
-      await page.getByText('Du darfst in keinem Projekt Zeiten buchen oder lesen.').waitFor();
+      await page.getByText('Sie dürfen in keinem Projekt Zeiten buchen oder lesen.').waitFor();
       await page.goto(`${base()}${ticketHash(backend, 1)}`);
       await page.getByRole('heading', { name: 'Anmeldung prüfen' }).waitFor();
       await page.getByRole('heading', { name: 'Historie' }).waitFor();
@@ -218,7 +218,7 @@ describe('time entries', () => {
       assert.equal(await entry.getByRole('link').count(), 0, 'nothing of the hidden ticket is shown');
       await entry.getByRole('button', { name: 'Korrigieren' }).click();
       const correct = entry.getByTestId('time-correct');
-      await correct.getByText('Diese Buchung hat ein Ticket, das du nicht sehen darfst. Es bleibt erhalten, solange du keine Nummer einträgst.').waitFor();
+      await correct.getByText('Diese Buchung hat ein Ticket, das Sie nicht sehen dürfen. Es bleibt erhalten, solange Sie keine Nummer eintragen.').waitFor();
       await correct.getByLabel('Dauer').fill('40m');
       await correct.getByRole('button', { name: 'Korrektur speichern' }).click();
       await week.locator('[data-testid="time-week-total"][data-minutes="40"]').waitFor();

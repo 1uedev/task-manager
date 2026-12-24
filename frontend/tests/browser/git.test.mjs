@@ -137,7 +137,7 @@ describe('Git link', () => {
       await page.goto(`${base()}#/projects/${backend.project.id}/git`);
       const list = page.getByTestId('git-repositories');
       await list.getByText('Nicht verfügbar', { exact: true }).waitFor();
-      await list.getByText(/Du bist mit diesem Anbieter nicht verbunden/).waitFor();
+      await list.getByText(/Sie sind mit diesem Anbieter nicht verbunden/).waitFor();
       assert.equal(await list.getByText('acme/beta').count(), 0);
       assert.equal(await page.getByTestId('git-release').count(), 0, 'reading the project does not release');
 
