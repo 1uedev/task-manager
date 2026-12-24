@@ -663,6 +663,24 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-177 Board Vorschau aus der Navigation nehmen, Zielgrößen und Kontrast beheben
+
+**Bezug:** REQ-UX-001; DEC-197 (Schnellablauf); Befunde B13 und B23 des UI und UX Reviews vom 24. Dezember 2026 (Welle 1), Holgers Entscheidung „Board ausblenden“ („ja genau“) vom selben Tag. **Verantwortlich:** claude-20261224-uxreview-01. **Abgeschlossen:** 2026-12-24.
+
+**Abnahmekriterien:** (1) Die Navigation bietet das Board nicht mehr an, die Vorschau bleibt unter `#/board` erreichbar und eine gespeicherte Reihenfolge mit „Board“ wird ohne Fehler übernommen; (2) Links in Listen, Tabellen und der Brotkrume sowie die Textknöpfe sind mindestens 24 Pixel hoch (WCAG 2.5.8); (3) der Zustand „In Ordnung“ der Betriebsseite hat mindestens 4,5 zu 1 Kontrast; (4) ein Test hält die Zielgröße ein und ist auf main rot.
+
+**Umfang:** `frontend/src/app/App.tsx` (Liste der Hauptseiten ohne `board`), `frontend/src/styles.css` (Mindesthöhe 1,5 rem für Links in `li`, `td` und `p.hint` als einziges Kind sowie in der Brotkrume und für `.link-button`; Farbe `--ok` im hellen Aussehen von `#1f9d55` auf `#177a40`), Browsertests `design` (Reihenfolge der Navigation ohne Board, neuer Test „nicht in der Navigation, aber unter der Adresse erreichbar“) und `app` (neuer Test der Zielgrößen), `frontend/README.md`. Das Board selbst, seine Route und sein Test bleiben.
+
+**Ergebnis:** Die Messung gegen die laufende Anwendung mit Demodaten (Desktop und Telefon, alle 24 geprüften Seiten) fand vorher Ziele unter 24 Pixel auf Start, Zeiten, Wiki, Anforderungen, Projekt und Ticket sowie fünf Textstellen mit 3,5 zu 1 auf der Betriebsseite; nachher keines mehr. Die Zielgrößen gelten für Links, die allein in einer Zeile stehen; Links mitten in einem Satz bleiben unverändert (Ausnahme der Norm).
+
+**Prüfungen:** Gezielt, Autor, Chromium und Playwright: `design` (70 von 70), `app` (35 von 35); der neue Test der Zielgrößen ist mit dem alten `styles.css` rot (Fall `#/start`, „PLAT · Plattform“) und danach grün; `vite build`; Messung der Seiten gegen die laufende Anwendung vor und nach der Änderung. Nicht gelaufen: übrige Browsertests und Backend Suiten, die übernimmt die CI. Grenze: Die Mindesthöhe gilt nicht für jeden denkbaren Link, nur für die genannten Muster; neue Muster brauchen eine eigene Regel.
+
+**Review:** Keine getrennte KI Prüfung angefordert (Schnellablauf).
+
+**Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197).
+
+**Referenz:** PR #447; Review Dokument „UI und UX Review Task Manager“ (Befunde B13, B23).
+
 ## TASK-176 Einheitliche Anrede mit Sie in allen deutschen Texten der Oberfläche
 
 **Bezug:** REQ-UX-001; DEC-197 (Schnellablauf); Befund B5 des UI und UX Reviews vom 24. Dezember 2026 (Welle 1), Holgers Entscheidung „einheitlich Sie“ vom selben Tag. **Verantwortlich:** claude-20261224-uxreview-01. **Abgeschlossen:** 2026-12-24.

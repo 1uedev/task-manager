@@ -19,7 +19,7 @@
   --soft: color-mix(in srgb, var(--brand-text) 5%, var(--brand-background));
   --accent-soft: color-mix(in srgb, var(--brand-primary) 13%, var(--brand-background));
   --accent-line: color-mix(in srgb, var(--brand-primary) 35%, var(--brand-background));
-  --ok: #1f9d55;
+  --ok: #177a40;
   --radius: 16px;
   --radius-sm: 10px;
   --shadow: 0 1px 2px rgb(15 20 35 / 0.04), 0 8px 24px -6px rgb(15 20 35 / 0.08);
@@ -345,7 +345,7 @@ main.page-board { max-width: none; }
 .dropzone-icon { width: 3rem; height: 3rem; border-radius: 50%; display: grid; place-items: center; background: var(--surface); color: var(--link); margin-bottom: 0.5rem; box-shadow: var(--shadow); }
 .dropzone-logo { height: 3rem; margin-bottom: 0.5rem; }
 .dropzone-title { font-weight: 650; }
-.link-button { min-height: 0; padding: 0; background: none; border: 0; box-shadow: none; color: var(--brand-text); text-decoration: underline 2px var(--brand-primary); text-underline-offset: 4px; font-weight: 600; }
+.link-button { min-height: 1.5rem; padding: 0; background: none; border: 0; box-shadow: none; color: var(--brand-text); text-decoration: underline 2px var(--brand-primary); text-underline-offset: 4px; font-weight: 600; }
 .link-button:hover:not(:disabled) { background: none; }
 .assist-sources { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
 .assist-sources .link-button { font-weight: 500; font-size: 0.9em; }
@@ -439,7 +439,10 @@ details.panel[open] > summary { margin-bottom: 0.5rem; }
 .page-head .hint { font-size: 1rem; max-width: 44rem; margin: 0; }
 .page-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; }
 .breadcrumb { margin: 0 0 0.4rem; font-size: 0.9rem; }
-.breadcrumb a { color: var(--muted); }
+.breadcrumb a { color: var(--muted); display: inline-block; min-block-size: 1.5rem; padding-block: 0.15rem; }
+/* Links in lists and tables are touch and pointer targets of at least 24 CSS pixels (WCAG 2.5.8, B23 of the UI review). :where keeps
+   the specificity at zero, so lists that lay out their links themselves (.item-list a) are not changed. */
+:where(main li, main td, main p.hint) > a:only-child, :where(main li, main td) > a { display: inline-block; min-block-size: 1.5rem; padding-block: 0.15rem; }
 
 .tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--hairline); margin: 0 0 1.5rem; overflow-x: auto; }
 .tabs a { padding: 0.6rem 0.9rem; color: var(--muted); text-decoration: none; font-weight: 600; border-bottom: 3px solid transparent; margin-bottom: -1px; white-space: nowrap; }

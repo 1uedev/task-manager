@@ -604,24 +604,24 @@ describe('company appearance', () => {
 describe('drag and drop', () => {
   test('navigation entries move with Alt and arrow keys, are announced, keep focus and are remembered', async () => {
     await withPage({}, async (page) => {
-      await page.getByRole('link', { name: 'Board' }).focus();
+      await page.getByRole('link', { name: 'Zeiten' }).focus();
       await page.keyboard.press('Alt+ArrowUp');
       await page.keyboard.press('Alt+ArrowUp');
       await page.keyboard.press('Alt+ArrowUp');
       const order = () => page.locator('.nav-main li').evaluateAll((items) => items.map((item) => item.dataset.route));
-      assert.deepEqual(await order(), ['start', 'board', 'projects', 'search', 'inbox', 'escalations', 'time', 'wiki', 'requirements']);
-      assert.match(await live(page), /Board steht jetzt an Position 2 von 9/);
-      assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Board');
+      assert.deepEqual(await order(), ['start', 'projects', 'time', 'search', 'inbox', 'escalations', 'wiki', 'requirements']);
+      assert.match(await live(page), /Zeiten steht jetzt an Position 3 von 8/);
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Zeiten');
       await page.reload();
       await page.waitForSelector('.shell main h1');
-      assert.deepEqual(await order(), ['start', 'board', 'projects', 'search', 'inbox', 'escalations', 'time', 'wiki', 'requirements']);
+      assert.deepEqual(await order(), ['start', 'projects', 'time', 'search', 'inbox', 'escalations', 'wiki', 'requirements']);
     });
   });
 
   test('navigation entries can be dragged with the mouse', async () => {
     await withPage({}, async (page) => {
       await page.dragAndDrop('.nav-main li[data-route="search"]', '.nav-main li[data-route="start"]');
-      assert.deepEqual(await page.locator('.nav-main li').evaluateAll((items) => items.map((item) => item.dataset.route)), ['search', 'start', 'projects', 'inbox', 'board', 'escalations', 'time', 'wiki', 'requirements']);
+      assert.deepEqual(await page.locator('.nav-main li').evaluateAll((items) => items.map((item) => item.dataset.route)), ['search', 'start', 'projects', 'inbox', 'escalations', 'time', 'wiki', 'requirements']);
     });
   });
 
@@ -631,6 +631,16 @@ describe('drag and drop', () => {
       await page.keyboard.press('Alt+ArrowLeft');
       assert.deepEqual(await page.locator('.card-grid > section').evaluateAll((items) => items.map((item) => item.dataset.card)), ['projects', 'brand', 'search']);
       assert.match(await live(page), /Unternehmensauftritt steht jetzt an Position 2 von 3/);
+    });
+  });
+
+  test('the board preview is not offered in the navigation but stays reachable under its address', async () => {
+    await withPage({}, async (page) => {
+      assert.equal(await page.locator('.nav-main li[data-route="board"]').count(), 0);
+      assert.equal(await page.getByRole('link', { name: 'Board' }).count(), 0);
+    });
+    await withPage({ hash: '#/board' }, async (page) => {
+      await page.getByRole('heading', { name: 'Board' }).waitFor();
     });
   });
 
