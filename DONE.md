@@ -679,7 +679,7 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197).
 
-**Referenz:** PR folgt; Review Dokument „UI und UX Review Task Manager“ (Befund B20).
+**Referenz:** PR #448; Review Dokument „UI und UX Review Task Manager“ (Befund B20).
 
 ## TASK-177 Board Vorschau aus der Navigation nehmen, Zielgrößen und Kontrast beheben
 
