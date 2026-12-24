@@ -12,12 +12,14 @@ import java.net.http.HttpResponse;
 import java.sql.Timestamp;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 /** Start, stop and restart of the real application on an empty database. */
+@ExtendWith(RestoresLogging.class)
 class ApplicationLifecycleTest {
     private final HttpClient http = HttpClient.newHttpClient();
 

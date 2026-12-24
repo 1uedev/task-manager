@@ -663,6 +663,22 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-175 Log Einstellungen nach Kommandotests wiederherstellen
+
+**Bezug:** REQ-DEV-004; DEC-197. **Verantwortlich:** claude-20261223-busyfix-02. **Abgeschlossen:** 2026-12-24.
+
+**Abnahmekriterien:** Tests, die ein Kommando der Anwendung in der Test JVM ausführen, lassen die gemeinsame Log Einstellung so zurück, wie sie sie vorgefunden haben; Tests, die eine Log Zeile prüfen, sind von der Reihenfolge der Testklassen unabhängig; ein Test ist ohne die Änderung rot.
+
+**Ergebnis:** Ursache der zweimal roten Prüfung `backend` auf PR #444: `DiagnosticsCommandTest` führt das Kommando mit `logging.console.enabled=false` aus, Spring Boot behält das als Systemeigenschaft `CONSOLE_LOG_THRESHOLD=OFF`, danach schreibt die Test JVM nichts mehr auf die Konsole. Lief diese Klasse früher als `IdentityBusyApiTest` oder `IdentityBusyTransactionTest`, fanden drei Fälle ihre Log Zeile nicht. Prüfungen, dass ein Geheimnis im Log fehlt, konnten dann auch ohne Aussage grün sein. Die Test Erweiterung `RestoresLogging` stellt Konsole und Level nach jedem Test wieder her und steht an allen sieben Testklassen, die ein Kommando ausführen; die Kommandos setzen außerdem das Level der ganzen JVM auf WARN, auch das wird zurückgesetzt. Ein Wächtertest verlangt die Erweiterung für jede solche Klasse. Nur Testcode, kein Produktverhalten.
+
+**Prüfungen:** Autor, gezielt, PostgreSQL 16.16, Reihenfolge alphabetisch (Kommandoklassen zuerst): die sieben Kommandoklassen, `RestoresLoggingTest`, `IdentityBusyApiTest` und `IdentityBusyTransactionTest`. Mit abgeschalteter Wiederherstellung sind `RestoresLoggingTest` (Konsole wieder an) und `IdentityBusyTransactionTest` rot. Nicht gelaufen: ganze Suiten, die übernimmt die CI.
+
+**Review:** Keine getrennte KI Prüfung angefordert (Schnellablauf).
+
+**Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197). Den Vorschlag hat Holger beim Anlegen noch nicht selbst beantwortet; die Koordination hat die Korrektur veranlasst. Will er sie nicht, wird ihr Commit aus diesem PR zurückgenommen.
+
+**Referenz:** PR #444, gemeinsam mit der Abnahme von TASK-170, TASK-172 und TASK-173; Befund aus der Prüfung `backend` dieses PR.
+
 ## TASK-173 Befunde der Codex Prüfung von TASK-172 beheben
 
 **Bezug:** REQ-AUTH-001, REQ-OPS-004; DEC-202, DEC-201; docs/REVIEW_TASK-172_PR-439.md (Codex, F1 bis F3, H1 bis H4). **Verantwortlich:** claude-20261223-busyfix-02. **Abgeschlossen:** 2026-12-24.
@@ -761,6 +777,7 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 **Offen und Folgeaufgaben:** Die Befunde beider Prüfungen sind als TASK-172 und danach TASK-173 behoben; die Kriterien 1 bis 3 sind erst zusammen mit diesen beiden Aufgaben erfüllt. Die Grenze der alten Sitzung (Zeile bei der Anmeldung gehalten und Nachlauf gescheitert: gültig bis zu ihrem eigenen Ende) hat Holger zuvor am 23. Dezember 2026 mit „F2 ist OK so wie beschrieben“ bestätigt. Die Hinweise H1 bis H6 der Schlussprüfung (Vorbedingung und Zeitfenster zweier Tests, Formulierungen in Vertrag und Texten, Grenzen der Nachweise) sind nicht beauftragt. H7 (zwölf Controller anderer Module mit `NullPointerException` bei SQLSTATE `null`) wird als eigene Aufgabe bearbeitet und ist nicht Teil dieser Abnahme.
 
 **Referenz:** Reservierung #434 (cdfdce0), Ergebnis #436 (37bb074), Prüfbericht #437 (d6e5345); DEC-200.
+
 
 ## TASK-171 Kritische Meldung zu vite im Frontend beheben (Bedingung 6)
 

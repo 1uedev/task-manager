@@ -16,8 +16,10 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 /** The container commands run against a fresh database each, exactly as {@code java -jar app.jar bootstrap-admin NAME} does. */
+@ExtendWith(RestoresLogging.class)
 class AdminCommandTest {
     private record Result(int exitCode, String out, String err) {
         String oneTimePassword() {
