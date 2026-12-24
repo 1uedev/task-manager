@@ -1,6 +1,5 @@
 package taskmanager;
 
-import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -9,7 +8,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -41,6 +39,7 @@ import taskmanager.permissions.Permissions;
 import taskmanager.permissions.ResourceContext;
 import taskmanager.platform.AdministrationRight;
 import taskmanager.platform.ApiProblemException;
+import taskmanager.platform.RetryableFailures;
 import taskmanager.projects.ProjectAccess;
 
 /**
@@ -60,7 +59,6 @@ import taskmanager.projects.ProjectAccess;
 @RestController
 @RequestMapping("/api/v1/permissions")
 class PermissionsController {
-    private static final Set<String> RETRYABLE_STATES = Set.of("55P03", "40P01", "40001");
     static final String TICKET = "ticket";
     static final String REQUIREMENT = "requirement";
     private static final String CUSTOM_FIELD = "custom\\.[a-z][a-z0-9_]{0,39}";
@@ -428,18 +426,11 @@ class PermissionsController {
     }
 
     /**
-     * A lock timeout (55P03), deadlock (40P01) or serialization failure (40001), wherever in the cause chain the driver puts
-     * it; Spring does not translate every lock timeout into {@link PessimisticLockingFailureException}. Other SQL errors stay
-     * internal errors.
+     * A lock timeout, deadlock or serialization failure, wherever in the cause chain the driver puts it, as decided by
+     * {@link RetryableFailures}. Other SQL errors stay internal errors.
      */
     private static boolean retryable(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof PessimisticLockingFailureException
-                    || (cause instanceof SQLException sql && RETRYABLE_STATES.contains(sql.getSQLState()))) {
-                return true;
-            }
-        }
-        return false;
+        return RetryableFailures.isRetryable(failure);
     }
 
     /** A lock was not granted in time (the rights lock waits at most five seconds); nothing changed, the call may be repeated. */

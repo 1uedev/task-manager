@@ -663,6 +663,26 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-174 Prüfung auf wiederholbare Datenbankfehler in allen Modulen vereinheitlichen und gegen fehlenden SQLSTATE absichern
+
+**Bezug:** REQ-OPS-004; DEC-197 (Schnellablauf); Hinweis H4 der Codex Prüfung von TASK-170 (docs/REVIEW_TASK-170_CODEX_PR-436.md), bestätigt im Bericht zu TASK-173. **Verantwortlich:** claude-20261224-retryfix-01. **Abgeschlossen:** 2026-12-24.
+
+**Abnahmekriterien:** (1) Kein Controller und keine Hilfsklasse der Module wirft bei einem Datenbankfehler ohne SQLSTATE (`SQLException.getSQLState()` ist `null`) eine `NullPointerException` aus der Prüfung, die den ursprünglichen Fehler ersetzt. (2) Die ganze Klasse ist gefunden und geschlossen, nicht nur die zwei genannten Beispiele: alle Kopien der Prüfung. (3) Die Antworten 503 bei Sperrfehlern (55P03, 40P01, 40001) bleiben unverändert. (4) Kein Vertrag, keine Migration, keine Rechteänderung.
+
+**Umfang:** Neue Klasse `taskmanager.platform.RetryableFailures` mit der einen Entscheidung `isRetryable(Throwable)`; die 17 Kopien der Prüfung (16 mit dem Fehler: `TicketController`, `ProjectController`, `TagController`, `TagBulk`, `PermissionsController`, `PortalAccountsController`, `AttachmentController`, `SearchController` und die Anfrageklassen von AI, Assist, Git, Helpdesk, Anforderungen, SLA, Zeit und Wiki; die 17. im Identitätsmodul war schon sicher) rufen sie auf. Dazu vier Testklassen.
+
+**Ergebnis:** Gefunden wurden alle Stellen, die einen SQLSTATE lesen, durch Suche nach `getSQLState`, `RETRYABLE_STATES`, den drei Codes und `PessimisticLockingFailureException` im ganzen Quellbaum (nicht nur die zwölf Controller des Berichts: es sind 16 fehlerhafte Kopien, darunter `TagBulk` und die Anfrageklassen). Die gemeinsame Klasse sucht in der ganzen Ursachenkette, ist für `null` sicher und beendet die Suche bei einer Kette, die zu einer früheren Ursache zurückführt (vorher nur bei Selbstbezug). Das Verhalten für die drei Sperrzustände ist gleich geblieben.
+
+**Prüfungen:** Rot auf main, grün danach (gezielt, `./mvnw -Djava.version=21`, JDK 21, ohne Datenbank): `TicketControllerRetryingTest` und `ProjectControllerRetryingTest` (Fehler ohne SQLSTATE wird unverändert weitergegeben; auf main `NullPointerException` aus `Set.contains(null)`; der Fall „503 bei 55P03“ war auf main schon grün), `RetryableFailuresUsageTest` (nur die gemeinsame Klasse liest einen SQLSTATE oder nennt die Sperrcodes; auf main 16 Fundstellen und 0 Aufrufer, danach keine und 17), `RetryableFailuresTest` (neu, alle drei Codes in jeder Verpackung, Zustände ohne Wert in jeder Tiefe, leere und abweichende Schreibweisen, Zyklen, Kette von 5000 Gliedern), `BusyResponsesTest` (unverändert grün) und `ModuleStructureTest` (Modulgrenzen). 18 Tests grün. Nicht ausgeführt: die übrigen Backend Tests, die Integrationstests mit Datenbank und die anderen Controller auf dem HTTP Weg. Für die übrigen 14 Stellen belegt der Nachweis, dass sie nur noch die gemeinsame Klasse aufrufen, nicht ihr Verhalten über HTTP. Das läuft in der CI.
+
+**Einordnung als Schnellablauf:** Die Änderung berührt 16 Dateien in vielen Modulen, darunter Dateien und KI, aber nur an einer Stelle jeder Datei (der Prüfung, ob ein Fehler wiederholbar ist); sie ändert weder Rechte noch Sitzungen noch Verträge. Wer das für zu groß hält, kann sie ablehnen.
+
+**Review:** Keine getrennte KI Prüfung beauftragt (Schnellablauf).
+
+**Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197); der Auftrag stammt aus seinem „Ja zum Folgeauftrag“ im Projektgespräch am 2026-12-24.
+
+**Referenz:** Dieser PR als einziger PR.
+
 ## TASK-171 Kritische Meldung zu vite im Frontend beheben (Bedingung 6)
 
 **Bezug:** REQ-SEC-001; DEC-197 (Schnellablauf); docs/RELEASE_V1.md, Bedingung 6 und Abschnitt „Schwachstellen“. **Verantwortlich:** claude-20261222-vitefix-01. **Abgeschlossen:** 2026-12-22.

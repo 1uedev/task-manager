@@ -1,13 +1,10 @@
 package taskmanager;
 
-import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import org.springframework.dao.DataAccessException;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,6 +23,7 @@ import taskmanager.permissions.PermissionContexts;
 import taskmanager.permissions.PermissionDenied;
 import taskmanager.permissions.PortalCompanyRight;
 import taskmanager.platform.ApiProblemException;
+import taskmanager.platform.RetryableFailures;
 import taskmanager.projects.ProjectAccess;
 import taskmanager.helpdesk.CustomerDirectory;
 
@@ -37,7 +35,6 @@ import taskmanager.helpdesk.CustomerDirectory;
 @RestController
 @RequestMapping("/api/v1/portal-accounts")
 class PortalAccountsController {
-    private static final Set<String> RETRYABLE_STATES = Set.of("55P03", "40P01", "40001");
 
     private final PortalAccounts portal;
     private final AccessContexts identity;
@@ -141,12 +138,6 @@ class PortalAccountsController {
     }
 
     private static boolean retryable(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof PessimisticLockingFailureException
-                    || (cause instanceof SQLException sql && RETRYABLE_STATES.contains(sql.getSQLState()))) {
-                return true;
-            }
-        }
-        return false;
+        return RetryableFailures.isRetryable(failure);
     }
 }

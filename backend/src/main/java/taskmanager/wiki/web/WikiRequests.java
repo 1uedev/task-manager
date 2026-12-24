@@ -1,16 +1,14 @@
 package taskmanager.wiki.web;
 
-import java.sql.SQLException;
-import java.util.Set;
 import java.util.function.Supplier;
 import org.springframework.dao.DataAccessException;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import taskmanager.identity.AccessContexts;
 import taskmanager.identity.AuthenticationLevel;
 import taskmanager.permissions.AccessContext;
 import taskmanager.permissions.PermissionContexts;
 import taskmanager.platform.ApiProblemException;
+import taskmanager.platform.RetryableFailures;
 
 /**
  * What the endpoints of the wiki module share (TASK-093): the caller with a complete login, the version of If-Match and the
@@ -19,7 +17,6 @@ import taskmanager.platform.ApiProblemException;
  */
 @Component
 class WikiRequests {
-    private static final Set<String> RETRYABLE_STATES = Set.of("55P03", "40P01", "40001");
 
     private final AccessContexts identity;
     private final PermissionContexts contexts;
@@ -69,12 +66,6 @@ class WikiRequests {
     }
 
     private static boolean retryable(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof PessimisticLockingFailureException
-                    || (cause instanceof SQLException sql && RETRYABLE_STATES.contains(sql.getSQLState()))) {
-                return true;
-            }
-        }
-        return false;
+        return RetryableFailures.isRetryable(failure);
     }
 }

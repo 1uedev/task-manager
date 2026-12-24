@@ -1,14 +1,11 @@
 package taskmanager.projects.web;
 
-import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.dao.DataAccessException;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -26,6 +23,7 @@ import taskmanager.identity.AuthenticationLevel;
 import taskmanager.permissions.AccessContext;
 import taskmanager.permissions.PermissionContexts;
 import taskmanager.platform.ApiProblemException;
+import taskmanager.platform.RetryableFailures;
 import taskmanager.projects.ProjectConfiguration;
 import taskmanager.projects.internal.ConfigurationDraft;
 import taskmanager.projects.internal.Member;
@@ -41,8 +39,6 @@ import taskmanager.projects.internal.ProjectService.ProjectView;
 @RestController
 @RequestMapping("/api/v1/projects")
 class ProjectController {
-    private static final Set<String> RETRYABLE_STATES = Set.of("55P03", "40P01", "40001");
-
     private final ProjectService projects;
     private final AccessContexts identity;
     private final PermissionContexts contexts;
@@ -229,11 +225,8 @@ class ProjectController {
         try {
             return call.get();
         } catch (DataAccessException failure) {
-            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-                if (cause instanceof PessimisticLockingFailureException
-                        || (cause instanceof SQLException sql && RETRYABLE_STATES.contains(sql.getSQLState()))) {
-                    throw ApiProblemException.retryAfter(503, "project.busy", 1);
-                }
+            if (RetryableFailures.isRetryable(failure)) {
+                throw ApiProblemException.retryAfter(503, "project.busy", 1);
             }
             throw failure;
         }

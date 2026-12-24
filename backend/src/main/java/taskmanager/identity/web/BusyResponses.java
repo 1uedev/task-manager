@@ -3,19 +3,17 @@ package taskmanager.identity.web;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.sql.SQLException;
-import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessException;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import taskmanager.platform.ApiProblemException;
 import taskmanager.platform.ProblemWriter;
+import taskmanager.platform.RetryableFailures;
 
 /**
  * The answer of every HTTP path of the identity module to a lock the database does not grant in time (TASK-170, DEC-200):
@@ -34,7 +32,6 @@ import taskmanager.platform.ProblemWriter;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 class BusyResponses {
     private static final Logger log = LoggerFactory.getLogger(BusyResponses.class);
-    private static final Set<String> RETRYABLE_STATES = Set.of("55P03", "40P01", "40001");
 
     private final ProblemWriter problems;
 
@@ -54,17 +51,8 @@ class BusyResponses {
         problems.write(request, response, ApiProblemException.retryAfter(503, "auth.busy", 1));
     }
 
-    /** A failure without a state ({@code getSQLState()} is null for some driver errors) is no lock failure; {@code Set.of} refuses null. */
+    /** Whether the failure is one the caller may repeat; the decision is the shared one of {@link RetryableFailures}. */
     static boolean retryable(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof PessimisticLockingFailureException
-                    || (cause instanceof SQLException sql && sql.getSQLState() != null && RETRYABLE_STATES.contains(sql.getSQLState()))) {
-                return true;
-            }
-            if (cause.getCause() == cause) {
-                break;
-            }
-        }
-        return false;
+        return RetryableFailures.isRetryable(failure);
     }
 }
