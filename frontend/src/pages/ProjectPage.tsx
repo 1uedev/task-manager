@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import {
   addMember, assignedProjectTags, assignProjectTag, createProjectTag, createTicket, listMembers, listTickets, readProject, readProjectRights, removeProjectTag,
   removeMember, searchTickets, updateProject, type Member, type Project, type Ticket, type TicketHit,
@@ -221,6 +221,8 @@ function CreateTicket({ project }: { readonly project: Project }) {
   const [custom, setCustom] = useState<Readonly<Record<string, string>>>({});
   const [customErrors, setCustomErrors] = useState<Readonly<Record<string, string>>>({});
   const [error, setError] = useState<string | null>(null);
+  const [titleError, setTitleError] = useState<string | null>(null);
+  const titleInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const required = (key: string) => config.fields.find((field) => field.key === key)?.required ?? false;
   const fields = customFieldsOf(config).filter((field) => field.active);
@@ -232,7 +234,13 @@ function CreateTicket({ project }: { readonly project: Project }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (strip(title) === '') return setError(t('tickets.error.title'));
+    setTitleError(null);
+    if (strip(title) === '') {
+      // The refusal belongs to the field: marked invalid, named under it and focused (UI review B4).
+      setError(null);
+      setTitleError(t('tickets.error.title'));
+      return titleInput.current?.focus();
+    }
     const values: Record<string, string | number | boolean> = {};
     const errors: Record<string, string> = {};
     for (const field of fields) {
@@ -275,7 +283,7 @@ function CreateTicket({ project }: { readonly project: Project }) {
       <summary>{t('tickets.create')}</summary>
       <form onSubmit={(event) => void submit(event)} noValidate>
         <SelectField label={t('field.type')} value={type} onChange={setType} options={config.ticketTypes.map((item) => ({ value: item.key, label: item.name }))} />
-        <TextField label={t('field.title')} value={title} onChange={setTitle} required maxLength={200} />
+        <TextField label={t('field.title')} value={title} onChange={(value) => { setTitle(value); setTitleError(null); }} error={titleError} inputRef={titleInput} required maxLength={200} />
         <TextField label={t('field.description')} value={description} onChange={setDescription} multiline required={required('description')} maxLength={20000} />
         <SelectField label={t('field.assignee')} value={assignee} onChange={setAssignee}
           options={[{ value: '', label: t('field.nobody') }, ...people.map((member: Member) => ({ value: member.accountId, label: name(member.accountId) }))]} />

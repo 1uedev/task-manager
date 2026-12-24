@@ -663,6 +663,24 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-179 Fehler am Feld beim Anlegen eines Tickets
+
+**Bezug:** REQ-UX-001; DEC-197 (Schnellablauf); Befund B4 des UI und UX Reviews vom 24. Dezember 2026 (Welle 1). **Verantwortlich:** claude-20261224-uxreview-01. **Abgeschlossen:** 2026-12-24.
+
+**Abnahmekriterien:** (1) Ein leerer Titel im Formular „Neues Ticket“ wird am Feld gemeldet: das Feld ist als ungültig markiert, die Meldung steht unter dem Feld und ist mit ihm verbunden (`aria-invalid`, `aria-describedby`), der Fokus liegt auf dem Feld; (2) die Meldung verschwindet, sobald man tippt; (3) es wird nichts angelegt; (4) ein Test hält das fest und ist auf main rot.
+
+**Umfang:** `frontend/src/app/ui.tsx` (`TextField` nimmt optional eine `inputRef` für einzeilige Felder an), `frontend/src/pages/ProjectPage.tsx` (eigener Fehlerzustand des Titels, Fokus beim Ablehnen, Löschen beim Tippen), Browsertest `app` (ein neuer Test). Der Wortlaut „Bitte einen Titel eingeben.“ bleibt, Fehler des Servers stehen weiter am Ende des Formulars. Grenze: Die gleiche Behandlung für die Titel der Anforderungen, Wikiseiten und Portal Anfragen ist nicht Teil dieses Eintrags.
+
+**Ergebnis:** Statt einer Meldung am Knopf, die kein Feld benennt, führt der Fokus jetzt zum Titel, und Bildschirmleser lesen die Meldung beim Feld vor.
+
+**Prüfungen:** Gezielt, Autor, Chromium und Playwright: die ganze Datei `app` (36 von 36); der neue Test ist mit den alten Quelldateien rot und danach grün; `tsc --noEmit`; `vite build`. Nicht gelaufen: übrige Browsertests und Backend Suiten, die übernimmt die CI.
+
+**Review:** Keine getrennte KI Prüfung angefordert (Schnellablauf).
+
+**Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197).
+
+**Referenz:** PR folgt; Review Dokument „UI und UX Review Task Manager“ (Befund B4).
+
 ## TASK-178 Kundenportal: Seitenbreite, Antwortformular, Dateiauswahl und Verlauf
 
 **Bezug:** REQ-UX-001; DEC-197 (Schnellablauf); Befund B20 des UI und UX Reviews vom 24. Dezember 2026 (Welle 1). **Verantwortlich:** claude-20261224-uxreview-01. **Abgeschlossen:** 2026-12-24.
