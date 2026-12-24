@@ -679,7 +679,7 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197).
 
-**Referenz:** PR folgt mit dem Push; Review Dokument „UI und UX Review Task Manager“ (Befund B5).
+**Referenz:** PR #446; Review Dokument „UI und UX Review Task Manager“ (Befund B5).
 
 ## TASK-175 Log Einstellungen nach Kommandotests wiederherstellen
 
