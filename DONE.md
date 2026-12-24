@@ -692,7 +692,7 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Abnahme:** Holger, 2026-12-24, im Projektgespräch mit „Nehme zusammen ab“ als Antwort auf die Frage, ob er TASK-170, TASK-172 und TASK-173 zusammen abnimmt und die feste Pause von 2,5 Sekunden in einem Test als benannte Abweichung akzeptiert; bestätigt durch Merge dieses PR.
 
-**Offen und Folgeaufgaben:** Benannte und von Holger akzeptierte Abweichung: ein Test wartet fest 2,5 Sekunden vor dem Lesen des Verklemmungszählers. Die Grenze der alten Sitzung (Zeile bei der Anmeldung gehalten und Nachlauf gescheitert: gültig bis zu ihrem eigenen Ende) hat Holger zuvor am 23. Dezember 2026 mit „F2 ist OK so wie beschrieben“ bestätigt. Die sieben Hinweise H1 bis H7 der Schlussprüfung (Vorbedingung und Zeitfenster zweier Tests, Formulierungen in Vertrag und Texten, Grenzen der Nachweise, zwölf Controller anderer Module mit `NullPointerException` bei SQLSTATE `null`) sind nicht beauftragt.
+**Offen und Folgeaufgaben:** Benannte und von Holger akzeptierte Abweichung: ein Test wartet fest 2,5 Sekunden vor dem Lesen des Verklemmungszählers. Die Grenze der alten Sitzung (Zeile bei der Anmeldung gehalten und Nachlauf gescheitert: gültig bis zu ihrem eigenen Ende) hat Holger zuvor am 23. Dezember 2026 mit „F2 ist OK so wie beschrieben“ bestätigt. Die Hinweise H1 bis H6 der Schlussprüfung (Vorbedingung und Zeitfenster zweier Tests, Formulierungen in Vertrag und Texten, Grenzen der Nachweise) sind nicht beauftragt. H7 (zwölf Controller anderer Module mit `NullPointerException` bei SQLSTATE `null`) wird als eigene Aufgabe bearbeitet und ist nicht Teil dieser Abnahme.
 
 **Referenz:** Reservierung #440 (1c2a27f), Ergebnis #442 (a1ed441), Schlussprüfung #443; DEC-202.
 
@@ -726,7 +726,7 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Abnahme:** Holger, 2026-12-24, im Projektgespräch mit „Nehme zusammen ab“ als Antwort auf die Frage, ob er TASK-170, TASK-172 und TASK-173 zusammen abnimmt und die feste Pause von 2,5 Sekunden in einem Test als benannte Abweichung akzeptiert; bestätigt durch Merge dieses PR.
 
-**Offen und Folgeaufgaben:** F1 bis F3 und H1 bis H4 der Codex Prüfung sind als TASK-173 behoben. Kriterium 1 gilt mit folgender Grenze. Die Grenze der alten Sitzung (Zeile bei der Anmeldung gehalten und Nachlauf gescheitert: gültig bis zu ihrem eigenen Ende) hat Holger zuvor am 23. Dezember 2026 mit „F2 ist OK so wie beschrieben“ bestätigt. Die sieben Hinweise H1 bis H7 der Schlussprüfung (Vorbedingung und Zeitfenster zweier Tests, Formulierungen in Vertrag und Texten, Grenzen der Nachweise, zwölf Controller anderer Module mit `NullPointerException` bei SQLSTATE `null`) sind nicht beauftragt.
+**Offen und Folgeaufgaben:** F1 bis F3 und H1 bis H4 der Codex Prüfung sind als TASK-173 behoben. Kriterium 1 gilt mit folgender Grenze. Die Grenze der alten Sitzung (Zeile bei der Anmeldung gehalten und Nachlauf gescheitert: gültig bis zu ihrem eigenen Ende) hat Holger zuvor am 23. Dezember 2026 mit „F2 ist OK so wie beschrieben“ bestätigt. Die Hinweise H1 bis H6 der Schlussprüfung (Vorbedingung und Zeitfenster zweier Tests, Formulierungen in Vertrag und Texten, Grenzen der Nachweise) sind nicht beauftragt. H7 (zwölf Controller anderer Module mit `NullPointerException` bei SQLSTATE `null`) wird als eigene Aufgabe bearbeitet und ist nicht Teil dieser Abnahme.
 
 **Referenz:** Reservierung #438 (ed0e9f1), Ergebnis #439 (6472bc2); DEC-201.
 
@@ -758,7 +758,7 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Abnahme:** Holger, 2026-12-24, im Projektgespräch mit „Nehme zusammen ab“ als Antwort auf die Frage, ob er TASK-170, TASK-172 und TASK-173 zusammen abnimmt und die feste Pause von 2,5 Sekunden in einem Test als benannte Abweichung akzeptiert; bestätigt durch Merge dieses PR.
 
-**Offen und Folgeaufgaben:** Die Befunde beider Prüfungen sind als TASK-172 und danach TASK-173 behoben; die Kriterien 1 bis 3 sind erst zusammen mit diesen beiden Aufgaben erfüllt. Die Grenze der alten Sitzung (Zeile bei der Anmeldung gehalten und Nachlauf gescheitert: gültig bis zu ihrem eigenen Ende) hat Holger zuvor am 23. Dezember 2026 mit „F2 ist OK so wie beschrieben“ bestätigt. Die sieben Hinweise H1 bis H7 der Schlussprüfung (Vorbedingung und Zeitfenster zweier Tests, Formulierungen in Vertrag und Texten, Grenzen der Nachweise, zwölf Controller anderer Module mit `NullPointerException` bei SQLSTATE `null`) sind nicht beauftragt.
+**Offen und Folgeaufgaben:** Die Befunde beider Prüfungen sind als TASK-172 und danach TASK-173 behoben; die Kriterien 1 bis 3 sind erst zusammen mit diesen beiden Aufgaben erfüllt. Die Grenze der alten Sitzung (Zeile bei der Anmeldung gehalten und Nachlauf gescheitert: gültig bis zu ihrem eigenen Ende) hat Holger zuvor am 23. Dezember 2026 mit „F2 ist OK so wie beschrieben“ bestätigt. Die Hinweise H1 bis H6 der Schlussprüfung (Vorbedingung und Zeitfenster zweier Tests, Formulierungen in Vertrag und Texten, Grenzen der Nachweise) sind nicht beauftragt. H7 (zwölf Controller anderer Module mit `NullPointerException` bei SQLSTATE `null`) wird als eigene Aufgabe bearbeitet und ist nicht Teil dieser Abnahme.
 
 **Referenz:** Reservierung #434 (cdfdce0), Ergebnis #436 (37bb074), Prüfbericht #437 (d6e5345); DEC-200.
 
