@@ -4,15 +4,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.dao.DataAccessException;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -35,6 +32,7 @@ import taskmanager.identity.AuthenticationLevel;
 import taskmanager.permissions.AccessContext;
 import taskmanager.permissions.PermissionContexts;
 import taskmanager.platform.ApiProblemException;
+import taskmanager.platform.RetryableFailures;
 
 /**
  * The attachments of a ticket (TASK-051). Every endpoint needs a complete login; the service decides who may do what. An
@@ -46,7 +44,6 @@ import taskmanager.platform.ApiProblemException;
 @RestController
 @RequestMapping("/api/v1/projects/{projectId}/tickets/{number}/attachments")
 class AttachmentController {
-    private static final Set<String> RETRYABLE_STATES = Set.of("55P03", "40P01", "40001");
 
     private final AttachmentService attachments;
     private final AccessContexts identity;
@@ -163,12 +160,6 @@ class AttachmentController {
     }
 
     private static boolean retryable(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof PessimisticLockingFailureException
-                    || (cause instanceof SQLException sql && RETRYABLE_STATES.contains(sql.getSQLState()))) {
-                return true;
-            }
-        }
-        return false;
+        return RetryableFailures.isRetryable(failure);
     }
 }

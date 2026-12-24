@@ -1,16 +1,14 @@
 package taskmanager.tags.internal;
 
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import org.springframework.dao.DataAccessException;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import taskmanager.permissions.AccessContext;
 import taskmanager.permissions.PermissionDenied;
 import taskmanager.platform.ApiProblemException;
+import taskmanager.platform.RetryableFailures;
 import taskmanager.tags.internal.TagService.BulkOutcome;
 
 /**
@@ -25,7 +23,6 @@ import taskmanager.tags.internal.TagService.BulkOutcome;
 public class TagBulk {
     public static final int MAX_TICKETS = 500;
     public static final int MAX_TAGS = 10;
-    private static final Set<String> RETRYABLE_STATES = Set.of("55P03", "40P01", "40001");
 
     private final TagService tags;
 
@@ -88,12 +85,6 @@ public class TagBulk {
     }
 
     private static boolean retryable(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof PessimisticLockingFailureException
-                    || (cause instanceof SQLException sql && RETRYABLE_STATES.contains(sql.getSQLState()))) {
-                return true;
-            }
-        }
-        return false;
+        return RetryableFailures.isRetryable(failure);
     }
 }

@@ -1,14 +1,11 @@
 package taskmanager.search.web;
 
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.dao.DataAccessException;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -17,6 +14,7 @@ import taskmanager.identity.AuthenticationLevel;
 import taskmanager.permissions.AccessContext;
 import taskmanager.permissions.PermissionContexts;
 import taskmanager.platform.ApiProblemException;
+import taskmanager.platform.RetryableFailures;
 import taskmanager.search.internal.SearchService;
 import taskmanager.search.internal.SearchService.CustomFilter;
 import taskmanager.search.internal.SearchService.Page;
@@ -38,7 +36,6 @@ import taskmanager.search.internal.SearchService.WikiQuery;
  */
 @RestController
 class SearchController {
-    private static final Set<String> RETRYABLE_STATES = Set.of("55P03", "40P01", "40001");
     private static final int DEFAULT_LIMIT = 20;
     private static final int MAX_LIMIT = 50;
     private static final int MAX_OFFSET = 1000;
@@ -352,12 +349,6 @@ class SearchController {
     }
 
     private static boolean retryable(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof PessimisticLockingFailureException
-                    || (cause instanceof SQLException sql && RETRYABLE_STATES.contains(sql.getSQLState()))) {
-                return true;
-            }
-        }
-        return false;
+        return RetryableFailures.isRetryable(failure);
     }
 }

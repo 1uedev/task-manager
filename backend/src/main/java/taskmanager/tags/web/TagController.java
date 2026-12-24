@@ -1,6 +1,5 @@
 package taskmanager.tags.web;
 
-import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -8,7 +7,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.dao.DataAccessException;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -26,6 +24,7 @@ import taskmanager.identity.AuthenticationLevel;
 import taskmanager.permissions.AccessContext;
 import taskmanager.permissions.PermissionContexts;
 import taskmanager.platform.ApiProblemException;
+import taskmanager.platform.RetryableFailures;
 import taskmanager.tags.internal.Tag;
 import taskmanager.tags.internal.TagBulk;
 import taskmanager.tags.internal.TagService;
@@ -46,7 +45,6 @@ import tools.jackson.databind.JsonNode;
  */
 @RestController
 class TagController {
-    private static final Set<String> RETRYABLE_STATES = Set.of("55P03", "40P01", "40001");
     private static final int DEFAULT_LIMIT = 100;
     private static final int MAX_LIMIT = 200;
 
@@ -584,13 +582,7 @@ class TagController {
     }
 
     private static boolean retryable(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof PessimisticLockingFailureException
-                    || (cause instanceof SQLException sql && RETRYABLE_STATES.contains(sql.getSQLState()))) {
-                return true;
-            }
-        }
-        return false;
+        return RetryableFailures.isRetryable(failure);
     }
 
     private static long expectedVersion(String ifMatch) {
