@@ -597,6 +597,23 @@ describe('layout', () => {
     });
   }
 
+  // B23 of the UI review: pointer and touch targets of at least 24 CSS pixels (WCAG 2.5.8) for links in lists, tables and the breadcrumb.
+  test('links in lists, tables and the breadcrumb are at least 24 pixels high', async () => {
+    const backend = createBackend();
+    await withApp({ backend, as: ANNA }, async (page) => {
+      for (const hash of ['#/start', `#/projects/${backend.project.id}/tickets`, ticketHash(backend, 1), '#/time', '#/wiki', '#/requirements']) {
+        await page.goto(`${base()}${hash}`);
+        await page.waitForSelector('main h1');
+        await page.waitForTimeout(200);
+        const small = await page.evaluate(() => [...document.querySelectorAll('main li > a, main td > a, main p.hint > a:only-child, .breadcrumb a, main .link-button')]
+          .filter((link) => link.getBoundingClientRect().width > 0)
+          .map((link) => ({ text: link.textContent.trim().slice(0, 30), height: link.getBoundingClientRect().height }))
+          .filter((link) => link.height < 23.5));
+        assert.deepEqual(small, [], `${hash}: targets below 24 pixels`);
+      }
+    });
+  });
+
   for (const withLogo of [false, true]) {
     test(`at 320 px the brand ${withLogo ? 'logo' : 'name'} stays clear of the language and theme controls`, async () => {
       for (const locale of ['de-DE', 'en-US']) {

@@ -48,7 +48,9 @@ const PAGE_TITLE: Record<RouteName, MessageKey> = {
 const THEME_LABEL: Record<Theme, MessageKey> = { light: 'theme.light', dark: 'theme.dark', system: 'theme.system' };
 const THEME_ICON: Record<Theme, () => ReactNode> = { light: SunIcon, dark: MoonIcon, system: MonitorIcon };
 // The main entries can be put in a personal order; the administration section stays fixed below them.
-const MAIN_ROUTES: readonly RouteName[] = ['start', 'projects', 'search', 'inbox', 'board', 'escalations', 'time', 'wiki', 'requirements'];
+// The board is only a preview with sample cards until the real board follows after V1 (DEC-041); it stays reachable under
+// #/board but is not offered in the navigation, so that nobody takes the invented cards for a defect (B13 of the UI review).
+const MAIN_ROUTES: readonly RouteName[] = ['start', 'projects', 'search', 'inbox', 'escalations', 'time', 'wiki', 'requirements'];
 
 function Preferences() {
   const { t, language, languages, setLanguage } = useI18n();
