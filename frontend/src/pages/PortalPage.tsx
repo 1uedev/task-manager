@@ -97,7 +97,7 @@ function PortalOverview({ projects, onOpen }: {
 
   return (
     <>
-      <form className="filters" role="search" aria-label={t('portal.filters')} onSubmit={search} data-testid="portal-filters">
+      <form className="filters search-form" role="search" aria-label={t('portal.filters')} onSubmit={search} data-testid="portal-filters">
         {projects.length > 1 && (
           <SelectField label={t('portal.filter.project')} value={projectId} onChange={(value) => { setProjectId(value); setStatus(''); setTag(''); }}
             options={[{ value: '', label: t('portal.filter.allProjects') }, ...projects.map((project) => ({ value: project.id, label: `${project.key} ${project.name}` }))]} />
@@ -555,7 +555,7 @@ function ConversationItem({ entry, project, number }: { readonly entry: PortalEn
     ? (entry.kind === 'reply' ? 'portal.entry.supportMail' : 'portal.entry.support')
     : entry.kind === 'mail' ? 'portal.entry.customerMail' : entry.own ? 'portal.entry.own' : 'portal.entry.colleague';
   return (
-    <li className={`conversation-entry entry-${entry.author}`} data-kind={entry.kind} data-author={entry.author}>
+    <li className={`conversation-entry entry-${entry.author}${entry.own ? ' entry-own' : ''}`} data-kind={entry.kind} data-author={entry.author}>
       <p className="label-small">{`${t(who)}, ${formatDateTime(entry.at, language)}`}</p>
       {entry.subject && <p><strong>{entry.subject}</strong></p>}
       {entry.body && <p className="prewrap">{entry.body}</p>}
@@ -620,7 +620,7 @@ function PortalPostForm({ project, number, onPosted }: { readonly project: Porta
   }
 
   return (
-    <form className="inline-form" onSubmit={(event) => void submit(event)} noValidate data-testid="portal-post">
+    <form className="inline-form stacked" onSubmit={(event) => void submit(event)} noValidate data-testid="portal-post">
       <h3>{t('portal.answer')}</h3>
       <TextField label={t('portal.message')} value={body} onChange={setBody} required multiline maxLength={100000} />
       <FilePicker files={files} onChange={setFiles} />
