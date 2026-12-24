@@ -345,7 +345,7 @@ main.page-board { max-width: none; }
 .dropzone-icon { width: 3rem; height: 3rem; border-radius: 50%; display: grid; place-items: center; background: var(--surface); color: var(--link); margin-bottom: 0.5rem; box-shadow: var(--shadow); }
 .dropzone-logo { height: 3rem; margin-bottom: 0.5rem; }
 .dropzone-title { font-weight: 650; }
-.link-button { min-height: 1.5rem; padding: 0; background: none; border: 0; box-shadow: none; color: var(--brand-text); text-decoration: underline 2px var(--brand-primary); text-underline-offset: 4px; font-weight: 600; }
+.link-button { min-height: 1.5rem; text-align: left; padding: 0; background: none; border: 0; box-shadow: none; color: var(--brand-text); text-decoration: underline 2px var(--brand-primary); text-underline-offset: 4px; font-weight: 600; }
 .link-button:hover:not(:disabled) { background: none; }
 .assist-sources { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
 .assist-sources .link-button { font-weight: 500; font-size: 0.9em; }
@@ -516,8 +516,8 @@ legend { font-weight: 650; margin-bottom: 0.4rem; padding: 0; }
 .gate-head .preferences { display: flex; gap: 0.75rem; align-items: center; }
 .portal-session { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
 .portal-session .who { margin: 0; font-weight: 600; }
-.portal main { max-width: none; width: min(100% - 2rem, 70rem); margin: 0 auto; padding-bottom: 2rem; }
-.gate main { max-width: 30rem; }
+.portal main { max-width: none; width: min(100% - 2rem, 60rem); margin: 0 auto; padding-bottom: 2rem; }
+.gate:not(.portal) main { max-width: 30rem; }
 .login-card {
   background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--radius);
   box-shadow: var(--shadow); padding: 1.6rem 1.75rem;
@@ -696,3 +696,23 @@ button.danger { color: var(--error); }
 .search-snippet { margin: 0.3rem 0 0; color: var(--brand-text); overflow-wrap: anywhere; }
 .search-hits mark, .search-snippet mark { background: color-mix(in srgb, var(--brand-primary) 22%, transparent); color: inherit; border-radius: 2px; padding: 0 1px; }
 .ai-output { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; background: var(--soft); border: 1px solid var(--hairline); border-radius: var(--radius-sm); padding: 0.75rem; margin: 0.5rem 0 0; }
+
+/* Customer portal (UI review B20): the reply form has its heading above the field, the file input looks like our buttons,
+   and the conversation shows who wrote an entry. */
+.inline-form.stacked { flex-direction: column; align-items: stretch; }
+.inline-form.stacked > h3 { margin: 0; }
+.inline-form.stacked .field { flex: none; }
+.inline-form.stacked .actions { margin: 0; }
+input[type='file'] { font: inherit; color: var(--muted); }
+input[type='file']::file-selector-button {
+  font: inherit; font-weight: 600; margin-right: 0.75rem; padding: 0.45rem 0.9rem; cursor: pointer;
+  color: var(--brand-text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+input[type='file']::file-selector-button:hover { background: var(--soft); }
+.field input[type='file'] { border: 0; padding: 0; width: auto; }
+.conversation { display: grid; gap: 0.75rem; }
+ol.conversation > li.conversation-entry { padding: 0.75rem 1rem; border: 1px solid var(--hairline); border-radius: var(--radius-sm); background: var(--surface); }
+.conversation-entry .label-small { margin: 0 0 0.35rem; }
+.conversation-entry p:last-child { margin-bottom: 0; }
+ol.conversation > li.conversation-entry.entry-support { border-left: 3px solid var(--brand-primary); }
+ol.conversation > li.conversation-entry.entry-own { background: var(--accent-soft); margin-inline-start: clamp(0rem, 8vw, 4rem); }

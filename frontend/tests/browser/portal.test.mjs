@@ -218,6 +218,40 @@ describe('portal conversation', () => {
     await finish(portal);
   });
 
+
+  test('the portal uses the width of the window, puts the heading above the reply field and tells the entries apart (UI review B20)', async () => {
+    const backend = createBackend();
+    withLea(backend);
+    const ticket = backend.state.tickets[0];
+    const admin = await session(backend, ANNA, `#/projects/${backend.project.id}/tickets/${ticket.number}`);
+    const helpdesk = admin.page.getByTestId('ticket-helpdesk');
+    await helpdesk.getByRole('button', { name: 'Im Portal antworten' }).click();
+    await helpdesk.getByTestId('portal-answer').getByLabel('Text').fill('Ein Techniker kommt morgen.');
+    await helpdesk.getByRole('button', { name: 'Im Portal veröffentlichen' }).click();
+    await helpdesk.getByText('Die Antwort steht im Portal.').waitFor();
+    await finish(admin);
+
+    const portal = await session(backend, { username: 'lea.lang' }, '#/');
+    const page = portal.page;
+    const list = await page.locator('main').boundingBox();
+    assert.ok(list.width > 700, `the portal list uses the width of the window, not a narrow column (was ${list.width}px)`);
+    await page.getByTestId('portal-tickets').getByRole('button', { name: 'Anmeldung prüfen' }).click();
+    const post = page.getByTestId('portal-post');
+    await post.getByLabel('Nachricht').fill('Danke, wir sind im Büro.');
+    await post.getByRole('button', { name: 'Nachricht senden' }).click();
+    await post.getByText('Ihre Nachricht ist angekommen.').waitFor();
+    const conversation = page.getByTestId('portal-conversation');
+    await conversation.locator(':scope > li.entry-own').waitFor();
+
+    const heading = await post.getByRole('heading', { name: 'Antworten' }).boundingBox();
+    const field = await post.getByLabel('Nachricht').boundingBox();
+    assert.ok(heading.y + heading.height <= field.y, 'the heading of the reply form is above its field');
+    assert.ok(field.width > 400, `the reply field is as wide as the form (was ${field.width}px)`);
+
+    const background = (selector) => conversation.locator(selector).first().evaluate((node) => getComputedStyle(node).backgroundColor);
+    assert.notEqual(await background(':scope > li.entry-own'), await background(':scope > li.entry-support'), 'own and support entries look different');
+    await finish(portal);
+  });
   test('an internal attachment reaches the portal only after it is released, and the list filters', async () => {
     const backend = createBackend();
     withLea(backend);

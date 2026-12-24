@@ -663,6 +663,24 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-178 Kundenportal: Seitenbreite, Antwortformular, Dateiauswahl und Verlauf
+
+**Bezug:** REQ-UX-001; DEC-197 (Schnellablauf); Befund B20 des UI und UX Reviews vom 24. Dezember 2026 (Welle 1). **Verantwortlich:** claude-20261224-uxreview-01. **Abgeschlossen:** 2026-12-24.
+
+**Abnahmekriterien:** (1) Das Portal nutzt die Fensterbreite bis 60 rem statt einer 30 rem Spalte; (2) die Überschrift „Antworten“ steht über dem Nachrichtenfeld, das Feld ist so breit wie das Formular; (3) die Dateiauswahl ist wie ein Knopf der Anwendung gestaltet; (4) im Verlauf sind Einträge des Supports und eigene Einträge unterscheidbar; (5) Titel der Anfragen in der Liste sind linksbündig; (6) ein Test hält Breite, Überschrift über dem Feld und die Unterscheidung der Einträge fest und ist auf main rot.
+
+**Umfang:** `frontend/src/styles.css` (die Regel für schmale Anmeldeseiten gilt nicht mehr für das Portal, das ebenfalls die Klasse `gate` trägt; Regeln für gestapelte Formulare, `input[type=file]` und den Verlauf; `.link-button` linksbündig), `frontend/src/pages/PortalPage.tsx` (Klassen `search-form` am Filter, `stacked` am Antwortformular, `entry-own` an eigenen Einträgen), Browsertest `portal` (ein neuer Test). Kein neuer Text, keine Änderung an Schnittstelle, Rechten oder Daten.
+
+**Ergebnis:** Gegen die laufende Anwendung mit Demodaten gemessen und angesehen: Liste und Anfrage nutzen jetzt die Breite (vorher 480 Pixel Hauptspalte bei 1280 Pixel Fenster), die Filter stehen in einer Zeile, der Verlauf zeigt Support mit Akzentlinie und eigene Nachrichten eingerückt auf Akzentgrund.
+
+**Prüfungen:** Gezielt, Autor, Chromium und Playwright: die ganze Datei `portal` (22 von 22); der neue Test ist mit dem alten `PortalPage.tsx` und `styles.css` rot („was 480px“) und danach grün; `vite build`; Sichtprüfung der Seiten bei 1280 und 390 Pixel Breite. Nicht gelaufen: übrige Browsertests und Backend Suiten, die übernimmt die CI.
+
+**Review:** Keine getrennte KI Prüfung angefordert (Schnellablauf).
+
+**Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197).
+
+**Referenz:** PR folgt; Review Dokument „UI und UX Review Task Manager“ (Befund B20).
+
 ## TASK-177 Board Vorschau aus der Navigation nehmen, Zielgrößen und Kontrast beheben
 
 **Bezug:** REQ-UX-001; DEC-197 (Schnellablauf); Befunde B13 und B23 des UI und UX Reviews vom 24. Dezember 2026 (Welle 1), Holgers Entscheidung „Board ausblenden“ („ja genau“) vom selben Tag. **Verantwortlich:** claude-20261224-uxreview-01. **Abgeschlossen:** 2026-12-24.
