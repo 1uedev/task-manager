@@ -21,12 +21,14 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import taskmanager.operations.SchemaVersionException;
 
 /**
  * The command {@code migrate} and the start check of the schema version (TASK-132, DEC-162, rule 3, prüffall O11), against
  * empty databases of their own exactly as {@code java -jar app.jar migrate} runs.
  */
+@ExtendWith(RestoresLogging.class)
 class MigrateCommandTest {
     private static final Pattern APPLIED = Pattern.compile("Migrations applied: (\\d+)");
 

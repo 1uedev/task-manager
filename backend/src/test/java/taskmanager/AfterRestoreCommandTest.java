@@ -18,12 +18,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The command {@code after-restore} against a real database and a real file store, exactly as
  * {@code java -jar app.jar after-restore NAME} runs it (TASK-131, DEC-161).
  */
+@ExtendWith(RestoresLogging.class)
 class AfterRestoreCommandTest {
     private record Result(int exitCode, String out, String err) {
     }

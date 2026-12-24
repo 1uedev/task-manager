@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -26,6 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
  * DEC-163, O16): one JSON object on standard output with version, settings without secrets, the state and the newest error
  * identifiers, and nothing of the business content or a key.
  */
+@ExtendWith(RestoresLogging.class)
 class DiagnosticsCommandTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String LDAP_SECRET = "ldap-bind-secret-9f2c71d4";
