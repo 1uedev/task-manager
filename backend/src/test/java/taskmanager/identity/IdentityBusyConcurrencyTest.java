@@ -149,6 +149,75 @@ class IdentityBusyConcurrencyTest {
         assertEquals(200, again.status(), again.body());
     }
 
+    /**
+     * TASK-173, review F1 of the Codex review of TASK-172, as a fixed queue and not as luck: a mass revoke of the sessions of one
+     * account (here the deactivation by an administrator) takes the expired open row E of that account first and then the open
+     * session S the person is logging in with. If the login held S and then waited for E (the clean up of old sessions), the two
+     * would wait for each other. E is held by a transaction of the test until the revoke has queued for it and the login has run;
+     * the login must finish without waiting for E, so the revoke gets E, then S, and neither is a deadlock or a failure.
+     */
+    @Test
+    void aMassRevokeThatHoldsAnExpiredSessionRowOfTheOldSessionAccountNeverMakesALoginWaitForIt() throws Exception {
+        Person admin = person("cycle-admin", AdministrationRight.ACCOUNTS_MANAGE);
+        Person target = person("cycle-target");
+        Issued created = accounts.create("test", "cycle-old", null);
+        UUID old = created.account().id();
+        ApiClient browser = new ApiClient(port);
+        assertEquals(200, browser.get("/api/v1/session").status());
+        assertEquals(200, browser.post("/api/v1/session", Map.of("username", "cycle-old", "password", created.oneTimePassword())).status());
+        assertEquals(200, browser.post("/api/v1/session/password", Map.of("currentPassword", created.oneTimePassword(), "newPassword", STRONG)).status());
+        // The expired row comes after the logins, because a login deletes expired rows it can reach. The open session is then written
+        // again behind it, so that the sessions of the account are scanned in the order E, S.
+        UUID expired = UUID.randomUUID();
+        jdbc.update("""
+            insert into identity_session (id, account_id, token_hash, csrf_hash, started_at, expires_at, restricted, created_at)
+            values (?, ?, decode(md5(random()::text) || md5(random()::text), 'hex'), decode(md5(random()::text) || md5(random()::text), 'hex'),
+                    now() - interval '20 days', now() - interval '10 days', false, now() - interval '20 days')
+            """, expired, old);
+        UUID open = jdbc.queryForObject("select id from identity_session where account_id = ? and revoked_at is null and id <> ?", UUID.class, old, expired);
+        jdbc.update("with moved as (delete from identity_session where id = ? returning *) insert into identity_session select * from moved", open);
+        long before = deadlocks();
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> holder = POOL.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            jdbc.queryForList("select id from identity_session where id = ? for update", expired);
+            locked.countDown();
+            try {
+                release.await(60, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        assertTrue(locked.await(15, TimeUnit.SECONDS));
+        Future<Response> revoke;
+        Future<Response> login;
+        try {
+            revoke = POOL.submit(() -> admin.browser().post("/api/v1/accounts/" + old + "/deactivate", Map.of()));
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (waitingForLocks() < 1 && !revoke.isDone() && System.nanoTime() < end) {
+                Thread.sleep(10);
+            }
+            assertTrue(waitingForLocks() >= 1, "the mass revoke waits for the expired row"
+                + (revoke.isDone() ? ", but it answered " + revoke.get().status() + " " + revoke.get().body() : ""));
+            login = POOL.submit(() -> browser.post("/api/v1/session", Map.of("username", target.username(), "password", STRONG)));
+            // Either the login finished (the fix) or it queued behind the revoke for the same row (the cycle).
+            end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (!login.isDone() && waitingForLocks() < 2 && System.nanoTime() < end) {
+                Thread.sleep(10);
+            }
+        } finally {
+            release.countDown();
+            holder.get(15, TimeUnit.SECONDS);
+        }
+        Response l = login.get(30, TimeUnit.SECONDS);
+        Response r = revoke.get(30, TimeUnit.SECONDS);
+        assertEquals(200, l.status(), "the login: " + l.body());
+        assertEquals(200, r.status(), "the mass revoke: " + r.body());
+        // A deadlock ends one request with 503, caught above; the counter is the second line and lags by up to a second.
+        Thread.sleep(2500);
+        assertEquals(before, deadlocks(), "PostgreSQL detected no deadlock");
+    }
+
     @Test
     void loginsOverOwnSessionsAndAdministrativeReadsNeverEndInAnInternalErrorOrADeadlock() throws Exception {
         Person admin = person("mix-admin", AdministrationRight.ACCOUNTS_MANAGE, AdministrationRight.SESSION_DURATION_MANAGE);
@@ -192,8 +261,8 @@ class IdentityBusyConcurrencyTest {
                 assertTrue(status == 200 || status == 204, "unexpected status " + status);
             }
         }
-        // The statistics of the database lag by up to a second.
-        Thread.sleep(1500);
+        // A deadlock would end a request with 503, caught above; the counter is the second line and lags by up to a second.
+        Thread.sleep(2500);
         assertTrue(answers > 300);
         assertEquals(before, deadlocks(), "PostgreSQL detected no deadlock; a 503 would hide one");
     }

@@ -45,6 +45,7 @@ import taskmanager.TestDatabase;
 import taskmanager.identity.ApiClient.Response;
 import taskmanager.identity.account.AccountService;
 import taskmanager.identity.account.AccountService.Issued;
+import taskmanager.identity.account.PausableAccountRepository;
 import taskmanager.identity.directory.DirectoryClient;
 import taskmanager.identity.directory.LdapSettings;
 import taskmanager.identity.session.LoginThrottle;
@@ -448,6 +449,118 @@ class LdapLoginTest {
             assertEquals(200, second.status(), second.body());
         } finally {
             reset(throttle);
+        }
+    }
+
+    private int audits(String event, String username) {
+        return jdbc.queryForObject("select count(*) from identity_audit_event e where e.event = ? and e.actor = ?", Integer.class, event, username);
+    }
+
+    /**
+     * TASK-173, review F3: an error after the first writes of the first directory login of a person, here the insert of the session
+     * after the account and its audit entry were written. Account, audit entry and session are rolled back together, the person gets
+     * 503 and the repetition creates everything once.
+     */
+    @Test
+    void aFailureAfterAccountAndAuditOfAFirstDirectoryLoginRollsBackAllOfIt() throws Exception {
+        String uid = person("rollback-first", "rollback-pass-123", "Rueckgaengig");
+        jdbc.execute("create or replace function t173_fail_session_insert() returns trigger language plpgsql as $$ "
+            + "begin raise exception 'lock not available' using errcode = '55P03'; end $$");
+        jdbc.execute("create trigger t173_fail_session_insert before insert on identity_session for each row execute function t173_fail_session_insert()");
+        try {
+            Response busy = login(browser(), uid, "rollback-pass-123");
+            assertEquals(503, busy.status(), busy.body());
+            assertEquals("auth.busy", busy.code());
+            assertEquals("1", busy.header("Retry-After"));
+            assertEquals(List.of(), busy.setCookies());
+        } finally {
+            jdbc.execute("drop trigger if exists t173_fail_session_insert on identity_session");
+            jdbc.execute("drop function if exists t173_fail_session_insert()");
+        }
+        assertEquals(0, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, uid), "no account");
+        assertEquals(0, audits("account.directory_created", uid), "no audit entry of an account that does not exist");
+        assertEquals(200, login(browser(), uid, "rollback-pass-123").status());
+        assertEquals(1, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, uid));
+        assertEquals(1, audits("account.directory_created", uid));
+    }
+
+    /**
+     * TASK-173, review F3: the second attempt of the directory login over HTTP with a controlled double of the account lookup
+     * (one scripted entry per attempt). The first attempt meets a duplicate key (the same person logged in for the first time at the
+     * same moment); what the second one meets decides the answer: success, a lock failure (503, nothing counted) or a second
+     * duplicate key (401, counted as a failed attempt).
+     */
+    @Test
+    void theSecondAttemptOfADirectoryLoginAnswersByWhatItMeets() throws Exception {
+        String uid = person("second-attempt", "second-pass-123", "Zweiter");
+        String busyUid = person("second-busy", "second-pass-123", "Zweiter Beschaeftigt");
+        String takenUid = person("second-taken", "second-pass-123", "Zweiter Vergeben");
+        try {
+            PausableAccountRepository.script(new org.springframework.dao.DuplicateKeyException("the other login was first"), null);
+            Response succeeds = login(browser(), uid, "second-pass-123");
+            assertEquals(200, succeeds.status(), "the second attempt succeeds: " + succeeds.body());
+            assertEquals(1, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, uid));
+
+            PausableAccountRepository.script(new org.springframework.dao.DuplicateKeyException("the other login was first"),
+                new org.springframework.dao.CannotAcquireLockException("the account is locked"));
+            Response busy = login(browser(), busyUid, "second-pass-123");
+            assertEquals(503, busy.status(), busy.body());
+            assertEquals("auth.busy", busy.code());
+            assertEquals("1", busy.header("Retry-After"));
+            assertEquals(List.of(), busy.setCookies());
+            assertEquals(0, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, busyUid));
+            assertEquals(0, jdbc.queryForObject("select count(*) from identity_login_throttle where subject = ?", Integer.class,
+                LoginThrottle.userSubject(busyUid)), "a lock failure is no failed attempt");
+
+            PausableAccountRepository.script(new org.springframework.dao.DuplicateKeyException("taken"),
+                new org.springframework.dao.DuplicateKeyException("taken again"));
+            Response taken = login(browser(), takenUid, "second-pass-123");
+            assertEquals(401, taken.status(), taken.body());
+            assertEquals("auth.invalid_credentials", taken.code());
+            assertEquals(1, jdbc.queryForObject("select count(*) from identity_login_throttle where subject = ?", Integer.class,
+                LoginThrottle.userSubject(takenUid)), "a name taken by another account is a failed attempt");
+        } finally {
+            PausableAccountRepository.clearScript();
+        }
+        assertEquals(200, login(browser(), busyUid, "second-pass-123").status(), "the repetition after the lock failure succeeds");
+    }
+
+    /**
+     * TASK-173 (Claude review H4): the first attempt of a first directory login meets a duplicate key, the second one finds the old
+     * session of the browser held. The login succeeds, the held old session is skipped (it stays open, a named limit) and the account
+     * exists once.
+     */
+    @Test
+    void aSecondAttemptOverASessionWhoseRowIsHeldSucceedsAndSkipsIt() throws Exception {
+        String known = person("second-held-known", "known-pass-123", "Bekannt");
+        String fresh = person("second-held-fresh", "fresh-pass-123", "Neu");
+        ApiClient current = browser();
+        assertEquals(200, login(current, known, "known-pass-123").status());
+        UUID knownId = UUID.fromString(accountOf(known).id());
+        UUID previous = jdbc.queryForObject("select id from identity_session where account_id = ? and revoked_at is null", UUID.class, knownId);
+        try (var old = holding("select id from identity_session where id = ? for update", previous)) {
+            PausableAccountRepository.script(new org.springframework.dao.DuplicateKeyException("the other login was first"), null);
+            Response response = login(current, fresh, "fresh-pass-123");
+            assertEquals(200, response.status(), response.body());
+            assertTrue(response.setCookies().size() >= 2);
+            assertEquals(1, jdbc.queryForObject("select count(*) from identity_account where username = ?", Integer.class, fresh));
+            assertNull(jdbc.queryForObject("select revoked_at from identity_session where id = ?", java.sql.Timestamp.class, previous));
+        } finally {
+            PausableAccountRepository.clearScript();
+        }
+    }
+
+    /** TASK-173, hint H3: the counter row of a directory login held for real, not only an injected exception. */
+    @Test
+    void aCommittedDirectoryLoginStaysCommittedWhenTheCounterRowIsHeld() throws Exception {
+        String uid = person("counter-held", "counter-pass-123", "Zaehler Gehalten");
+        String subject = LoginThrottle.userSubject(uid);
+        jdbc.update("insert into identity_login_throttle (subject, failures, last_failure_at) values (?, 1, now())", subject);
+        try (var counter = holding("select subject from identity_login_throttle where subject = ? for update", subject)) {
+            ApiClient browser = browser();
+            Response first = login(browser, uid, "counter-pass-123");
+            assertEquals(200, first.status(), "the session is committed, so the answer reports it: " + first.body());
+            assertTrue(browser.get("/api/v1/session").json().get("authenticated").asBoolean());
         }
     }
 

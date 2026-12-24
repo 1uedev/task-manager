@@ -99,8 +99,11 @@ public class SessionService {
 
     /**
      * @param replaced the session the request came with, or null. It ends in the transaction that starts the new one (TASK-172):
-     *        a lock failure on its row then rolls back the whole login, so no one time password is used up and no session exists
-     *        that nobody received.
+     *        a lock failure then rolls back the whole login, so no one time password is used up and no session exists that nobody
+     *        received. The login never waits for the row of that session, and from its lock on waits for no row at all (TASK-173):
+     *        a row some other transaction holds is skipped and ended once after the commit, which waits up to the lock timeout and
+     *        can fail on any data access or transaction error. Then the old session stays valid until its own end (its start plus the
+     *        fixed duration at most), the named limit of this method.
      */
     public Issued login(String rawUsername, String password, String sourceAddress, UUID replaced) {
         AtomicBoolean left = new AtomicBoolean();
@@ -240,13 +243,18 @@ public class SessionService {
             }
             accounts.markOneTimeUsed(account.id(), now);
         }
+        // The clean up of old sessions never waits (TASK-173, review F1; skip locked alone makes it cycle free, the place before the old
+        // session is a precaution that no test pins): a mass revoke
+        // (password change, deactivation, reset, conversion, restore) that holds an expired row and then waits for the old session
+        // this login holds would close a lock cycle with a clean up that waited for that row. From the lock of the old session on,
+        // this transaction waits for no row any more: only its own row is updated and the new session is inserted.
+        purgeOld(now);
         if (replaced != null) {
-            // Never wait for the row of the old session (TASK-172, review F1): a request of that session holds it (share) and then
-            // takes other account rows, so waiting here while holding this account would close a lock cycle. A row that is
-            // held is skipped and ended after the commit.
+            // Never wait for the row of the old session either (TASK-172, review F1): a request of that session holds it (share) and
+            // then takes other account rows, so waiting here while holding this account would close a lock cycle. A row that is
+            // held is skipped and ended after the commit, once, and else stays open until it expires.
             left.set(!endSessionWithoutWaiting(replaced, now));
         }
-        purgeOld(now);
         Instant expires = now.plus(Duration.ofHours(hours));
         Instant restrictedUntil = account.passwordChangeRequired() ? now.plus(properties.restrictedSessionValidity()) : null;
         return insertSession(account, now, expires, restrictedUntil, now);
@@ -409,7 +417,11 @@ public class SessionService {
         return insertSession(updated, started, effectiveEnd, null, now);
     }
 
+    /** Deletes the sessions that expired more than a week ago, without waiting: a row another transaction holds is left for the next login. */
     private void purgeOld(Instant now) {
-        jdbc.sql("delete from identity_session where expires_at < ?").param(Db.ts(now.minus(Duration.ofDays(7)))).update();
+        jdbc.sql("""
+                delete from identity_session where id in (
+                    select id from identity_session where expires_at < ? for update skip locked)
+                """).param(Db.ts(now.minus(Duration.ofDays(7)))).update();
     }
 }

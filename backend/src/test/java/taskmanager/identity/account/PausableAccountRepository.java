@@ -1,5 +1,7 @@
 package taskmanager.identity.account;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -28,6 +30,30 @@ public class PausableAccountRepository extends AccountRepository {
 
     private static final AtomicReference<Pause> ARMED = new AtomicReference<>();
 
+    private static final Deque<RuntimeException> SCRIPT = new ArrayDeque<>();
+
+    /**
+     * A script of the next lookups by directory identifier, one entry per lookup, that is one per attempt of a directory login: an
+     * entry is thrown instead of the lookup, a null entry lets the real lookup run (TASK-173, the second attempt of a first login
+     * over HTTP). {@link #clearScript()} ends it; an empty script changes nothing.
+     */
+    public static void script(RuntimeException... steps) {
+        synchronized (SCRIPT) {
+            SCRIPT.clear();
+            for (RuntimeException step : steps) {
+                SCRIPT.add(step == null ? NONE : step);
+            }
+        }
+    }
+
+    public static void clearScript() {
+        synchronized (SCRIPT) {
+            SCRIPT.clear();
+        }
+    }
+
+    private static final RuntimeException NONE = new RuntimeException("no failure");
+
     public PausableAccountRepository(JdbcClient jdbc) {
         super(jdbc);
     }
@@ -40,6 +66,13 @@ public class PausableAccountRepository extends AccountRepository {
 
     @Override
     public Optional<AccountRecord> findByExternalId(String externalId) {
+        RuntimeException scripted;
+        synchronized (SCRIPT) {
+            scripted = SCRIPT.poll();
+        }
+        if (scripted != null && scripted != NONE) {
+            throw scripted;
+        }
         Optional<AccountRecord> found = super.findByExternalId(externalId);
         Pause pause = found.isPresent() ? ARMED.getAndSet(null) : null;
         if (pause != null) {

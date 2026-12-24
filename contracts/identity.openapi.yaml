@@ -57,10 +57,15 @@ paths:
         zählt nicht als Fehlversuch, verbraucht kein Einmalpasswort und lässt keine Sitzung zurück; dieselbe Anfrage wird wiederholt.
         Ist die Sitzung angelegt und kann nur der Zähler der Fehlversuche nicht mehr gelöscht werden, ist die Anmeldung gelungen (200).
         Meldet sich eine Person mit einer offenen Sitzung neu an, endet diese Sitzung in derselben Transaktion, die die neue anlegt
-        (TASK-172). Die Anmeldung wartet dabei nie auf die Zeile der alten Sitzung: Hält eine andere Anfrage dieser Sitzung die Zeile
-        gerade, wird sie übersprungen, die Anmeldung gelingt, und die alte Sitzung wird nach dem Festschreiben einmal bestmöglich
-        beendet; gelingt auch das nicht, bleibt sie bis zu ihrem Ablauf offen (bekannte Grenze). Deshalb gibt es an dieser Stelle weder
-        ein 503 noch ein verbrauchtes Einmalpasswort des Kontos, bei dem sich die Person anmeldet, ohne dass sie die neue Sitzung erhält.
+        (TASK-172). Die Anmeldung wartet auf keine Zeile der Sitzungen (TASK-173): Die Bereinigung abgelaufener Sitzungen überspringt
+        Zeilen, die eine andere Transaktion hält (allein das macht sie kreisfrei) und läuft vorsorglich vor der alten Sitzung; ab dem
+        Sperren der alten Sitzung wartet die Anmeldung auf keine Zeile mehr. Hält irgendeine andere Transaktion die Zeile der alten Sitzung gerade (eine Anfrage dieser
+        Sitzung mit Rechteprüfung, eine Verwaltungsaktion oder ein Sammelwiderruf), wird sie übersprungen, die Anmeldung gelingt, und
+        die alte Sitzung wird nach dem Festschreiben einmal beendet. Dieses Beenden wartet höchstens bis zur Sperrfrist der
+        Datenbank und kann die Antwort entsprechend verzögern; scheitert es an einem Fehler der Datenbank, bleibt die alte Sitzung
+        bis zu ihrem eigenen Ende gültig, das ihr Beginn plus die feste Sitzungsdauer nie übersteigt. Das ist eine bekannte und bestätigte Grenze. Deshalb
+        gibt es an dieser Stelle weder ein 503 noch ein verbrauchtes Einmalpasswort des Kontos, bei dem sich die Person anmeldet,
+        ohne dass sie die neue Sitzung erhält.
       security: []
       requestBody:
         required: true
@@ -480,7 +485,7 @@ components:
         Einstellung der Sitzungsdauer, die LDAP Einstellung, ein Zähler der Anmeldungen oder die Sperre der Verwaltung wird gerade von
         einer anderen Anfrage gehalten, oder die Datenbank hat ein Zurücksetzen verlangt (Verklemmung, Serialisierungsfehler). Das gilt
         für die Wege dieses Vertrags, für die Rechteprüfung der Wege, die ein Recht verlangen, und für die Suche der Sitzung vor der
-        Weiterleitung, die vor jedem Weg unter `/api` läuft. Andere Module behalten ihre eigene Abbildung von Sperrfehlern. Die Anfrage
+        Weiterleitung, die bei vorhandenem Sitzungscookie vor jedem Weg unter `/api` läuft. Andere Module behalten ihre eigene Abbildung von Sperrfehlern. Die Anfrage
         hat nichts verändert und kann unverändert wiederholt werden.
       headers:
         Retry-After:
