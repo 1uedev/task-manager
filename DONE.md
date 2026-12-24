@@ -679,7 +679,7 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197).
 
-**Referenz:** PR folgt; Review Dokument „UI und UX Review Task Manager“ (Befund B4).
+**Referenz:** PR #449; Review Dokument „UI und UX Review Task Manager“ (Befund B4).
 
 ## TASK-178 Kundenportal: Seitenbreite, Antwortformular, Dateiauswahl und Verlauf
 
