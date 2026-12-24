@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
@@ -25,6 +26,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
  * the database creation and an update of the template run it, the command {@code migrate} with the migration role and the
  * processes with the runtime role, which may not change the schema.
  */
+@ExtendWith(RestoresLogging.class)
 class DatabaseRolesTest {
     private static final String APP_PASSWORD = "app-secret-for-tests";
     private static final String MIGRATE_PASSWORD = "migrate-secret-for-tests";

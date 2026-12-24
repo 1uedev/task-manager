@@ -8,6 +8,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -19,6 +20,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
  * (TASK-135, finding F6 of the review of TASK-131): no setting lets a web server or a worker skip it, and a marker that
  * cannot be read stops the start instead of counting as "no restore".
  */
+@ExtendWith(RestoresLogging.class)
 class RestoreGateTest {
 
     private static String[] database(String url, String... more) {
