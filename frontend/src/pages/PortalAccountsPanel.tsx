@@ -211,8 +211,8 @@ function PortalAccountForm({ options: list, account, onDone }: {
       </fieldset>
       {error !== null && <p role="alert" className="error">{error}</p>}
       <p className="actions">
-        <button type="submit" disabled={busy || organizationId === ''}>{account === null ? t('portalAccounts.createSubmit') : t('settings.save')}</button>
-        {account !== null && <button type="button" className="secondary" onClick={() => onDone(null)}>{t('accounts.cancel')}</button>}
+        <button type="submit" className="secondary" disabled={busy || organizationId === ''}>{account === null ? t('portalAccounts.createSubmit') : t('settings.save')}</button>
+        {account !== null && <button type="button" className="tertiary" onClick={() => onDone(null)}>{t('accounts.cancel')}</button>}
       </p>
     </form>
   );

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import { BRAND_NAME_MAX, changeAccentColor, changeAppearance, isBrandName, isLogoType, LOGO_MAX_BYTES, normalizeBrandName, readAppearance, removeLogo, replaceLogo, resetAppearance, type LoadedAppearance } from '../api/client.ts';
 import type { ProblemInfo } from '../api/problem.ts';
+import { ConfirmDialog } from '../app/dialog.tsx';
 import { CheckIcon, ShieldIcon, UploadIcon } from '../app/Icons.tsx';
 import { ACCENT_PRESETS, contrastRatio, isAccentColor, textOn } from '../brand/brand.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
@@ -72,17 +73,15 @@ export function AppearancePage() {
   const [dropping, setDropping] = useState(false);
   const [localLogo, setLocalLogo] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  // After a saving step the focus goes to its outcome, after cancelling the question back to "Alles zurücksetzen" (TASK-087, F3).
+  // After a saving step the focus goes to its outcome (TASK-087, F3); the question dialog itself returns it to its button.
   const noticeArea = useRef<HTMLDivElement>(null);
   const savedNotice = useRef<HTMLParagraphElement>(null);
-  const resetStart = useRef<HTMLButtonElement>(null);
-  const [focusAfter, setFocusAfter] = useState<'notice' | 'resetStart' | null>(null);
+  const [focusAfter, setFocusAfter] = useState<'notice' | null>(null);
   useEffect(() => {
     if (focusAfter === null) return;
-    if (focusAfter === 'resetStart') resetStart.current?.focus();
-    else (savedNotice.current ?? noticeArea.current)?.focus();
+    (savedNotice.current ?? noticeArea.current)?.focus();
     setFocusAfter(null);
-  }, [focusAfter, notice, confirmReset]);
+  }, [focusAfter, notice]);
   const ids = { custom: useId(), hex: useId(), hexError: useId(), notice: useId(), name: useId(), nameError: useId(), nameHint: useId() };
 
   // The saved color arrives after the first render; take it over as long as nothing was edited.
@@ -221,7 +220,7 @@ export function AppearancePage() {
                 onClick={() => loaded && nameValid && void run('name', () => changeAppearance(api, loaded.etag, { name: trimmedName }), 'appearance.name.saved')}>
                 {t('appearance.name.save')}
               </button>
-              <button type="button" className="secondary" disabled={busy || trimmedName === defaultName} onClick={() => {
+              <button type="button" className="tertiary" disabled={busy || trimmedName === defaultName} onClick={() => {
                 nameEdited.current = true;
                 setName(defaultName);
                 setNotice(null);
@@ -274,7 +273,7 @@ export function AppearancePage() {
                 onClick={() => loaded && isAccentColor(hex) && void run('color', () => changeAccentColor(api, loaded.etag, draft), 'appearance.color.saved')}>
                 {t('appearance.save')}
               </button>
-              <button type="button" className="secondary" disabled={busy || draft === defaultAccent} onClick={() => choose(defaultAccent)}>
+              <button type="button" className="tertiary" disabled={busy || draft === defaultAccent} onClick={() => choose(defaultAccent)}>
                 {t('appearance.reset')}
               </button>
             </p>
@@ -305,7 +304,7 @@ export function AppearancePage() {
             </div>
             {admin && loaded?.appearance.logo && (
               <p className="actions">
-                <button type="button" className="secondary" disabled={busy}
+                <button type="button" className="secondary destructive" disabled={busy}
                   onClick={() => void run('logo', () => removeLogo(api, loaded.etag), 'appearance.logo.removed')}>
                   {t('appearance.logo.remove')}
                 </button>
@@ -318,19 +317,17 @@ export function AppearancePage() {
               <h2 id="reset-heading">{t('appearance.resetAll.title')}</h2>
               <p>{t('appearance.resetAll.hint', { name: defaultName, color: defaultAccent.toUpperCase() })}</p>
               <p className="actions">
-                {!confirmReset
-                  ? <button ref={resetStart} type="button" className="secondary" disabled={busy} onClick={() => setConfirmReset(true)}>{t('appearance.resetAll.start')}</button>
-                  : <>
-                    <button type="button" disabled={busy} onClick={() => {
-                      setConfirmReset(false);
-                      void run('all', () => resetAppearance(api, loaded.etag), 'appearance.resetAll.done');
-                    }}>{t('appearance.resetAll.confirm')}</button>
-                    <button type="button" className="secondary" disabled={busy} onClick={() => {
-                      setConfirmReset(false);
-                      setFocusAfter('resetStart');
-                    }}>{t('appearance.resetAll.cancel')}</button>
-                  </>}
+                <button type="button" className="secondary destructive" disabled={busy} onClick={() => setConfirmReset(true)}>{t('appearance.resetAll.start')}</button>
               </p>
+              {confirmReset && (
+                <ConfirmDialog title={t('appearance.resetAll.title')} destructive confirmLabel={t('appearance.resetAll.confirm')}
+                  onCancel={() => setConfirmReset(false)} onConfirm={() => {
+                    setConfirmReset(false);
+                    void run('all', () => resetAppearance(api, loaded.etag), 'appearance.resetAll.done');
+                  }}>
+                  <p>{t('appearance.resetAll.hint', { name: defaultName, color: defaultAccent.toUpperCase() })}</p>
+                </ConfirmDialog>
+              )}
             </section>
           )}
 

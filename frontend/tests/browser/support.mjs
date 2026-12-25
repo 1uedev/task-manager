@@ -58,3 +58,9 @@ export async function open(browser, url, { locale = 'de-DE', viewport = { width:
   await page.waitForSelector('main h1');
   return { context, page, problems };
 }
+
+// The actions of a row sit in its menu (TASK-180): opens the menu of the row and returns the entry with that name.
+export async function rowAction(page, row, name, menu = `Aktionen für ${row}`) {
+  await page.getByRole('button', { name: menu, exact: true }).click();
+  return page.getByRole('menuitem', { name, exact: true });
+}

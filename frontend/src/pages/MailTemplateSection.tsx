@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ProblemInfo } from '../api/problem.ts';
 import { previewMailTemplate, readMailTemplate, resetMailTemplate, saveMailTemplate, type MailPreview, type MailTemplate, type MailTexts } from '../api/product.ts';
+import { ConfirmDialog } from '../app/dialog.tsx';
 import { useLoad, useUnsavedGuard } from '../app/hooks.ts';
 import { LoadedView } from '../app/ui.tsx';
 import { useBrand } from '../brand/BrandProvider.tsx';
@@ -177,17 +178,18 @@ function Editor({ template, etag, name, accentColor, logoUrl, onSaved, onConflic
             strip(address) === '' ? null : strip(address), texts.de, texts.en), 'mailTemplate.saved')}>
             {t('mailTemplate.save')}
           </button>
-          {!confirmReset
-            ? <button type="button" className="secondary" disabled={busy || (!template.de.stored && !template.en.stored)}
-                onClick={() => setConfirmReset(true)}>{t('mailTemplate.reset')}</button>
-            : <>
-              <button type="button" disabled={busy} onClick={() => {
-                setConfirmReset(false);
-                void finish(() => resetMailTemplate(api, etag), 'mailTemplate.resetDone');
-              }}>{t('mailTemplate.resetConfirm')}</button>
-              <button type="button" className="secondary" disabled={busy} onClick={() => setConfirmReset(false)}>{t('appearance.resetAll.cancel')}</button>
-            </>}
+          <button type="button" className="secondary destructive" disabled={busy || (!template.de.stored && !template.en.stored)}
+            onClick={() => setConfirmReset(true)}>{t('mailTemplate.reset')}</button>
         </p>
+        {confirmReset && (
+          <ConfirmDialog title={t('mailTemplate.reset')} destructive confirmLabel={t('mailTemplate.resetConfirm')}
+            onCancel={() => setConfirmReset(false)} onConfirm={() => {
+              setConfirmReset(false);
+              void finish(() => resetMailTemplate(api, etag), 'mailTemplate.resetDone');
+            }}>
+            <p>{t('mailTemplate.resetAsk')}</p>
+          </ConfirmDialog>
+        )}
         <div aria-live="polite">
           {notice !== null && (reason !== null
             ? <p className="state state-problem" role="alert" data-testid="mail-template-problem">{reason}</p>

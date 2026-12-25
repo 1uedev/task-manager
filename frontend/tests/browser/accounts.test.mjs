@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { ANNA, createBackend } from './backend.mjs';
-import { launch, open, startServer } from './support.mjs';
+import { launch, open, rowAction, startServer } from './support.mjs';
 
 // TASK-045: the state of the one time password, the display name, the end of a waiting time and the log of the account
 // administration, against the in-memory backend that follows the contract.
@@ -44,7 +44,8 @@ describe('account administration', () => {
 
   test('the display name is changed in the row and shows in the log', async () => {
     await withApp(null, async (page, backend) => {
-      await page.getByRole('button', { name: 'Anzeigename von ben ändern' }).click();
+      await (await rowAction(page, 'ben', 'Anzeigename von ben ändern')).click();
+      assert.equal(await page.getByLabel('Anzeigename von ben').evaluate((input) => input === document.activeElement), true, 'the field has the focus');
       await page.getByLabel('Anzeigename von ben').fill('Benedikt Leser');
       await page.getByRole('button', { name: 'Speichern' }).click();
       await page.getByText('Der Anzeigename von ben ist geändert.').waitFor();
@@ -56,7 +57,7 @@ describe('account administration', () => {
 
   test('an unsaved display name asks before the page is left', async () => {
     await withApp(null, async (page) => {
-      await page.getByRole('button', { name: 'Anzeigename von ben ändern' }).click();
+      await (await rowAction(page, 'ben', 'Anzeigename von ben ändern')).click();
       await page.getByLabel('Anzeigename von ben').fill('Halbfertig');
       let asked = '';
       page.once('dialog', (dialog) => {
@@ -72,9 +73,11 @@ describe('account administration', () => {
   test('a running waiting time is shown and can be ended', async () => {
     await withApp((backend) => { backend.ben.delayedUntil = '2026-10-23T20:00:00Z'; }, async (page, backend) => {
       assert.match(await page.locator('tr', { hasText: 'ben' }).innerText(), /Wartezeit nach Fehlversuchen bis/);
-      await page.getByRole('button', { name: 'Wartezeit von ben aufheben' }).click();
+      await (await rowAction(page, 'ben', 'Wartezeit von ben aufheben')).click();
       await page.getByText('Die Wartezeit von ben ist aufgehoben; die nächste Anmeldung zählt von vorn.').waitFor();
-      assert.equal(await page.getByRole('button', { name: 'Wartezeit von ben aufheben' }).count(), 0);
+      await page.getByRole('button', { name: 'Aktionen für ben', exact: true }).click();
+      assert.equal(await page.getByRole('menuitem', { name: 'Wartezeit von ben aufheben' }).count(), 0);
+      await page.keyboard.press('Escape');
       assert.doesNotMatch(await page.locator('tr', { hasText: 'ben' }).innerText(), /Wartezeit/);
       assert.equal(backend.ben.delayedUntil, null);
       await page.getByTestId('accounts-audit').getByText('Wartezeit von ben aufgehoben').waitFor();

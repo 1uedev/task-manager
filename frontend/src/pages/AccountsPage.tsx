@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { ProblemInfo } from '../api/problem.ts';
 import {
   ACCOUNT_AUDIT_PAGE, clearLoginDelay, convertAccountToLocal, createAccount, deactivateAccount, listAccounts, reactivateAccount, readAccountAudit, renameAccount, resetPassword,
@@ -7,6 +7,9 @@ import {
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { useLoad, useUnsavedGuard } from '../app/hooks.ts';
 import { useSession } from '../app/session.tsx';
+import { ConfirmDialog, Modal } from '../app/dialog.tsx';
+import { RowMenu, type MenuItem } from '../app/menu.tsx';
+import { SortHeader, useSort } from '../app/sort.tsx';
 import { EmptyText, LoadedView, NoticeView, PageHead, TextField, useProblemText, type Notice } from '../app/ui.tsx';
 import { de } from '../i18n/de.ts';
 import { LdapPanel } from './LdapPanel.tsx';
@@ -40,21 +43,50 @@ export function AccountsPage() {
   const [editing, setEditing] = useState<{ readonly id: string; readonly value: string } | null>(null);
   // The directory account whose conversion to a local account waits for the confirmation.
   const [converting, setConverting] = useState<string | null>(null);
+  // Whether the dialog for a new account is open.
+  const [creating, setCreating] = useState(false);
+  // Counts the dialogs: an answer that arrives after its dialog was closed changes nothing in a later one.
+  const createRound = useRef(0);
+  const usernameField = useRef<HTMLInputElement>(null);
+  const renameField = useRef<HTMLInputElement>(null);
+  const editingId = editing?.id ?? null;
+  useEffect(() => {
+    if (editingId !== null) renameField.current?.focus();
+  }, [editingId]);
   // Leaving with input asks first; a successful creation empties the form and so releases the guard.
   useUnsavedGuard(username !== '' || displayName !== '' || editing !== null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     const name = javaTrim(username).toLowerCase();
-    if (!USERNAME.test(name)) return setError(t('accounts.error.username'));
+    const refuse = (message: string) => {
+      setError(message);
+      usernameField.current?.focus();
+    };
+    if (!USERNAME.test(name)) return refuse(t('accounts.error.username'));
     setError(null);
+    const round = createRound.current;
     const result = await createAccount(api, name, javaTrim(displayName) === '' ? null : javaTrim(displayName));
-    if (result.kind !== 'ok') return setError(text(result.problem, { 'account.username_taken': 'accounts.error.taken', 'request.invalid': 'accounts.error.username' }));
-    setUsername('');
-    setDisplayName('');
+    const stillOpen = round === createRound.current;
+    if (result.kind !== 'ok') {
+      if (stillOpen) return refuse(text(result.problem, { 'account.username_taken': 'accounts.error.taken', 'request.invalid': 'accounts.error.username' }));
+      // The dialog was cancelled meanwhile; the refusal of the dropped input concerns nobody.
+      return;
+    }
+    // A created account keeps its one time password on the page, also when its dialog was closed meanwhile.
+    if (stillOpen) closeCreate();
     setIssued(result.data.value);
     reloadDirectory();
     reload();
+  }
+
+  // Cancelling the dialog, by its button or by Escape, drops the input.
+  function closeCreate() {
+    createRound.current += 1;
+    setCreating(false);
+    setUsername('');
+    setDisplayName('');
+    setError(null);
   }
 
   async function rename(account: Account, value: string, list: readonly Account[]) {
@@ -128,9 +160,29 @@ export function AccountsPage() {
     setNotice({ kind: 'success', text: t(action === 'deactivate' ? 'accounts.deactivated' : 'accounts.reactivated', { name: account.username }) });
   }
 
+  const convertingAccount = accounts.state === 'ok' ? accounts.value.find((account) => account.id === converting) : undefined;
+
+  // The actions of one row. A directory account has no password and no name of its own here.
+  const actions = (account: Account, list: readonly Account[]): MenuItem[] => {
+    const name = { name: account.username };
+    const items: MenuItem[] = [];
+    if (editing?.id !== account.id && account.authKind !== 'ldap') {
+      items.push({ key: 'rename', label: t('accounts.rename', name), onSelect: () => setEditing({ id: account.id, value: account.displayName ?? '' }) });
+    }
+    if (account.loginDelayedUntil) items.push({ key: 'delay', label: t('accounts.clearDelay', name), onSelect: () => void endDelay(account, list) });
+    if (account.authKind !== 'ldap') items.push({ key: 'reset', label: t('accounts.reset', name), onSelect: () => void act(account, 'reset', list) });
+    if (account.authKind === 'ldap') items.push({ key: 'convert', label: t('accounts.convert', name), onSelect: () => setConverting(account.id) });
+    items.push(account.active
+      ? { key: 'deactivate', label: t('accounts.deactivate', name), destructive: true, onSelect: () => void act(account, 'deactivate', list) }
+      : { key: 'reactivate', label: t('accounts.reactivate', name), onSelect: () => void act(account, 'reactivate', list) });
+    return items;
+  };
+
   return (
     <>
-      <PageHead title={t('accounts.title')} intro={t('accounts.intro')} />
+      <PageHead title={t('accounts.title')} intro={t('accounts.intro')}>
+        <button type="button" onClick={() => setCreating(true)}>{t('accounts.create')}</button>
+      </PageHead>
       {issued !== null && (
         <div role="status" className="success one-time" data-testid="one-time">
           <p>{t('accounts.issued', { name: issued.account.username })}</p>
@@ -138,77 +190,86 @@ export function AccountsPage() {
           <p className="hint">{t('accounts.issuedHint', { date: formatDateTime(issued.oneTimePasswordExpiresAt, language) })}</p>
         </div>
       )}
-      <details className="panel">
-        <summary>{t('accounts.create')}</summary>
-        <form onSubmit={(event) => void submit(event)} noValidate>
-          <TextField label={t('accounts.username')} hint={t('accounts.usernameHint')} value={username} onChange={setUsername} required maxLength={64} autoComplete="off" error={error} />
-          <TextField label={t('accounts.displayName')} value={displayName} onChange={setDisplayName} maxLength={100} autoComplete="off" />
-          <button type="submit">{t('accounts.createSubmit')}</button>
-        </form>
-      </details>
+      {creating && (
+        <Modal title={t('accounts.create')} onCancel={closeCreate} testId="account-create">
+          <form onSubmit={(event) => void submit(event)} noValidate>
+            <TextField label={t('accounts.username')} hint={t('accounts.usernameHint')} value={username} onChange={setUsername} required maxLength={64}
+              autoComplete="off" error={error} inputRef={usernameField} />
+            <TextField label={t('accounts.displayName')} value={displayName} onChange={setDisplayName} maxLength={100} autoComplete="off" />
+            <p className="modal-actions">
+              <button type="button" className="secondary" onClick={closeCreate}>{t('dialog.cancel')}</button>
+              <button type="submit">{t('accounts.createSubmit')}</button>
+            </p>
+          </form>
+        </Modal>
+      )}
       <LdapPanel onChanged={() => setAuditTick((tick) => tick + 1)} />
       <PortalAccountsPanel onChanged={() => { reload(); reloadDirectory(); setAuditTick((tick) => tick + 1); }} />
       <NoticeView notice={notice} />
       <LoadedView loaded={accounts} retry={reload}>
         {(list) => (
-          <div className="table-scroll">
-            <table data-testid="account-table">
-              <thead>
-                <tr><th scope="col">{t('accounts.username')}</th><th scope="col">{t('accounts.displayName')}</th><th scope="col">{t('accounts.state')}</th><th scope="col">{t('accounts.actions')}</th></tr>
-              </thead>
-              <tbody>
-                {list.map((account) => (
-                  <tr key={account.id}>
-                    <td>{account.username}</td>
-                    <td>
-                      {editing?.id === account.id ? (
-                        <form className="inline-form" onSubmit={(event) => {
-                          event.preventDefault();
-                          void rename(account, editing.value, list);
-                        }}>
-                          <TextField label={t('accounts.displayNameOf', { name: account.username })} value={editing.value} maxLength={100}
-                            onChange={(value) => setEditing({ id: account.id, value })} />
-                          <button type="submit">{t('settings.save')}</button>
-                          <button type="button" className="secondary" onClick={() => setEditing(null)}>{t('accounts.cancel')}</button>
-                        </form>
-                      ) : account.displayName ?? ''}
-                    </td>
-                    <td>{stateText(account)}</td>
-                    <td className="row-actions">
-                      {editing?.id !== account.id && account.authKind !== 'ldap' && (
-                        <button type="button" className="secondary" onClick={() => setEditing({ id: account.id, value: account.displayName ?? '' })}>
-                          {t('accounts.rename', { name: account.username })}
-                        </button>
-                      )}
-                      {account.loginDelayedUntil && (
-                        <button type="button" className="secondary" onClick={() => void endDelay(account, list)}>{t('accounts.clearDelay', { name: account.username })}</button>
-                      )}
-                      {account.active
-                        ? <button type="button" className="secondary" onClick={() => void act(account, 'deactivate', list)}>{t('accounts.deactivate', { name: account.username })}</button>
-                        : <button type="button" className="secondary" onClick={() => void act(account, 'reactivate', list)}>{t('accounts.reactivate', { name: account.username })}</button>}
-                      {account.authKind !== 'ldap' && (
-                        <button type="button" className="secondary" onClick={() => void act(account, 'reset', list)}>{t('accounts.reset', { name: account.username })}</button>
-                      )}
-                      {account.authKind === 'ldap' && converting !== account.id && (
-                        <button type="button" className="secondary" onClick={() => setConverting(account.id)}>{t('accounts.convert', { name: account.username })}</button>
-                      )}
-                      {account.authKind === 'ldap' && converting === account.id && (
-                        <span role="group" aria-label={t('accounts.convertAsk', { name: account.username })} className="inline-form">
-                          <span className="hint">{t(account.username === ownName ? 'accounts.convertSelfWarning' : 'accounts.convertWarning', { name: account.username })}</span>
-                          <button type="button" onClick={() => void convert(account, list)}>{t('accounts.convertConfirm', { name: account.username })}</button>
-                          <button type="button" className="secondary" onClick={() => setConverting(null)}>{t('accounts.cancel')}</button>
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <AccountTable list={list} stateText={stateText} actions={(account) => actions(account, list)} editor={(account) => editing?.id === account.id ? (
+            <form className="inline-form" onSubmit={(event) => {
+              event.preventDefault();
+              void rename(account, editing.value, list);
+            }}>
+              <TextField label={t('accounts.displayNameOf', { name: account.username })} value={editing.value} maxLength={100} inputRef={renameField}
+                onChange={(value) => setEditing({ id: account.id, value })} />
+              <button type="submit" className="secondary">{t('settings.save')}</button>
+              <button type="button" className="tertiary" onClick={() => setEditing(null)}>{t('accounts.cancel')}</button>
+            </form>
+          ) : null} />
         )}
       </LoadedView>
+      {convertingAccount !== undefined && accounts.state === 'ok' && (
+        <ConfirmDialog title={t('accounts.convertAsk', { name: convertingAccount.username })} destructive
+          confirmLabel={t('accounts.convertConfirm', { name: convertingAccount.username })}
+          onCancel={() => setConverting(null)} onConfirm={() => void convert(convertingAccount, accounts.value)}>
+          <p>{t(convertingAccount.username === ownName ? 'accounts.convertSelfWarning' : 'accounts.convertWarning', { name: convertingAccount.username })}</p>
+        </ConfirmDialog>
+      )}
       <AccountAudit accounts={accounts.state === 'ok' ? accounts.value : NONE} refresh={auditTick} />
     </>
+  );
+}
+
+// The account list: one line per account, sortable by name, display name and state, the actions in a menu per row (TASK-180).
+function AccountTable({ list, stateText, actions, editor }: {
+  readonly list: readonly Account[];
+  readonly stateText: (account: Account) => string;
+  readonly actions: (account: Account) => readonly MenuItem[];
+  /** The form that takes the place of the display name of the account being edited. */
+  readonly editor: (account: Account) => ReactNode;
+}) {
+  const { t } = useI18n();
+  const { sorted, sort, toggle } = useSort<Account, 'username' | 'displayName' | 'state'>(list, {
+    username: (account) => account.username,
+    displayName: (account) => account.displayName ?? '',
+    state: stateText,
+  });
+  return (
+    <div className="data-table">
+      <table data-testid="account-table">
+        <thead>
+          <tr>
+            <SortHeader column="username" sort={sort} onToggle={toggle}>{t('accounts.username')}</SortHeader>
+            <SortHeader column="displayName" sort={sort} onToggle={toggle}>{t('accounts.displayName')}</SortHeader>
+            <SortHeader column="state" sort={sort} onToggle={toggle}>{t('accounts.state')}</SortHeader>
+            <th scope="col" className="menu-cell"><span className="visually-hidden">{t('accounts.actions')}</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((account) => (
+            <tr key={account.id}>
+              <td>{account.username}</td>
+              <td>{editor(account) ?? account.displayName ?? ''}</td>
+              <td>{stateText(account)}</td>
+              <td className="menu-cell"><RowMenu label={t('accounts.rowActions', { name: account.username })} items={actions(account)} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -255,7 +316,7 @@ function AccountAudit({ accounts, refresh }: { readonly accounts: readonly Accou
             ))}
           </ol>
           {more
-            ? <p className="actions"><button type="button" className="secondary" disabled={busy}
+            ? <p className="actions"><button type="button" className="tertiary" disabled={busy}
                 onClick={() => void load(entries[entries.length - 1]?.id ?? null)}>{t('accounts.audit.more')}</button></p>
             : <p className="hint">{t('accounts.audit.end')}</p>}
         </>
