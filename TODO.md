@@ -17,8 +17,8 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
 | Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
-| Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 4 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 5 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -36,7 +36,6 @@ Derzeit keine Aufgaben in dieser Kategorie.
 |---|---|---|---|
 | [TASK-128](#task-128-ki-prüfsatz-demo-lauf-gegen-echte-anbieter-und-betriebsdokumentation-a16-teil-4) | KI Prüfsatz, Demo, Lauf gegen echte Anbieter und Betriebsdokumentation (A16 Teil 4) | claude-20261117-ai-01 | 2026-11-17 |
 | [TASK-151](#task-151-laufzeit-der-suchprojektion-bei-langen-folgen-großer-sigma-begrenzen) | Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen | — | 2026-12-03 |
-| [TASK-184](#task-184-kundenportal-mit-gesprächsansicht-und-statusband-welle-3-teil-4) | Kundenportal mit Gesprächsansicht und Statusband (Welle 3 Teil 4) | claude-20261225-uiwave2-01 | 2026-12-25 |
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
@@ -46,6 +45,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-181](#task-181-ticketliste-mit-filtern-sortierung-und-ansichten-welle-3-teil-1) | Ticketliste mit Filtern, Sortierung und Ansichten (Welle 3 Teil 1) | claude-20261225-uiwave2-01 | 2026-12-25 |
 | [TASK-182](#task-182-neue-ticketseite-welle-3-teil-2) | Neue Ticketseite (Welle 3 Teil 2) | claude-20261225-uiwave2-01 | 2026-12-25 |
 | [TASK-183](#task-183-start-als-persönlicher-arbeitsplatz-welle-3-teil-3) | Start als persönlicher Arbeitsplatz (Welle 3 Teil 3) | claude-20261225-uiwave2-01 | 2026-12-25 |
+| [TASK-184](#task-184-kundenportal-mit-gesprächsansicht-und-statusband-welle-3-teil-4) | Kundenportal mit Gesprächsansicht und Statusband (Welle 3 Teil 4) | claude-20261225-uiwave2-01 | 2026-12-25 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -157,9 +157,9 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-184 Kundenportal mit Gesprächsansicht und Statusband (Welle 3 Teil 4)
 
-**Status:** BLOCKIERT · **Verantwortlich:** claude-20261225-uiwave2-01 · **Aktualisiert:** 2026-12-25
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261225-uiwave2-01 · **Aktualisiert:** 2026-12-25
 
-**Bezug:** REQ-PORTAL-001, REQ-UX-001; Befund B20 des Reviews; DEC-203. **Abhängigkeiten:** TASK-180 auf main. **Arbeitsstand:** Blockiert bis zum Ergebnis von TASK-180. Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (gemeinsame Bausteine und größere Umbauten).
+**Bezug:** REQ-PORTAL-001, REQ-UX-001; Befund B20 des Reviews; DEC-203. **Abhängigkeiten:** TASK-180 auf main. **Arbeitsstand:** Ergebnis auf Branch claude/project-thread-cgczv6. Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (gemeinsame Bausteine und größere Umbauten).
 
 **Umfang:**
 1. Gespräch als Sprechblasen mit Absender und Zeit, Antwortfeld am Ende mit sichtbarer Dateiablage.
@@ -171,7 +171,11 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 1. Das Portal zeigt keine Angabe, die es heute nicht zeigt, außer der Einordnung des sichtbaren Status in die drei Stufen.
 2. Antworten und Anhängen verhalten sich wie bisher.
 
-**Nächster Schritt:** Nach TASK-180 auf main.
+**Ergebnis:** Statusband Eingegangen, In Bearbeitung, Erledigt am Kopf der Anfrage aus der Kategorie des sichtbaren Status (ohne Leserecht auf den Status oder bei einem nicht mehr angebotenen Status fehlt es), Gespräch als Sprechblasen mit Absender und Zeit, Dateiablage zum Ziehen oder Auswählen bei Antwort und neuer Anfrage, Filter auf breiten Fenstern in einer Zeile, Portal bis 64 rem breit. Ohne Vertrag, Migration und Rechte. Prüfungen: Browsertest `portal` (23 Fälle, einer neu), Typprüfung, Testdateien, Build.
+
+**Grenzen:** Ein wieder geöffnetes Ticket erscheint je nach Status erneut als Eingegangen oder In Bearbeitung. Die Absender bleiben Support, Sie und Ihre Organisation; Namen zeigt das Portal weiterhin nicht. Die Browsertests laufen gegen das Modell im Speicher.
+
+**Nächster Schritt:** Abnahme durch Holger.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 

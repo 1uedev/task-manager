@@ -252,6 +252,54 @@ describe('portal conversation', () => {
     assert.notEqual(await background(':scope > li.entry-own'), await background(':scope > li.entry-support'), 'own and support entries look different');
     await finish(portal);
   });
+  test('a request shows its stage, the messages stand as bubbles and files can be dropped (TASK-184)', async () => {
+    const backend = createBackend();
+    withLea(backend);
+    const ticket = backend.state.tickets[0];
+    const admin = await session(backend, ANNA, `#/projects/${backend.project.id}/tickets/${ticket.number}`);
+    const helpdesk = admin.page.getByTestId('ticket-helpdesk');
+    await helpdesk.getByRole('button', { name: 'Im Portal antworten' }).click();
+    await helpdesk.getByTestId('portal-answer').getByLabel('Text').fill('Ein Techniker kommt morgen.');
+    await helpdesk.getByRole('button', { name: 'Im Portal veröffentlichen' }).click();
+    await helpdesk.getByText('Die Antwort steht im Portal.').waitFor();
+    await finish(admin);
+
+    ticket.values = { ...ticket.values, status: 'in_progress' };
+    const portal = await session(backend, { username: 'lea.lang' }, '#/');
+    const page = portal.page;
+    const filters = page.getByTestId('portal-filters');
+    const tops = await filters.locator('.field, button[type=submit]').evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().bottom)));
+    assert.ok(Math.max(...tops) - Math.min(...tops) < 30, `the filters stand in one row (${tops.join(', ')})`);
+    await page.getByTestId('portal-tickets').getByRole('button', { name: 'Anmeldung prüfen' }).click();
+    const stage = page.getByTestId('portal-stage');
+    assert.deepEqual(await stage.locator('li').allInnerTexts().then((texts) => texts.map((text) => text.replace('● ', ''))), ['Eingegangen', 'In Bearbeitung', 'Erledigt']);
+    assert.equal(await stage.locator('li[aria-current=step]').getAttribute('data-stage'), 'in_progress');
+    assert.equal(await stage.locator('li[data-passed]').getAttribute('data-stage'), 'open');
+
+    const post = page.getByTestId('portal-post');
+    const data = await page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['bild'], 'gezogen.png', { type: 'image/png' }));
+      return transfer;
+    });
+    await post.getByTestId('portal-dropzone').dispatchEvent('drop', { dataTransfer: data });
+    await post.getByText('gezogen.png', { exact: false }).first().waitFor();
+    assert.equal(backend.state.requests.some((item) => item.user === 'lea.lang' && item.method === 'POST' && item.path.includes('/attachments')), false,
+      'dropping only adds to the list');
+    await post.getByLabel('Nachricht').fill('Danke.');
+    await post.getByRole('button', { name: 'Nachricht senden' }).click();
+    await post.getByText('Ihre Nachricht ist angekommen.').waitFor();
+    const conversation = page.getByTestId('portal-conversation');
+    await conversation.locator(':scope > li.entry-own').getByText('gezogen.png', { exact: false }).waitFor();
+
+    const whole = await conversation.boundingBox();
+    const support = await conversation.locator(':scope > li.entry-support').boundingBox();
+    const own = await conversation.locator(':scope > li.entry-own').boundingBox();
+    assert.ok(Math.abs(support.x - whole.x) < 1, 'support speaks from the left');
+    assert.ok(Math.abs(own.x + own.width - (whole.x + whole.width)) < 1, 'own messages stand on the right');
+    await finish(portal);
+  });
+
   test('an internal attachment reaches the portal only after it is released, and the list filters', async () => {
     const backend = createBackend();
     withLea(backend);

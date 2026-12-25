@@ -1,9 +1,10 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type FormEvent, useId } from 'react';
 import {
   assignPortalTag, createPortalRequest, listPortalActivity, portalTagSuggestions, portalTicketTags, removePortalTag, type PortalTag, type Result, listPortalAttachments, listPortalProjects, listPortalTickets, markPortalSeen, portalAttachmentUrl,
   PORTAL_PAGE, postInPortal, readPortalConversation, readPortalTicket, uploadPortalAttachment, type PortalEntry, type PortalFile, type PortalFilter,
   type PortalProject, type Ticket,
 } from '../api/product.ts';
+import { UploadIcon } from '../app/Icons.tsx';
 import type { ProblemInfo } from '../api/problem.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { useLoad, useUnsavedGuard } from '../app/hooks.ts';
@@ -335,14 +336,32 @@ async function uploadAll(files: readonly File[], uploads: Uploads): Promise<Refu
 function FilePicker({ files, onChange }: { readonly files: readonly File[]; readonly onChange: (files: File[]) => void }) {
   const { t, language } = useI18n();
   const input = useRef<HTMLInputElement>(null);
+  const label = useId();
+  const [dropping, setDropping] = useState(false);
   return (
-    <div className="field">
-      <label htmlFor="portal-files">{t('portal.files')}</label>
-      <input id="portal-files" ref={input} type="file" multiple data-testid="portal-files"
-        onChange={(event) => {
-          onChange([...files, ...(event.target.files ?? [])]);
-          event.target.value = '';
-        }} />
+    <div className="field" role="group" aria-labelledby={label}>
+      <span className="field-label" id={label}>{t('portal.files')}</span>
+      {/* A visible place for files (TASK-184): dropped or chosen; both only add to the list, nothing is sent before the message. */}
+      <div className="dropzone compact" data-testid="portal-dropzone" data-active={dropping || undefined}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDropping(true);
+        }}
+        onDragLeave={() => setDropping(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDropping(false);
+          onChange([...files, ...event.dataTransfer.files]);
+        }}>
+        <span aria-hidden="true"><UploadIcon /></span>
+        <p>{t('portal.drop')}</p>
+        <button type="button" className="secondary" onClick={() => input.current?.click()}>{t('portal.choose')}</button>
+        <input ref={input} type="file" multiple className="visually-hidden" tabIndex={-1} aria-hidden="true" data-testid="portal-files"
+          onChange={(event) => {
+            onChange([...files, ...(event.target.files ?? [])]);
+            event.target.value = '';
+          }} />
+      </div>
       {files.length > 0 && (
         <ul className="plain-list">
           {files.map((file, index) => (
@@ -409,6 +428,7 @@ function PortalTicket({ project, number, notice, onBack }: {
           return (
             <article data-testid="portal-ticket">
               <PageHead title={`${value.key} ${value.fields.title ?? ''}`} />
+              <StageBand category={project.statuses.find((item) => item.key === fields.status)?.category} />
               <dl className="facts">
                 {SHOWN.filter((field) => fields[field] !== undefined).map((field) => (
                   <Fragment key={field}><dt>{t(`portal.field.${field}`)}</dt><dd data-field={field}>{name(field, fields[field])}</dd></Fragment>
@@ -446,6 +466,27 @@ function PortalTicket({ project, number, notice, onBack }: {
         }} />
       </section>
     </>
+  );
+}
+
+// ---------------------------------------------------------------- where a request stands (TASK-184)
+
+const STAGES = ['open', 'in_progress', 'done'] as const;
+
+// The visible status sorted into three steps by its category. Without the right to read the status, or with a status the
+// project no longer offers, there is no band.
+function StageBand({ category }: { readonly category: string | undefined }) {
+  const { t } = useI18n();
+  const reached = STAGES.findIndex((stage) => stage === category);
+  if (reached < 0) return null;
+  return (
+    <ol className="stage-band" aria-label={t('portal.stage')} data-testid="portal-stage">
+      {STAGES.map((stage, index) => (
+        <li key={stage} data-stage={stage} data-passed={index < reached || undefined} aria-current={index === reached ? 'step' : undefined}>
+          {t(`portal.stage.${stage}`)}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -556,7 +597,7 @@ function ConversationItem({ entry, project, number }: { readonly entry: PortalEn
     : entry.kind === 'mail' ? 'portal.entry.customerMail' : entry.own ? 'portal.entry.own' : 'portal.entry.colleague';
   return (
     <li className={`conversation-entry entry-${entry.author}${entry.own ? ' entry-own' : ''}`} data-kind={entry.kind} data-author={entry.author}>
-      <p className="label-small">{`${t(who)}, ${formatDateTime(entry.at, language)}`}</p>
+      <p className="bubble-head"><strong>{t(who)}</strong> <time dateTime={entry.at}>{formatDateTime(entry.at, language)}</time></p>
       {entry.subject && <p><strong>{entry.subject}</strong></p>}
       {entry.body && <p className="prewrap">{entry.body}</p>}
       {entry.attachments.length > 0 && <FileLinks project={project} number={number} files={entry.attachments} />}
