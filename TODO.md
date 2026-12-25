@@ -16,8 +16,8 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
-| Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Blockiert (BLOCKIERT) | 6 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-180](#task-180-gemeinsame-bausteine-der-oberfläche-welle-2) | Gemeinsame Bausteine der Oberfläche (Welle 2) | claude-20261225-uiwave2-01 | 2026-12-25 |
 
 ### Blockiert – BLOCKIERT
 
@@ -36,6 +38,10 @@ Derzeit keine Aufgaben in dieser Kategorie.
 |---|---|---|---|
 | [TASK-128](#task-128-ki-prüfsatz-demo-lauf-gegen-echte-anbieter-und-betriebsdokumentation-a16-teil-4) | KI Prüfsatz, Demo, Lauf gegen echte Anbieter und Betriebsdokumentation (A16 Teil 4) | claude-20261117-ai-01 | 2026-11-17 |
 | [TASK-151](#task-151-laufzeit-der-suchprojektion-bei-langen-folgen-großer-sigma-begrenzen) | Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen | — | 2026-12-03 |
+| [TASK-181](#task-181-ticketliste-mit-filtern-sortierung-und-ansichten-welle-3-teil-1) | Ticketliste mit Filtern, Sortierung und Ansichten (Welle 3 Teil 1) | claude-20261225-uiwave2-01 | 2026-12-25 |
+| [TASK-182](#task-182-neue-ticketseite-welle-3-teil-2) | Neue Ticketseite (Welle 3 Teil 2) | claude-20261225-uiwave2-01 | 2026-12-25 |
+| [TASK-183](#task-183-start-als-persönlicher-arbeitsplatz-welle-3-teil-3) | Start als persönlicher Arbeitsplatz (Welle 3 Teil 3) | claude-20261225-uiwave2-01 | 2026-12-25 |
+| [TASK-184](#task-184-kundenportal-mit-gesprächsansicht-und-statusband-welle-3-teil-4) | Kundenportal mit Gesprächsansicht und Statusband (Welle 3 Teil 4) | claude-20261225-uiwave2-01 | 2026-12-25 |
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
@@ -51,6 +57,105 @@ Neue Aufgaben verwenden die nächste freie TASK-ID. Pflichtangaben sind Status, 
 ## Vorgemerkte Entwicklung nach gesonderter Beauftragung
 
 Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-021 als isolierten Nachweis, DEC-055 die Backendgrundlage aus TASK-022, DEC-056 die React-Grundfläche aus TASK-023 und DEC-057 das Berechtigungsmodul aus TASK-025; die weiteren Implementierungsaufgaben bleiben Vorschläge, keine laufenden Aufträge. **BLOCKIERT** bedeutet: Implementierung noch nicht beauftragt und jeweils genannte Entscheidungen/Abhängigkeiten noch nicht erfüllt. TASK-024 ist inzwischen durch Claim-PR #73 für claude-20261018-identity-01 reserviert; TASK-026 bis TASK-031 haben weiterhin keinen Besitzer oder Arbeitsbranch. Nach ausdrücklicher Freigabe hebt die Koordination den passenden Blocker auf; dann gilt die normale Claim-PR-Regel. Umfang, Detailverträge und Folgeabhängigkeiten sind vor der Reservierung gegen die tatsächliche Entscheidung zu prüfen. Ein Merge allein ersetzt keine Abnahme.
+
+## TASK-180 Gemeinsame Bausteine der Oberfläche (Welle 2)
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261225-uiwave2-01 · **Aktualisiert:** 2026-12-25
+
+**Bezug:** REQ-UX-001; Befunde B2, B3, B4, B8 und B23 des UI und UX Reviews vom 24. Dezember 2026; DEC-203. **Abhängigkeiten:** Welle 1 (TASK-176 bis TASK-179) auf main. **Arbeitsstand:** Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (gemeinsame Bausteine und größere Umbauten).
+
+**Umfang:**
+1. Vier Stufen für Aktionen (primär höchstens einmal je Ansicht, sekundär, tertiär, destruktiv) und ein Menü für Zeilenaktionen, mit Tastatur bedienbar.
+2. Ein eigener Bestätigungsdialog mit Titel, Folge und beschrifteten Knöpfen; er ersetzt die bestehenden Nachfragen der erprobten Seiten.
+3. Eine Tabelle mit Sortierung im Browser und fester Kopfzeile, ein Seitenkopf mit Hauptaktion, Fehler am Feld mit Fokus.
+4. Erprobung an den Seiten „Konten“ und „Erscheinungsbild“.
+
+**Nicht Teil:** Andere Seiten, Navigation, Backend, Vertrag, Migration, Rechte, neue Nachfragen vor Aktionen, die heute ohne Nachfrage laufen, und die Kennzeichnung der Pflichtfelder.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Auf beiden Seiten gibt es höchstens eine primäre Aktion; jede Zeile der Kontenliste ist eine Zeile hoch, alle Zeilenaktionen sind über ein Menü mit vollem Namen für Screenreader erreichbar.
+2. Menü und Dialog sind nur mit der Tastatur bedienbar, Escape bricht ab, der Fokus kehrt an den Auslöser zurück.
+3. Die Kontenliste lässt sich nach Anmeldename, Anzeigename und Status sortieren, die Richtung ist für Screenreader erkennbar.
+4. Jede Aktion der beiden Seiten tut dasselbe wie vorher; Browsertests halten das fest.
+
+**Nächster Schritt:** Reservierung durch Holger (Claim PR), danach Umsetzung.
+
+## TASK-181 Ticketliste mit Filtern, Sortierung und Ansichten (Welle 3 Teil 1)
+
+**Status:** BLOCKIERT · **Verantwortlich:** claude-20261225-uiwave2-01 · **Aktualisiert:** 2026-12-25
+
+**Bezug:** REQ-TKT-004, REQ-UX-001, REQ-PERF-003; Befunde B8 und B10 des Reviews; DEC-203. **Abhängigkeiten:** TASK-180 auf main. **Arbeitsstand:** Blockiert bis zum Ergebnis von TASK-180. Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (gemeinsame Bausteine und größere Umbauten).
+
+**Umfang:**
+1. Werkzeugleiste mit Textsuche, Filtern für Status, Zuständigkeit (mit „Ich“), Typ, Priorität und Tags; Filter stehen in der Adresse.
+2. Feste Ansichten „Alle“, „Meine offenen“ und „Überfällig“; Sortierung in den Spaltenköpfen; Spalten für Priorität, Tags und Frist; ganze Zeile als Verweis.
+3. „Neues Ticket“ als Hauptaktion mit Dialog; die Mehrfachauswahl zeigt eine schmale Leiste statt eines großen Felds.
+4. Lesende Erweiterung der Ticketliste im Vertrag um Filter, Sortierung und die neuen Spalten mit denselben Feldrechten wie heute; Migration nur, falls für die Laufzeit nötig.
+
+**Nicht Teil:** Eigene gespeicherte Ansichten, Massenänderung von Status oder Zuständigkeit, neue Schreibwege, neue Rechte.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Filtern, Sortieren und Spalten zeigen nichts, was die Person heute nicht lesen darf, auch nicht durch Reihenfolge oder Trefferzahl; Tests decken verborgene Felder ab.
+2. Filter und Sortierung wirken auf alle Tickets des Projekts, nicht nur auf die geladene Seite.
+3. Die Liste bleibt mit dem Datenbestand der Referenzlast innerhalb der Antwortzeitziele.
+4. Vertrag, erzeugte Typen, Testersatz und Server stimmen überein.
+
+**Nächster Schritt:** Nach TASK-180 auf main.
+
+## TASK-182 Neue Ticketseite (Welle 3 Teil 2)
+
+**Status:** BLOCKIERT · **Verantwortlich:** claude-20261225-uiwave2-01 · **Aktualisiert:** 2026-12-25
+
+**Bezug:** REQ-TKT-001, REQ-UX-001; Befunde B7 und B11 des Reviews; DEC-203. **Abhängigkeiten:** TASK-181 auf main. **Arbeitsstand:** Blockiert bis zum Ergebnis von TASK-181. Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (gemeinsame Bausteine und größere Umbauten).
+
+**Umfang:**
+1. Kopf mit Kennung, Titel, Status, Zuständigkeit, Priorität und Frist.
+2. Hauptspalte mit Beschreibung und den Reitern „Aktivität“ (Kundengespräch und Historie), „Zeiten“ und „Anhänge“; Randspalte nur mit Eigenschaften.
+3. Ungespeicherte Änderungen mit einer sichtbaren Leiste zum Speichern.
+
+**Nicht Teil:** Interne Notizen oder Kommentare, neue Fachfunktionen, Vertrag, Migration, Rechte.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Alle heutigen Aktionen der Ticketseite sind weiter erreichbar und verhalten sich gleich, einschließlich Versionskonflikt und Feldrechten.
+2. Auf dem Telefon stehen Gespräch und Beschreibung vor den Eigenschaften.
+
+**Nächster Schritt:** Nach TASK-181 auf main.
+
+## TASK-183 Start als persönlicher Arbeitsplatz (Welle 3 Teil 3)
+
+**Status:** BLOCKIERT · **Verantwortlich:** claude-20261225-uiwave2-01 · **Aktualisiert:** 2026-12-25
+
+**Bezug:** REQ-UX-001; Befund B9 des Reviews; DEC-203. **Abhängigkeiten:** TASK-181 auf main. **Arbeitsstand:** Blockiert bis zum Ergebnis von TASK-181. Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (gemeinsame Bausteine und größere Umbauten).
+
+**Umfang:**
+1. Karten „Mir zugewiesen“, „Fristen in Gefahr“, „Zuletzt angesehen“, „Neue Kundenantworten“ und „Meine Woche“, jeweils nur mit dem, was die Person heute lesen darf.
+2. Kurze Begrüßung; die Karte zum Unternehmensauftritt entfällt; das Anordnen der Karten bleibt.
+
+**Nicht Teil:** Benachrichtigungen, serverseitig gespeicherte Vorlieben, neue Rechte; eine Vertragsergänzung nur lesend, falls die vorhandenen Endpunkte nicht reichen.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Jede Karte hat Lade, Leer und Fehlerzustand und zeigt ohne Recht nichts.
+2. „Zuletzt angesehen“ liegt nur im Browser und enthält nach dem Abmelden nichts für die nächste Person.
+
+**Nächster Schritt:** Nach TASK-181 auf main.
+
+## TASK-184 Kundenportal mit Gesprächsansicht und Statusband (Welle 3 Teil 4)
+
+**Status:** BLOCKIERT · **Verantwortlich:** claude-20261225-uiwave2-01 · **Aktualisiert:** 2026-12-25
+
+**Bezug:** REQ-PORTAL-001, REQ-UX-001; Befund B20 des Reviews; DEC-203. **Abhängigkeiten:** TASK-180 auf main. **Arbeitsstand:** Blockiert bis zum Ergebnis von TASK-180. Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (gemeinsame Bausteine und größere Umbauten).
+
+**Umfang:**
+1. Gespräch als Sprechblasen mit Absender und Zeit, Antwortfeld am Ende mit sichtbarer Dateiablage.
+2. Statusband am Kopf der Anfrage (Eingegangen, In Bearbeitung, Erledigt); Filter in einer Zeile.
+
+**Nicht Teil:** Neue Rechte oder Sichtbarkeiten; interne Angaben; eine Vertragsergänzung nur lesend, falls das Statusband sie braucht.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Das Portal zeigt keine Angabe, die es heute nicht zeigt, außer der Einordnung des sichtbaren Status in die drei Stufen.
+2. Antworten und Anhängen verhalten sich wie bisher.
+
+**Nächster Schritt:** Nach TASK-180 auf main.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 
