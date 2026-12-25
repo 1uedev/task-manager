@@ -51,6 +51,7 @@ describe('time entries', () => {
       await page.goto(`${base()}${ticketHash(backend, 1)}`);
       await page.getByRole('heading', { name: 'Anmeldung prüfen' }).waitFor();
       await page.getByRole('heading', { name: 'Historie' }).waitFor();
+      await page.getByRole('tab', { name: 'Zeiten' }).waitFor({ state: 'detached' });
       assert.equal(await page.getByTestId('ticket-time').count(), 0);
     });
   });
@@ -58,6 +59,7 @@ describe('time entries', () => {
   test('a person books, corrects and cancels their own time at a ticket', async () => {
     await withApp({ prepare: (backend) => grant(backend, [backend.ben], ['time.book']), hash: '' }, async (page, backend) => {
       await page.goto(`${base()}${ticketHash(backend, 1)}`);
+      await page.getByRole('tab', { name: 'Zeiten' }).click();
       const panel = page.getByTestId('ticket-time');
       await panel.getByText('Auf dieses Ticket ist noch keine Zeit gebucht.').waitFor();
       await panel.getByText('Zeit auf dieses Ticket buchen').click();
@@ -104,6 +106,7 @@ describe('time entries', () => {
   test('a changed entry is not overwritten', async () => {
     await withApp({ prepare: (backend) => grant(backend, [backend.ben], ['time.book']), hash: '' }, async (page, backend) => {
       await page.goto(`${base()}${ticketHash(backend, 1)}`);
+      await page.getByRole('tab', { name: 'Zeiten' }).click();
       const panel = page.getByTestId('ticket-time');
       await panel.getByText('Zeit auf dieses Ticket buchen').click();
       const form = panel.getByTestId('ticket-time-form');
@@ -155,6 +158,7 @@ describe('time entries', () => {
       grant(backend, [backend.ben], ['time.book']);
     }, hash: '' }, async (page, backend) => {
       await page.goto(`${base()}${ticketHash(backend, 1)}`);
+      await page.getByRole('tab', { name: 'Zeiten' }).click();
       const panel = page.getByTestId('ticket-time');
       await panel.getByText('Zeit auf dieses Ticket buchen').click();
       const form = panel.getByTestId('ticket-time-form');

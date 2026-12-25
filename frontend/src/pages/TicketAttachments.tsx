@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { attachmentUrl, checkAttachment, listAttachments, removeAttachment, setAttachmentVisibility, uploadAttachment, type Attachment, type Project, type Ticket } from '../api/product.ts';
 import { UploadIcon } from '../app/Icons.tsx';
 import { useBrand } from '../brand/BrandProvider.tsx';
@@ -18,12 +18,14 @@ const DEFAULT_LIMIT_BYTES = 25_000_000;
 
 // The attachments of one ticket (TASK-051). Reading, adding and removing follow the rules of the field `attachments`, which
 // only the server knows: without the read rule the section is not shown, and a refused change is explained, not hidden.
-export function TicketAttachments({ project, ticket, round, onChanged }: {
+export function TicketAttachments({ project, ticket, round, onChanged, onAvailable }: {
   readonly project: Project;
   readonly ticket: Ticket;
   readonly round: number;
   // The history shows additions and removals, so it is read again after each change.
   readonly onChanged: () => void;
+  // Tells the ticket page whether the person may see attachments at all, so it can leave out the tab.
+  readonly onAvailable?: (available: boolean) => void;
 }) {
   const { t, language } = useI18n();
   const { api } = useBrand();
@@ -37,7 +39,12 @@ export function TicketAttachments({ project, ticket, round, onChanged }: {
   const fileInput = useRef<HTMLInputElement>(null);
 
   // Without the read rule for attachments the section is not shown at all.
-  if (attachments.state === 'problem' && (attachments.problem.status === 403 || attachments.problem.status === 404)) return null;
+  const hidden = attachments.state === 'problem' && (attachments.problem.status === 403 || attachments.problem.status === 404);
+  const available = attachments.state === 'loading' ? null : !hidden;
+  useEffect(() => {
+    if (available !== null) onAvailable?.(available);
+  }, [available]);
+  if (hidden) return null;
   // The server names attachments among the writable fields exactly when it accepts adding and removing them (review F1 of TASK-051).
   const editable = ticket.writableFields.includes('attachments');
   const limit = attachments.state === 'ok' ? attachments.value.maxBytes ?? DEFAULT_LIMIT_BYTES : DEFAULT_LIMIT_BYTES;

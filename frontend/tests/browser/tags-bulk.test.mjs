@@ -123,6 +123,8 @@ describe('tag filter and bulk change', () => {
       await page.locator('summary', { hasText: 'Tagfilter' }).click();
       await page.getByTestId('tag-filter').getByLabel('Art des Filters').selectOption({ label: 'Ohne sichtbare Tags' });
       await table.getByText('PLAT-2').waitFor({ state: 'detached' });
+      // The table is replaced while the filtered list loads; count only once it is back.
+      await table.getByText('PLAT-1').waitFor();
       assert.equal(await table.locator('tbody tr').count(), 1, 'only the ticket without tags');
       await table.getByRole('checkbox', { name: 'Ticket PLAT-1 auswählen' }).check();
 

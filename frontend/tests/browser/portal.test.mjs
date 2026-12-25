@@ -265,6 +265,7 @@ describe('portal conversation', () => {
     await finish(portalBefore);
 
     const admin = await session(backend, ANNA, `#/projects/${backend.project.id}/tickets/${ticket.number}`);
+    await admin.page.getByRole('tab', { name: 'Anhänge' }).click();
     await admin.page.getByTestId('attachment-visibility').filter({ hasText: 'Intern' }).waitFor();
     await admin.page.getByRole('button', { name: 'handbuch.pdf für Kunden freigeben' }).click();
     await admin.page.getByText('handbuch.pdf ist jetzt im Portal sichtbar.').waitFor();
@@ -561,6 +562,7 @@ describe('portal review findings of TASK-076 to TASK-078', () => {
       uploadedAt: '2026-11-02T08:00:00Z', uploadedBy: backend.anna.id, content: Buffer.from('%PDF'), removed: false, visibility: 'customer', organizationId: NORDWERK });
     const admin = await session(backend, ANNA, `#/projects/${backend.project.id}/tickets/${second.number}`);
     const page = admin.page;
+    await page.getByRole('tab', { name: 'Anhänge' }).click();
     await page.getByTestId('attachment-visibility').filter({ hasText: 'Nur für früheren Kunden sichtbar' }).waitFor();
     await page.getByRole('button', { name: 'alt.pdf für den aktuellen Kunden freigeben' }).click();
     await page.getByTestId('attachment-visibility').filter({ hasText: 'Für Kunden sichtbar' }).waitFor();

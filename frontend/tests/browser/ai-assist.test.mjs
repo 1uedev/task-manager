@@ -424,15 +424,16 @@ describe('summary after a reload of helpdesk or deadlines (TASK-143, F1)', () =>
       await panel.getByRole('button', { name: 'Zusammenfassen' }).click();
       await panel.getByTestId('assist-summary').getByRole('button', { name: 'Kopieren' }).waitFor();
       const section = page.getByTestId('ticket-helpdesk');
-      await section.getByRole('button', { name: 'Kunde ändern' }).click();
-      await section.getByRole('button', { name: 'Übernehmen' }).waitFor();
+      const customer = page.getByTestId('ticket-customer-panel');
+      await customer.getByRole('button', { name: 'Kunde ändern' }).click();
+      await customer.getByRole('button', { name: 'Übernehmen' }).waitFor();
       const before = reads(backend);
       const mails = await section.getByTestId('ticket-mails').locator(':scope > li').count();
 
       // Meanwhile a new mail of the customer arrives and Ben loses the right to change the customer.
       laterMail(backend, prepared, 'Der Drucker piept jetzt auch.');
       withdraw(backend);
-      await section.getByRole('button', { name: 'Übernehmen' }).click();
+      await customer.getByRole('button', { name: 'Übernehmen' }).click();
       await until(() => backend.state.requests.some((request) => request.method === 'PUT' && request.path.endsWith('/helpdesk/customer')), 'the refused change');
       await panel.getByTestId('assist-result').getByText(/^Der Vorschlag gilt nicht mehr: /).waitFor();
       assert.equal(await panel.getByTestId('assist-summary').count(), 0, 'no preview of the summary of the old sources');
