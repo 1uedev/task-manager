@@ -167,6 +167,17 @@ describe('ticket list', () => {
     });
   });
 
+  test('at 320 px the views and filters fit also with wider text', async () => {
+    await withList({}, async (page) => {
+      await until(page, ['PLAT-2', 'PLAT-1']);
+      await page.setViewportSize({ width: 320, height: 640 });
+      // Other systems have wider fonts than this one; the spacing stands in for them.
+      await page.addStyleTag({ content: '* { letter-spacing: 0.08em !important; }' });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(overflow <= 0, `overflow ${overflow}px`);
+    });
+  });
+
   test('the dialog for a new ticket asks before unsaved input is dropped', async () => {
     await withList({}, async (page, backend) => {
       await until(page, ['PLAT-2', 'PLAT-1']);
