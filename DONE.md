@@ -663,6 +663,26 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-185 Ticketseite: Titel und Beschreibung über die volle Breite
+
+**Bezug:** REQ-UX-001; DEC-197 (Schnellablauf); Kommentar von Holger zur neuen Ticketseite (TASK-182) vom 25. Dezember 2026. **Verantwortlich:** claude-20261225-uiwave2-01. **Abgeschlossen:** 2026-12-25.
+
+**Abnahmekriterien:** (1) Titel und Beschreibung nehmen auf der Ticketseite die ganze Breite des Arbeitsbereichs ein, Reiter und Eigenschaften stehen darunter wie bisher nebeneinander; (2) das Beschreibungsfeld wächst mit seinem Text bis 70 Prozent der Fensterhöhe; (3) auf dem Telefon bleibt die Reihenfolge Beschreibung, Gespräch, Eigenschaften; (4) ein Test hält Breite und Wachsen fest und ist auf main rot.
+
+**Umfang:** `frontend/src/pages/TicketPage.tsx` (der Kasten „Inhalt“ steht über beiden Spalten), `frontend/src/styles.css` (volle Breite, `field-sizing: content`), Browsertest `ticket-page` (ein neuer Test). Ohne Vertrag, Migration und Rechte.
+
+**Ergebnis:** Auf einem 1280 Pixel breiten Fenster wächst der Kasten „Inhalt“ von 569 auf 944 Pixel, und lange Beschreibungen sind ohne Scrollen im Feld lesbar.
+
+**Grenzen:** Browser ohne `field-sizing` (derzeit vor allem ältere Fassungen) zeigen das Feld mit mindestens 10 rem Höhe und lassen es von Hand vergrößern. Das Kundengespräch bleibt in der linken Spalte.
+
+**Prüfungen:** Gezielt, Autor, Chromium und Playwright: `ticket-page`, `helpdesk`, `attachments`, `time`, `sla`, `requirementLinks`, `gitLinks`; der neue Test ist mit den alten Quelldateien rot (569 von 944 Pixel) und danach grün; `tsc --noEmit`; Testdateien `tests/*.test.ts`; `vite build`. Nicht gelaufen: übrige Browsertests und Backend Suiten, die übernimmt die CI.
+
+**Review:** Keine getrennte KI Prüfung angefordert (Schnellablauf).
+
+**Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197).
+
+**Referenz:** PR aus Branch claude/project-thread-cgczv6; Folge zu TASK-182.
+
 ## TASK-179 Fehler am Feld beim Anlegen eines Tickets
 
 **Bezug:** REQ-UX-001; DEC-197 (Schnellablauf); Befund B4 des UI und UX Reviews vom 24. Dezember 2026 (Welle 1). **Verantwortlich:** claude-20261224-uxreview-01. **Abgeschlossen:** 2026-12-24.
