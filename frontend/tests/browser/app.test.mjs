@@ -270,6 +270,28 @@ describe('two accounts with different rights', () => {
       await ben.context.close();
     }
   });
+
+  test('an empty title is refused at the field: marked invalid, named under it and focused (UI review B4)', async () => {
+    const backend = createBackend();
+    const anna = await start({ backend, as: ANNA, hash: `#/projects/${backend.project.id}/tickets` });
+    try {
+      await anna.page.locator('summary', { hasText: 'Neues Ticket' }).click();
+      const title = anna.page.getByLabel(/^Titel/);
+      await anna.page.getByRole('button', { name: 'Ticket anlegen' }).click();
+      const message = anna.page.getByText('Bitte einen Titel eingeben.');
+      await message.waitFor();
+      assert.equal(await title.getAttribute('aria-invalid'), 'true', 'the field is marked invalid');
+      assert.equal(await title.getAttribute('aria-describedby'), await message.getAttribute('id'), 'the message is tied to the field');
+      assert.equal(await title.evaluate((node) => node === document.activeElement), true, 'the focus is on the field');
+      assert.equal(backend.state.tickets.length, 2, 'nothing was created');
+      await title.fill('Ein Titel');
+      assert.equal(await anna.page.getByText('Bitte einen Titel eingeben.').count(), 0, 'typing clears the message');
+      assert.equal(await title.getAttribute('aria-invalid'), null);
+      assert.deepEqual(anna.problems.filter((text) => !/Failed to load resource/.test(text)), []);
+    } finally {
+      await anna.context.close();
+    }
+  });
 });
 
 describe('changes', () => {

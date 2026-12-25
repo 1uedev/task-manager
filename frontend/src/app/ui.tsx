@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useId, type ReactNode, type Ref } from 'react';
 import { problemMessageKey, type ProblemInfo } from '../api/problem.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
@@ -19,7 +19,7 @@ export function PageHead({ title, intro, children }: { readonly title: string; r
   );
 }
 
-export function TextField({ label, value, onChange, error, hint, type = 'text', required = false, autoComplete, maxLength, multiline = false, disabled = false }: {
+export function TextField({ label, value, onChange, error, hint, type = 'text', required = false, autoComplete, maxLength, multiline = false, disabled = false, inputRef }: {
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -31,6 +31,8 @@ export function TextField({ label, value, onChange, error, hint, type = 'text', 
   readonly maxLength?: number;
   readonly multiline?: boolean;
   readonly disabled?: boolean;
+  /** Lets the page move the focus to the field when it refuses the input (single line fields only). */
+  readonly inputRef?: Ref<HTMLInputElement>;
 }) {
   const { t } = useI18n();
   const id = useId();
@@ -53,7 +55,7 @@ export function TextField({ label, value, onChange, error, hint, type = 'text', 
       {hint && <p id={`${id}-hint`} className="hint">{hint}</p>}
       {multiline
         ? <textarea {...common} rows={5} onChange={(event) => onChange(event.target.value)} />
-        : <input {...common} type={type} autoComplete={autoComplete} onChange={(event) => onChange(event.target.value)} />}
+        : <input {...common} ref={inputRef} type={type} autoComplete={autoComplete} onChange={(event) => onChange(event.target.value)} />}
       {error && <p id={`${id}-error`} className="field-error">{error}</p>}
     </div>
   );
