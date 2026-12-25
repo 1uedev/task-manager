@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 6 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-180](#task-180-gemeinsame-bausteine-der-oberfläche-welle-2) | Gemeinsame Bausteine der Oberfläche (Welle 2) | claude-20261225-uiwave2-01 | 2026-12-25 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -45,7 +43,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-180](#task-180-gemeinsame-bausteine-der-oberfläche-welle-2) | Gemeinsame Bausteine der Oberfläche (Welle 2) | claude-20261225-uiwave2-01 | 2026-12-25 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -60,7 +60,7 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-180 Gemeinsame Bausteine der Oberfläche (Welle 2)
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261225-uiwave2-01 · **Aktualisiert:** 2026-12-25
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261225-uiwave2-01 · **Aktualisiert:** 2026-12-25
 
 **Bezug:** REQ-UX-001; Befunde B2, B3, B4, B8 und B23 des UI und UX Reviews vom 24. Dezember 2026; DEC-203. **Abhängigkeiten:** Welle 1 (TASK-176 bis TASK-179) auf main. **Arbeitsstand:** Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (gemeinsame Bausteine und größere Umbauten).
 
@@ -78,7 +78,11 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 3. Die Kontenliste lässt sich nach Anmeldename, Anzeigename und Status sortieren, die Richtung ist für Screenreader erkennbar.
 4. Jede Aktion der beiden Seiten tut dasselbe wie vorher; Browsertests halten das fest.
 
-**Nächster Schritt:** Reservierung durch Holger (Claim PR), danach Umsetzung.
+**Ergebnis:** Menü für Zeilenaktionen, Bestätigungsdialog, Dialog für ein neues Konto, sortierbare Tabelle mit fester Kopfzeile und die vier Stufen für Aktionen als gemeinsame Bausteine unter frontend/src/app (menu.tsx, dialog.tsx, sort.tsx) und in styles.css. Auf „Konten“ ist „Neues Konto anlegen“ die einzige Hauptaktion und öffnet einen Dialog, die Liste steht in einer Zeile je Konto mit Menü. Die Nachfragen zum Umstellen eines Verzeichniskontos, zu „Alles zurücksetzen“ und zur Mailvorlage sind Dialoge. Browsertests: tests/browser/components.test.mjs, accounts, ldap, app, portal und design lokal grün.
+
+**Grenzen und Auslegungen:** Auf „Erscheinungsbild“ gibt es je Abschnitt eine Speichertaste; hervorgehoben ist nur, was gerade Änderungen hat, bei zwei geänderten Abschnitten also zwei. Die Tabelle der Portalkonten ist unverändert. Ein Abbrechen oder Escape im Dialog für ein neues Konto verwirft die Eingabe (vorher behielt der zugeklappte Bereich sie). Der Zusatz beim Verzeichniskonto steht jetzt in der Einleitung der Seite statt in jeder Zeile.
+
+**Nächster Schritt:** Abnahme durch Holger, danach TASK-181.
 
 ## TASK-181 Ticketliste mit Filtern, Sortierung und Ansichten (Welle 3 Teil 1)
 

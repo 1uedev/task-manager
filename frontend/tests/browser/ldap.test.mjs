@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { ANNA, createBackend } from './backend.mjs';
-import { launch, open, startServer } from './support.mjs';
+import { launch, open, rowAction, startServer } from './support.mjs';
 
 // TASK-046: the connection to the LDAP directory in the account administration, directory accounts in the list and the
 // message of a sign in while the directory does not answer, against the in-memory backend that follows the contract.
@@ -124,10 +124,14 @@ describe('directory accounts', () => {
     await withApp(directoryAccount, async (page, backend) => {
       const row = page.locator('tr', { hasText: 'dora' });
       assert.match(await row.innerText(), /Konto aus dem Verzeichnis/);
-      assert.equal(await page.getByRole('button', { name: 'Neues Einmalpasswort für dora' }).count(), 0);
-      assert.equal(await page.getByRole('button', { name: 'Anzeigename von dora ändern' }).count(), 0);
-      assert.equal(await page.getByRole('button', { name: 'Neues Einmalpasswort für ben' }).count(), 1, 'local accounts keep both');
-      await page.getByRole('button', { name: 'dora deaktivieren' }).click();
+      await page.getByRole('button', { name: 'Aktionen für dora', exact: true }).click();
+      assert.equal(await page.getByRole('menuitem', { name: 'Neues Einmalpasswort für dora' }).count(), 0);
+      assert.equal(await page.getByRole('menuitem', { name: 'Anzeigename von dora ändern' }).count(), 0);
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Aktionen für ben', exact: true }).click();
+      assert.equal(await page.getByRole('menuitem', { name: 'Neues Einmalpasswort für ben' }).count(), 1, 'local accounts keep both');
+      await page.keyboard.press('Escape');
+      await (await rowAction(page, 'dora', 'dora deaktivieren')).click();
       await page.getByText('dora ist deaktiviert; alle Sitzungen sind beendet.').waitFor();
       assert.equal(backend.state.accounts.find((item) => item.username === 'dora').active, false);
     });
@@ -159,12 +163,12 @@ describe('converting a directory account', () => {
 
   test('the conversion asks first, then shows the one time password once and the account becomes local', async () => {
     await withApp(directoryAccount, async (page, backend) => {
-      await page.getByRole('button', { name: 'emil auf lokales Konto umstellen' }).click();
-      assert.match(await page.getByRole('group', { name: 'Umstellung von emil bestätigen' }).innerText(), /meldet sich danach nur noch mit einem neuen Einmalpasswort an/);
+      await (await rowAction(page, 'emil', 'emil auf lokales Konto umstellen')).click();
+      assert.match(await page.getByRole('dialog', { name: 'Umstellung von emil bestätigen' }).innerText(), /meldet sich danach nur noch mit einem neuen Einmalpasswort an/);
       await page.getByRole('button', { name: 'Abbrechen' }).click();
       assert.equal(backend.state.accounts.find((item) => item.username === 'emil').authKind, 'ldap', 'cancelling changed nothing');
 
-      await page.getByRole('button', { name: 'emil auf lokales Konto umstellen' }).click();
+      await (await rowAction(page, 'emil', 'emil auf lokales Konto umstellen')).click();
       await page.getByRole('button', { name: 'Ja, emil umstellen' }).click();
       const shown = page.getByTestId('one-time');
       await shown.waitFor();
@@ -172,23 +176,29 @@ describe('converting a directory account', () => {
       assert.equal(backend.state.accounts.find((item) => item.username === 'emil').authKind, 'local');
       const row = page.locator('tr', { hasText: 'emil' });
       assert.doesNotMatch(await row.innerText(), /Konto aus dem Verzeichnis/);
-      assert.equal(await page.getByRole('button', { name: 'emil auf lokales Konto umstellen' }).count(), 0);
-      assert.equal(await page.getByRole('button', { name: 'Neues Einmalpasswort für emil' }).count(), 1, 'a local account has the reset again');
+      await page.getByRole('button', { name: 'Aktionen für emil', exact: true }).click();
+      assert.equal(await page.getByRole('menuitem', { name: 'emil auf lokales Konto umstellen' }).count(), 0);
+      assert.equal(await page.getByRole('menuitem', { name: 'Neues Einmalpasswort für emil' }).count(), 1, 'a local account has the reset again');
+      await page.keyboard.press('Escape');
       await page.getByTestId('accounts-audit').getByText('Konto emil auf lokal umgestellt, neues Einmalpasswort ausgegeben').waitFor();
     });
   });
 
   test('a local account has no conversion', async () => {
     await withApp(null, async (page) => {
-      assert.equal(await page.getByRole('button', { name: /auf lokales Konto umstellen/ }).count(), 0);
+      for (const name of ['anna', 'ben']) {
+        await page.getByRole('button', { name: `Aktionen für ${name}`, exact: true }).click();
+        assert.equal(await page.getByRole('menuitem', { name: /auf lokales Konto umstellen/ }).count(), 0);
+        await page.keyboard.press('Escape');
+      }
     });
   });
 });
 
 describe('converting the own account', () => {
   async function confirm(page) {
-    await page.getByRole('button', { name: 'anna auf lokales Konto umstellen' }).click();
-    assert.match(await page.getByRole('group', { name: 'Umstellung von anna bestätigen' }).innerText(), /Das ist Ihr eigenes Konto\. Danach endet Ihre Sitzung/);
+    await (await rowAction(page, 'anna', 'anna auf lokales Konto umstellen')).click();
+    assert.match(await page.getByRole('dialog', { name: 'Umstellung von anna bestätigen' }).innerText(), /Das ist Ihr eigenes Konto\. Danach endet Ihre Sitzung/);
     await page.getByRole('button', { name: 'Ja, anna umstellen' }).click();
   }
 
@@ -245,7 +255,7 @@ describe('converting the own account', () => {
 
   test('the English text says the same', async () => {
     await withApp((backend) => { backend.anna.authKind = 'ldap'; }, async (page) => {
-      await page.getByRole('button', { name: 'Convert anna to a local account' }).click();
+      await (await rowAction(page, 'anna', 'Convert anna to a local account', 'Actions for anna')).click();
       await page.getByRole('button', { name: 'Yes, convert anna' }).click();
       await page.getByTestId('one-time').waitFor();
       assert.equal(await page.locator('main h1').innerText(), 'Your account has been converted to local');

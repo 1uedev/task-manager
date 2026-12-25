@@ -82,6 +82,8 @@ Umgesetzt und im Browser geprüft: Sprunglink als erster Tabulatorstopp, Landmar
 
 **Ungespeicherte Eingaben.** Ein Seitenwechsel über Navigation oder Adresse fragt nach, Ablehnen lässt Seite und Eingabe stehen; das Schließen des Fensters fragt über den Browser. Nach erfolgreichem Speichern wird nicht gefragt.
 
+**Gemeinsame Bausteine (TASK-180).** `src/app/menu.tsx` (Zeilenaktionen), `src/app/dialog.tsx` (Dialog und Nachfrage) und `src/app/sort.tsx` (sortierbare Tabelle). Stufen für Aktionen: Knopf ohne Klasse (primär, höchstens einer je Ansicht), `secondary`, `tertiary` und `destructive`.
+
 **Verwaltung.** Konten anlegen, deaktivieren, wieder aktivieren und neues Einmalpasswort ausstellen; das Einmalpasswort erscheint nur einmal. Gruppen anlegen, Mitglieder, Aktionen je Unternehmen oder Projekt und Feldregeln Lesen und Schreiben setzen; jede Änderung gilt sofort. Wer sich selbst das Recht zur Gruppenverwaltung nimmt, landet auf der Startseite.
 
 **Prüfung.** `tests/browser/app.test.mjs` prüft die Abläufe mit zwei unterschiedlich berechtigten Konten in mehreren Browserkontexten auf einem gemeinsamen Testbackend, `design.test.mjs` Kontrast aller Seiten in Hell und Dunkel, Erscheinungsbild und Drag and Drop; je Fachmodul gibt es eine eigene Datei unter `tests/browser` (zum Beispiel `helpdesk.test.mjs`, `portal.test.mjs`, `wiki.test.mjs`, `requirements.test.mjs`, `time.test.mjs`, `git.test.mjs`, `ai-assist.test.mjs`) gegen dasselbe Testbackend `backend.mjs`. Die echte Browserprüfung gegen Backend und PostgreSQL ist in [docs/screenshots/task-030](../docs/screenshots/task-030/README.md) beschrieben.

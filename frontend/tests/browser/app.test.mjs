@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { ANNA, BEN, NORA, createBackend } from './backend.mjs';
-import { launch, open, startServer } from './support.mjs';
+import { launch, open, rowAction, startServer } from './support.mjs';
 
 // TASK-030: the continuous interface against an in-memory backend that follows the contracts. Two accounts with
 // different rights, a first login, version conflicts, unsaved input, rights withdrawn while a page is open and an
@@ -429,26 +429,29 @@ describe('review findings of TASK-030', () => {
   });
 
   // F3: the forms that create a project, an account or a group ask before their input is left behind.
-  for (const { hash, open, fill, submit, done } of [
+  for (const { hash, open, dialog, fill, submit, done } of [
     { hash: '#/projects', open: 'Neues Projekt anlegen', fill: [[/^Projektschlüssel/, 'DRAFT'], [/^Name/, 'Entwurf']], submit: 'Projekt anlegen', done: 'h1:has-text("Entwurf")' },
-    { hash: '#/accounts', open: 'Neues Konto anlegen', fill: [[/^Anmeldename/, 'dora']], submit: 'Konto anlegen', done: '[data-testid=one-time]' },
+    { hash: '#/accounts', dialog: 'Neues Konto anlegen', open: null, fill: [[/^Anmeldename/, 'dora']], submit: 'Konto anlegen', done: '[data-testid=one-time]' },
     { hash: '#/groups', open: null, fill: [[/^Neue Gruppe/, 'Entwurf']], submit: 'Gruppe anlegen', done: 'h1:has-text("Entwurf")' },
   ]) {
     test(`the create form on ${hash} asks before its input is left behind`, async () => {
       await withApp({ as: ANNA, hash }, async (page) => {
         if (open) await page.locator('summary', { hasText: open }).click();
+        if (dialog) await page.getByRole('button', { name: dialog }).click();
         for (const [label, value] of fill) await page.getByLabel(label).fill(value);
         const asked = [];
         page.on('dialog', (dialog) => {
           asked.push(dialog.message());
           void dialog.dismiss();
         });
-        await page.getByRole('link', { name: 'Suche' }).click();
+        // Behind an open dialog the navigation is inert, so the page is left through the address, as with the back button.
+        if (dialog) await page.evaluate(() => { location.hash = '#/search'; });
+        else await page.getByRole('link', { name: 'Suche' }).click();
         await page.waitForTimeout(300);
         assert.deepEqual(asked, ['Es gibt ungespeicherte Eingaben. Seite trotzdem verlassen?']);
         assert.ok(page.url().endsWith(hash), 'the page stays');
         assert.equal(await page.getByLabel(fill[0][0]).inputValue(), fill[0][1], 'with the input');
-        await page.getByRole('button', { name: submit }).click();
+        await page.getByRole('button', { name: submit, exact: true }).click();
         await page.waitForSelector(done);
         await page.getByRole('link', { name: 'Suche' }).click();
         await page.waitForSelector('h1:has-text("Suche")');
@@ -478,10 +481,10 @@ describe('review findings of TASK-030', () => {
 describe('administration', () => {
   test('a new account gets a one time password that is shown once', async () => {
     await withApp({ as: ANNA, hash: '#/accounts' }, async (page, backend) => {
-      await page.locator('summary', { hasText: 'Neues Konto anlegen' }).click();
+      await page.getByRole('button', { name: 'Neues Konto anlegen' }).click();
       await page.getByLabel(/^Anmeldename/).fill('dora');
       await page.getByLabel(/^Anzeigename/).fill('Dora Demo');
-      await page.getByRole('button', { name: 'Konto anlegen' }).click();
+      await page.getByRole('button', { name: 'Konto anlegen', exact: true }).click();
       await page.getByTestId('one-time').waitFor();
       const created = backend.state.accounts.find((item) => item.username === 'dora');
       assert.equal(await page.locator('[data-testid=one-time] code').innerText(), created.password);
@@ -497,7 +500,7 @@ describe('administration', () => {
 
   test('the last administration cannot be removed by deactivating its account', async () => {
     await withApp({ as: ANNA, hash: '#/accounts' }, async (page) => {
-      await page.getByRole('button', { name: 'anna deaktivieren' }).click();
+      await (await rowAction(page, 'anna', 'anna deaktivieren')).click();
       await page.getByText('Das letzte aktive Konto der Verwaltung und das letzte aktive lokale Konto mit den Rechten für Gruppen und Konten können nicht deaktiviert werden.').waitFor();
     });
   });

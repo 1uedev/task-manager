@@ -108,8 +108,8 @@ function LdapForm({ settings, onSaved }: { readonly settings: LdapSettings; read
       <TextField label={t('ldap.nameAttribute')} value={nameAttribute} onChange={setNameAttribute} maxLength={100} autoComplete="off" />
       <TextField label={t('ldap.sampleName')} hint={t('ldap.sampleNameHint')} value={sampleName} onChange={setSampleName} maxLength={64} autoComplete="off" />
       <p className="actions">
-        <button type="submit" disabled={busy}>{t('ldap.save')}</button>
-        <button type="button" className="secondary" disabled={busy} onClick={() => void test()}>{t('ldap.test')}</button>
+        <button type="submit" className="secondary" disabled={busy}>{t('ldap.save')}</button>
+        <button type="button" className="tertiary" disabled={busy} onClick={() => void test()}>{t('ldap.test')}</button>
       </p>
       {checked !== null && <p role="alert" className="field-error" data-testid="ldap-test-failed">{t('ldap.testFailed', { reason: checked })}</p>}
       <NoticeView notice={notice} />
