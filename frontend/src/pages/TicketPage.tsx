@@ -319,14 +319,14 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
       {limited && <p className="hint" data-testid="ticket-project-hidden">{t('ticket.projectHidden')}</p>}
       {!dirty && <NoticeView notice={notice} />}
       <div className="ticket-layout">
+        <section aria-labelledby="ticket-fields" className="panel ticket-content">
+          <h2 id="ticket-fields">{t('ticket.fields')}</h2>
+          <form id={formId} onSubmit={(event) => void save(event)} noValidate>
+            {(['title', 'description'] as const).map(fieldView)}
+            {writable.size === 0 && <p className="hint">{t('ticket.readOnly')}</p>}
+          </form>
+        </section>
         <div className="ticket-main">
-          <section aria-labelledby="ticket-fields" className="panel">
-            <h2 id="ticket-fields">{t('ticket.fields')}</h2>
-            <form id={formId} onSubmit={(event) => void save(event)} noValidate>
-              {(['title', 'description'] as const).map(fieldView)}
-              {writable.size === 0 && <p className="hint">{t('ticket.readOnly')}</p>}
-            </form>
-          </section>
           <Tabs label={t('ticket.tabs')} tabs={[
             {
               id: 'activity', label: t('ticket.tab.activity'), content: (

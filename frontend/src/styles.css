@@ -489,6 +489,9 @@ td select { min-height: 2.25rem; }
 
 .ticket-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(16rem, 1fr); gap: 1.25rem; align-items: start; }
 .ticket-layout > * { margin: 0; }
+/* Title and description span both columns so long text stays readable; the description grows with its text. */
+.ticket-layout > .ticket-content { grid-column: 1 / -1; min-width: 0; }
+.ticket-content textarea { field-sizing: content; min-height: 10rem; max-height: 70vh; }
 .ticket-side, .ticket-main { display: grid; gap: 1.25rem; align-content: start; min-width: 0; }
 .ticket-side > *, .ticket-main > *, .tabpanel > * { margin: 0; }
 .slot { display: contents; }

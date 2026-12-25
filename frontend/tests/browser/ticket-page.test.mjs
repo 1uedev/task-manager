@@ -3,7 +3,7 @@ import { after, before, describe, test } from 'node:test';
 import { ANNA, createBackend } from './backend.mjs';
 import { launch, open, startServer } from './support.mjs';
 
-// TASK-182: the ticket page with the facts at the head, description and tabs in the main column, the properties beside it and a
+// TASK-182: the ticket page with the facts at the head, description across the full width, tabs and properties in two columns below it and a
 // bar with the unsaved fields.
 
 let server;
@@ -99,6 +99,23 @@ describe('ticket page', () => {
       await page.keyboard.press('ArrowRight');
       assert.equal(await activity.getAttribute('aria-selected'), 'true', 'no time tab without a time right');
       assert.equal(await page.getByRole('tab', { name: 'Zeiten' }).count(), 0);
+    });
+  });
+
+  test('title and description take the full width and the description grows with its text', async () => {
+    await withTicket({}, async (page) => {
+      const content = page.getByRole('region', { name: 'Inhalt' });
+      const properties = page.getByRole('region', { name: 'Eigenschaften' });
+      const whole = await page.locator('.ticket-layout').boundingBox();
+      const own = await content.boundingBox();
+      assert.ok(Math.abs(own.width - whole.width) < 1, `${own.width} of ${whole.width}`);
+      assert.ok((await properties.boundingBox()).y > own.y + own.height - 1, 'the properties start below the content');
+      const description = content.getByLabel('Beschreibung');
+      const before = (await description.boundingBox()).height;
+      await description.fill(Array.from({ length: 20 }, (_, index) => `Zeile ${index + 1} der Beschreibung`).join('\n'));
+      const grown = (await description.boundingBox()).height;
+      assert.ok(grown > before + 200, `${before} to ${grown}`);
+      assert.equal(await description.evaluate((area) => area.scrollHeight - area.clientHeight), 0, 'no scrolling inside the field');
     });
   });
 
