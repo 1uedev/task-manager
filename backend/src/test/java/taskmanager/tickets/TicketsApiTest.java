@@ -512,6 +512,98 @@ class TicketsApiTest {
     // ---------------------------------------------------------------- versions, login and locks
 
     @Test
+    void theListFiltersAndSortsAllTicketsOfTheProjectAndRefusesHiddenFields() {
+        Person member = person();
+        Project project = project(member);
+        grant(member.id(), project.id(), FULL);
+        create(member, project, map("type", "task", "title", "Zeta", "description", "Drucker streikt"));
+        create(member, project, map("type", "bug", "title", "Ärger", "assignee", member.id().toString()));
+        create(member, project, map("type", "task", "title", "alpha"));
+        patch(member, project, 3, map("status", "in_progress"), "\"1\"");
+        patch(member, project, 1, map("status", "in_progress"), "\"1\"");
+        patch(member, project, 1, map("status", "done"), "\"2\"");
+
+        assertEquals(List.of(3L, 2L, 1L), listed(member, project, ""));
+        assertEquals(List.of(3L, 2L), listed(member, project, "limit=2"));
+        assertEquals(List.of(1L), listed(member, project, "limit=2&offset=2"));
+        assertEquals(List.of(1L), listed(member, project, "before=2"));
+        assertEquals(List.of(1L, 2L, 3L), listed(member, project, "order=asc"));
+        assertEquals(List.of(3L, 2L, 1L), listed(member, project, "sort=title"));
+        assertEquals(List.of(1L, 2L, 3L), listed(member, project, "sort=title&order=desc"));
+        assertEquals(List.of(2L, 3L, 1L), listed(member, project, "sort=status"));
+        assertEquals(List.of(3L, 1L, 2L), listed(member, project, "sort=type"));
+        assertEquals(List.of(2L, 3L, 1L), listed(member, project, "sort=assignee"));
+        assertEquals(List.of(2L, 3L, 1L), listed(member, project, "sort=assignee&order=desc"), "no assignee stays last");
+        assertEquals(List.of(3L, 1L), listed(member, project, "status=in_progress&status=done"));
+        assertEquals(List.of(3L, 2L), listed(member, project, "state=open"));
+        assertEquals(List.of(1L), listed(member, project, "state=done"));
+        assertEquals(List.of(2L), listed(member, project, "type=bug"));
+        assertEquals(List.of(), listed(member, project, "status=unknown"));
+        assertEquals(List.of(2L), listed(member, project, "assignee=me"));
+        assertEquals(List.of(2L), listed(member, project, "assignee=" + member.id()));
+        assertEquals(List.of(3L, 1L), listed(member, project, "assignee=none"));
+        assertEquals(List.of(1L), listed(member, project, "q=DRUCKER"));
+        assertEquals(List.of(2L), listed(member, project, "q=%C3%A4rg"));
+        assertEquals(List.of(3L), listed(member, project, "q=3"));
+        assertEquals(List.of(3L), listed(member, project, "q=" + project.key().toLowerCase() + "-3"));
+        assertEquals(List.of(1L), listed(member, project, "sort=title&limit=1&offset=2"));
+
+        for (String query : List.of("limit=0", "offset=-1", "before=2&offset=1", "before=2&sort=title", "before=2&order=asc")) {
+            assertViolation(member, project, query, "paging.invalid");
+        }
+        assertViolation(member, project, "sort=updatedBy", "sort.invalid");
+        assertViolation(member, project, "order=up", "order.invalid");
+        assertViolation(member, project, "priority=urgent", "priority.invalid");
+        assertViolation(member, project, "assignee=somebody", "assignee.invalid");
+        assertViolation(member, project, "tag=1-2", "tags.invalid");
+        assertViolation(member, project, "tagMatch=untagged&tag=" + UUID.randomUUID(), "tags.invalid");
+        assertViolation(member, project, "state=both", "state.invalid");
+        assertViolation(member, project, "q=" + "a".repeat(201), "q.invalid");
+
+        Person reader = person();
+        add(project, reader);
+        grant(reader.id(), project.id(), "ticket.read", "READ:title");
+        assertEquals(List.of(3L, 2L, 1L), listed(reader, project, ""));
+        assertEquals(List.of(3L, 2L, 1L), listed(reader, project, "sort=title"));
+        assertEquals(List.of(), listed(reader, project, "q=drucker"), "a hidden description is not searched");
+        assertViolation(reader, project, "sort=status", "status.not_readable");
+        assertViolation(reader, project, "state=open", "status.not_readable");
+        assertViolation(reader, project, "status=done", "status.not_readable");
+        assertViolation(reader, project, "sort=type", "type.not_readable");
+        assertViolation(reader, project, "assignee=me", "assignee.not_readable");
+        assertViolation(reader, project, "sort=assignee", "assignee.not_readable");
+        assertViolation(reader, project, "sort=priority", "priority.not_readable");
+        assertViolation(reader, project, "overdue=true", "due.not_readable");
+        assertViolation(reader, project, "tagMatch=untagged", "tags.not_readable");
+        Person nameless = person();
+        add(project, nameless);
+        grant(nameless.id(), project.id(), "ticket.read", "READ:status");
+        assertViolation(nameless, project, "sort=title", "title.not_readable");
+        assertEquals(List.of(), listed(nameless, project, "q=Zeta"), "a hidden title is not searched");
+        assertEquals(List.of(3L), listed(nameless, project, "q=3"));
+        assertProblem(person().browser().get(tickets(project) + "?sort=status"), 404, "project.not_found");
+    }
+
+    private static void add(Project project, Person person) {
+        Response current = project.manager().browser().get("/api/v1/projects/" + project.id());
+        Response added = project.manager().browser().send("PUT", "/api/v1/projects/" + project.id() + "/members/" + person.id(), null,
+            current.header("ETag"));
+        assertEquals(200, added.status(), added.body());
+    }
+
+    private static List<Long> listed(Person person, Project project, String query) {
+        Response response = person.browser().get(tickets(project) + (query.isEmpty() ? "" : "?" + query));
+        assertEquals(200, response.status(), query + " " + response.body());
+        return StreamSupport.stream(response.json().spliterator(), false).map(item -> item.get("number").asLong()).toList();
+    }
+
+    private static void assertViolation(Person person, Project project, String query, String violation) {
+        Response response = person.browser().get(tickets(project) + "?" + query);
+        assertProblem(response, 400, "request.invalid");
+        assertEquals(List.of(violation), response.violations(), query);
+    }
+
+    @Test
     void everyChangeNeedsTheCurrentVersion() {
         Person worker = person();
         Project project = project(worker);

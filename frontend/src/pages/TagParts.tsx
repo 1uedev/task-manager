@@ -576,22 +576,27 @@ export function SelectPage({ selection, items }: { readonly selection: TicketSel
   return <input type="checkbox" checked={all} aria-label={t('tickets.selectPage')} onChange={(event) => selection.setMany(items, event.target.checked)} />;
 }
 
-// The count of the selection with the way to clear it, and the bulk change for it.
-export function SelectionBar({ selection, projectId, onDone }: {
+// The count of the selection with the way to clear it, and the bulk change for it. Collapsible, the bulk change opens only on
+// demand, so the bar stays slim above a list.
+export function SelectionBar({ selection, projectId, onDone, collapsible = false }: {
   readonly selection: TicketSelection;
   readonly projectId: string | null;
   readonly onDone: () => void;
+  readonly collapsible?: boolean;
 }) {
   const { t } = useI18n();
+  const [open, setOpen] = useState(!collapsible);
   if (selection.selected.size === 0) return null;
   return (
     <>
       <p className="selection-bar" role="status">
         {t('tickets.selected', { count: selection.selected.size })}
         {selection.full && <> · {t('tickets.selectionFull', { count: TAG_BULK_TICKETS })}</>}
-        {' '}<button type="button" className="secondary" onClick={selection.clear}>{t('tickets.clearSelection')}</button>
+        {' '}
+        {collapsible && <button type="button" className="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>{t('tickets.bulkTags')}</button>}
+        {' '}<button type="button" className="tertiary" onClick={selection.clear}>{t('tickets.clearSelection')}</button>
       </p>
-      <TagBulk selected={[...selection.selected.keys()]} projectId={projectId} onDone={onDone} />
+      {open && <TagBulk selected={[...selection.selected.keys()]} projectId={projectId} onDone={onDone} />}
     </>
   );
 }

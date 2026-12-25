@@ -42,10 +42,31 @@ class TicketRepository {
     record Change(long version, Instant occurredAt, UUID actor, String field, String oldValue, String newValue) {
     }
 
-    /** The tickets of the project, newest first, below the number {@code before} if given. */
-    List<Ticket> list(UUID companyId, UUID projectId, int limit, Long before) {
-        return jdbc.sql("select " + SELECT + " from ticket where company_id = ? and project_id = ? and number < ? order by number desc limit ?")
-            .params(companyId, projectId, before == null ? Long.MAX_VALUE : before, limit).query(TicketRepository::map).list();
+    /** The tickets of the project, newest first, below {@code before} if given, skipping the first {@code offset}. */
+    List<Ticket> page(UUID companyId, UUID projectId, int limit, Long before, int offset) {
+        return jdbc.sql("select " + SELECT + " from ticket where company_id = ? and project_id = ? and number < ? order by number desc"
+                + " limit ? offset ?")
+            .params(companyId, projectId, before == null ? Long.MAX_VALUE : before, limit, offset).query(TicketRepository::map).list();
+    }
+
+    /** What the ticket list filters and sorts by (TASK-181); the description only when the search text needs it. */
+    record ListRow(UUID id, long number, String title, String description, String type, String status, UUID assignee) {
+    }
+
+    List<ListRow> rows(UUID companyId, UUID projectId, boolean withDescription) {
+        return jdbc.sql("select id, number, title, " + (withDescription ? "description" : "null::text as description")
+                + ", type, status, assignee from ticket where company_id = ? and project_id = ?")
+            .params(companyId, projectId)
+            .query((rs, row) -> new ListRow(rs.getObject("id", UUID.class), rs.getLong("number"), rs.getString("title"),
+                rs.getString("description"), rs.getString("type"), rs.getString("status"), rs.getObject("assignee", UUID.class)))
+            .list();
+    }
+
+    /** The given tickets of the project in the order of the identifiers given (TASK-181). */
+    List<Ticket> ordered(UUID companyId, UUID projectId, List<UUID> ids) {
+        Map<UUID, Ticket> found = listAmong(companyId, projectId, ids, ids.size(), null).stream()
+            .collect(java.util.stream.Collectors.toMap(Ticket::id, ticket -> ticket));
+        return ids.stream().map(found::get).filter(java.util.Objects::nonNull).toList();
     }
 
     /** The given tickets of the project, newest first, below the number {@code before} if given (TASK-075). */

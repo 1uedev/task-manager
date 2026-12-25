@@ -1,24 +1,21 @@
 import { useRef, useState, type FormEvent } from 'react';
 import {
-  addMember, assignedProjectTags, assignProjectTag, createProjectTag, createTicket, listMembers, listTickets, readProject, readProjectRights, removeProjectTag,
-  removeMember, searchTickets, updateProject, type Member, type Project, type Ticket, type TicketHit,
+  addMember, assignedProjectTags, assignProjectTag, createProjectTag, listMembers, readProject, readProjectRights, removeProjectTag,
+  removeMember, updateProject, type Member, type Project,
 } from '../api/product.ts';
-import { CUSTOM_PREFIX, customFieldsOf, sendValue } from '../app/configuration.ts';
+import { CUSTOM_PREFIX, customFieldsOf } from '../app/configuration.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { useLoad, useUnsavedGuard } from '../app/hooks.ts';
-import { hrefFor, navigate, type ProjectTab } from '../app/route.ts';
-import { useAccountName, useChoosable, useSession } from '../app/session.tsx';
+import { hrefFor, type ProjectTab } from '../app/route.ts';
+import { useAccountName, useSession } from '../app/session.tsx';
 import { EmptyText, LoadedView, NoticeView, PageHead, SelectField, TextField, useProblemText, type Notice } from '../app/ui.tsx';
-import {
-  NO_TAG_FILTER, SelectionBar, SelectPage, SelectTicket, TagCatalog, TagFilter, tagFilterActive, TagLabel, TagPicker, useTagProblemText, useTicketSelection,
-  type TagFilterValue, type TicketSelection,
-} from './TagParts.tsx';
+import { TagCatalog, TagLabel, TagPicker, useTagProblemText } from './TagParts.tsx';
 import { formatDateTime } from '../i18n/format.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
-import { CUSTOM_ERROR, CustomFieldInput } from './CustomFieldInput.tsx';
 import { ProjectConfigurationEditor } from './ProjectConfigurationEditor.tsx';
 import { ProjectRightsTab } from './ProjectRights.tsx';
+import { TicketsTab } from './TicketList.tsx';
 import { GitRepositoriesTab } from './GitRepositoriesTab.tsx';
 import { strip } from './visibleText.ts';
 
@@ -67,234 +64,6 @@ export function ProjectPage({ id, tab }: { readonly id: string; readonly tab: Pr
         </>
       )}
     </LoadedView>
-  );
-}
-
-// One row of the ticket list, from the list of the project or from the search when a tag filter is set.
-interface TicketRow {
-  readonly id: string;
-  readonly key: string;
-  readonly number: number;
-  readonly fields: Readonly<Record<string, string | null | undefined>>;
-  readonly updatedAt: string | null;
-}
-
-const PAGE = 50;
-// The search pages through its first 1000 hits; beyond that the filter has to be narrowed (TASK-086, Claude H2).
-const SEARCH_DEPTH = 1000;
-
-function TicketsTab({ project }: { readonly project: Project }) {
-  const { t } = useI18n();
-  const [filter, setFilter] = useState<TagFilterValue>(NO_TAG_FILTER);
-  const [round, setRound] = useState(0);
-  const selection = useTicketSelection();
-  const active = tagFilterActive(filter);
-  const filterKey = `${filter.match}:${filter.tags.map((tag) => tag.id).join(',')}:${round}`;
-
-  return (
-    <>
-      <CreateTicket project={project} />
-      <section aria-labelledby="ticket-list">
-        <h2 id="ticket-list">{t('tickets.list')}</h2>
-        <TagFilter projectId={project.id} value={filter} onChange={setFilter} />
-        <SelectionBar selection={selection} projectId={project.id} onDone={() => setRound((value) => value + 1)} />
-        {active
-          ? <FilteredTickets key={filterKey} project={project} filter={filter} selection={selection} />
-          : <AllTickets key={round} project={project} selection={selection} />}
-      </section>
-    </>
-  );
-}
-
-function AllTickets({ project, selection }: { readonly project: Project; readonly selection: TicketSelection }) {
-  const { api } = useBrand();
-  const [extra, setExtra] = useState<Ticket[]>([]);
-  const [more, setMore] = useState(true);
-  const [tickets, reload] = useLoad(() => listTickets(api, project.id), [api, project.id]);
-
-  async function loadMore(current: readonly Ticket[]) {
-    const smallest = Math.min(...current.map((ticket) => ticket.number));
-    const result = await listTickets(api, project.id, smallest);
-    if (result.kind === 'ok') {
-      setExtra((previous) => [...previous, ...result.data.value]);
-      setMore(result.data.value.length === PAGE);
-    }
-  }
-
-  return (
-    <LoadedView loaded={tickets} retry={reload}>
-      {(first) => {
-        const all = [...first, ...extra];
-        return <TicketTable project={project} rows={all} selection={selection} withUpdated
-          onMore={more && first.length === PAGE ? () => void loadMore(all) : null} />;
-      }}
-    </LoadedView>
-  );
-}
-
-// With a tag filter the list comes from the search in this project, so list and search show the same tickets.
-function FilteredTickets({ project, filter, selection }: { readonly project: Project; readonly filter: TagFilterValue; readonly selection: TicketSelection }) {
-  const { t } = useI18n();
-  const { api } = useBrand();
-  const query = { project: [project.id], tag: filter.tags.map((tag) => tag.id), tagMatch: filter.match, limit: PAGE };
-  const [found, reload] = useLoad(() => searchTickets(api, query), [api, project.id]);
-  const [extra, setExtra] = useState<TicketRow[]>([]);
-
-  async function loadMore(offset: number) {
-    const result = await searchTickets(api, { ...query, offset });
-    if (result.kind === 'ok') setExtra((previous) => [...previous, ...result.data.value.items.map(hitRow)]);
-  }
-
-  return (
-    <LoadedView loaded={found} retry={reload}>
-      {(page) => {
-        const rows = [...page.items.map(hitRow), ...extra];
-        return (
-          <>
-            <p className="hint">{t('tickets.filtered')}</p>
-            <TicketTable project={project} rows={rows} selection={selection} withUpdated={false}
-              onMore={rows.length < page.total && rows.length + PAGE <= SEARCH_DEPTH ? () => void loadMore(rows.length) : null} />
-            {rows.length < page.total && SEARCH_DEPTH < rows.length + PAGE && (
-              <p className="hint" role="status">{t('tickets.filteredCapped', { shown: rows.length, total: page.total })}</p>
-            )}
-          </>
-        );
-      }}
-    </LoadedView>
-  );
-}
-
-const hitRow = (hit: TicketHit): TicketRow => ({ id: hit.id, key: hit.key, number: hit.number, fields: hit.fields, updatedAt: null });
-
-function TicketTable({ project, rows, selection, withUpdated, onMore }: {
-  readonly project: Project;
-  readonly rows: readonly (Ticket | TicketRow)[];
-  readonly selection: TicketSelection;
-  readonly withUpdated: boolean;
-  readonly onMore: (() => void) | null;
-}) {
-  const { t, language } = useI18n();
-  const name = useAccountName();
-  if (rows.length === 0) return <EmptyText text={t('tickets.empty')} />;
-  const hidden = <span className="hidden-field">{t('field.hidden')}</span>;
-  return (
-    <>
-      <div className="table-scroll">
-        <table data-testid="ticket-table">
-          <thead>
-            <tr>
-              <th scope="col"><SelectPage selection={selection} items={rows} /></th>
-              <th scope="col">{t('tickets.key')}</th><th scope="col">{t('field.title')}</th><th scope="col">{t('field.status')}</th>
-              <th scope="col">{t('field.assignee')}</th>{withUpdated && <th scope="col">{t('tickets.updated')}</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((ticket) => (
-              <tr key={ticket.id}>
-                <td><SelectTicket selection={selection} id={ticket.id} ticketKey={ticket.key} /></td>
-                <td><a href={hrefFor({ name: 'ticket', projectId: project.id, number: ticket.number })}>{ticket.key}</a></td>
-                <td>{'title' in ticket.fields ? ticket.fields.title : hidden}</td>
-                <td>{'status' in ticket.fields ? statusName(project, ticket.fields.status) : hidden}</td>
-                <td>{'assignee' in ticket.fields ? name(ticket.fields.assignee) || t('field.nobody') : hidden}</td>
-                {withUpdated && <td>{ticket.updatedAt !== null && <time dateTime={ticket.updatedAt}>{formatDateTime(ticket.updatedAt, language)}</time>}</td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {onMore !== null && <button type="button" className="secondary" onClick={onMore}>{t('tickets.more')}</button>}
-    </>
-  );
-}
-
-function CreateTicket({ project }: { readonly project: Project }) {
-  const { t } = useI18n();
-  const { api } = useBrand();
-  const text = useProblemText();
-  const name = useAccountName();
-  const config = project.configuration;
-  const [members] = useLoad(() => listMembers(api, project.id), [api, project.id]);
-  const [type, setType] = useState(config.ticketTypes[0]?.key ?? '');
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [assignee, setAssignee] = useState('');
-  const [custom, setCustom] = useState<Readonly<Record<string, string>>>({});
-  const [customErrors, setCustomErrors] = useState<Readonly<Record<string, string>>>({});
-  const [error, setError] = useState<string | null>(null);
-  const [titleError, setTitleError] = useState<string | null>(null);
-  const titleInput = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  const required = (key: string) => config.fields.find((field) => field.key === key)?.required ?? false;
-  const fields = customFieldsOf(config).filter((field) => field.active);
-  const choosable = useChoosable();
-  const persons = members.state === 'ok'
-    ? members.value.filter((member: Member) => choosable(member.accountId)).map((member: Member) => ({ id: member.accountId, name: name(member.accountId) }))
-    : [];
-  useUnsavedGuard(title !== '' || description !== '' || Object.values(custom).some((value) => value !== ''));
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setTitleError(null);
-    if (strip(title) === '') {
-      // The refusal belongs to the field: marked invalid, named under it and focused (UI review B4).
-      setError(null);
-      setTitleError(t('tickets.error.title'));
-      return titleInput.current?.focus();
-    }
-    const values: Record<string, string | number | boolean> = {};
-    const errors: Record<string, string> = {};
-    for (const field of fields) {
-      const value = sendValue(field.type, custom[field.key] ?? '');
-      if (value === undefined) errors[field.key] = t('custom.error.invalid');
-      else if (value !== null) values[field.key] = value;
-      else if (field.required) errors[field.key] = t('custom.error.required');
-    }
-    setCustomErrors(errors);
-    if (Object.keys(errors).length > 0) return;
-    setBusy(true);
-    setError(null);
-    const result = await createTicket(api, project.id, {
-      type,
-      title: strip(title),
-      ...(strip(description) !== '' ? { description: strip(description) } : {}),
-      ...(assignee !== '' ? { assignee } : {}),
-      ...(Object.keys(values).length > 0 ? { customFields: values } : {}),
-    });
-    setBusy(false);
-    if (result.kind === 'ok') {
-      setTitle('');
-      setDescription('');
-      setCustom({});
-      return navigate({ name: 'ticket', projectId: project.id, number: result.data.value.number });
-    }
-    const reasons = (result.problem.violations ?? []).map((code) => {
-      const match = /^custom\.([a-z0-9_]+)\.([a-z_]+)$/.exec(code);
-      const key = match === null ? undefined : CUSTOM_ERROR[match[2] ?? ''];
-      const label = fields.find((field) => field.key === match?.[1])?.name;
-      return key === undefined || label === undefined ? null : `${label}: ${t(key)}`;
-    }).filter((reason): reason is string => reason !== null);
-    const base = text(result.problem, { 'ticket.required_field_inaccessible': 'tickets.error.requiredField', 'request.invalid': 'tickets.error.invalid', 'auth.forbidden': 'tickets.error.forbidden' });
-    setError(reasons.length > 0 ? `${base} ${reasons.join(' ')}` : base);
-  }
-
-  const people = members.state === 'ok' ? members.value.filter((member: Member) => choosable(member.accountId)) : [];
-  return (
-    <details className="panel" open={false}>
-      <summary>{t('tickets.create')}</summary>
-      <form onSubmit={(event) => void submit(event)} noValidate>
-        <SelectField label={t('field.type')} value={type} onChange={setType} options={config.ticketTypes.map((item) => ({ value: item.key, label: item.name }))} />
-        <TextField label={t('field.title')} value={title} onChange={(value) => { setTitle(value); setTitleError(null); }} error={titleError} inputRef={titleInput} required maxLength={200} />
-        <TextField label={t('field.description')} value={description} onChange={setDescription} multiline required={required('description')} maxLength={20000} />
-        <SelectField label={t('field.assignee')} value={assignee} onChange={setAssignee}
-          options={[{ value: '', label: t('field.nobody') }, ...people.map((member: Member) => ({ value: member.accountId, label: name(member.accountId) }))]} />
-        {fields.map((field) => (
-          <CustomFieldInput key={field.key} field={field} value={custom[field.key] ?? ''} people={persons} error={customErrors[field.key] ?? null}
-            onChange={(value) => setCustom((current) => ({ ...current, [field.key]: value }))} />
-        ))}
-        {error !== null && <p role="alert" className="field-error">{error}</p>}
-        <button type="submit" disabled={busy}>{t('tickets.createSubmit')}</button>
-      </form>
-    </details>
   );
 }
 

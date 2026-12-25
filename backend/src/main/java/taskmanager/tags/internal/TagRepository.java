@@ -4,14 +4,19 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.jdbc.core.RowCallbackHandler;
+import taskmanager.tickets.TicketListTags;
 
 /** The tables of the tags module. Nobody else reads them. */
 @Repository
@@ -321,5 +326,29 @@ class TagRepository {
 
     private static Timestamp ts(Instant instant) {
         return Timestamp.from(instant);
+    }
+
+    /** The tags of the tickets of a project with their look, for the ticket list (TASK-181). */
+    Map<UUID, List<TicketListTags.ListTag>> listTags(UUID companyId, UUID projectId, Collection<UUID> ticketIds) {
+        Map<UUID, List<TicketListTags.ListTag>> result = new HashMap<>();
+        if (ticketIds.isEmpty()) {
+            return result;
+        }
+        Set<UUID> wanted = new HashSet<>(ticketIds);
+        boolean some = wanted.size() <= 500;
+        JdbcClient.StatementSpec statement = jdbc.sql("""
+                select a.ticket_id, t.id, t.name, t.color, t.archived from tag_ticket a
+                  join tag t on t.id = a.tag_id and t.company_id = :company
+                 where a.project_id = :project%s order by t.normalized, t.id
+                """.formatted(some ? " and a.ticket_id in (:tickets)" : "")).param("company", companyId).param("project", projectId);
+        (some ? statement.param("tickets", wanted) : statement)
+            .query((RowCallbackHandler) rs -> {
+                UUID ticket = rs.getObject("ticket_id", UUID.class);
+                if (wanted.contains(ticket)) {
+                    result.computeIfAbsent(ticket, id -> new ArrayList<>()).add(new TicketListTags.ListTag(rs.getObject("id", UUID.class),
+                        rs.getString("name"), rs.getString("color"), rs.getBoolean("archived")));
+                }
+            });
+        return result;
     }
 }

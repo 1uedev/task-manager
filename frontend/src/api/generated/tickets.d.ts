@@ -13,7 +13,16 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Tickets des Projekts, neueste zuerst */
+        /**
+         * Tickets des Projekts mit Filtern und Sortierung, ohne Angaben neueste zuerst
+         * @description Filter und Sortierung gelten für alle Tickets des Projekts, nicht nur für eine geladene Seite (TASK-181, DEC-203).
+         *     Jeder Filter und jede Sortierung nach einem Feld braucht dessen Leseregel, sonst antwortet der Server mit 400
+         *     `request.invalid` und `<feld>.not_readable` (`status.not_readable` auch für `state`; `priority.not_readable`;
+         *     `due.not_readable` für `overdue` und `sort=due`, dafür braucht es die Leseregeln für `priority` und `customer`;
+         *     `tags.not_readable` für `tag` und `tagMatch=untagged`). So verrät weder die Reihenfolge noch ein fehlendes Ticket
+         *     einen verborgenen Wert. Unbekannte Werte der Parameter antworten mit 400; unbekannte Schlüssel von Status oder Typ
+         *     finden nichts. Mehrere Werte eines Parameters gelten als „einer davon“, verschiedene Parameter zusammen.
+         */
         get: operations["listTickets"];
         put?: never;
         /**
@@ -230,6 +239,28 @@ export interface components {
             /** Format: uuid */
             updatedBy: string;
         };
+        /** @enum {string} */
+        Priority: "low" | "normal" | "high" | "critical";
+        /** @description Ein Ticket der Liste (TASK-181). Die zusätzlichen Angaben fehlen, wenn die anfragende Person sie nicht lesen darf. */
+        TicketListItem: components["schemas"]["Ticket"] & {
+            priority?: components["schemas"]["Priority"];
+            /** @description Die Tags des Tickets nach Namen; nur mit der Leseregel für `tags`. */
+            tags?: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @enum {string|null} */
+                color: "red" | "orange" | "amber" | "yellow" | "lime" | "green" | "teal" | "cyan" | "blue" | "indigo" | "violet" | "pink" | null;
+                archived: boolean;
+            }[];
+            /**
+             * Format: date-time
+             * @description Die nächste laufende Frist; fehlt ohne offene Frist, bei nur angehaltenen Fristen oder ohne Leseregeln.
+             */
+            due?: string;
+            /** @description Ob eine offene Frist überschritten ist; fehlt ohne offene Frist oder ohne Leseregeln. */
+            overdue?: boolean;
+        };
         HistoryEntry: {
             version: number;
             /** Format: date-time */
@@ -289,8 +320,42 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                /** @description Nur Tickets mit kleinerer Nummer, zum Weiterblättern mit der kleinsten Nummer der vorigen Seite. */
+                /**
+                 * @description Nur Tickets mit kleinerer Nummer, zum Weiterblättern mit der kleinsten Nummer der vorigen Seite. Nur bei
+                 *     `sort=number` absteigend und ohne `offset`; sonst 400 `paging.invalid`.
+                 */
                 before?: number;
+                /** @description Überspringt so viele Treffer, zum Weiterblättern in jeder Sortierung. */
+                offset?: number;
+                /** @description Statusschlüssel der Projektkonfiguration, mehrfach möglich. */
+                status?: string[];
+                /** @description Offen oder erledigt nach der Kategorie des Status. */
+                state?: "open" | "done";
+                /** @description Schlüssel des Tickettyps, mehrfach möglich. */
+                type?: string[];
+                /** @description Kennung eines Kontos, `me` für die anfragende Person oder `none` für nicht zugewiesen, mehrfach möglich. */
+                assignee?: string[];
+                /** @description Priorität, mehrfach möglich; ein Ticket ohne eigene Angabe hat `normal`. */
+                priority?: components["schemas"]["Priority"][];
+                /** @description Kennungen von Tags, höchstens 10, verbunden nach `tagMatch`. */
+                tag?: string[];
+                /** @description Alle, mindestens eines, keines der Tags oder ohne jedes Tag (`untagged`, dann ohne `tag`). */
+                tagMatch?: "all" | "any" | "none" | "untagged";
+                /**
+                 * @description Text in Titel oder Beschreibung, ohne Rücksicht auf Groß und Kleinschreibung, nur in den lesbaren Feldern; dazu
+                 *     eine Nummer oder ein Schlüssel wie `PLAT-12`.
+                 */
+                q?: string;
+                /** @description Nur Tickets mit mindestens einer überschrittenen offenen Frist. */
+                overdue?: boolean;
+                /**
+                 * @description Spalte der Sortierung. Status und Typ folgen der Reihenfolge der Projektkonfiguration, Priorität von niedrig nach
+                 *     kritisch, `due` die überschrittenen Fristen zuerst und dann das nächste Datum. Tickets ohne Wert stehen in beiden
+                 *     Richtungen am Ende; bei Gleichstand das neueste zuerst.
+                 */
+                sort?: "number" | "title" | "status" | "assignee" | "type" | "priority" | "due";
+                /** @description Richtung; ohne Angabe bei `sort=number` absteigend, sonst aufsteigend. */
+                order?: "asc" | "desc";
             };
             header?: never;
             path: {
@@ -300,13 +365,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Tickets */
+            /** @description Tickets der Liste */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Ticket"][];
+                    "application/json": components["schemas"]["TicketListItem"][];
                 };
             };
             400: components["responses"]["Problem"];

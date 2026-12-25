@@ -235,7 +235,7 @@ describe('two accounts with different rights', () => {
       await ben.page.goto(`${base()}#/projects/${backend.project.id}/tickets`);
       await ben.page.waitForSelector('[data-testid=ticket-table], .empty');
       // The project answer names no project actions, so the form is offered and the server refusal is explained.
-      await ben.page.locator('summary', { hasText: 'Neues Ticket' }).click();
+      await ben.page.getByRole('button', { name: 'Neues Ticket' }).click();
       await ben.page.getByLabel(/^Titel/).fill('Nicht erlaubt');
       await ben.page.getByRole('button', { name: 'Ticket anlegen' }).click();
       await ben.page.getByText('Sie dürfen in diesem Projekt keine Tickets anlegen.').waitFor();
@@ -257,7 +257,7 @@ describe('two accounts with different rights', () => {
     const anna = await start({ backend, as: ANNA, hash: `#/projects/${backend.project.id}/tickets` });
     const ben = await start({ backend, as: BEN, hash: '#/search/tickets' });
     try {
-      await anna.page.locator('summary', { hasText: 'Neues Ticket' }).click();
+      await anna.page.getByRole('button', { name: 'Neues Ticket' }).click();
       await anna.page.getByLabel(/^Titel/).fill('Tastaturbedienung prüfen');
       await anna.page.getByRole('button', { name: 'Ticket anlegen' }).click();
       await anna.page.waitForSelector('h1:has-text("PLAT-3")');
@@ -275,7 +275,7 @@ describe('two accounts with different rights', () => {
     const backend = createBackend();
     const anna = await start({ backend, as: ANNA, hash: `#/projects/${backend.project.id}/tickets` });
     try {
-      await anna.page.locator('summary', { hasText: 'Neues Ticket' }).click();
+      await anna.page.getByRole('button', { name: 'Neues Ticket' }).click();
       const title = anna.page.getByLabel(/^Titel/);
       await anna.page.getByRole('button', { name: 'Ticket anlegen' }).click();
       const message = anna.page.getByText('Bitte einen Titel eingeben.');
