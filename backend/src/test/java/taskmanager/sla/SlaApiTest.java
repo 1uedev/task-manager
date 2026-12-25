@@ -677,6 +677,70 @@ class SlaApiTest {
         }
     }
 
+    @Test
+    void theStartPageListsOwnOpenTicketsAndDeadlinesAtRiskOnlyWithTheirReadRules() {
+        Setup setup = setup();
+        ruleFor(setup, null, null, 3000, 6000);
+        long calm = ticket(setup, "task");
+        assertEquals(200, setCustomer(setup, calm, setup.customer()).status());
+        long soon = ticket(setup, "task");
+        assertEquals(200, setCustomer(setup, soon, setup.customer()).status());
+        backdate(ticketId(setup, soon), 2280);
+        long late = ticket(setup, "task");
+        assertEquals(200, setCustomer(setup, late, setup.customer()).status());
+        backdate(ticketId(setup, late), 3100);
+        long mine = ticket(setup, "task");
+        assign(setup, mine, setup.agent().id);
+        long finished = ticket(setup, "task");
+        assign(setup, finished, setup.agent().id);
+        status(setup, finished, "done");
+
+        JsonNode work = setup.agent().get("/api/v1/tickets/work").json();
+        assertEquals(List.of(mine), workNumbers(work, "assigned"), "open tickets of the person only");
+        assertEquals(List.of(late, soon), workNumbers(work, "atRisk"), "missed and due within a day, urgent first; two days away is not at risk");
+        assertTrue(work.get("atRisk").get(0).get("overdue").asBoolean());
+        assertFalse(work.get("atRisk").get(1).get("overdue").asBoolean());
+        assertEquals("Neu", work.get("assigned").get(0).get("status").asString());
+
+        // A member who may not read priority and customer gets the assigned tickets without deadlines and nothing at risk.
+        Browser reader = person();
+        Response member = setup.admin().get("/api/v1/projects/" + setup.project());
+        assertEquals(200, setup.admin().send("PUT", "/api/v1/projects/" + setup.project() + "/members/" + reader.id, null, member.etag()).status());
+        grant(reader.id, setup.project(), "ticket.read", "READ:status", "READ:assignee");
+        assign(setup, mine, reader.id);
+        JsonNode seen = reader.get("/api/v1/tickets/work").json();
+        assertEquals(List.of(mine), workNumbers(seen, "assigned"));
+        assertFalse(seen.get("assigned").get(0).hasNonNull("title"), "the title is hidden");
+        assertFalse(seen.get("assigned").get(0).hasNonNull("due"));
+        assertEquals(List.of(), workNumbers(seen, "atRisk"));
+
+        // Without the read rule of the assignee nothing tells who has a ticket.
+        Browser blind = person();
+        member = setup.admin().get("/api/v1/projects/" + setup.project());
+        assertEquals(200, setup.admin().send("PUT", "/api/v1/projects/" + setup.project() + "/members/" + blind.id, null, member.etag()).status());
+        grant(blind.id, setup.project(), "ticket.read", "READ:title", "READ:status");
+        assign(setup, mine, blind.id);
+        assertEquals(List.of(), workNumbers(blind.get("/api/v1/tickets/work").json(), "assigned"));
+
+        // Outside the project nothing is listed, and without a login nothing at all.
+        Browser outsider = person();
+        JsonNode nothing = outsider.get("/api/v1/tickets/work").json();
+        assertEquals(List.of(), workNumbers(nothing, "assigned"));
+        assertEquals(List.of(), workNumbers(nothing, "atRisk"));
+        assertEquals(401, new Browser().get("/api/v1/tickets/work").status());
+    }
+
+    private void assign(Setup setup, long number, UUID account) {
+        String path = "/api/v1/projects/" + setup.project() + "/tickets/" + number;
+        Response current = setup.agent().get(path);
+        Response changed = setup.agent().send("PATCH", path, Map.of("assignee", account.toString()), current.etag());
+        assertEquals(200, changed.status(), changed.body());
+    }
+
+    private static List<Long> workNumbers(JsonNode work, String list) {
+        return java.util.stream.StreamSupport.stream(work.get(list).spliterator(), false).map(item -> item.get("number").asLong()).toList();
+    }
+
     private static List<Long> numbers(Response response) {
         assertEquals(200, response.status(), response.body());
         return java.util.stream.StreamSupport.stream(response.json().spliterator(), false).map(item -> item.get("number").asLong()).toList();

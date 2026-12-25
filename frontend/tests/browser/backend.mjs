@@ -995,6 +995,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (p.startsWith('/permissions')) return permissionsRoute(account, session, method, p, body, query);
     if (p.startsWith('/jobs')) return jobsRoute(account, method, p, query);
     if (p === '/operations/overview' && method === 'GET') return operationsRoute(account);
+    if (p === '/tickets/work' && method === 'GET') return ticketWork(account);
     if (p.startsWith('/helpdesk/inbox')) return inboxRoute(account, method, p, query, headers, body);
     if (p === '/helpdesk/replies' && method === 'GET') {
       // As the backend (TASK-058): replies not yet accepted, of the projects in which the person may reply.
@@ -3582,6 +3583,25 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       return { ...ticketView(account, ticket), ...(priorities ? { priority: priorityOf(ticket) } : {}), ...(tags ? { tags: tagsOf(ticket) } : {}),
         ...(deadline?.due ? { due: deadline.due } : {}), ...(deadline ? { overdue: deadline.overdue } : {}) };
     }));
+  }
+
+  // As TicketWorkService (TASK-183): per project the ticket list and therefore its rights; a refused question adds nothing.
+  function ticketWork(account) {
+    if (account.kind === 'portal') return problem(403, 'auth.forbidden');
+    const soon = '2026-10-31T10:00:00Z';
+    const listed = (item, extra, sort) => {
+      const response = ticketList(account, item, new URLSearchParams({ limit: '10', state: 'open', sort, ...(sort === 'number' ? { order: 'desc' } : {}), ...extra }));
+      if (response.status !== 200) return null;
+      return response.body.map((row) => ({ projectId: item.id, key: row.key, number: row.number, title: row.fields.title ?? null,
+        status: row.fields.status === undefined ? null
+          : configurationOf(item.id).statuses.find((entry) => entry.key === row.fields.status)?.name ?? row.fields.status,
+        priority: row.priority ?? null, due: row.due ?? null, overdue: row.overdue ?? null }));
+    };
+    const assigned = state.projects.flatMap((item) => listed(item, { assignee: 'me' }, 'due') ?? listed(item, { assignee: 'me' }, 'number') ?? []);
+    const atRisk = state.projects.flatMap((item) => listed(item, {}, 'due') ?? []).filter((row) => row.overdue === true || (row.due !== null && row.due <= soon));
+    const urgent = (a, b) => Number(a.overdue !== true) - Number(b.overdue !== true) || (a.due ?? '~').localeCompare(b.due ?? '~')
+      || a.key.localeCompare(b.key);
+    return ok({ assigned: assigned.sort(urgent).slice(0, 10), atRisk: atRisk.sort(urgent).slice(0, 10) });
   }
 
   // The priority and the deadlines of a ticket: the priority with its read rule, the cycles also with the read rule of customer.

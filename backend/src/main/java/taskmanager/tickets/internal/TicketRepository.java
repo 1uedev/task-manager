@@ -53,6 +53,11 @@ class TicketRepository {
     record ListRow(UUID id, long number, String title, String description, String type, String status, UUID assignee) {
     }
 
+    List<UUID> projectsAssignedTo(UUID companyId, UUID accountId) {
+        return jdbc.sql("select distinct project_id from ticket where company_id = ? and assignee = ? order by project_id")
+            .params(companyId, accountId).query(UUID.class).list();
+    }
+
     List<ListRow> rows(UUID companyId, UUID projectId, boolean withDescription) {
         return jdbc.sql("select id, number, title, " + (withDescription ? "description" : "null::text as description")
                 + ", type, status, assignee from ticket where company_id = ? and project_id = ?")

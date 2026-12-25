@@ -25,7 +25,7 @@ test('browser storage holds personal display preferences only', () => {
   assert.deepEqual(users.map(name), ['app/preferences.ts']);
   const text = readFileSync(join(root, 'app/preferences.ts'), 'utf8');
   const keys = [...text.matchAll(/'(taskmanager\.[a-z.]+)'/g)].map((match) => match[1]);
-  assert.deepEqual(keys, ['taskmanager.language', 'taskmanager.theme', 'taskmanager.order.navigation', 'taskmanager.order.cards']);
+  assert.deepEqual(keys, ['taskmanager.language', 'taskmanager.theme', 'taskmanager.order.navigation', 'taskmanager.order.cards', 'taskmanager.recent']);
   assert.ok(!/sessionStorage|indexedDB/.test(text));
 });
 

@@ -207,8 +207,7 @@ describe('company appearance', () => {
 
   test('the saved company color applies to everyone at start', async () => {
     await withPage({ as: BEN }, async (page) => {
-      await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--brand-primary').trim() === '#2563eb');
-      assert.match(await page.getByTestId('brand-current').innerText(), /#2563EB/);
+      await accentBecomes(page, '#2563eb', 'the start page carries the company color');
     });
   });
 
@@ -627,10 +626,16 @@ describe('drag and drop', () => {
 
   test('start page cards move with the handle and the keyboard', async () => {
     await withPage({}, async (page) => {
-      await page.getByRole('button', { name: 'Unternehmensauftritt verschieben' }).focus();
+      const order = () => page.locator('.card-grid > section').evaluateAll((items) => items.map((item) => item.dataset.card));
+      // Without a time right the week card leaves the page, its place in the stored order stays.
+      await page.getByRole('region', { name: 'Meine Woche' }).waitFor({ state: 'detached' });
+      assert.deepEqual(await order(), ['assigned', 'risk', 'answers', 'recent', 'projects']);
+      await page.getByRole('button', { name: 'Zuletzt angesehen verschieben' }).focus();
       await page.keyboard.press('Alt+ArrowLeft');
-      assert.deepEqual(await page.locator('.card-grid > section').evaluateAll((items) => items.map((item) => item.dataset.card)), ['projects', 'brand', 'search']);
-      assert.match(await live(page), /Unternehmensauftritt steht jetzt an Position 2 von 3/);
+      assert.deepEqual(await order(), ['assigned', 'risk', 'recent', 'answers', 'projects']);
+      assert.match(await live(page), /Zuletzt angesehen steht jetzt an Position 3 von 5/);
+      assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem('taskmanager.order.cards'))),
+        ['assigned', 'risk', 'recent', 'answers', 'week', 'projects']);
     });
   });
 

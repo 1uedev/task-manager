@@ -2,7 +2,9 @@ package taskmanager.sla.internal;
 
 import java.time.Clock;
 import java.util.Collection;
+import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -25,6 +27,11 @@ class TicketListPlanningAdapter implements TicketListPlanning {
         Map<UUID, String> result = new HashMap<>();
         ticketIds.forEach(id -> result.put(id, stored.getOrDefault(id, Rule.DEFAULT_PRIORITY)));
         return result;
+    }
+
+    @Override
+    public List<UUID> projectsDueBefore(UUID companyId, Instant until) {
+        return repository.projectsDueBefore(companyId, until);
     }
 
     @Override

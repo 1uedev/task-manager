@@ -206,6 +206,18 @@ class SlaRepository {
                 instant(rs, "breached_at"))).list();
     }
 
+    List<UUID> projectsDueBefore(UUID companyId, Instant until) {
+        return jdbc.sql("""
+                select distinct y.project_id from sla_cycle y
+                  join sla_clock c on c.cycle_id = y.id and c.state in ('running', 'paused')
+                 where y.company_id = :company and y.outcome is null
+                   and (c.breached_at is not null or (c.state = 'running' and c.due_at < :until))
+                 order by y.project_id
+                """)
+            .param("company", companyId).param("until", ts(until))
+            .query(UUID.class).list();
+    }
+
     private JdbcClient.StatementSpec restricted(String sql, String column, UUID companyId, UUID projectId, Collection<UUID> ticketIds) {
         boolean some = ticketIds.size() <= BY_IDENTIFIER;
         JdbcClient.StatementSpec statement = jdbc.sql(some ? sql + " and " + column + " in (:tickets)" : sql)
