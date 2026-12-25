@@ -268,10 +268,12 @@ describe('portal conversation', () => {
     const portal = await session(backend, { username: 'lea.lang' }, '#/');
     const page = portal.page;
     const filters = page.getByTestId('portal-filters');
+    await filters.waitFor();
     const tops = await filters.locator('.field, button[type=submit]').evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().bottom)));
-    assert.ok(Math.max(...tops) - Math.min(...tops) < 30, `the filters stand in one row (${tops.join(', ')})`);
+    assert.ok(tops.length > 1 && Math.max(...tops) - Math.min(...tops) < 30, `the filters stand in one row (${tops.join(', ')})`);
     await page.getByTestId('portal-tickets').getByRole('button', { name: 'Anmeldung prüfen' }).click();
     const stage = page.getByTestId('portal-stage');
+    await stage.waitFor();
     assert.deepEqual(await stage.locator('li').allInnerTexts().then((texts) => texts.map((text) => text.replace('● ', ''))), ['Eingegangen', 'In Bearbeitung', 'Erledigt']);
     assert.equal(await stage.locator('li[aria-current=step]').getAttribute('data-stage'), 'in_progress');
     assert.equal(await stage.locator('li[data-passed]').getAttribute('data-stage'), 'open');
@@ -367,7 +369,8 @@ describe('portal review findings', () => {
     const admin = await session(backend, ANNA, `#/projects/${backend.project.id}/tickets/1`);
     const page = admin.page;
     const assignee = page.getByLabel('Zuständig');
-    await assignee.waitFor();
+    // The member list loads after the field appears; without it the check below would say nothing.
+    await assignee.locator('option', { hasText: 'Ben Leser' }).waitFor({ state: 'attached' });
     const offered = await assignee.locator('option').allInnerTexts();
     assert.ok(offered.length > 1, 'staff is offered');
     assert.equal(offered.some((text) => /Lea Lang/.test(text)), false, 'not on the ticket');
@@ -375,9 +378,10 @@ describe('portal review findings', () => {
     await page.getByRole('button', { name: 'Neues Ticket' }).click();
     const dialog = page.getByTestId('ticket-create');
     const create = dialog.getByLabel('Zuständig');
-    await create.waitFor();
+    await create.locator('option', { hasText: 'Ben Leser' }).waitFor({ state: 'attached' });
     assert.equal((await create.locator('option').allInnerTexts()).some((text) => /Lea Lang/.test(text)), false, 'not in a new ticket');
     const reviewer = dialog.getByLabel(/^Prüfer/);
+    await reviewer.locator('option', { hasText: 'Ben Leser' }).waitFor({ state: 'attached' });
     assert.ok((await reviewer.locator('option').count()) > 1, 'staff is offered for the person field');
     assert.equal((await reviewer.locator('option').allInnerTexts()).some((text) => /Lea Lang/.test(text)), false, 'not for a person field');
     await finish(admin);
