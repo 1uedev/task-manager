@@ -19,7 +19,7 @@ export function PageHead({ title, intro, children }: { readonly title: string; r
   );
 }
 
-export function TextField({ label, value, onChange, error, hint, type = 'text', required = false, autoComplete, maxLength, multiline = false, disabled = false, inputRef }: {
+export function TextField({ label, value, onChange, error, hint, type = 'text', required = false, autoComplete, maxLength, multiline = false, disabled = false, inputRef, form }: {
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -33,6 +33,8 @@ export function TextField({ label, value, onChange, error, hint, type = 'text', 
   readonly disabled?: boolean;
   /** Lets the page move the focus to the field when it refuses the input (single line fields only). */
   readonly inputRef?: Ref<HTMLInputElement>;
+  /** The id of the form a field belongs to when it stands outside of it. */
+  readonly form?: string | undefined;
 }) {
   const { t } = useI18n();
   const id = useId();
@@ -45,6 +47,7 @@ export function TextField({ label, value, onChange, error, hint, type = 'text', 
     'aria-invalid': error ? true : undefined,
     'aria-describedby': described,
     maxLength,
+    form,
   };
   return (
     <div className="field">
@@ -61,20 +64,21 @@ export function TextField({ label, value, onChange, error, hint, type = 'text', 
   );
 }
 
-export function SelectField({ label, value, onChange, options, disabled = false, hint }: {
+export function SelectField({ label, value, onChange, options, disabled = false, hint, form }: {
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly options: readonly { readonly value: string; readonly label: string }[];
   readonly disabled?: boolean;
   readonly hint?: string;
+  readonly form?: string | undefined;
 }) {
   const id = useId();
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
       {hint && <p id={`${id}-hint`} className="hint">{hint}</p>}
-      <select id={id} value={value} disabled={disabled} aria-describedby={hint ? `${id}-hint` : undefined} onChange={(event) => onChange(event.target.value)}>
+      <select id={id} form={form} value={value} disabled={disabled} aria-describedby={hint ? `${id}-hint` : undefined} onChange={(event) => onChange(event.target.value)}>
         {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>
     </div>

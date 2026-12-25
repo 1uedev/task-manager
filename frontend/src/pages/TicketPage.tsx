@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   assignTicketTag, assignTicketTagByName, listMembers, lookupAllTags, readHistory, readProject, readTicket, removeTicketTag, SLA_PRIORITIES, ticketTags, updateTicket,
   type CustomValues, type Project, type Result, type Tag, type Ticket, type TicketChange,
@@ -7,6 +7,8 @@ import {
   CUSTOM_PREFIX, customFieldsOf, formText, nextStatuses, parseViolation, requiredFor, sendValue, statusKeysOf, type CustomField,
 } from '../app/configuration.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
+import { ConfirmDialog } from '../app/dialog.tsx';
+import { Tabs } from '../app/tabs.tsx';
 import { useLoad, useLoadWatch, useUnsavedGuard } from '../app/hooks.ts';
 import { hrefFor } from '../app/route.ts';
 import { useAccountName, useChoosable, useSession } from '../app/session.tsx';
@@ -132,12 +134,26 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
   // The loads of the parts whose content is a source of the AI summary (TASK-144): every adopted answer, whatever started the
   // load, lets a shown summary be checked again once, as soon as none of these parts still waits for an answer.
   const sources = useLoadWatch(SUMMARY_SOURCES);
+  // The fields of the form stand in two columns, so they name the form they belong to.
+  const formId = useId();
+  const [factsSlot, setFactsSlot] = useState<HTMLUListElement | null>(null);
+  const [customerSlot, setCustomerSlot] = useState<HTMLDivElement | null>(null);
+  // Tabs the person has no content for are left out; unknown until the part behind it has its answer.
+  const [hasTime, setHasTime] = useState(true);
+  const [hasAttachments, setHasAttachments] = useState(true);
+  const [discarding, setDiscarding] = useState(false);
+  const conflictBox = useRef<HTMLDivElement>(null);
+  // The bar with the save button is at the bottom; the explanation of a conflict at the top is brought into view.
+  useEffect(() => {
+    if (conflict) conflictBox.current?.scrollIntoView({ block: 'nearest' });
+  }, [conflict]);
   const readable = new Set(Object.keys(ticket.fields));
   const writable = new Set<string>(limited ? ticket.writableFields.filter((field) => field !== 'type' && field !== 'status'
     && !field.startsWith(CUSTOM_PREFIX)) : ticket.writableFields);
   const changed = FIELDS.filter((field) => writable.has(field) && draft[field] !== base[field]);
   const customChanged = customFields.filter((field) => writable.has(`${CUSTOM_PREFIX}${field.key}`) && customDraft[field.key] !== customBase[field.key]);
-  useUnsavedGuard(changed.length > 0 || customChanged.length > 0);
+  const dirty = changed.length > 0 || customChanged.length > 0;
+  useUnsavedGuard(dirty);
 
   // A newer version from the server replaces what was shown, but never what the person typed and did not save.
   useEffect(() => {
@@ -242,18 +258,39 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
     const set = (value: string) => setDraft((current) => ({ ...current, [field]: value }));
     switch (field) {
       case 'title':
-        return <TextField label={label} value={draft.title} onChange={set} required maxLength={200} />;
+        return <TextField form={formId} label={label} value={draft.title} onChange={set} required maxLength={200} />;
       case 'description':
-        return <TextField label={label} value={draft.description} onChange={set} multiline maxLength={20000} />;
+        return <TextField form={formId} label={label} value={draft.description} onChange={set} multiline maxLength={20000} />;
       case 'type':
-        return <SelectField label={label} value={draft.type} onChange={set} options={config.ticketTypes.map((item) => ({ value: item.key, label: item.name }))} />;
+        return <SelectField form={formId} label={label} value={draft.type} onChange={set} options={config.ticketTypes.map((item) => ({ value: item.key, label: item.name }))} />;
       case 'status':
-        return <SelectField label={label} value={draft.status} onChange={set} options={statusOptions} />;
+        return <SelectField form={formId} label={label} value={draft.status} onChange={set} options={statusOptions} />;
       case 'assignee':
-        return <SelectField label={label} value={draft.assignee} onChange={set}
+        return <SelectField form={formId} label={label} value={draft.assignee} onChange={set}
           options={[{ value: '', label: t('field.nobody') }, ...people.map((id) => ({ value: id, label: name(id) }))]} />;
     }
   };
+
+  const fieldView = (field: Field) => {
+    if (!readable.has(field)) return <p key={field} className="hint" data-field={field}>{t('ticket.hiddenField', { field: t(FIELD_LABEL[field]) })}</p>;
+    if (writable.has(field)) return <div key={field} data-field={field}>{input(field)}</div>;
+    return (
+      <div key={field} className="field readonly" data-field={field}>
+        <span className="label-small">{t(FIELD_LABEL[field])}</span>
+        <p className={field === 'description' ? 'prewrap' : undefined}>{display(field) || t('field.empty')}</p>
+      </div>
+    );
+  };
+
+  function discard() {
+    setDraft(base);
+    setCustomDraft(customBase);
+    setCustomErrors({});
+    setNotice(null);
+    setConflict(false);
+  }
+
+  const unsaved = [...changed.map((field) => t(FIELD_LABEL[field])), ...customChanged.map((field) => field.name)].join(', ');
 
   return (
     <>
@@ -262,8 +299,13 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
         : <p className="breadcrumb"><a href={hrefFor({ name: 'project', id: project.id, tab: 'tickets' })}>{`${project.key} · ${project.name}`}</a></p>}
       <PageHead title={readable.has('title') ? `${ticket.key} · ${display('title')}` : ticket.key}
         intro={t('ticket.meta', { version: ticket.version, by: name(ticket.updatedBy), date: formatDateTime(ticket.updatedAt, language) })} />
+      <ul className="ticket-facts" aria-label={t('ticket.facts')} ref={setFactsSlot}>
+        {(['status', 'assignee'] as const).filter((field) => readable.has(field)).map((field) => (
+          <li key={field} data-fact={field}><span className="label-small">{t(FIELD_LABEL[field])}</span> <span className="badge">{display(field) || t('field.empty')}</span></li>
+        ))}
+      </ul>
       {conflict && (
-        <div role="alert" className="state state-problem" data-testid="ticket-conflict">
+        <div role="alert" className="state state-problem" data-testid="ticket-conflict" ref={conflictBox}>
           <p className="state-title">{t('ticket.conflict.title')}</p>
           <p>{t('ticket.conflict.text')}</p>
           <p className="actions">
@@ -275,21 +317,45 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
         </div>
       )}
       {limited && <p className="hint" data-testid="ticket-project-hidden">{t('ticket.projectHidden')}</p>}
-      <NoticeView notice={notice} />
+      {!dirty && <NoticeView notice={notice} />}
       <div className="ticket-layout">
-        <section aria-labelledby="ticket-fields" className="panel">
-          <h2 id="ticket-fields">{t('ticket.fields')}</h2>
-          <form onSubmit={(event) => void save(event)} noValidate>
-            {FIELDS.map((field) => {
-              if (!readable.has(field)) return <p key={field} className="hint" data-field={field}>{t('ticket.hiddenField', { field: t(FIELD_LABEL[field]) })}</p>;
-              if (writable.has(field)) return <div key={field} data-field={field}>{input(field)}</div>;
-              return (
-                <div key={field} className="field readonly" data-field={field}>
-                  <span className="label-small">{t(FIELD_LABEL[field])}</span>
-                  <p className={field === 'description' ? 'prewrap' : undefined}>{display(field) || t('field.empty')}</p>
-                </div>
-              );
-            })}
+        <div className="ticket-main">
+          <section aria-labelledby="ticket-fields" className="panel">
+            <h2 id="ticket-fields">{t('ticket.fields')}</h2>
+            <form id={formId} onSubmit={(event) => void save(event)} noValidate>
+              {(['title', 'description'] as const).map(fieldView)}
+              {writable.size === 0 && <p className="hint">{t('ticket.readOnly')}</p>}
+            </form>
+          </section>
+          <Tabs label={t('ticket.tabs')} tabs={[
+            {
+              id: 'activity', label: t('ticket.tab.activity'), content: (
+                <>
+                  <TicketAiSummary key={`ai-${refusals}`} project={project} ticket={ticket} round={round + attachmentChanges}
+                    sources={sources.state} />
+                  <TicketHelpdesk key={`helpdesk-${refusals}`} project={project} ticket={ticket} round={round} onChanged={() => setAttachmentChanges((value) => value + 1)}
+                    onLoad={sources.reports.helpdesk} onPortalLoad={sources.reports.portal} customerSlot={customerSlot} />
+                  <History key={`history-${refusals}`} project={project} ticket={ticket} round={round + attachmentChanges} />
+                </>
+              ),
+            },
+            {
+              id: 'time', label: t('ticket.tab.time'), hidden: !hasTime, content: (
+                <TicketTime key={`time-${refusals}`} projectId={project.id} ticketNumber={ticket.number} round={round} onAvailable={setHasTime} />
+              ),
+            },
+            {
+              id: 'attachments', label: t('ticket.tab.attachments'), hidden: !hasAttachments, content: (
+                <TicketAttachments key={`attachments-${refusals}`} project={project} ticket={ticket} round={round}
+                  onChanged={() => setAttachmentChanges((value) => value + 1)} onAvailable={setHasAttachments} />
+              ),
+            },
+          ]} />
+        </div>
+        <div className="ticket-side">
+          <section aria-labelledby="ticket-properties" className="panel">
+            <h2 id="ticket-properties">{t('ticket.properties')}</h2>
+            {(['status', 'assignee', 'type'] as const).map(fieldView)}
             {required.length > 0 && <p className="hint" data-testid="transition-requires">{t('ticket.requires', { fields: required.map(fieldName).join(', ') })}</p>}
             {customFields.map((field) => {
               const id = `${CUSTOM_PREFIX}${field.key}`;
@@ -297,7 +363,7 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
               if (writable.has(id)) {
                 return (
                   <div key={id} data-field={id}>
-                    <CustomFieldInput field={field} value={customDraft[field.key] ?? ''} people={persons} error={customErrors[field.key] ?? null}
+                    <CustomFieldInput form={formId} field={field} value={customDraft[field.key] ?? ''} people={persons} error={customErrors[field.key] ?? null}
                       onChange={(value) => setCustomDraft((current) => ({ ...current, [field.key]: value }))} />
                   </div>
                 );
@@ -316,27 +382,35 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
                 <p>{typeof value === 'boolean' ? t(value ? 'custom.yes' : 'custom.no') : String(value)}</p>
               </div>
             ))}
-            {writable.size > 0
-              ? <button type="submit" disabled={busy || (changed.length === 0 && customChanged.length === 0)}>{t('ticket.save')}</button>
-              : <p className="hint">{t('ticket.readOnly')}</p>}
-          </form>
-        </section>
-        <div>
-          <TicketAiSummary key={`ai-${refusals}`} project={project} ticket={ticket} round={round + attachmentChanges}
-            sources={sources.state} />
+          </section>
           <TicketSla key={`sla-${refusals}`} project={project} ticket={ticket} round={round + attachmentChanges} onChanged={() => setAttachmentChanges((value) => value + 1)}
-            onLoad={sources.reports.sla} />
-          <TicketHelpdesk key={`helpdesk-${refusals}`} project={project} ticket={ticket} round={round} onChanged={() => setAttachmentChanges((value) => value + 1)}
-            onLoad={sources.reports.helpdesk} onPortalLoad={sources.reports.portal} />
-          <TicketTime key={`time-${refusals}`} projectId={project.id} ticketNumber={ticket.number} round={round} />
+            onLoad={sources.reports.sla} factsSlot={factsSlot} />
+          <div className="slot" ref={setCustomerSlot} />
           <TicketTags key={`tags-${refusals}`} project={project} ticket={ticket} round={round} />
           <TicketRequirements key={`requirements-${refusals}`} project={project} ticket={ticket} round={round} onChanged={() => setAttachmentChanges((value) => value + 1)} />
-          <TicketAttachments key={`attachments-${refusals}`} project={project} ticket={ticket} round={round} onChanged={() => setAttachmentChanges((value) => value + 1)} />
           <GitLinksPanel key={`git-${refusals}`} target={{ kind: 'ticket', projectId: project.id, number: ticket.number }} round={round}
             onChanged={() => setAttachmentChanges((value) => value + 1)} />
-          <History key={`history-${refusals}`} project={project} ticket={ticket} round={round + attachmentChanges} />
         </div>
       </div>
+      {dirty && (
+        <div className="save-bar" data-testid="save-bar">
+          <p className="save-text">{t('ticket.unsaved', { fields: unsaved })}</p>
+          <NoticeView notice={notice} />
+          <p className="actions">
+            <button type="submit" form={formId} disabled={busy}>{t('ticket.save')}</button>
+            <button type="button" className="secondary" disabled={busy} onClick={() => setDiscarding(true)}>{t('ticket.discard')}</button>
+          </p>
+        </div>
+      )}
+      {discarding && (
+        <ConfirmDialog title={t('ticket.discardTitle')} confirmLabel={t('ticket.discardConfirm')} destructive
+          onCancel={() => setDiscarding(false)} onConfirm={() => {
+            setDiscarding(false);
+            discard();
+          }}>
+          <p>{t('ticket.discardText')}</p>
+        </ConfirmDialog>
+      )}
     </>
   );
 }

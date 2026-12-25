@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { readTicketSla, setTicketPriority, SLA_PRIORITIES, type Project, type SlaClock, type SlaPriority, type Ticket } from '../api/product.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { useLoad, type LoadReport } from '../app/hooks.ts';
@@ -18,13 +19,15 @@ export function durationParts(seconds: number): { hours: number; minutes: number
 
 // The priority and the deadlines of a ticket (TASK-068) with the reached escalation stages of the groups of the person (TASK-070). The server decides what is shown: the priority with the read rule
 // of `priority`, the deadlines only with the read rules of `priority` and `customer`; the choice only with the write rule.
-export function TicketSla({ project, ticket, round, onChanged, onLoad }: {
+export function TicketSla({ project, ticket, round, onChanged, onLoad, factsSlot }: {
   readonly project: Project;
   readonly ticket: Ticket;
   readonly round: number;
   readonly onChanged: () => void;
   // Every load of this part, whatever started it: a successful answer may change the sources of a shown AI summary (TASK-144).
   readonly onLoad?: (report: LoadReport) => void;
+  // The row of facts at the head of the ticket page, which shows priority and deadline (TASK-182).
+  readonly factsSlot?: HTMLElement | null;
 }) {
   const { t, language } = useI18n();
   const { api } = useBrand();
@@ -77,7 +80,23 @@ export function TicketSla({ project, ticket, round, onChanged, onLoad }: {
     );
   };
 
+  // The next deadline as the ticket list shows it: the earliest running clock of an open cycle, overdue once one is breached.
+  const open = (value.cycles ?? []).filter((cycle) => !cycle.outcome).flatMap((cycle) => [cycle.firstResponse, cycle.resolution]
+    .filter((item) => item.state === 'running' || item.state === 'paused').map((item) => ({ item, zone: cycle.timeZone })));
+  const running = open.filter((entry) => entry.item.state === 'running').sort((a, b) => (a.item.dueAt ?? '').localeCompare(b.item.dueAt ?? ''))[0];
+  const now = Date.now();
+  const overdue = open.some((entry) => entry.item.breached || (entry.item.state === 'running' && now > Date.parse(entry.item.dueAt ?? '')));
+
   return (
+    <>
+    {factsSlot && createPortal(
+      <>
+        {value.priority && <li data-fact="priority"><span className="label-small">{t('field.priority')}</span> <span className="badge">{t(`priority.${value.priority}` as MessageKey)}</span></li>}
+        {(running !== undefined || overdue) && (
+          <li data-fact="due"><span className="label-small">{t('tickets.due')}</span>{' '}
+            <span className={overdue ? 'badge overdue' : 'badge'}>{overdue && `${t('tickets.overdue')} `}{running && date(running.item.dueAt, running.zone)}</span></li>
+        )}
+      </>, factsSlot)}
     <section aria-labelledby="ticket-sla" className="panel" data-testid="ticket-sla">
       <h2 id="ticket-sla">{t('ticketSla.title')}</h2>
       {!editing ? (
@@ -124,5 +143,6 @@ export function TicketSla({ project, ticket, round, onChanged, onLoad }: {
           </ol>
         )}
     </section>
+    </>
   );
 }

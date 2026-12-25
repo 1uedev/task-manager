@@ -269,7 +269,7 @@ describe('customer and mails of a ticket', () => {
         changes: [{ field: 'customer', from: null, to: JSON.stringify({ id: customer.id, name: 'Nordwerk' }) }] });
     }, hash: '#/start' }, async (page, backend) => {
       await page.goto(`${base()}#/projects/${backend.project.id}/tickets/${number}`);
-      const section = page.getByTestId('ticket-helpdesk');
+      const section = page.getByTestId('ticket-customer-panel');
       await section.getByText('Nordwerk').waitFor();
       assert.equal(await page.getByTestId('ticket-contact').count(), 0, 'no contact without its read rule');
       assert.equal(await page.getByTestId('ticket-mails').count(), 0, 'no mails without their read rule');
@@ -294,7 +294,7 @@ describe('customer and mails of a ticket', () => {
       backend.state.helpdesk.ticketCustomers.set(ticket.id, { customerId: customer.id, contactId: contact.id });
     } }, async (page, backend) => {
       await page.goto(`${base()}#/projects/${backend.project.id}/tickets/${number}`);
-      const section = page.getByTestId('ticket-helpdesk');
+      const section = page.getByTestId('ticket-customer-panel');
       await section.getByRole('button', { name: 'Kunde ändern' }).click();
       await section.getByLabel('Kunde', { exact: true }).selectOption({ label: 'Südtechnik' });
       assert.equal(await section.getByLabel('Kontakt', { exact: true }).inputValue(), '');

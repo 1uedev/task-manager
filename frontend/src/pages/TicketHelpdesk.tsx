@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import type { ProblemInfo } from '../api/problem.ts';
 import {
   answerInPortal, listPortalPosts, markAnswerSeen, previewReply, readReplyForm, readTicketHelpdesk, sendReply, sendReplyAgain, setTicketCustomer, settleReply, ticketCustomerOptions, type Project, type Reply, type ReplyMail,
@@ -18,7 +19,7 @@ import { strip } from './visibleText.ts';
 
 // Customer, contact and the mails of a ticket (TASK-057). Each part follows the rules of its ticket field, which only the
 // server knows: a part without the read rule is not shown, and the choice is offered only with the write rules.
-export function TicketHelpdesk({ project, ticket, round, onChanged, onLoad, onPortalLoad }: {
+export function TicketHelpdesk({ project, ticket, round, onChanged, onLoad, onPortalLoad, customerSlot }: {
   readonly project: Project;
   readonly ticket: Ticket;
   readonly round: number;
@@ -28,6 +29,8 @@ export function TicketHelpdesk({ project, ticket, round, onChanged, onLoad, onPo
   // sources of a shown AI summary (TASK-144).
   readonly onLoad?: (report: LoadReport) => void;
   readonly onPortalLoad?: (report: LoadReport) => void;
+  // Where customer and contact are shown: the properties column of the ticket page (TASK-182).
+  readonly customerSlot: HTMLElement | null;
 }) {
   const { t, language } = useI18n();
   const { api } = useBrand();
@@ -43,73 +46,86 @@ export function TicketHelpdesk({ project, ticket, round, onChanged, onLoad, onPo
   const readable = new Set(value.readable);
   if (readable.size === 0) return null;
   const writable = value.writable.includes('customer') && value.writable.includes('contact');
+  const conversation = readable.has('mail') || value.portalAnswerAllowed || (value.replyAllowed && value.contact !== null && value.contact !== undefined);
+  const nothingByMail = (value.mails?.length ?? 0) === 0 && (value.replies?.length ?? 0) === 0;
 
   return (
-    <section aria-labelledby="ticket-helpdesk" className="panel" data-testid="ticket-helpdesk">
-      <h2 id="ticket-helpdesk">{t('ticketHelpdesk.title')}</h2>
-      {readable.has('customer') && (
-        <p data-testid="ticket-customer"><span className="label-small">{t('field.customer')}</span>{' '}
-          {value.customer?.name ?? t('ticketHelpdesk.noCustomer')}</p>
-      )}
-      {readable.has('contact') && (
-        <p data-testid="ticket-contact"><span className="label-small">{t('field.contact')}</span>{' '}
-          {value.contact ? `${value.contact.name} (${value.contact.addresses.join(', ')})` : t('ticketHelpdesk.noContact')}</p>
-      )}
-      {writable && !editing && (
-        <p className="actions"><button type="button" className="secondary" onClick={() => setEditing(true)}>{t('ticketHelpdesk.change')}</button></p>
-      )}
-      {writable && editing && (
-        <CustomerChoice projectId={project.id} number={ticket.number} customerId={value.customer?.id ?? ''} contactId={value.contact?.id ?? ''}
-          onCancel={() => setEditing(false)}
-          onSaved={(result) => {
-            setEditing(false);
-            if (result.kind === 'ok') {
-              replace({ value: result.value, etag: null });
-              setNotice({ kind: 'success', text: t('ticketHelpdesk.saved') });
-              onChanged();
-            } else {
-              setNotice({ kind: 'info', text: text(result.problem, { 'request.invalid': 'ticketHelpdesk.error.invalid', 'auth.forbidden': 'ticketHelpdesk.error.forbidden' }) });
+    <>
+      {customerSlot !== null && (readable.has('customer') || readable.has('contact')) && createPortal(
+        <section aria-labelledby="ticket-customer-title" className="panel" data-testid="ticket-customer-panel">
+          <h2 id="ticket-customer-title">{t('ticketHelpdesk.customerTitle')}</h2>
+          {readable.has('customer') && (
+            <p data-testid="ticket-customer"><span className="label-small">{t('field.customer')}</span>{' '}
+              {value.customer?.name ?? t('ticketHelpdesk.noCustomer')}</p>
+          )}
+          {readable.has('contact') && (
+            <p data-testid="ticket-contact"><span className="label-small">{t('field.contact')}</span>{' '}
+              {value.contact ? `${value.contact.name} (${value.contact.addresses.join(', ')})` : t('ticketHelpdesk.noContact')}</p>
+          )}
+          {writable && !editing && (
+            <p className="actions"><button type="button" className="secondary" onClick={() => setEditing(true)}>{t('ticketHelpdesk.change')}</button></p>
+          )}
+          {writable && editing && (
+            <CustomerChoice projectId={project.id} number={ticket.number} customerId={value.customer?.id ?? ''} contactId={value.contact?.id ?? ''}
+              onCancel={() => setEditing(false)}
+              onSaved={(result) => {
+                setEditing(false);
+                if (result.kind === 'ok') {
+                  replace({ value: result.value, etag: null });
+                  setNotice({ kind: 'success', text: t('ticketHelpdesk.saved') });
+                  onChanged();
+                } else {
+                  setNotice({ kind: 'info', text: text(result.problem, { 'request.invalid': 'ticketHelpdesk.error.invalid', 'auth.forbidden': 'ticketHelpdesk.error.forbidden' }) });
+                  reload();
+                }
+              }} />
+          )}
+          <NoticeView notice={notice} />
+        </section>, customerSlot)}
+      {conversation && (
+        <section aria-labelledby="ticket-helpdesk" className="panel" data-testid="ticket-helpdesk">
+          <h2 id="ticket-helpdesk">{t('ticketHelpdesk.title')}</h2>
+          {readable.has('mail') && (
+            <MailThread value={value} project={project} ticket={ticket} onChanged={() => {
               reload();
-            }
-          }} />
+              onChanged();
+            }} />
+          )}
+          {readable.has('mail') && <PortalThread project={project} ticket={ticket} round={round + answers} onLoad={onPortalLoad} emptyHint={nothingByMail} />}
+          {value.portalAnswerAllowed && (
+            <PortalAnswer project={project} ticket={ticket} onSent={() => {
+              setAnswers((count) => count + 1);
+              reload();
+              onChanged();
+            }} />
+          )}
+          {value.replyAllowed && value.contact && (
+            <ReplyComposer project={project} ticket={ticket} onSent={() => {
+              reload();
+              onChanged();
+            }} />
+          )}
+        </section>
       )}
-      <NoticeView notice={notice} />
-      {readable.has('mail') && (
-        <MailThread value={value} project={project} ticket={ticket} onChanged={() => {
-          reload();
-          onChanged();
-        }} />
-      )}
-      {readable.has('mail') && <PortalThread project={project} ticket={ticket} round={round + answers} onLoad={onPortalLoad} />}
-      {value.portalAnswerAllowed && (
-        <PortalAnswer project={project} ticket={ticket} onSent={() => {
-          setAnswers((count) => count + 1);
-          reload();
-          onChanged();
-        }} />
-      )}
-      {value.replyAllowed && value.contact && (
-        <ReplyComposer project={project} ticket={ticket} onSent={() => {
-          reload();
-          onChanged();
-        }} />
-      )}
-    </section>
+    </>
   );
 }
 
 // The posts of the customer portal (TASK-076): posts of portal accounts and answers of the support through the portal, oldest
 // first, with the files a post carries. Shown with the read rule of the mails.
-function PortalThread({ project, ticket, round, onLoad }: {
+function PortalThread({ project, ticket, round, onLoad, emptyHint }: {
   readonly project: Project;
   readonly ticket: Ticket;
   readonly round: number;
   readonly onLoad: ((report: LoadReport) => void) | undefined;
+  // No mail either: without portal posts the conversation says that it has no messages yet.
+  readonly emptyHint: boolean;
 }) {
   const { t, language } = useI18n();
   const { api } = useBrand();
   const [posts] = useLoad(() => listPortalPosts(api, project.id, ticket.number), [api, project.id, ticket.number, round], onLoad);
-  if (posts.state !== 'ok' || posts.value.length === 0) return null;
+  if (posts.state !== 'ok') return null;
+  if (posts.value.length === 0) return emptyHint ? <p className="hint">{t('ticketHelpdesk.noMessages')}</p> : null;
   return (
     <>
       <h3>{t('ticketHelpdesk.portal')}</h3>

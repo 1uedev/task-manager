@@ -35,11 +35,14 @@ async function withTicket(as, body, { prepare, locale = 'de-DE' } = {}) {
   }
 }
 
+const showTab = (page, name) => page.getByRole('tab', { name, exact: true }).click();
+
 const file = (name, text) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(text) });
 
 describe('attachments of a ticket', () => {
   test('a file is attached by choosing it, listed, downloaded as a file and recorded in the history', async () => {
     await withTicket(ANNA, async (page, backend) => {
+      await showTab(page, 'Anhänge');
       const section = page.getByRole('region', { name: 'Anhänge' });
       await section.getByText('Dieses Ticket hat keine Anhänge.').waitFor();
       await section.getByTestId('attachment-file').setInputFiles(file('Bericht Q3.txt', 'Inhalt des Berichts'));
@@ -60,12 +63,14 @@ describe('attachments of a ticket', () => {
       ]);
       assert.equal(download.suggestedFilename(), 'Bericht Q3.txt');
 
+      await showTab(page, 'Aktivität');
       await page.getByTestId('history').getByText('Anhang Bericht Q3.txt hinzugefügt (19 B)').waitFor();
     });
   });
 
   test('a dropped file is uploaded and the drop zone is keyboard reachable through its button', async () => {
     await withTicket(ANNA, async (page, backend) => {
+      await showTab(page, 'Anhänge');
       const section = page.getByRole('region', { name: 'Anhänge' });
       await section.getByRole('button', { name: 'Datei auswählen' }).waitFor();
       await section.getByRole('button', { name: 'Datei auswählen' }).focus();
@@ -83,6 +88,7 @@ describe('attachments of a ticket', () => {
 
   test('refused files show their reason and leave nothing behind', async () => {
     await withTicket(ANNA, async (page, backend) => {
+      await showTab(page, 'Anhänge');
       const section = page.getByRole('region', { name: 'Anhänge' });
       const input = section.getByTestId('attachment-file');
       await input.setInputFiles(file('zu gross.bin', 'x'.repeat(1001)));
@@ -98,6 +104,7 @@ describe('attachments of a ticket', () => {
 
   test('a full file store (507) is explained and nothing is shown as attached', async () => {
     await withTicket(ANNA, async (page, backend) => {
+      await showTab(page, 'Anhänge');
       const section = page.getByRole('region', { name: 'Anhänge' });
       backend.state.storageFull = true;
       await section.getByTestId('attachment-file').setInputFiles(file('Bericht.txt', 'abc'));
@@ -113,6 +120,7 @@ describe('attachments of a ticket', () => {
 
   test('removal asks first, hides the attachment and is recorded in the history', async () => {
     await withTicket(ANNA, async (page, backend) => {
+      await showTab(page, 'Anhänge');
       const section = page.getByRole('region', { name: 'Anhänge' });
       await section.getByTestId('attachment-file').setInputFiles(file('alt.txt', 'alt'));
       await section.getByRole('button', { name: 'Anhang alt.txt entfernen' }).click();
@@ -123,12 +131,14 @@ describe('attachments of a ticket', () => {
       await section.getByText('alt.txt entfernt.').waitFor();
       await section.getByText('Dieses Ticket hat keine Anhänge.').waitFor();
       assert.equal(backend.state.attachments[0].removed, true);
+      await showTab(page, 'Aktivität');
       await page.getByTestId('history').getByText('Anhang alt.txt entfernt').waitFor();
     });
   });
 
   test('a reader sees and downloads attachments but cannot change them', async () => {
     await withTicket(BEN, async (page) => {
+      await showTab(page, 'Anhänge');
       const section = page.getByRole('region', { name: 'Anhänge' });
       await section.getByRole('link', { name: 'Anhang Protokoll.txt herunterladen' }).waitFor();
       assert.equal(await section.getByTestId('attachment-dropzone').count(), 0, 'no way to add');
@@ -142,6 +152,7 @@ describe('attachments of a ticket', () => {
   test('without the read rule for attachments the section and its history entries are not shown', async () => {
     await withTicket(BEN, async (page, backend) => {
       assert.equal(await page.getByRole('region', { name: 'Anhänge' }).count(), 0);
+      await page.getByRole('tab', { name: 'Anhänge' }).waitFor({ state: 'detached' });
       assert.equal(await page.getByTestId('history').getByText(/Anhang/).count(), 0);
       assert.ok(backend.state.requests.some((request) => request.path.endsWith('/attachments') && request.method === 'GET'), 'the interface asked and was refused');
     }, {
@@ -157,6 +168,7 @@ describe('attachments of a ticket', () => {
       sha256: 'a'.repeat(64), uploadedAt: '2026-10-21T08:00:00Z', uploadedBy: backend.anna.id, content: Buffer.from('Beleg'), removed: false });
     // Ben may change nothing but the attachments.
     await withTicket(BEN, async (page) => {
+      await showTab(page, 'Anhänge');
       const section = page.getByRole('region', { name: 'Anhänge' });
       await section.getByTestId('attachment-dropzone').waitFor();
       await section.getByRole('button', { name: 'Anhang Beleg.txt entfernen' }).waitFor();
@@ -171,6 +183,7 @@ describe('attachments of a ticket', () => {
     });
     // Anna may change every other field, but not the attachments.
     await withTicket(ANNA, async (page, backend) => {
+      await showTab(page, 'Anhänge');
       const section = page.getByRole('region', { name: 'Anhänge' });
       await section.getByRole('link', { name: 'Anhang Beleg.txt herunterladen' }).waitFor();
       assert.equal(await section.getByTestId('attachment-dropzone').count(), 0, 'no way to add');
@@ -188,6 +201,7 @@ describe('attachments of a ticket', () => {
   // Review F3 of TASK-051: every file is tried and the notice names the result of each.
   test('several files are all tried and summed up', async () => {
     await withTicket(ANNA, async (page, backend) => {
+      await showTab(page, 'Anhänge');
       const section = page.getByRole('region', { name: 'Anhänge' });
       await section.getByTestId('attachment-file').setInputFiles([file('eins.txt', 'eins'), file('zwei.exe', 'zwei'), file('drei.txt', 'drei')]);
       await section.getByText(/^2 von 3 Dateien angehängt \(eins\.txt, drei\.txt\)\. zwei\.exe: Dieser Dateityp ist nicht erlaubt/).waitFor();
@@ -201,6 +215,7 @@ describe('attachments of a ticket', () => {
   // Review F4 of TASK-051: a download that cannot succeed is explained, not cancelled without a word.
   test('a download of a lost file is explained and the limit shown is the one of the server', async () => {
     await withTicket(ANNA, async (page) => {
+      await showTab(page, 'Anhänge');
       const section = page.getByRole('region', { name: 'Anhänge' });
       await section.getByText('Höchstens 1 kB je Datei. Programme und Skripte werden abgelehnt.').waitFor();
       let downloads = 0;
@@ -217,6 +232,7 @@ describe('attachments of a ticket', () => {
   // Holger's decision of 27 October 2026: documents with macros stay allowed, with a warning in the list.
   test('a document that may carry macros is attached with a warning, other files without', async () => {
     await withTicket(ANNA, async (page) => {
+      await showTab(page, 'Anhänge');
       const section = page.getByRole('region', { name: 'Anhänge' });
       await section.getByTestId('attachment-file').setInputFiles([file('Kalkulation.XLSM', 'x'), file('Bericht.txt', 'y')]);
       await section.getByText(/^2 von 2 Dateien angehängt/).waitFor();
@@ -229,6 +245,7 @@ describe('attachments of a ticket', () => {
 
   test('English texts', async () => {
     await withTicket(ANNA, async (page) => {
+      await showTab(page, 'Attachments');
       const section = page.getByRole('region', { name: 'Attachments' });
       await section.getByText('This ticket has no attachments.').waitFor();
       await section.getByTestId('attachment-file').setInputFiles(file('run.exe', 'abc'));

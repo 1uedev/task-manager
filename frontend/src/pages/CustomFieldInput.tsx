@@ -13,31 +13,32 @@ export interface Person {
   readonly name: string;
 }
 
-export function CustomFieldInput({ field, value, onChange, people, error = null, disabled = false }: {
+export function CustomFieldInput({ field, value, onChange, people, error = null, disabled = false, form }: {
   readonly field: CustomField;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly people: readonly Person[];
   readonly error?: string | null;
   readonly disabled?: boolean;
+  readonly form?: string | undefined;
 }) {
   const { t } = useI18n();
   const accountName = useAccountName();
   const label = field.name;
   switch (field.type) {
     case 'longtext':
-      return <TextField label={label} value={value} onChange={onChange} multiline maxLength={20000} error={error} disabled={disabled} />;
+      return <TextField form={form} label={label} value={value} onChange={onChange} multiline maxLength={20000} error={error} disabled={disabled} />;
     case 'integer':
-      return <TextField label={label} value={value} onChange={onChange} hint={t('custom.integerHint')} error={error} disabled={disabled} />;
+      return <TextField form={form} label={label} value={value} onChange={onChange} hint={t('custom.integerHint')} error={error} disabled={disabled} />;
     case 'date':
-      return <TextField label={label} value={value} onChange={onChange} type="date" error={error} disabled={disabled} />;
+      return <TextField form={form} label={label} value={value} onChange={onChange} type="date" error={error} disabled={disabled} />;
     case 'boolean':
-      return <SelectField label={label} value={value} onChange={onChange} disabled={disabled}
+      return <SelectField form={form} label={label} value={value} onChange={onChange} disabled={disabled}
         options={[{ value: '', label: t('field.empty') }, { value: 'true', label: t('custom.yes') }, { value: 'false', label: t('custom.no') }]} />;
     case 'select': {
       // An inactive option stays in the list only for the ticket that holds it, so nobody can pick it for another one.
       const options = optionsOf(field).filter((option) => option.active || option.key === value);
-      return <SelectField label={label} value={value} onChange={onChange} disabled={disabled}
+      return <SelectField form={form} label={label} value={value} onChange={onChange} disabled={disabled}
         options={[{ value: '', label: t('field.empty') }, ...options.map((option) => ({ value: option.key, label: option.active ? option.name : t('custom.inactiveOption', { name: option.name }) }))]} />;
     }
     case 'user': {
@@ -46,11 +47,11 @@ export function CustomFieldInput({ field, value, onChange, people, error = null,
       // review of TASK-100). "Nobody" still empties it.
       const stored = value !== '' && !people.some((person) => person.id === value)
         ? [{ value, label: t('custom.inactiveOption', { name: accountName(value) }) }] : [];
-      return <SelectField label={label} value={value} onChange={onChange} disabled={disabled}
+      return <SelectField form={form} label={label} value={value} onChange={onChange} disabled={disabled}
         options={[{ value: '', label: t('field.nobody') }, ...stored, ...people.map((person) => ({ value: person.id, label: person.name }))]} />;
     }
     default:
-      return <TextField label={label} value={value} onChange={onChange} maxLength={200} error={error} disabled={disabled} />;
+      return <TextField form={form} label={label} value={value} onChange={onChange} maxLength={200} error={error} disabled={disabled} />;
   }
 }
 

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   bookTime, cancelTime, correctTime, listTimeEntries, listTimePeople, listTimeProjects, readTimeEntry, timeExportHref,
   type TimeEntry, type TimeEntryList, type TimeFilter, type TimeInput, type TimeProject,
@@ -294,7 +294,13 @@ function Sums({ list, projects }: { readonly list: TimeEntryList; readonly proje
 
 // ---------------------------------------------------------------- the panel at a ticket
 
-export function TicketTime({ projectId, ticketNumber, round }: { readonly projectId: string; readonly ticketNumber: number; readonly round: number }) {
+export function TicketTime({ projectId, ticketNumber, round, onAvailable }: {
+  readonly projectId: string;
+  readonly ticketNumber: number;
+  readonly round: number;
+  // Tells the ticket page whether the person has any time access here, so it can leave out the tab.
+  readonly onAvailable?: (available: boolean) => void;
+}) {
   const { t } = useI18n();
   const { api } = useBrand();
   const violation = useViolationText();
@@ -305,6 +311,10 @@ export function TicketTime({ projectId, ticketNumber, round }: { readonly projec
     : listTimeEntries(api, { project: projectId, ticket: ticketNumber })), [api, projectId, ticketNumber, project === undefined, round, changes]);
   const [people] = useLoad(() => (project?.access.manage ? listTimePeople(api, projectId)
     : Promise.resolve({ kind: 'ok' as const, data: { value: [] as string[], etag: null } })), [api, projectId, project?.access.manage]);
+  const available = projects.state === 'ok' ? project !== undefined : null;
+  useEffect(() => {
+    if (available !== null) onAvailable?.(available);
+  }, [available]);
   if (project === undefined) return null;
   const changed = () => setChanges((value) => value + 1);
 
