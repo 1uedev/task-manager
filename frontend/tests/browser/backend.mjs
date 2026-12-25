@@ -1107,10 +1107,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         return empty();
       }
     }
-    if (rest === '/tickets' && method === 'GET') {
-      if (!may(account, 'ticket.read', item.id)) return problem(404, 'project.not_found');
-      return ok(state.tickets.filter((ticket) => ticket.projectId === item.id).sort((a, b) => b.number - a.number).map((ticket) => ticketView(account, ticket)));
-    }
+    if (rest === '/tickets' && method === 'GET') return ticketList(account, item, query);
     if (rest === '/tickets' && method === 'POST') {
       if (!may(account, 'ticket.create', item.id)) return problem(403, 'auth.forbidden');
       if (typeof body.title !== 'string' || strip(body.title) === '') return problem(400, 'request.invalid', { violations: ['title.invalid'] });
@@ -3488,6 +3485,103 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     Object.assign(rule, { name: strip(body.name), customerId: body.customerId ?? null, ticketType: body.ticketType ?? null, calendarId: body.calendarId,
       budgets: body.budgets, escalations: body.escalations ?? [], version: rule.version + 1, updatedAt: now() });
     return ok(rule, `"${rule.version}"`);
+  }
+
+  // The ticket list with filters and sorting (TASK-181), as TicketService.list: every filter and order needs the read rule of
+  // its field, and priority, deadlines and tags are only answered with theirs.
+  function ticketList(account, item, query) {
+    if (!may(account, 'ticket.read', item.id)) return problem(404, 'project.not_found');
+    const values = (name) => query.getAll(name).filter((value) => javaStrip(value) !== '');
+    const one = (name) => (javaStrip(query.get(name) ?? '') === '' ? null : query.get(name));
+    const number = (name, fallback) => (query.get(name) === null ? fallback : Number(query.get(name)));
+    const limit = number('limit', 50);
+    const before = number('before', null);
+    const offset = number('offset', 0);
+    const sort = one('sort') ?? 'number';
+    const order = one('order');
+    const [status, type, assignee, priority, tag] = ['status', 'type', 'assignee', 'priority', 'tag'].map(values);
+    const match = one('tagMatch') ?? 'all';
+    const stateFilter = one('state');
+    const overdue = query.get('overdue') === 'true';
+    const text = one('q') === null ? null : javaStrip(query.get('q'));
+    const violations = [];
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200 || (before !== null && before < 1) || offset < 0
+        || (before !== null && (offset > 0 || sort !== 'number' || order === 'asc'))) violations.push('paging.invalid');
+    if (!['number', 'title', 'status', 'assignee', 'type', 'priority', 'due'].includes(sort)) violations.push('sort.invalid');
+    if (order !== null && !['asc', 'desc'].includes(order)) violations.push('order.invalid');
+    if (priority.some((value) => !PRIORITIES.includes(value))) violations.push('priority.invalid');
+    if (assignee.some((value) => value !== 'me' && value !== 'none' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))) violations.push('assignee.invalid');
+    if (tag.some((value) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) || tag.length > 10
+        || !['all', 'any', 'none', 'untagged'].includes(match) || (match === 'untagged' && tag.length > 0)) violations.push('tags.invalid');
+    if (text !== null && text.length > 200) violations.push('q.invalid');
+    if (stateFilter !== null && !['open', 'done'].includes(stateFilter)) violations.push('state.invalid');
+    if (violations.length > 0) return problem(400, 'request.invalid', { violations });
+
+    const shown = readable(account, item.id);
+    const priorities = field(account, item.id, PRIORITY_FIELD, 'read');
+    const deadlines = priorities && field(account, item.id, 'customer', 'read');
+    const tags = field(account, item.id, TAG_FIELD, 'read');
+    const filtersTags = tag.length > 0 || match === 'untagged';
+    const refused = [
+      (status.length > 0 || stateFilter !== null || sort === 'status') && !shown.includes('status') && 'status.not_readable',
+      (type.length > 0 || sort === 'type') && !shown.includes('type') && 'type.not_readable',
+      (assignee.length > 0 || sort === 'assignee') && !shown.includes('assignee') && 'assignee.not_readable',
+      sort === 'title' && !shown.includes('title') && 'title.not_readable',
+      (priority.length > 0 || sort === 'priority') && !priorities && 'priority.not_readable',
+      (overdue || sort === 'due') && !deadlines && 'due.not_readable',
+      filtersTags && !tags && 'tags.not_readable',
+    ].filter(Boolean);
+    if (refused.length > 0) return problem(400, 'request.invalid', { violations: refused });
+
+    const configuration = configurationOf(item.id);
+    const done = (ticket) => configuration.statuses.find((entry) => entry.key === ticket.values.status)?.category === 'done';
+    const priorityOf = (ticket) => sla.priorities.get(ticket.id) ?? 'normal';
+    const deadlineOf = (ticket) => {
+      const clocks = (sla.cycles.get(ticket.id) ?? []).filter((cycle) => (cycle.outcome ?? null) === null)
+        .flatMap((cycle) => [cycle.firstResponse, cycle.resolution]).filter((clock) => ['running', 'paused'].includes(clock?.state));
+      if (clocks.length === 0) return null;
+      const running = clocks.filter((clock) => clock.state === 'running').map((clock) => clock.dueAt).sort();
+      return { due: running[0] ?? null, overdue: clocks.some((clock) => clock.breachedAt !== null || (clock.state === 'running' && clock.dueAt < '2026-10-30T10:00:00Z')) };
+    };
+    const tagsOf = (ticket) => state.ticketTags.filter((entry) => entry.ticket === ticket.id).map((entry) => state.tags.find((candidate) => candidate.id === entry.tag))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de')).map((candidate) => ({ id: candidate.id, name: candidate.name, color: candidate.color ?? null, archived: candidate.archived === true }));
+    const key = text?.match(new RegExp(`^(?:${item.key}-)?([0-9]{1,18})$`, 'i'));
+    const found = state.tickets.filter((ticket) => ticket.projectId === item.id && (before === null || ticket.number < before))
+      .filter((ticket) => status.length === 0 || status.includes(ticket.values.status))
+      .filter((ticket) => stateFilter === null || (stateFilter === 'done') === done(ticket))
+      .filter((ticket) => type.length === 0 || type.includes(ticket.values.type))
+      .filter((ticket) => assignee.length === 0 || assignee.some((value) => (value === 'me' ? ticket.values.assignee === account.id
+        : value === 'none' ? (ticket.values.assignee ?? null) === null : ticket.values.assignee === value)))
+      .filter((ticket) => priority.length === 0 || priority.includes(priorityOf(ticket)))
+      .filter((ticket) => !overdue || deadlineOf(ticket)?.overdue === true)
+      .filter((ticket) => !filtersTags || tagFilterMatches(account, ticket, query))
+      .filter((ticket) => text === null || (key !== null && Number(key[1]) === ticket.number)
+        || ['title', 'description'].some((name) => shown.includes(name) && String(ticket.values[name] ?? '').toLowerCase().includes(text.toLowerCase())));
+
+    const down = order === null ? sort === 'number' : order === 'desc';
+    const nameOf = (id) => { const person = state.accounts.find((entry) => entry.id === id); return person ? person.displayName ?? person.username : ''; };
+    const position = (list, value) => { const at = list.indexOf(value); return at < 0 ? null : at; };
+    const valueOf = {
+      number: (ticket) => ticket.number,
+      title: (ticket) => ticket.values.title ?? null,
+      assignee: (ticket) => (ticket.values.assignee ? nameOf(ticket.values.assignee) : null),
+      status: (ticket) => position(configuration.statuses.map((entry) => entry.key), ticket.values.status),
+      type: (ticket) => position(configuration.ticketTypes.map((entry) => entry.key), ticket.values.type),
+      priority: (ticket) => position(['low', 'normal', 'high', 'critical'], priorityOf(ticket)),
+      // Missed deadlines first, then the nearer date; paused ones without date after them.
+      due: (ticket) => { const d = deadlineOf(ticket); return d === null ? null : `${d.overdue ? 0 : 1} ${d.due ?? '~'}`; },
+    }[sort];
+    const compare = (a, b) => (typeof a === 'number' ? a - b : a.localeCompare(b, 'de'));
+    found.sort((x, y) => {
+      const [a, b] = [valueOf(x), valueOf(y)];
+      const result = a === null ? (b === null ? 0 : 1) : b === null ? -1 : (down ? compare(b, a) : compare(a, b));
+      return result || y.number - x.number;
+    });
+    return ok(found.slice(offset, offset + limit).map((ticket) => {
+      const deadline = deadlines ? deadlineOf(ticket) : null;
+      return { ...ticketView(account, ticket), ...(priorities ? { priority: priorityOf(ticket) } : {}), ...(tags ? { tags: tagsOf(ticket) } : {}),
+        ...(deadline?.due ? { due: deadline.due } : {}), ...(deadline ? { overdue: deadline.overdue } : {}) };
+    }));
   }
 
   // The priority and the deadlines of a ticket: the priority with its read rule, the cycles also with the read rule of customer.

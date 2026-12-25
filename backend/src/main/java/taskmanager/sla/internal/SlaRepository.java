@@ -4,9 +4,13 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;
@@ -168,6 +172,45 @@ class SlaRepository {
         jdbc.sql("insert into sla_ticket (ticket_id, company_id, project_id, priority) values (?, ?, ?, 'normal') on conflict do nothing")
             .params(ticketId, companyId, projectId).update();
         return jdbc.sql("select * from sla_ticket where ticket_id = ? for update").param(ticketId).query((rs, row) -> ticketRow(rs)).single();
+    }
+
+    /** Up to this many tickets are asked for by their identifiers, more by the whole project (TASK-181). */
+    private static final int BY_IDENTIFIER = 500;
+
+    /** The stored priorities of the given tickets of a project, for the ticket list (TASK-181). */
+    Map<UUID, String> priorities(UUID companyId, UUID projectId, Collection<UUID> ticketIds) {
+        Map<UUID, String> result = new HashMap<>();
+        if (ticketIds.isEmpty()) {
+            return result;
+        }
+        restricted("select ticket_id, priority from sla_ticket where company_id = :company and project_id = :project", "ticket_id",
+                companyId, projectId, ticketIds)
+            .query((RowCallbackHandler) rs -> result.put(rs.getObject("ticket_id", UUID.class), rs.getString("priority")));
+        return result;
+    }
+
+    /** A clock of an open cycle that is not over yet (running or paused). */
+    record OpenClock(UUID ticketId, String state, Instant dueAt, Instant breachedAt) {
+    }
+
+    List<OpenClock> openClocks(UUID companyId, UUID projectId, Collection<UUID> ticketIds) {
+        if (ticketIds.isEmpty()) {
+            return List.of();
+        }
+        return restricted("""
+                select y.ticket_id, c.state, c.due_at, c.breached_at from sla_cycle y
+                  join sla_clock c on c.cycle_id = y.id and c.state in ('running', 'paused')
+                 where y.company_id = :company and y.project_id = :project and y.outcome is null
+                """, "y.ticket_id", companyId, projectId, ticketIds)
+            .query((rs, row) -> new OpenClock(rs.getObject("ticket_id", UUID.class), rs.getString("state"), instant(rs, "due_at"),
+                instant(rs, "breached_at"))).list();
+    }
+
+    private JdbcClient.StatementSpec restricted(String sql, String column, UUID companyId, UUID projectId, Collection<UUID> ticketIds) {
+        boolean some = ticketIds.size() <= BY_IDENTIFIER;
+        JdbcClient.StatementSpec statement = jdbc.sql(some ? sql + " and " + column + " in (:tickets)" : sql)
+            .param("company", companyId).param("project", projectId);
+        return some ? statement.param("tickets", ticketIds) : statement;
     }
 
     Optional<TicketRow> ticket(UUID ticketId) {

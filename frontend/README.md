@@ -78,6 +78,8 @@ Umgesetzt und im Browser geprüft: Sprunglink als erster Tabulatorstopp, Landmar
 
 **Rechte.** Welche Bereiche erscheinen, folgt der Rechteliste der Sitzung (unter anderem `accounts.manage`, `permissions.manage`, `projects.manage`, `appearance.manage`, `tags.manage`, `helpdesk.manage`, `sla.manage`, `jobs.manage`, `git.manage`, `ai.manage`), den Zugriffsangaben der Fachantworten (etwa `access` bei Wiki und Anforderungen) und bei Tickets `writableFields`. Das ist nur Bedienhilfe; jede Prüfung macht der Server. Projektaktionen nennt die Projektantwort nicht, deshalb wird die Ticketanlage angeboten und eine Ablehnung verständlich gemeldet.
 
+**Ticketliste (TASK-181).** `src/pages/TicketList.tsx` zeigt die Tickets eines Projekts mit den Ansichten Alle, Meine offenen und Überfällige, Filtern, Textsuche und sortierbaren Spalten; der Zustand steht in der Adresse (`ticketListState.ts`). Der Server filtert und sortiert über alle Tickets des Projekts und lehnt Felder ohne Leserecht ab. Neue Tickets entstehen in einem Dialog.
+
 **Tickets.** Lesbare Felder werden gezeigt, schreibbare als Eingabe, verborgene als „für Sie verborgen“. Gesendet werden nur geänderte Felder mit `If-Match`. Bei einem Versionskonflikt lädt die Seite den aktuellen Stand und behält die eigenen Änderungen; bei einer Ablehnung (zum Beispiel weil ein Recht inzwischen entzogen wurde) lädt sie Ticket und Rechte neu. Statuswechsel bietet sie nur entlang der Übergänge an. Historie mit Namen, Werten in der Sprache der Konfiguration und Tagänderungen.
 
 **Ungespeicherte Eingaben.** Ein Seitenwechsel über Navigation oder Adresse fragt nach, Ablehnen lässt Seite und Eingabe stehen; das Schließen des Fensters fragt über den Browser. Nach erfolgreichem Speichern wird nicht gefragt.

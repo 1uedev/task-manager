@@ -17,8 +17,8 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
 | Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
-| Blockiert (BLOCKIERT) | 6 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Blockiert (BLOCKIERT) | 5 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 2 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -36,7 +36,6 @@ Derzeit keine Aufgaben in dieser Kategorie.
 |---|---|---|---|
 | [TASK-128](#task-128-ki-prüfsatz-demo-lauf-gegen-echte-anbieter-und-betriebsdokumentation-a16-teil-4) | KI Prüfsatz, Demo, Lauf gegen echte Anbieter und Betriebsdokumentation (A16 Teil 4) | claude-20261117-ai-01 | 2026-11-17 |
 | [TASK-151](#task-151-laufzeit-der-suchprojektion-bei-langen-folgen-großer-sigma-begrenzen) | Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen | — | 2026-12-03 |
-| [TASK-181](#task-181-ticketliste-mit-filtern-sortierung-und-ansichten-welle-3-teil-1) | Ticketliste mit Filtern, Sortierung und Ansichten (Welle 3 Teil 1) | claude-20261225-uiwave2-01 | 2026-12-25 |
 | [TASK-182](#task-182-neue-ticketseite-welle-3-teil-2) | Neue Ticketseite (Welle 3 Teil 2) | claude-20261225-uiwave2-01 | 2026-12-25 |
 | [TASK-183](#task-183-start-als-persönlicher-arbeitsplatz-welle-3-teil-3) | Start als persönlicher Arbeitsplatz (Welle 3 Teil 3) | claude-20261225-uiwave2-01 | 2026-12-25 |
 | [TASK-184](#task-184-kundenportal-mit-gesprächsansicht-und-statusband-welle-3-teil-4) | Kundenportal mit Gesprächsansicht und Statusband (Welle 3 Teil 4) | claude-20261225-uiwave2-01 | 2026-12-25 |
@@ -46,6 +45,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
 | [TASK-180](#task-180-gemeinsame-bausteine-der-oberfläche-welle-2) | Gemeinsame Bausteine der Oberfläche (Welle 2) | claude-20261225-uiwave2-01 | 2026-12-25 |
+| [TASK-181](#task-181-ticketliste-mit-filtern-sortierung-und-ansichten-welle-3-teil-1) | Ticketliste mit Filtern, Sortierung und Ansichten (Welle 3 Teil 1) | claude-20261225-uiwave2-01 | 2026-12-25 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -86,9 +86,9 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-181 Ticketliste mit Filtern, Sortierung und Ansichten (Welle 3 Teil 1)
 
-**Status:** BLOCKIERT · **Verantwortlich:** claude-20261225-uiwave2-01 · **Aktualisiert:** 2026-12-25
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261225-uiwave2-01 · **Aktualisiert:** 2026-12-25
 
-**Bezug:** REQ-TKT-004, REQ-UX-001, REQ-PERF-003; Befunde B8 und B10 des Reviews; DEC-203. **Abhängigkeiten:** TASK-180 auf main. **Arbeitsstand:** Blockiert bis zum Ergebnis von TASK-180. Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (gemeinsame Bausteine und größere Umbauten).
+**Bezug:** REQ-TKT-004, REQ-UX-001, REQ-PERF-003; Befunde B8 und B10 des Reviews; DEC-203. **Abhängigkeiten:** TASK-180 auf main. **Arbeitsstand:** Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (gemeinsame Bausteine und größere Umbauten).
 
 **Umfang:**
 1. Werkzeugleiste mit Textsuche, Filtern für Status, Zuständigkeit (mit „Ich“), Typ, Priorität und Tags; Filter stehen in der Adresse.
@@ -104,7 +104,11 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 3. Die Liste bleibt mit dem Datenbestand der Referenzlast innerhalb der Antwortzeitziele.
 4. Vertrag, erzeugte Typen, Testersatz und Server stimmen überein.
 
-**Nächster Schritt:** Nach TASK-180 auf main.
+**Ergebnis:** `GET /projects/{projectId}/tickets` nimmt Filter für Status, offen oder erledigt, Typ, Zuständigkeit (mit „me“ und „none“), Priorität, Tags, Text und überschrittene Fristen an, sortiert nach Kennung, Titel, Status, Zuständigkeit, Typ, Priorität oder Frist und blättert mit `offset`; die Antwort trägt zusätzlich Priorität, Tags, nächste Frist und „überfällig“, je nach Leserecht. Priorität, Fristen und Tags kommen über zwei neue lesende Ports aus den Modulen SLA und Tags; keine Migration. Die Oberfläche (pages/TicketList.tsx) zeigt die Ansichten Alle, Meine offenen und Überfällige, die Filterleiste, sortierbare Spaltenköpfe, anklickbare Zeilen, „Neues Ticket“ als Dialog mit Nachfrage vor dem Verwerfen und eine schmale Auswahlleiste; der Zustand steht in der Adresse. Prüfungen lokal mit PostgreSQL 16 und Java 21: TicketsApiTest, SlaApiTest, TagsApiTest, die Vertragstests und ModuleStructureTest grün; 187 Unit Tests, Typprüfung und die Browsertests ticket-list, app, design, tags-bulk und portal grün. Zeitmessung lokal mit einem Projekt mit 4501 Tickets und je 20 Aufrufen: p95 unter 90 ms für die gemessenen Sortierungen und Filter; die volle Referenzlast T15 wurde nicht gemessen.
+
+**Grenzen und Auslegungen:** Die Oberfläche wählt je Filter einen Wert, der Server nimmt mehrere. Filter und Sortierungen ohne Leserecht bleiben wählbar; die Liste nennt dann den Grund und bietet „Filter zurücksetzen“. Die Textsuche der Liste sucht Teiltext in Titel und Beschreibung und die Kennung, sie ist nicht die Volltextsuche der Seite „Suche“. Tags und Änderungsdatum sind nicht sortierbar. Der Tagfilter ist eingeklappt und die Massenänderung öffnet sich erst mit „Tags ändern“. Die Projektseite mit Ticketliste nutzt die volle Breite.
+
+**Nächster Schritt:** Abnahme durch Holger, danach TASK-182.
 
 ## TASK-182 Neue Ticketseite (Welle 3 Teil 2)
 

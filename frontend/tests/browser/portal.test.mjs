@@ -323,11 +323,12 @@ describe('portal review findings', () => {
     assert.ok(offered.length > 1, 'staff is offered');
     assert.equal(offered.some((text) => /Lea Lang/.test(text)), false, 'not on the ticket');
     await page.goto(`${base()}#/projects/${backend.project.id}/tickets`);
-    await page.locator('summary', { hasText: 'Neues Ticket' }).click();
-    const create = page.getByLabel('Zuständig');
+    await page.getByRole('button', { name: 'Neues Ticket' }).click();
+    const dialog = page.getByTestId('ticket-create');
+    const create = dialog.getByLabel('Zuständig');
     await create.waitFor();
     assert.equal((await create.locator('option').allInnerTexts()).some((text) => /Lea Lang/.test(text)), false, 'not in a new ticket');
-    const reviewer = page.getByLabel(/^Prüfer/);
+    const reviewer = dialog.getByLabel(/^Prüfer/);
     assert.ok((await reviewer.locator('option').count()) > 1, 'staff is offered for the person field');
     assert.equal((await reviewer.locator('option').allInnerTexts()).some((text) => /Lea Lang/.test(text)), false, 'not for a person field');
     await finish(admin);

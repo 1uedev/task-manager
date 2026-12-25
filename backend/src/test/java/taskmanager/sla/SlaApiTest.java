@@ -623,6 +623,66 @@ class SlaApiTest {
     }
 
     @Test
+    void theTicketListFiltersAndSortsByPriorityAndDeadlineOnlyWithTheirReadRules() {
+        Setup setup = setup();
+        ruleFor(setup, null, null, 60, 240);
+        long calm = ticket(setup, "task");
+        assertEquals(200, setCustomer(setup, calm, setup.customer()).status());
+        long urgent = ticket(setup, "task");
+        assertEquals(200, setCustomer(setup, urgent, setup.customer()).status());
+        assertEquals(200, priority(setup.agent(), setup, urgent, "critical").status());
+        long without = ticket(setup, "task");
+        backdate(ticketId(setup, urgent), 300);
+        String list = "/api/v1/projects/" + setup.project() + "/tickets";
+
+        assertEquals(List.of(urgent, without, calm), numbers(setup.agent().get(list + "?sort=priority&order=desc")));
+        assertEquals(List.of(without, calm, urgent), numbers(setup.agent().get(list + "?sort=priority")));
+        assertEquals(List.of(urgent, calm, without), numbers(setup.agent().get(list + "?sort=due")));
+        assertEquals(List.of(calm, urgent, without), numbers(setup.agent().get(list + "?sort=due&order=desc")));
+        assertEquals(List.of(urgent), numbers(setup.agent().get(list + "?overdue=true")));
+        assertEquals(List.of(urgent), numbers(setup.agent().get(list + "?priority=critical")));
+        assertEquals(List.of(without, calm), numbers(setup.agent().get(list + "?priority=normal&priority=low")));
+        JsonNode first = setup.agent().get(list + "?sort=due").json().get(0);
+        assertEquals("critical", first.get("priority").asString());
+        assertTrue(first.get("overdue").asBoolean());
+        assertTrue(first.hasNonNull("due"));
+        JsonNode last = setup.agent().get(list + "?sort=due").json().get(2);
+        assertFalse(last.has("due"));
+        assertFalse(last.has("overdue"));
+
+        Browser reader = person();
+        Response member = setup.admin().get("/api/v1/projects/" + setup.project());
+        assertEquals(200, setup.admin().send("PUT", "/api/v1/projects/" + setup.project() + "/members/" + reader.id, null, member.etag()).status());
+        grant(reader.id, setup.project(), "ticket.read", "READ:title", "READ:priority");
+        JsonNode seen = reader.get(list + "?priority=critical").json().get(0);
+        assertEquals("critical", seen.get("priority").asString());
+        assertFalse(seen.has("due"), "without the read rule of customer no deadline");
+        assertFalse(seen.has("overdue"));
+        for (String query : List.of("?overdue=true", "?sort=due")) {
+            Response refused = reader.get(list + query);
+            assertEquals(400, refused.status(), refused.body());
+            assertEquals("due.not_readable", refused.json().get("violations").get(0).asString());
+        }
+
+        Browser limited = person();
+        member = setup.admin().get("/api/v1/projects/" + setup.project());
+        assertEquals(200, setup.admin().send("PUT", "/api/v1/projects/" + setup.project() + "/members/" + limited.id, null, member.etag()).status());
+        grant(limited.id, setup.project(), "ticket.read", "READ:title");
+        JsonNode plain = limited.get(list).json().get(0);
+        assertFalse(plain.has("priority"));
+        for (String query : List.of("?sort=priority", "?priority=critical")) {
+            Response refused = limited.get(list + query);
+            assertEquals(400, refused.status(), refused.body());
+            assertEquals("priority.not_readable", refused.json().get("violations").get(0).asString());
+        }
+    }
+
+    private static List<Long> numbers(Response response) {
+        assertEquals(200, response.status(), response.body());
+        return java.util.stream.StreamSupport.stream(response.json().spliterator(), false).map(item -> item.get("number").asLong()).toList();
+    }
+
+    @Test
     void concurrentChangesOfOneTicketLeaveOneOpenCycle() throws Exception {
         Setup setup = setup();
         ruleFor(setup, null, null, 60, 240);

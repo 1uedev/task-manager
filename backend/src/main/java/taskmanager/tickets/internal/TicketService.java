@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
@@ -16,6 +17,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import taskmanager.identity.AccountNames;
 import taskmanager.identity.IdentityVerification;
 import taskmanager.permissions.AccessContext;
 import taskmanager.permissions.Decision;
@@ -27,6 +29,10 @@ import taskmanager.projects.ProjectAccess;
 import taskmanager.projects.ProjectConfiguration;
 import taskmanager.projects.ProjectConfiguration.CustomField;
 import taskmanager.tickets.TicketAccess;
+import taskmanager.tickets.TicketListPlanning;
+import taskmanager.tickets.TicketListPlanning.Deadline;
+import taskmanager.tickets.TicketListTags;
+import taskmanager.tickets.TicketListTags.ListTag;
 import taskmanager.tickets.TicketOrganizations;
 import taskmanager.tickets.TicketRequirementReaders;
 import taskmanager.tickets.TicketTagFilter;
@@ -76,10 +82,17 @@ public class TicketService {
     private final TicketOrganizations organizations;
     private final ObjectProvider<TicketTagFilter> tagFilter;
     private final ObjectProvider<TicketRequirementReaders> requirementReaders;
+    private final ObjectProvider<TicketListPlanning> listPlanning;
+    private final ObjectProvider<TicketListTags> listTags;
+    private final AccountNames names;
 
     TicketService(TicketRepository tickets, ProjectAccess projects, Permissions permissions, IdentityVerification identity, Clock clock,
             ApplicationEventPublisher events, TicketOrganizations organizations, ObjectProvider<TicketTagFilter> tagFilter,
-            ObjectProvider<TicketRequirementReaders> requirementReaders) {
+            ObjectProvider<TicketRequirementReaders> requirementReaders, ObjectProvider<TicketListPlanning> listPlanning,
+            ObjectProvider<TicketListTags> listTags, AccountNames names) {
+        this.listPlanning = listPlanning;
+        this.listTags = listTags;
+        this.names = names;
         this.tagFilter = tagFilter;
         this.requirementReaders = requirementReaders;
         this.tickets = tickets;
@@ -223,15 +236,97 @@ public class TicketService {
         }
     }
 
+    /**
+     * One ticket of the list (TASK-181): the ticket and, where the caller may read them, its priority, its tags and its open
+     * deadline. {@code null} means not readable or not there; {@code overdue} is only set with a deadline.
+     */
+    public record ListedTicket(TicketView view, String priority, List<ListTag> tags, Instant due, Boolean overdue) {
+    }
+
+    /**
+     * The ticket list of a project with filters and sorting (TASK-181, DEC-203). Filtering and sorting cover all tickets of
+     * the project, and a filter or order by a field the caller may not read is refused with 400 {@code <field>.not_readable},
+     * so neither the order nor a missing row reveals a hidden value. Priority and deadlines need the read rule of
+     * {@code priority}, deadlines also that of {@code customer}; tags that of {@code tags}.
+     */
     @Transactional
-    public List<TicketView> list(AccessContext actor, UUID projectId, int limit, Long before) {
+    public List<ListedTicket> list(AccessContext actor, UUID projectId, TicketListQuery query) {
         Supplier<ResourceContext> resource = resource(actor, projectId);
         Decision read = readable(actor, resource, projectId);
         Set<String> writable = writable(actor, resource, projectId);
+        Set<String> extra = permissions.inspect(actor, resource, READ,
+            Set.of(TicketAccess.TAGS_FIELD, TicketAccess.PRIORITY_FIELD, TicketAccess.CUSTOMER_FIELD)).readableFields();
         String key = projects.key(projectId).orElseThrow(TicketService::projectNotFound);
         ProjectConfiguration configuration = configuration(projectId);
-        return tickets.list(actor.companyId(), projectId, limit, before).stream()
-            .map(ticket -> new TicketView(ticket, key, read.readableFields(), writable, configuration)).toList();
+        TicketListPlanning planning = actor.external() ? null : listPlanning.getIfUnique();
+        TicketListTags tagged = actor.external() ? null : listTags.getIfUnique();
+        boolean priorities = planning != null && extra.contains(TicketAccess.PRIORITY_FIELD);
+        boolean deadlines = priorities && extra.contains(TicketAccess.CUSTOMER_FIELD);
+        boolean tags = tagged != null && extra.contains(TicketAccess.TAGS_FIELD);
+        requireReadable(query, read.readableFields(), priorities, deadlines, tags);
+        List<Ticket> page;
+        if (query.plain()) {
+            page = tickets.page(actor.companyId(), projectId, query.limit(), query.before(), query.offset());
+        } else {
+            List<TicketRepository.ListRow> rows = tickets.rows(actor.companyId(), projectId,
+                query.text() != null && read.readableFields().contains("description"));
+            if (query.before() != null) {
+                rows = rows.stream().filter(row -> row.number() < query.before()).toList();
+            }
+            List<UUID> all = rows.stream().map(TicketRepository.ListRow::id).toList();
+            boolean byDeadline = query.overdue() || TicketListQuery.DUE.equals(query.sort());
+            boolean byPriority = !query.priorities().isEmpty() || TicketListQuery.PRIORITY.equals(query.sort());
+            Map<UUID, String> assigneeNames = !TicketListQuery.ASSIGNEE.equals(query.sort()) ? Map.of()
+                : rows.stream().map(TicketRepository.ListRow::assignee).filter(Objects::nonNull).distinct()
+                    .collect(Collectors.toMap(id -> id, id -> names.shownName(id).orElse("")));
+            var known = new TicketListing.Known(
+                byPriority ? planning.priorities(actor.companyId(), projectId, all) : Map.of(),
+                byDeadline ? planning.deadlines(actor.companyId(), projectId, all) : Map.of(),
+                query.filtersTags() ? tagged.tags(actor.companyId(), projectId, all) : Map.of(), assigneeNames);
+            List<UUID> ids = TicketListing.select(rows, query, known, configuration, key, actor.userId(), read.readableFields()).stream()
+                .skip(query.offset()).limit(query.limit()).toList();
+            page = tickets.ordered(actor.companyId(), projectId, ids);
+        }
+        List<UUID> shown = page.stream().map(Ticket::id).toList();
+        Map<UUID, String> priority = priorities ? planning.priorities(actor.companyId(), projectId, shown) : Map.of();
+        Map<UUID, Deadline> due = deadlines ? planning.deadlines(actor.companyId(), projectId, shown) : Map.of();
+        Map<UUID, List<ListTag>> carried = tags ? tagged.tags(actor.companyId(), projectId, shown) : Map.of();
+        return page.stream().map(ticket -> {
+            Deadline deadline = due.get(ticket.id());
+            return new ListedTicket(new TicketView(ticket, key, read.readableFields(), writable, configuration), priority.get(ticket.id()),
+                tags ? carried.getOrDefault(ticket.id(), List.of()) : null, deadline == null ? null : deadline.due(),
+                deadline == null ? null : deadline.overdue());
+        }).toList();
+    }
+
+    /** Every filter and order needs the read rule of the field it looks at. */
+    private static void requireReadable(TicketListQuery query, Set<String> readable, boolean priorities, boolean deadlines, boolean tags) {
+        List<String> violations = new ArrayList<>();
+        String sort = query.sort();
+        if ((!query.statuses().isEmpty() || query.state() != null || TicketListQuery.STATUS.equals(sort)) && !readable.contains("status")) {
+            violations.add("status.not_readable");
+        }
+        if ((!query.types().isEmpty() || TicketListQuery.TYPE.equals(sort)) && !readable.contains("type")) {
+            violations.add("type.not_readable");
+        }
+        if ((!query.assignees().isEmpty() || TicketListQuery.ASSIGNEE.equals(sort)) && !readable.contains("assignee")) {
+            violations.add("assignee.not_readable");
+        }
+        if (TicketListQuery.TITLE.equals(sort) && !readable.contains("title")) {
+            violations.add("title.not_readable");
+        }
+        if ((!query.priorities().isEmpty() || TicketListQuery.PRIORITY.equals(sort)) && !priorities) {
+            violations.add("priority.not_readable");
+        }
+        if ((query.overdue() || TicketListQuery.DUE.equals(sort)) && !deadlines) {
+            violations.add("due.not_readable");
+        }
+        if (query.filtersTags() && !tags) {
+            violations.add("tags.not_readable");
+        }
+        if (!violations.isEmpty()) {
+            throw ApiProblemException.withViolations(400, "request.invalid", violations);
+        }
     }
 
     @Transactional

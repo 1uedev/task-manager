@@ -14,7 +14,7 @@ import type { components as ProjectTypes } from './generated/projects';
 import type { components as SearchTypes } from './generated/search';
 import type { components as SlaTypes } from './generated/sla';
 import type { components as TagTypes } from './generated/tags';
-import type { components as TicketTypes } from './generated/tickets';
+import type { components as TicketTypes, operations as TicketOperations } from './generated/tickets';
 import type { components as TimeTypes } from './generated/time';
 import type { components as WikiTypes } from './generated/wiki';
 import type { components as RequirementTypes } from './generated/requirements';
@@ -38,6 +38,7 @@ export type Member = ProjectTypes['schemas']['Member'];
 export type ConfigurationDraft = ProjectTypes['schemas']['Draft'];
 export type ConfigurationUsage = ProjectTypes['schemas']['Usage'];
 export type Ticket = TicketTypes['schemas']['Ticket'];
+export type TicketListItem = TicketTypes['schemas']['TicketListItem'];
 export type HistoryEntry = TicketTypes['schemas']['HistoryEntry'];
 export type Tag = TagTypes['schemas']['Tag'];
 export type TagColor = TagTypes['schemas']['Color'];
@@ -399,9 +400,11 @@ export interface TicketDraft {
 export type TicketChange = Partial<{ title: string; description: string | null; type: string; status: string; assignee: string | null;
   customFields: CustomValues }>;
 
-export const listTickets = (api: ServerApi, projectId: string, before?: number) =>
-  run(() => api.tickets.GET('/projects/{projectId}/tickets', { params: { path: { projectId }, query: { limit: 50, ...(before ? { before } : {}) } } }),
-    listOf<Ticket>(isTicket));
+// The ticket list of a project with its filters and order (TASK-181); it filters and sorts all tickets of the project.
+export type TicketListQuery = NonNullable<TicketOperations['listTickets']['parameters']['query']>;
+export const listTickets = (api: ServerApi, projectId: string, query: TicketListQuery) =>
+  run(() => api.tickets.GET('/projects/{projectId}/tickets', { params: { path: { projectId }, query },
+    querySerializer: { array: { style: 'form', explode: true } } }), listOf<TicketListItem>(isTicket));
 export const createTicket = (api: ServerApi, projectId: string, draft: TicketDraft) =>
   run(() => api.tickets.POST('/projects/{projectId}/tickets', { params: { path: { projectId } }, body: draft }), one<Ticket>(isTicket));
 export const readTicket = (api: ServerApi, projectId: string, number: number) =>

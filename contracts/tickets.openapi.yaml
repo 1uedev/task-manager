@@ -46,23 +46,96 @@ paths:
       - $ref: '#/components/parameters/ProjectId'
     get:
       operationId: listTickets
-      summary: Tickets des Projekts, neueste zuerst
+      summary: Tickets des Projekts mit Filtern und Sortierung, ohne Angaben neueste zuerst
+      description: |
+        Filter und Sortierung gelten für alle Tickets des Projekts, nicht nur für eine geladene Seite (TASK-181, DEC-203).
+        Jeder Filter und jede Sortierung nach einem Feld braucht dessen Leseregel, sonst antwortet der Server mit 400
+        `request.invalid` und `<feld>.not_readable` (`status.not_readable` auch für `state`; `priority.not_readable`;
+        `due.not_readable` für `overdue` und `sort=due`, dafür braucht es die Leseregeln für `priority` und `customer`;
+        `tags.not_readable` für `tag` und `tagMatch=untagged`). So verrät weder die Reihenfolge noch ein fehlendes Ticket
+        einen verborgenen Wert. Unbekannte Werte der Parameter antworten mit 400; unbekannte Schlüssel von Status oder Typ
+        finden nichts. Mehrere Werte eines Parameters gelten als „einer davon“, verschiedene Parameter zusammen.
       parameters:
         - name: limit
           in: query
           schema: {type: integer, minimum: 1, maximum: 200, default: 50}
         - name: before
           in: query
-          description: Nur Tickets mit kleinerer Nummer, zum Weiterblättern mit der kleinsten Nummer der vorigen Seite.
+          description: |
+            Nur Tickets mit kleinerer Nummer, zum Weiterblättern mit der kleinsten Nummer der vorigen Seite. Nur bei
+            `sort=number` absteigend und ohne `offset`; sonst 400 `paging.invalid`.
           schema: {type: integer, minimum: 1}
+        - name: offset
+          in: query
+          description: Überspringt so viele Treffer, zum Weiterblättern in jeder Sortierung.
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: status
+          in: query
+          description: Statusschlüssel der Projektkonfiguration, mehrfach möglich.
+          schema: {type: array, items: {type: string}, maxItems: 30}
+          style: form
+          explode: true
+        - name: state
+          in: query
+          description: Offen oder erledigt nach der Kategorie des Status.
+          schema: {type: string, enum: [open, done]}
+        - name: type
+          in: query
+          description: Schlüssel des Tickettyps, mehrfach möglich.
+          schema: {type: array, items: {type: string}, maxItems: 30}
+          style: form
+          explode: true
+        - name: assignee
+          in: query
+          description: Kennung eines Kontos, `me` für die anfragende Person oder `none` für nicht zugewiesen, mehrfach möglich.
+          schema: {type: array, items: {type: string}, maxItems: 30}
+          style: form
+          explode: true
+        - name: priority
+          in: query
+          description: Priorität, mehrfach möglich; ein Ticket ohne eigene Angabe hat `normal`.
+          schema: {type: array, items: {$ref: '#/components/schemas/Priority'}, maxItems: 30}
+          style: form
+          explode: true
+        - name: tag
+          in: query
+          description: Kennungen von Tags, höchstens 10, verbunden nach `tagMatch`.
+          schema: {type: array, items: {type: string, format: uuid}, maxItems: 10}
+          style: form
+          explode: true
+        - name: tagMatch
+          in: query
+          description: Alle, mindestens eines, keines der Tags oder ohne jedes Tag (`untagged`, dann ohne `tag`).
+          schema: {type: string, enum: [all, any, none, untagged], default: all}
+        - name: q
+          in: query
+          description: |
+            Text in Titel oder Beschreibung, ohne Rücksicht auf Groß und Kleinschreibung, nur in den lesbaren Feldern; dazu
+            eine Nummer oder ein Schlüssel wie `PLAT-12`.
+          schema: {type: string, maxLength: 200}
+        - name: overdue
+          in: query
+          description: Nur Tickets mit mindestens einer überschrittenen offenen Frist.
+          schema: {type: boolean, default: false}
+        - name: sort
+          in: query
+          description: |
+            Spalte der Sortierung. Status und Typ folgen der Reihenfolge der Projektkonfiguration, Priorität von niedrig nach
+            kritisch, `due` die überschrittenen Fristen zuerst und dann das nächste Datum. Tickets ohne Wert stehen in beiden
+            Richtungen am Ende; bei Gleichstand das neueste zuerst.
+          schema: {type: string, enum: [number, title, status, assignee, type, priority, due], default: number}
+        - name: order
+          in: query
+          description: Richtung; ohne Angabe bei `sort=number` absteigend, sonst aufsteigend.
+          schema: {type: string, enum: [asc, desc]}
       responses:
         '200':
-          description: Tickets
+          description: Tickets der Liste
           content:
             application/json:
               schema:
                 type: array
-                items: {$ref: '#/components/schemas/Ticket'}
+                items: {$ref: '#/components/schemas/TicketListItem'}
         '400': {$ref: '#/components/responses/Problem'}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
@@ -376,6 +449,37 @@ components:
         createdBy: {type: string, format: uuid}
         updatedAt: {type: string, format: date-time}
         updatedBy: {type: string, format: uuid}
+    Priority:
+      type: string
+      enum: [low, normal, high, critical]
+    TicketListItem:
+      description: |
+        Ein Ticket der Liste (TASK-181). Die zusätzlichen Angaben fehlen, wenn die anfragende Person sie nicht lesen darf.
+      allOf:
+        - {$ref: '#/components/schemas/Ticket'}
+        - type: object
+          properties:
+            priority: {$ref: '#/components/schemas/Priority'}
+            tags:
+              type: array
+              description: Die Tags des Tickets nach Namen; nur mit der Leseregel für `tags`.
+              items:
+                type: object
+                required: [id, name, color, archived]
+                properties:
+                  id: {type: string, format: uuid}
+                  name: {type: string}
+                  color:
+                    type: [string, 'null']
+                    enum: [red, orange, amber, yellow, lime, green, teal, cyan, blue, indigo, violet, pink, null]
+                  archived: {type: boolean}
+            due:
+              type: string
+              format: date-time
+              description: Die nächste laufende Frist; fehlt ohne offene Frist, bei nur angehaltenen Fristen oder ohne Leseregeln.
+            overdue:
+              type: boolean
+              description: Ob eine offene Frist überschritten ist; fehlt ohne offene Frist oder ohne Leseregeln.
     HistoryEntry:
       type: object
       required: [version, occurredAt, actor, changes]

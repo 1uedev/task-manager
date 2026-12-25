@@ -261,7 +261,7 @@ a.button {
   background: var(--brand-primary); color: var(--brand-on-primary);
   box-shadow: 0 1px 2px rgb(15 20 35 / 0.15), 0 6px 16px -8px var(--brand-primary);
 }
-button:not(.secondary):not(.tertiary):not(.destructive):not(.link-button):not(.swatch-button):not(.card-grip):not(.menu-trigger):not(.sort):not([role='menuitem']):not(:disabled) { box-shadow: 0 1px 2px rgb(15 20 35 / 0.15), 0 6px 16px -8px var(--brand-primary); }
+button:not(.secondary):not(.tertiary):not(.destructive):not(.link-button):not(.swatch-button):not(.card-grip):not(.menu-trigger):not(.sort):not([role='menuitem']):not([aria-pressed]):not(:disabled) { box-shadow: 0 1px 2px rgb(15 20 35 / 0.15), 0 6px 16px -8px var(--brand-primary); }
 
 /* Navigation sections and reordering */
 .nav-section { display: flex; align-items: center; gap: 0.5rem; margin: 1.2rem 0 0.35rem; padding: 0 0.7rem; font-size: 0.72rem; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
@@ -761,3 +761,25 @@ dialog.modal form:not(.inline-form) { max-width: none; background: none; border:
 .data-table td .field { margin: 0; }
 button.sort { min-height: 2rem; padding: 0; background: none; border: 0; box-shadow: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
 button.sort:hover:not(:disabled) { background: none; color: var(--brand-text); }
+
+/* The ticket list (TASK-181): filters above the table, a slim selection bar and rows that open their ticket. */
+.section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.ticket-toolbar, main > section .ticket-toolbar {
+  display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; margin: 0.25rem 0 0.5rem;
+  max-width: none; background: none; border: 0; box-shadow: none; padding: 0;
+}
+.ticket-toolbar .field { margin: 0; flex: 1 1 9rem; }
+.ticket-toolbar .field:first-child { flex: 3 1 16rem; }
+.ticket-toolbar input, .ticket-toolbar select { width: 100%; }
+.ticket-tags { margin: 0 0 0.5rem; }
+.ticket-tags > summary { cursor: pointer; font-weight: 600; min-height: 2.25rem; display: flex; align-items: center; }
+.ticket-list .chips { gap: 0.25rem; }
+.ticket-list tr.clickable { cursor: pointer; }
+.ticket-list tr.clickable:hover { background: var(--soft); }
+.segmented button[aria-pressed]:hover:not(:disabled) { background: var(--surface); }
+/* The list has many columns; its page uses the full width of the workspace. */
+main:has(.ticket-toolbar), .workspace:has(main .ticket-toolbar) .topbar, main:has(.ticket-toolbar) + footer { max-width: 96rem; }
+.overdue { display: block; font-weight: 700; color: var(--error); }
+.priority-high, .priority-critical { font-weight: 700; }
+.priority-critical { color: var(--error); }
+.ticket-list th, .ticket-list td { padding-inline: 0.5rem; }

@@ -480,6 +480,47 @@ class TagsApiTest {
     }
 
     @Test
+    void theTicketListShowsAndFiltersByTagsOnlyWithTheirReadRule() {
+        Person worker = person();
+        Person blind = person();
+        Project project = project(worker, blind);
+        grant(worker.id(), project.id(), TICKETS);
+        grant(worker.id(), project.id(), "tag.create");
+        grant(blind.id(), project.id(), "ticket.read", "READ:*");
+        UUID red = tag(worker, catalog(project), "rot");
+        UUID blue = tag(worker, catalog(project), "blau");
+        ticket(worker, project, "Beide");
+        ticket(worker, project, "Rot");
+        ticket(worker, project, "Ohne");
+        for (UUID tag : List.of(red, blue)) {
+            assertEquals(204, post(worker, ticketTags(project, 1), Map.of("tagId", tag.toString())).status());
+        }
+        assertEquals(204, post(worker, ticketTags(project, 2), Map.of("tagId", red.toString())).status());
+        String list = "/api/v1/projects/" + project.id() + "/tickets";
+
+        assertEquals(List.of(1L), numbers(worker.get(list + "?tag=" + red + "&tag=" + blue)));
+        assertEquals(List.of(2L, 1L), numbers(worker.get(list + "?tag=" + red + "&tag=" + blue + "&tagMatch=any")));
+        assertEquals(List.of(3L), numbers(worker.get(list + "?tag=" + red + "&tagMatch=none")));
+        assertEquals(List.of(3L), numbers(worker.get(list + "?tagMatch=untagged")));
+        JsonNode both = worker.get(list + "?tag=" + blue).json().get(0);
+        assertEquals("blau", both.get("tags").get(0).get("name").asString());
+        assertEquals("rot", both.get("tags").get(1).get("name").asString());
+        assertTrue(worker.get(list + "?tagMatch=untagged").json().get(0).get("tags").isEmpty());
+
+        assertTrue(blind.get(list).json().get(0).get("tags") == null, "without the read rule of the tags none are shown");
+        for (String query : List.of("?tag=" + red, "?tagMatch=untagged")) {
+            Response refused = blind.get(list + query);
+            assertProblem(refused, 400, "request.invalid");
+            assertEquals("tags.not_readable", refused.json().get("violations").get(0).asString());
+        }
+    }
+
+    private static List<Long> numbers(Response response) {
+        assertEquals(200, response.status(), response.body());
+        return StreamSupport.stream(response.json().spliterator(), false).map(item -> item.get("number").asLong()).toList();
+    }
+
+    @Test
     void assignmentsAndRemovalsAppearInTheTicketHistoryOnlyForReadersOfTheTags() {
         Person worker = person();
         Person viewer = person();

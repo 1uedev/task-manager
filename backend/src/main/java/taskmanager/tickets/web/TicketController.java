@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -30,10 +32,13 @@ import taskmanager.platform.RetryableFailures;
 import taskmanager.projects.ProjectConfiguration;
 import taskmanager.projects.ProjectConfiguration.CustomField;
 import taskmanager.tickets.TicketAccess;
+import taskmanager.tickets.TicketListTags.ListTag;
 import taskmanager.tickets.internal.Ticket;
+import taskmanager.tickets.internal.TicketListQuery;
 import taskmanager.tickets.internal.TicketService;
 import taskmanager.tickets.internal.TicketService.Draft;
 import taskmanager.tickets.internal.TicketService.HistoryEntry;
+import taskmanager.tickets.internal.TicketService.ListedTicket;
 import taskmanager.tickets.internal.TicketService.TicketView;
 import tools.jackson.databind.JsonNode;
 
@@ -46,8 +51,6 @@ import tools.jackson.databind.JsonNode;
 @RestController
 @RequestMapping("/api/v1/projects/{projectId}/tickets")
 class TicketController {
-    private static final int DEFAULT_LIMIT = 50;
-    private static final int MAX_LIMIT = 200;
     private static final int MAX_CUSTOM_VALUES = 30;
     private static final String KEY = "[a-z][a-z0-9_]{0,39}";
 
@@ -110,15 +113,30 @@ class TicketController {
     /** The fields a creation may name; the status always starts as the initial status of the configuration. */
     private static final List<String> CREATE_FIELDS = List.of("type", "title", "description", "assignee");
 
-    @GetMapping
-    List<TicketBody> list(@PathVariable UUID projectId, @RequestParam(required = false) Integer limit,
-            @RequestParam(required = false) Long before) {
-        AccessContext actor = actor();
-        int size = limit == null ? DEFAULT_LIMIT : limit;
-        if (size < 1 || size > MAX_LIMIT || (before != null && before < 1)) {
-            throw ApiProblemException.withViolations(400, "request.invalid", List.of("paging.invalid"));
+    /**
+     * A ticket of the list: the fields of {@link TicketBody} and, where the caller may read them, priority, tags, the next
+     * deadline and whether one is missed (TASK-181). Absent members mean not readable or not there.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record ListItemBody(@JsonUnwrapped TicketBody ticket, String priority, List<ListTag> tags, Instant due, Boolean overdue) {
+        static ListItemBody of(ListedTicket listed) {
+            return new ListItemBody(TicketBody.of(listed.view()), listed.priority(), listed.tags(), listed.due(), listed.overdue());
         }
-        return retrying(() -> tickets.list(actor, projectId, size, before)).stream().map(TicketBody::of).toList();
+    }
+
+    @GetMapping
+    List<ListItemBody> list(@PathVariable UUID projectId, @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Long before, @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) List<String> status, @RequestParam(required = false) List<String> type,
+            @RequestParam(required = false) List<String> assignee, @RequestParam(required = false) List<String> priority,
+            @RequestParam(required = false) List<String> tag, @RequestParam(required = false) String tagMatch,
+            @RequestParam(required = false) String q, @RequestParam(required = false) String state,
+            @RequestParam(required = false) Boolean overdue, @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String order) {
+        AccessContext actor = actor();
+        TicketListQuery query = ListParameters.query(limit, before, offset, status, type, assignee, priority, tag, tagMatch, q, state,
+            overdue, sort, order);
+        return retrying(() -> tickets.list(actor, projectId, query)).stream().map(ListItemBody::of).toList();
     }
 
     @PostMapping

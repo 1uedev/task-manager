@@ -120,8 +120,8 @@ describe('tag filter and bulk change', () => {
       await page.evaluate((id) => { location.hash = `#/projects/${id}/tickets`; }, backend.project.id);
       const table = page.getByTestId('ticket-table');
       await table.getByText('PLAT-2').waitFor();
+      await page.locator('summary', { hasText: 'Tagfilter' }).click();
       await page.getByTestId('tag-filter').getByLabel('Art des Filters').selectOption({ label: 'Ohne sichtbare Tags' });
-      await page.getByText('Gefiltert nach Tags', { exact: false }).waitFor();
       await table.getByText('PLAT-2').waitFor({ state: 'detached' });
       assert.equal(await table.locator('tbody tr').count(), 1, 'only the ticket without tags');
       await table.getByRole('checkbox', { name: 'Ticket PLAT-1 auswählen' }).check();
@@ -130,6 +130,8 @@ describe('tag filter and bulk change', () => {
       await table.getByText('PLAT-2').waitFor();
       await table.getByRole('checkbox', { name: 'Ticket PLAT-2 auswählen' }).check();
       await page.getByText('2 Tickets ausgewählt').waitFor();
+      assert.equal(await page.getByTestId('tag-bulk').count(), 0, 'the bulk change opens only on demand');
+      await page.getByRole('button', { name: 'Tags ändern' }).click();
       const bulk = page.getByTestId('tag-bulk');
       await pickTag(bulk, 'Tag wählen', 'sich', 'Sicherheit');
       await bulk.getByRole('button', { name: 'Änderung prüfen' }).click();
