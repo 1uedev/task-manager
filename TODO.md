@@ -17,8 +17,8 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
 | Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
-| Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 3 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 4 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -36,7 +36,6 @@ Derzeit keine Aufgaben in dieser Kategorie.
 |---|---|---|---|
 | [TASK-128](#task-128-ki-prüfsatz-demo-lauf-gegen-echte-anbieter-und-betriebsdokumentation-a16-teil-4) | KI Prüfsatz, Demo, Lauf gegen echte Anbieter und Betriebsdokumentation (A16 Teil 4) | claude-20261117-ai-01 | 2026-11-17 |
 | [TASK-151](#task-151-laufzeit-der-suchprojektion-bei-langen-folgen-großer-sigma-begrenzen) | Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen | — | 2026-12-03 |
-| [TASK-183](#task-183-start-als-persönlicher-arbeitsplatz-welle-3-teil-3) | Start als persönlicher Arbeitsplatz (Welle 3 Teil 3) | claude-20261225-uiwave2-01 | 2026-12-25 |
 | [TASK-184](#task-184-kundenportal-mit-gesprächsansicht-und-statusband-welle-3-teil-4) | Kundenportal mit Gesprächsansicht und Statusband (Welle 3 Teil 4) | claude-20261225-uiwave2-01 | 2026-12-25 |
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
@@ -46,6 +45,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-180](#task-180-gemeinsame-bausteine-der-oberfläche-welle-2) | Gemeinsame Bausteine der Oberfläche (Welle 2) | claude-20261225-uiwave2-01 | 2026-12-25 |
 | [TASK-181](#task-181-ticketliste-mit-filtern-sortierung-und-ansichten-welle-3-teil-1) | Ticketliste mit Filtern, Sortierung und Ansichten (Welle 3 Teil 1) | claude-20261225-uiwave2-01 | 2026-12-25 |
 | [TASK-182](#task-182-neue-ticketseite-welle-3-teil-2) | Neue Ticketseite (Welle 3 Teil 2) | claude-20261225-uiwave2-01 | 2026-12-25 |
+| [TASK-183](#task-183-start-als-persönlicher-arbeitsplatz-welle-3-teil-3) | Start als persönlicher Arbeitsplatz (Welle 3 Teil 3) | claude-20261225-uiwave2-01 | 2026-12-25 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -135,9 +135,9 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-183 Start als persönlicher Arbeitsplatz (Welle 3 Teil 3)
 
-**Status:** BLOCKIERT · **Verantwortlich:** claude-20261225-uiwave2-01 · **Aktualisiert:** 2026-12-25
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261225-uiwave2-01 · **Aktualisiert:** 2026-12-25
 
-**Bezug:** REQ-UX-001; Befund B9 des Reviews; DEC-203. **Abhängigkeiten:** TASK-181 auf main. **Arbeitsstand:** Blockiert bis zum Ergebnis von TASK-181. Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (gemeinsame Bausteine und größere Umbauten).
+**Bezug:** REQ-UX-001; Befund B9 des Reviews; DEC-203. **Abhängigkeiten:** TASK-181 auf main. **Arbeitsstand:** Ergebnis auf Branch claude/project-thread-cgczv6. Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (gemeinsame Bausteine und größere Umbauten).
 
 **Umfang:**
 1. Karten „Mir zugewiesen“, „Fristen in Gefahr“, „Zuletzt angesehen“, „Neue Kundenantworten“ und „Meine Woche“, jeweils nur mit dem, was die Person heute lesen darf.
@@ -149,7 +149,11 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 1. Jede Karte hat Lade, Leer und Fehlerzustand und zeigt ohne Recht nichts.
 2. „Zuletzt angesehen“ liegt nur im Browser und enthält nach dem Abmelden nichts für die nächste Person.
 
-**Nächster Schritt:** Nach TASK-181 auf main.
+**Ergebnis:** Startseite mit den Karten Mir zugewiesen, Fristen in Gefahr, Neue Kundenantworten, Zuletzt angesehen, Meine Woche und Meine Projekte; die Karten zur Suche und zum Auftritt entfallen. Dazu der lesende Endpunkt `GET /api/v1/tickets/work` (Vertrag ergänzt, ohne Migration und neue Rechte), weil kein vorhandener Endpunkt die eigenen offenen und die fristgefährdeten Tickets über alle Projekte liefert. „Zuletzt angesehen“ speichert im Browser nur Anmeldenamen, Projektkennung und Nummer, liest die Tickets mit den heutigen Rechten neu und wird beim Abmelden gelöscht. Prüfungen: `SlaApiTest` (neuer Fall zu Rechten und Fristen), `TicketsContractTest`, `TicketsApiTest`, `ModuleStructureTest`, `SlaContractTest` gegen PostgreSQL 16; Browsertests `start` (neu), `design`, `app`, `components`, `ticket-page`; Typprüfung, Testdateien, Build.
+
+**Grenzen:** Der neue Endpunkt liest je Projekt die Ticketliste und ist nicht mit dem Lastprofil T15 gemessen. Je Karte höchstens zehn Tickets (fünf Antworten und zuletzt angesehene), ohne Seite für alle eigenen Tickets über Projekte. Zuletzt angesehen gilt nur für diesen Browser; läuft eine Sitzung ohne Abmelden ab, bleiben die Kennungen gespeichert und werden nur derselben Anmeldung wieder gezeigt. Ein Projekt, in dem die Person Status oder Zuständigkeit nicht lesen darf, erscheint in den beiden Ticketkarten nicht. Die Browsertests laufen gegen das Modell im Speicher.
+
+**Nächster Schritt:** Abnahme durch Holger, danach TASK-184.
 
 ## TASK-184 Kundenportal mit Gesprächsansicht und Statusband (Welle 3 Teil 4)
 

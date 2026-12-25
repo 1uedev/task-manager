@@ -3,6 +3,7 @@ import { onForbidden, onSessionLost, readSession, type SessionState } from '../a
 import { logout as endSession, readDirectory, type DirectoryEntry } from '../api/product.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { useI18n } from '../i18n/I18nProvider.tsx';
+import { clearRecentTickets } from './preferences.ts';
 
 // The login of this browser as the server reports it. The interface never decides on its own that someone is logged in:
 // every state comes from GET /session, and a 401 on any other call returns to the login.
@@ -85,6 +86,8 @@ export function SessionProvider({ children }: { readonly children: ReactNode }) 
   // Logging out also removes the CSRF cookie. GET /session issues a new one for the anonymous session before the login
   // form is shown again, whatever stage the login had reached; otherwise the next login would be refused.
   const signOut = useCallback(async () => {
+    // The recently opened tickets belong to this person only (TASK-183).
+    clearRecentTickets();
     await endSession(api);
     await readSession(api);
     setView({ state: 'anonymous', reason: 'loggedOut' });

@@ -11,6 +11,7 @@ import { ConfirmDialog } from '../app/dialog.tsx';
 import { Tabs } from '../app/tabs.tsx';
 import { useLoad, useLoadWatch, useUnsavedGuard } from '../app/hooks.ts';
 import { hrefFor } from '../app/route.ts';
+import { recordRecentTicket } from '../app/preferences.ts';
 import { useAccountName, useChoosable, useSession } from '../app/session.tsx';
 import { EmptyText, LoadedView, NoticeView, PageHead, SelectField, TextField, useProblemText, type Notice } from '../app/ui.tsx';
 import { formatBytes, formatDateTime } from '../i18n/format.ts';
@@ -60,6 +61,14 @@ export function TicketPage({ projectId, number }: { readonly projectId: string; 
   // Counts refusals: after one the rights may have changed, so tags and history are loaded again from scratch and their old
   // content is not shown meanwhile, even though the ticket version stayed the same (finding F1 of the review of TASK-030).
   const [refusals, setRefusals] = useState(0);
+
+  // The start page offers the recently opened tickets again (TASK-183); only their identifiers are kept in this browser.
+  const { view: session } = useSession();
+  const username = session.state === 'ready' ? session.session.username ?? '' : '';
+  const opened = ticket.state === 'ok' && ticket.value.projectId === projectId && ticket.value.number === number;
+  useEffect(() => {
+    if (opened) recordRecentTicket(username, { projectId, number });
+  }, [opened, username, projectId, number]);
 
   // A person may read the ticket but not its project (TASK-110, F2): the project answers 404 like an unknown one. The ticket
   // is shown with what its own answer allows, without the configuration of the project.

@@ -39,6 +39,11 @@ export type ConfigurationDraft = ProjectTypes['schemas']['Draft'];
 export type ConfigurationUsage = ProjectTypes['schemas']['Usage'];
 export type Ticket = TicketTypes['schemas']['Ticket'];
 export type TicketListItem = TicketTypes['schemas']['TicketListItem'];
+export type WorkItem = TicketTypes['schemas']['WorkItem'];
+export interface TicketWork {
+  readonly assigned: readonly WorkItem[];
+  readonly atRisk: readonly WorkItem[];
+}
 export type HistoryEntry = TicketTypes['schemas']['HistoryEntry'];
 export type Tag = TagTypes['schemas']['Tag'];
 export type TagColor = TagTypes['schemas']['Color'];
@@ -405,6 +410,10 @@ export type TicketListQuery = NonNullable<TicketOperations['listTickets']['param
 export const listTickets = (api: ServerApi, projectId: string, query: TicketListQuery) =>
   run(() => api.tickets.GET('/projects/{projectId}/tickets', { params: { path: { projectId }, query },
     querySerializer: { array: { style: 'form', explode: true } } }), listOf<TicketListItem>(isTicket));
+// The own open tickets and those whose deadline is at risk, across all projects (TASK-183).
+const isWorkItem = (v: unknown) => hasStrings(v, 'projectId', 'key') && typeof (v as WorkItem).number === 'number';
+export const readTicketWork = (api: ServerApi) => run(() => api.tickets.GET('/tickets/work'), one<TicketWork>((v) => record(v)
+  && Array.isArray(v.assigned) && v.assigned.every(isWorkItem) && Array.isArray(v.atRisk) && v.atRisk.every(isWorkItem)));
 export const createTicket = (api: ServerApi, projectId: string, draft: TicketDraft) =>
   run(() => api.tickets.POST('/projects/{projectId}/tickets', { params: { path: { projectId } }, body: draft }), one<Ticket>(isTicket));
 export const readTicket = (api: ServerApi, projectId: string, number: number) =>

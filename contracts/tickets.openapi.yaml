@@ -317,6 +317,36 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
+  /tickets/work:
+    get:
+      operationId: ticketWork
+      summary: Tickets der Startseite (TASK-183)
+      description: |
+        Die offenen Tickets, die der anfragenden Person zugewiesen sind, und die Tickets, deren Frist überschritten ist oder
+        in den nächsten 24 Stunden abläuft, projektübergreifend, jeweils höchstens zehn, das Dringendste zuerst. Jedes
+        Projekt wird wie in der Ticketliste gelesen: Ohne Leserecht, ohne die Leseregeln für `status` (und für die
+        zugewiesenen auch `assignee`) trägt das Projekt nichts bei; Fristen verlangen die Leseregeln für `priority` und
+        `customer`, sonst fehlen sie. Portalkonten bekommen 403. Der Aufruf liest nur.
+      responses:
+        '200':
+          description: Die beiden Listen
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assigned, atRisk]
+                properties:
+                  assigned:
+                    type: array
+                    maxItems: 10
+                    items: {$ref: '#/components/schemas/WorkItem'}
+                  atRisk:
+                    type: array
+                    maxItems: 10
+                    items: {$ref: '#/components/schemas/WorkItem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
 components:
   securitySchemes:
     sessionCookie:
@@ -480,6 +510,23 @@ components:
             overdue:
               type: boolean
               description: Ob eine offene Frist überschritten ist; fehlt ohne offene Frist oder ohne Leseregeln.
+    WorkItem:
+      description: |
+        Ein Ticket der Startseite (TASK-183). `title`, `status` (Name des Status), `priority`, `due` und `overdue` sind `null`,
+        wenn die Person sie nicht lesen darf oder es sie nicht gibt.
+      type: object
+      required: [projectId, key, number, title, status, priority, due, overdue]
+      properties:
+        projectId: {type: string, format: uuid}
+        key: {type: string}
+        number: {type: integer, minimum: 1}
+        title: {type: [string, 'null']}
+        status: {type: [string, 'null']}
+        priority:
+          type: [string, 'null']
+          enum: [low, normal, high, critical, null]
+        due: {type: [string, 'null'], format: date-time}
+        overdue: {type: [boolean, 'null']}
     HistoryEntry:
       type: object
       required: [version, occurredAt, actor, changes]

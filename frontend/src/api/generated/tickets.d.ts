@@ -153,6 +153,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tickets/work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tickets der Startseite (TASK-183)
+         * @description Die offenen Tickets, die der anfragenden Person zugewiesen sind, und die Tickets, deren Frist überschritten ist oder
+         *     in den nächsten 24 Stunden abläuft, projektübergreifend, jeweils höchstens zehn, das Dringendste zuerst. Jedes
+         *     Projekt wird wie in der Ticketliste gelesen: Ohne Leserecht, ohne die Leseregeln für `status` (und für die
+         *     zugewiesenen auch `assignee`) trägt das Projekt nichts bei; Fristen verlangen die Leseregeln für `priority` und
+         *     `customer`, sonst fehlen sie. Portalkonten bekommen 403. Der Aufruf liest nur.
+         */
+        get: operations["ticketWork"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -260,6 +284,23 @@ export interface components {
             due?: string;
             /** @description Ob eine offene Frist überschritten ist; fehlt ohne offene Frist oder ohne Leseregeln. */
             overdue?: boolean;
+        };
+        /**
+         * @description Ein Ticket der Startseite (TASK-183). `title`, `status` (Name des Status), `priority`, `due` und `overdue` sind `null`,
+         *     wenn die Person sie nicht lesen darf oder es sie nicht gibt.
+         */
+        WorkItem: {
+            /** Format: uuid */
+            projectId: string;
+            key: string;
+            number: number;
+            title: string | null;
+            status: string | null;
+            /** @enum {string|null} */
+            priority: "low" | "normal" | "high" | "critical" | null;
+            /** Format: date-time */
+            due: string | null;
+            overdue: boolean | null;
         };
         HistoryEntry: {
             version: number;
@@ -568,6 +609,32 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    ticketWork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die beiden Listen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        assigned: components["schemas"]["WorkItem"][];
+                        atRisk: components["schemas"]["WorkItem"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };
     };

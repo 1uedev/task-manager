@@ -146,8 +146,6 @@ dt { color: var(--muted); padding-right: 1.5rem; font-size: 0.93rem; }
 dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; font-weight: 550; }
 .chips { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .chips li { padding: 0.2rem 0.7rem; border-radius: 999px; background: var(--soft); border: 1px solid var(--hairline); font-size: 0.88rem; }
-.current-brand { display: flex; align-items: center; gap: 0.55rem; font-weight: 550; }
-.swatch { width: 1rem; height: 1rem; border-radius: 50%; background: var(--brand-primary); box-shadow: 0 0 0 3px var(--accent-soft); }
 
 /* Controls */
 button, select, input {
@@ -280,7 +278,6 @@ button:not(.secondary):not(.tertiary):not(.destructive):not(.link-button):not(.s
 .card.reorderable[data-over='before']::before { left: -0.75rem; right: auto; top: 0; bottom: 0; width: 4px; height: auto; }
 .card.reorderable[data-over='after']::after { right: -0.75rem; left: auto; top: 0; bottom: 0; width: 4px; height: auto; }
 
-.hero-hint { font-size: 0.85rem !important; margin-top: -1.25rem !important; color: var(--muted); }
 .card-head { display: flex; justify-content: space-between; align-items: flex-start; }
 .card-grip {
   min-height: 0; width: 2rem; height: 2rem; padding: 0; display: grid; place-items: center;
@@ -802,3 +799,11 @@ main:has(.ticket-toolbar), .workspace:has(main .ticket-toolbar) .topbar, main:ha
 .priority-high, .priority-critical { font-weight: 700; }
 .priority-critical { color: var(--error); }
 .ticket-list th, .ticket-list td { padding-inline: 0.5rem; }
+
+/* The personal start page (TASK-183): short lists inside the cards. */
+.work-list { list-style: none; margin: 0 0 0.75rem; padding: 0; }
+.work-list > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 0.75rem; padding: 0.55rem 0; border-bottom: 1px solid var(--hairline); }
+.work-list > li:last-child { border-bottom: 0; }
+.work-list a { overflow-wrap: anywhere; }
+.work-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-inline-start: auto; }
+.badge.overdue { color: var(--error); }
