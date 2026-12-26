@@ -167,6 +167,61 @@ describe('ticket list', () => {
     });
   });
 
+  test('a double click on "Weitere Tickets laden" asks for the page once, and a failed page says so (review of waves 2 and 3, F1, H5)', async () => {
+    await withList({ prepare: (backend) => {
+      const [first] = backend.state.tickets;
+      for (let number = 3; number <= 60; number++) {
+        backend.state.tickets.push({ ...first, id: `00000000-0000-4000-8000-000000000${number + 100}`, key: `PLAT-${number}`, number, values: { ...first.values } });
+      }
+    } }, async (page, backend) => {
+      const rows = page.getByTestId('ticket-table').locator('tbody tr');
+      const more = page.getByRole('button', { name: 'Weitere Tickets laden' });
+      await rows.nth(49).waitFor();
+      // The first try fails: the page names it and offers the same step again.
+      const refuse = (route) => route.fulfill({ status: 500, contentType: 'application/problem+json', body: JSON.stringify({ status: 500, code: 'internal' }) });
+      await page.route(/offset=50/, refuse);
+      await more.click();
+      await page.getByText('Die weiteren Tickets konnten nicht geladen werden.').waitFor();
+      assert.equal(await rows.count(), 50);
+      await page.unroute(/offset=50/, refuse);
+
+      let release;
+      const held = new Promise((resolve) => { release = resolve; });
+      await page.route(/offset=50/, async (route) => {
+        await held;
+        await route.fallback();
+      });
+      const before = listRequests(backend).filter((item) => /offset=50/.test(item.query)).length;
+      await more.dblclick();
+      release();
+      await rows.nth(59).waitFor();
+      assert.equal(listRequests(backend).filter((item) => /offset=50/.test(item.query)).length - before, 1, 'the page was asked for once');
+      assert.equal(await rows.count(), 60);
+      assert.equal(await page.getByText('Die weiteren Tickets konnten nicht geladen werden.').count(), 0);
+    });
+  });
+
+  test('Escape asks and answers every time, the dialog never closes behind the page (review of waves 2 and 3, H2)', async () => {
+    await withList({}, async (page) => {
+      await until(page, ['PLAT-2', 'PLAT-1']);
+      await page.getByRole('button', { name: 'Neues Ticket' }).click();
+      const dialog = page.getByTestId('ticket-create');
+      await dialog.getByLabel(/^Titel/).fill('Halb fertig');
+      const question = page.getByTestId('confirm-dialog');
+      for (let press = 1; press <= 8; press++) {
+        await page.keyboard.press('Escape');
+        await page.waitForFunction((asking) => (document.querySelector('[data-testid=confirm-dialog]') !== null) === asking, press % 2 === 1);
+        assert.equal(await dialog.evaluate((element) => element.open), true, `after press ${press} the dialog is still open`);
+      }
+      assert.equal(await question.count(), 0);
+      await page.keyboard.press('Escape');
+      await question.getByRole('button', { name: 'Verwerfen' }).click();
+      await dialog.waitFor({ state: 'detached' });
+      await page.getByRole('button', { name: 'Neues Ticket' }).click();
+      await dialog.waitFor();
+    });
+  });
+
   test('at 320 px the views and filters fit also with wider text', async () => {
     await withList({}, async (page) => {
       await until(page, ['PLAT-2', 'PLAT-1']);

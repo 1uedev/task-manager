@@ -302,6 +302,38 @@ describe('portal conversation', () => {
     await finish(portal);
   });
 
+  test('files cannot be added while a message is being sent (review of waves 2 and 3, H7)', async () => {
+    const backend = createBackend();
+    withLea(backend);
+    const portal = await session(backend, { username: 'lea.lang' }, '#/');
+    const page = portal.page;
+    await page.getByTestId('portal-tickets').getByRole('button', { name: 'Anmeldung prüfen' }).click();
+    const post = page.getByTestId('portal-post');
+    await post.waitFor();
+    await post.getByTestId('portal-files').setInputFiles({ name: 'erste.txt', mimeType: 'text/plain', buffer: Buffer.from('eins') });
+    await post.getByLabel('Nachricht').fill('Mit Datei.');
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route(/\/attachments\?/, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    const requested = page.waitForRequest(/\/attachments\?/);
+    await post.getByRole('button', { name: 'Nachricht senden' }).click();
+    await requested;
+    assert.equal(await post.getByRole('button', { name: 'Dateien auswählen' }).isDisabled(), true, 'the choice is locked while sending');
+    const data = await page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['zwei'], 'zweite.txt', { type: 'text/plain' }));
+      return transfer;
+    });
+    await post.getByTestId('portal-dropzone').dispatchEvent('drop', { dataTransfer: data });
+    assert.equal(await post.getByText('zweite.txt', { exact: false }).count(), 0, 'a file dropped meanwhile is not taken into the list');
+    release();
+    await post.getByText('Ihre Nachricht ist angekommen.').waitFor();
+    await finish(portal);
+  });
+
   test('an internal attachment reaches the portal only after it is released, and the list filters', async () => {
     const backend = createBackend();
     withLea(backend);

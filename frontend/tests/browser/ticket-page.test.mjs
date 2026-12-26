@@ -102,6 +102,45 @@ describe('ticket page', () => {
     });
   });
 
+  test('the bar never covers the focused control, an empty title is named at its field and a saved change is shown in view (review of waves 2 and 3, F2, H3, H4)', async () => {
+    await withTicket({ viewport: { width: 360, height: 640 } }, async (page) => {
+      await page.getByLabel(/^Titel/).fill('');
+      await page.getByRole('button', { name: 'Änderungen speichern' }).click();
+      const field = page.getByLabel(/^Titel/);
+      await page.getByText('Bitte einen Titel eingeben.').waitFor();
+      assert.equal(await field.getAttribute('aria-invalid'), 'true');
+      assert.equal(await field.evaluate((input) => document.activeElement === input), true, 'the field has the focus');
+      await field.fill('Neuer Titel');
+      assert.equal(await page.getByText('Bitte einen Titel eingeben.').count(), 0, 'typing takes the message away');
+
+      const covered = [];
+      for (let stop = 0; stop < 40; stop++) {
+        await page.keyboard.press('Tab');
+        const hidden = await page.evaluate(() => {
+          const control = document.activeElement;
+          const bar = document.querySelector('[data-testid=save-bar]');
+          if (control === null || bar === null || bar.contains(control) || control === document.body) return false;
+          const a = control.getBoundingClientRect();
+          const b = bar.getBoundingClientRect();
+          // More than half of the control lies under the bar, or it starts under it.
+          const under = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          return under > 0 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0 && (a.top >= b.top || under > a.height / 2);
+        });
+        if (hidden) covered.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.slice(0, 20)));
+      }
+      assert.deepEqual(covered, [], 'no focus stop lies under the bar');
+
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await page.getByRole('button', { name: 'Änderungen speichern' }).click();
+      const saved = page.getByText('Gespeichert.');
+      await saved.waitFor();
+      await page.waitForFunction(() => {
+        const box = document.querySelector('.success')?.getBoundingClientRect();
+        return box !== undefined && box.bottom > 0 && box.top < innerHeight;
+      });
+    });
+  });
+
   test('title and description take the full width and the description grows with its text', async () => {
     await withTicket({}, async (page) => {
       const content = page.getByRole('region', { name: 'Inhalt' });

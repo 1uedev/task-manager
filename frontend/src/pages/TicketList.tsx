@@ -144,10 +144,20 @@ function TicketResults({ project, state, selection, onSort, onReset }: {
   const [tickets, reload] = useLoad(() => listTickets(api, project.id, query), [api, project.id]);
   const [extra, setExtra] = useState<readonly TicketListItem[]>([]);
   const [more, setMore] = useState(true);
+  // A second click while a page is on its way would ask for the same page twice (review of waves 2 and 3, F1).
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loading = useRef(false);
+  const [moreFailed, setMoreFailed] = useState(false);
 
   async function loadMore(offset: number) {
+    if (loading.current) return;
+    loading.current = true;
+    setLoadingMore(true);
+    setMoreFailed(false);
     const result = await listTickets(api, project.id, { ...query, offset });
-    if (result.kind !== 'ok') return;
+    loading.current = false;
+    setLoadingMore(false);
+    if (result.kind !== 'ok') return setMoreFailed(true);
     setExtra((previous) => [...previous, ...result.data.value]);
     setMore(result.data.value.length === PAGE);
   }
@@ -163,16 +173,17 @@ function TicketResults({ project, state, selection, onSort, onReset }: {
   return (
     <LoadedView loaded={tickets} retry={reload}>
       {(first) => {
-        // A ticket that moved between two pages is shown once.
-        const seen = new Set(first.map((ticket) => ticket.id));
-        const rows = [...first, ...extra.filter((ticket) => !seen.has(ticket.id))];
+        // A ticket that moved between two pages is shown once, whichever pages it came with.
+        const seen = new Set<string>();
+        const rows = [...first, ...extra].filter((ticket) => !seen.has(ticket.id) && seen.add(ticket.id));
         if (rows.length === 0) return <EmptyText text={t(narrowed(state) ? 'tickets.noMatch' : 'tickets.empty')} />;
         return (
           <>
             <TicketTable project={project} rows={rows} state={state} selection={selection} onSort={onSort} />
             {more && first.length === PAGE && (
-              <button type="button" className="secondary" onClick={() => void loadMore(first.length + extra.length)}>{t('tickets.more')}</button>
+              <button type="button" className="secondary" disabled={loadingMore} onClick={() => void loadMore(first.length + extra.length)}>{t('tickets.more')}</button>
             )}
+            {moreFailed && <p role="alert" className="field-error">{t('tickets.moreFailed')}</p>}
           </>
         );
       }}

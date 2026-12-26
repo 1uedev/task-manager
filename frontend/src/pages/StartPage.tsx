@@ -165,7 +165,7 @@ function Answers({ projectKey }: { readonly projectKey: (id: string) => string }
             {items.slice(0, SHOWN_ANSWERS).map((answer) => (
               <li key={answer.id}>
                 <a href={hrefFor({ name: 'ticket', projectId: answer.projectId, number: answer.number })}>
-                  {`${projectKey(answer.projectId)}-${answer.number} · ${answer.subject ?? t('inbox.noSubject')}`}</a>
+                  {`${projectKey(answer.projectId) === '' ? '#' : `${projectKey(answer.projectId)}-`}${answer.number} · ${answer.subject ?? t('inbox.noSubject')}`}</a>
                 <span className="work-meta hint">{t('inbox.newAnswerFrom', {
                   from: answer.fromName || answer.fromAddress || t('inbox.noSender'), date: formatDateTime(answer.receivedAt, language) })}</span>
               </li>

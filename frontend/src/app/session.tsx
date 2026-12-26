@@ -54,7 +54,11 @@ export function SessionProvider({ children }: { readonly children: ReactNode }) 
 
   useEffect(() => {
     void refresh();
-    const stopLost = onSessionLost(() => setView({ state: 'anonymous', reason: 'expired' }));
+    const stopLost = onSessionLost(() => {
+      // An ended session leaves nothing of the person in this browser either (review of waves 2 and 3, H6).
+      clearRecentTickets();
+      setView({ state: 'anonymous', reason: 'expired' });
+    });
     // A refusal means the rights may have changed; the navigation and every offered action follow the fresh state.
     const stopForbidden = onForbidden(() => void refresh());
     return () => {

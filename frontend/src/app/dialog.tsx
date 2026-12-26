@@ -26,8 +26,15 @@ export function Modal({ title, describedBy, onCancel, children, testId }: {
       event.preventDefault();
       cancel.current();
     };
+    // Escape is taken on the key itself: after several presses without another action the browser closes a dialog without
+    // asking `cancel`, which left the page believing it was open (review of waves 2 and 3, H2). `cancel` stays for other ways out.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onEscape(event);
+    };
+    element.addEventListener('keydown', onKey);
     element.addEventListener('cancel', onEscape);
     return () => {
+      element.removeEventListener('keydown', onKey);
       element.removeEventListener('cancel', onEscape);
       element.close();
       if (opener?.isConnected) opener.focus();
