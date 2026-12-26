@@ -302,7 +302,7 @@ function PortalCreate({ projects, onCancel, onCreated }: {
           options={(project?.ticketTypes ?? []).map((item) => ({ value: item.key, label: item.name }))} />
         <TextField label={t('portal.ticketTitle')} value={title} onChange={setTitle} required maxLength={200} />
         <TextField label={t('portal.field.description')} value={description} onChange={setDescription} multiline maxLength={20000} />
-        <FilePicker files={files} onChange={setFiles} />
+        <FilePicker files={files} onChange={setFiles} disabled={busy} />
         {error !== null && <p role="alert" className="error">{error}</p>}
         <p className="actions">
           <button type="submit" disabled={busy || project === undefined}>{t('portal.createSubmit')}</button>
@@ -333,7 +333,8 @@ async function uploadAll(files: readonly File[], uploads: Uploads): Promise<Refu
   return null;
 }
 
-function FilePicker({ files, onChange }: { readonly files: readonly File[]; readonly onChange: (files: File[]) => void }) {
+// While a message is being sent the list is locked: files added meanwhile would be neither sent nor reported (H7).
+function FilePicker({ files, onChange, disabled = false }: { readonly files: readonly File[]; readonly onChange: (files: File[]) => void; readonly disabled?: boolean }) {
   const { t, language } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   const label = useId();
@@ -345,18 +346,18 @@ function FilePicker({ files, onChange }: { readonly files: readonly File[]; read
       <div className="dropzone compact" data-testid="portal-dropzone" data-active={dropping || undefined}
         onDragOver={(event) => {
           event.preventDefault();
-          setDropping(true);
+          if (!disabled) setDropping(true);
         }}
         onDragLeave={() => setDropping(false)}
         onDrop={(event) => {
           event.preventDefault();
           setDropping(false);
-          onChange([...files, ...event.dataTransfer.files]);
+          if (!disabled) onChange([...files, ...event.dataTransfer.files]);
         }}>
         <span aria-hidden="true"><UploadIcon /></span>
         <p>{t('portal.drop')}</p>
-        <button type="button" className="secondary" onClick={() => input.current?.click()}>{t('portal.choose')}</button>
-        <input ref={input} type="file" multiple className="visually-hidden" tabIndex={-1} aria-hidden="true" data-testid="portal-files"
+        <button type="button" className="secondary" disabled={disabled} onClick={() => input.current?.click()}>{t('portal.choose')}</button>
+        <input ref={input} type="file" multiple disabled={disabled} className="visually-hidden" tabIndex={-1} aria-hidden="true" data-testid="portal-files"
           onChange={(event) => {
             onChange([...files, ...(event.target.files ?? [])]);
             event.target.value = '';
@@ -367,7 +368,7 @@ function FilePicker({ files, onChange }: { readonly files: readonly File[]; read
           {files.map((file, index) => (
             <li key={`${file.name}-${index}`}>
               {`${file.name} (${formatBytes(file.size, language)}) `}
-              <button type="button" className="link-button" onClick={() => onChange(files.filter((_, i) => i !== index))}>
+              <button type="button" className="link-button" disabled={disabled} onClick={() => onChange(files.filter((_, i) => i !== index))}>
                 {t('portal.removeFile', { name: file.name })}
               </button>
             </li>
@@ -664,7 +665,7 @@ function PortalPostForm({ project, number, onPosted }: { readonly project: Porta
     <form className="inline-form stacked" onSubmit={(event) => void submit(event)} noValidate data-testid="portal-post">
       <h3>{t('portal.answer')}</h3>
       <TextField label={t('portal.message')} value={body} onChange={setBody} required multiline maxLength={100000} />
-      <FilePicker files={files} onChange={setFiles} />
+      <FilePicker files={files} onChange={setFiles} disabled={busy} />
       <p className="actions"><button type="submit" disabled={busy}>{t('portal.send')}</button></p>
       <NoticeView notice={notice} />
     </form>

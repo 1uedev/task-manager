@@ -663,6 +663,26 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-186 Befunde der Prüfung von Welle 2 und 3: Doppelklick, Speicherleiste und Kleinigkeiten
+
+**Bezug:** REQ-UX-001; DEC-197 (Schnellablauf); Befunde F1 und F2 und Hinweise H2 bis H7 und H8 a der Claude Prüfung von TASK-180 bis TASK-185 (docs/REVIEW_UI_WELLE_2_3_CLAUDE.md, PR #457), Holgers „Ja“ vom 26. Dezember 2026. **Verantwortlich:** claude-20261226-uifix-01. **Abgeschlossen:** 2026-12-26.
+
+**Abnahmekriterien:** (1) F1: „Weitere Tickets laden“ lässt sich nicht doppelt auslösen, und kein Ticket erscheint zweimal in der Liste; (2) H5: scheitert das Nachladen, steht eine Meldung unter der Liste statt Stille; (3) F2: auf der Ticketseite verdeckt die feste Speicherleiste keinen Fokus, auch nicht auf dem Telefon bei 360 × 640 Pixeln; (4) H4: ein leerer Titel wird am Feld gemeldet und der Fokus steht dort; (5) H3: die Erfolgsmeldung nach dem Speichern liegt im sichtbaren Bereich; (6) H2: mehrfaches Escape lässt Dialog und Anzeige nicht auseinanderlaufen; (7) H6: nach Ende der Sitzung sind die zuletzt geöffneten Tickets gelöscht; (8) H7: im Portal lassen sich während des Sendens keine Dateien mehr hinzufügen oder entfernen; (9) H8 a: die Startseite zeigt statt „KEY-12“ ein „#12“, solange der Projektschlüssel unbekannt ist; (10) jeder neue Test ist auf main rot.
+
+**Umfang:** `frontend/src/pages/TicketList.tsx`, `TicketPage.tsx`, `PortalPage.tsx`, `StartPage.tsx`, `frontend/src/app/dialog.tsx`, `session.tsx`, `frontend/src/styles.css` (Bildlauf Abstand unter der Speicherleiste aus ihrer gemessenen Höhe), `i18n` de und en (ein neuer Text), vier Browsertests (`ticket-list`, `ticket-page`, `start`, `portal`). Ohne Vertrag, Migration, Server und Rechte.
+
+**Ergebnis:** Die Liste lädt jede Seite einmal und zeigt jedes Ticket einmal; ein Fehler beim Nachladen wird gemeldet. Der Dialog hört auf Escape selbst und kann nicht mehr nativ schließen, ohne dass React es merkt. Die Speicherleiste legt über den Bildlaufabstand fest, dass fokussierte Felder darüber landen; die Erfolgsmeldung wird in den sichtbaren Bereich gerollt.
+
+**Grenzen:** Hinweis H1 (Antwortzeit der Liste bei rund 60 000 Tickets in einem Projekt, Sortierung nach Titel im Median etwa 500 ms) ist nicht Teil dieses Eintrags und wird erst am Referenzbestand (rund 3 750 Tickets je Projekt) bewertet. Hinweise H8 b bis e (Browseruhr bei der Überfälligkeit, Sichtbarkeit des Tagfilters, Rückfrage beim Verwerfen im Kontodialog, feste Wartezeiten in Tests) bleiben offen.
+
+**Prüfungen:** Gezielt, Autor, Chromium und Playwright: `ticket-list`, `ticket-page`, `start`, `portal`, `components`, `accounts`, `ldap`, `app`, `design`, `attachments`, `helpdesk`, `time`, `ai-assist`, `tags-bulk` (296 von 296); die fünf neuen Tests sind mit den alten Quelldateien rot und danach grün; `tsc --noEmit`; 187 Unit Tests; `vite build`. Nicht gelaufen: übrige Browsertests und Backend Suiten, die übernimmt die CI.
+
+**Review:** Keine getrennte KI Prüfung angefordert (Schnellablauf).
+
+**Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197).
+
+**Referenz:** PR aus Branch claude/project-thread-dzc2p5; Folge zu TASK-180 bis TASK-185 und docs/REVIEW_UI_WELLE_2_3_CLAUDE.md.
+
 ## TASK-185 Ticketseite: Titel und Beschreibung über die volle Breite
 
 **Bezug:** REQ-UX-001; DEC-197 (Schnellablauf); Kommentar von Holger zur neuen Ticketseite (TASK-182) vom 25. Dezember 2026. **Verantwortlich:** claude-20261225-uiwave2-01. **Abgeschlossen:** 2026-12-25.

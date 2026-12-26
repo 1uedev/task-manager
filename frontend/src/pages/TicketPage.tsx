@@ -152,6 +152,28 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
   const [hasAttachments, setHasAttachments] = useState(true);
   const [discarding, setDiscarding] = useState(false);
   const conflictBox = useRef<HTMLDivElement>(null);
+  // The refusal of an empty title belongs to its field (review of waves 2 and 3, H4); the success message is brought into view,
+  // because the bar that was used to save has gone by then and the message stands at the top (H3).
+  const [titleError, setTitleError] = useState<string | null>(null);
+  const titleInput = useRef<HTMLInputElement>(null);
+  const noticeBox = useRef<HTMLDivElement>(null);
+  // The browser keeps a focused control clear of the bar by the height it really has (F2); it grows with a longer list of fields.
+  const [bar, setBar] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (bar === null) return;
+    const root = document.documentElement;
+    const measure = () => root.style.setProperty('--save-bar-height', `${bar.offsetHeight}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--save-bar-height');
+    };
+  }, [bar]);
+  useEffect(() => {
+    if (notice?.kind === 'success') noticeBox.current?.scrollIntoView({ block: 'nearest' });
+  }, [notice]);
   // The bar with the save button is at the bottom; the explanation of a conflict at the top is brought into view.
   useEffect(() => {
     if (conflict) conflictBox.current?.scrollIntoView({ block: 'nearest' });
@@ -191,7 +213,11 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
   async function save(event: FormEvent) {
     event.preventDefault();
     if (changed.length === 0 && customChanged.length === 0) return;
-    if (changed.includes('title') && strip(draft.title) === '') return setNotice({ kind: 'info', text: t('tickets.error.title') });
+    setTitleError(null);
+    if (changed.includes('title') && strip(draft.title) === '') {
+      setTitleError(t('tickets.error.title'));
+      return titleInput.current?.focus();
+    }
     const change: TicketChange = {};
     for (const field of changed) {
       const value = field === 'title' ? strip(draft.title) : draft[field];
@@ -264,10 +290,13 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
 
   const input = (field: Field) => {
     const label = t(FIELD_LABEL[field]);
-    const set = (value: string) => setDraft((current) => ({ ...current, [field]: value }));
+    const set = (value: string) => {
+      if (field === 'title') setTitleError(null);
+      setDraft((current) => ({ ...current, [field]: value }));
+    };
     switch (field) {
       case 'title':
-        return <TextField form={formId} label={label} value={draft.title} onChange={set} required maxLength={200} />;
+        return <TextField form={formId} label={label} value={draft.title} onChange={set} required maxLength={200} error={titleError} inputRef={titleInput} />;
       case 'description':
         return <TextField form={formId} label={label} value={draft.description} onChange={set} multiline maxLength={20000} />;
       case 'type':
@@ -326,7 +355,7 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
         </div>
       )}
       {limited && <p className="hint" data-testid="ticket-project-hidden">{t('ticket.projectHidden')}</p>}
-      {!dirty && <NoticeView notice={notice} />}
+      <div ref={noticeBox}>{!dirty && <NoticeView notice={notice} />}</div>
       <div className="ticket-layout">
         <section aria-labelledby="ticket-fields" className="panel ticket-content">
           <h2 id="ticket-fields">{t('ticket.fields')}</h2>
@@ -402,7 +431,7 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
         </div>
       </div>
       {dirty && (
-        <div className="save-bar" data-testid="save-bar">
+        <div className="save-bar" data-testid="save-bar" ref={setBar}>
           <p className="save-text">{t('ticket.unsaved', { fields: unsaved })}</p>
           <NoticeView notice={notice} />
           <p className="actions">

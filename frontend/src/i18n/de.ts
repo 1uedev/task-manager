@@ -259,6 +259,7 @@ export const de = {
   'tickets.key': 'Kennung',
   'tickets.updated': 'Geändert',
   'tickets.more': 'Weitere Tickets laden',
+  'tickets.moreFailed': 'Die weiteren Tickets konnten nicht geladen werden. Bitte versuchen Sie es erneut.',
   'tickets.create': 'Neues Ticket',
   'tickets.views': 'Ansichten',
   'tickets.view.all': 'Alle',

@@ -98,6 +98,19 @@ describe('start page', () => {
     });
   });
 
+  test('an ended session removes the recently viewed tickets as logging out does (review of waves 2 and 3, H6)', async () => {
+    await withStart({}, async (page, backend) => {
+      await page.goto(`${base()}#/projects/${backend.project.id}/tickets/1`);
+      await page.getByTestId('history').waitFor();
+      assert.notEqual(await page.evaluate(() => localStorage.getItem('taskmanager.recent')), null);
+      await page.route('**/api/v1/tickets/work', (route) => route.fulfill({ status: 401, contentType: 'application/problem+json',
+        body: JSON.stringify({ status: 401, code: 'auth.required', correlationId: '0f8b7c1e-1111-4222-8333-444455556666' }) }));
+      await page.getByRole('link', { name: 'Start' }).click();
+      await page.getByRole('heading', { name: 'Anmelden' }).waitFor();
+      assert.equal(await page.evaluate(() => localStorage.getItem('taskmanager.recent')), null);
+    });
+  });
+
   test('the list of another account is not shown', async () => {
     await withStart({ as: BEN }, async (page, backend) => {
       await page.evaluate((projectId) => localStorage.setItem('taskmanager.recent', JSON.stringify({ user: 'anna', tickets: [{ projectId, number: 1 }] })), backend.project.id);

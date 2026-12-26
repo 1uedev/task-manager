@@ -259,6 +259,7 @@ export const en: Record<MessageKey, Message> = {
   'tickets.key': 'Key',
   'tickets.updated': 'Changed',
   'tickets.more': 'Load more tickets',
+  'tickets.moreFailed': 'The further tickets could not be loaded. Please try again.',
   'tickets.create': 'New ticket',
   'tickets.views': 'Views',
   'tickets.view.all': 'All',
