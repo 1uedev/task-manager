@@ -532,7 +532,7 @@ legend { font-weight: 650; margin-bottom: 0.4rem; padding: 0; }
 .gate-head .preferences { display: flex; gap: 0.75rem; align-items: center; }
 .portal-session { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
 .portal-session .who { margin: 0; font-weight: 600; }
-.portal main { max-width: none; width: min(100% - 2rem, 60rem); margin: 0 auto; padding-bottom: 2rem; }
+.portal main { max-width: none; width: min(100% - 2rem, 64rem); margin: 0 auto; padding-bottom: 2rem; }
 .gate:not(.portal) main { max-width: 30rem; }
 .login-card {
   background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--radius);
@@ -727,11 +727,14 @@ input[type='file']::file-selector-button {
 input[type='file']::file-selector-button:hover { background: var(--soft); }
 .field input[type='file'] { border: 0; padding: 0; width: auto; }
 .conversation { display: grid; gap: 0.75rem; }
-ol.conversation > li.conversation-entry { padding: 0.75rem 1rem; border: 1px solid var(--hairline); border-radius: var(--radius-sm); background: var(--surface); }
-.conversation-entry .label-small { margin: 0 0 0.35rem; }
+/* Speech bubbles (TASK-184): own messages to the right, those of the support and of colleagues to the left. */
+ol.conversation > li.conversation-entry { justify-self: start; min-width: min(100%, 16rem); max-width: min(100%, 42rem); padding: 0.75rem 1rem; border: 1px solid var(--hairline); border-radius: 1rem 1rem 1rem 0.25rem; background: var(--surface); overflow-wrap: anywhere; }
+ol.conversation > li.conversation-entry.entry-own { justify-self: end; border-radius: 1rem 1rem 0.25rem 1rem; }
+.conversation-entry .bubble-head { margin: 0 0 0.35rem; font-size: 0.85rem; }
+.bubble-head time { color: var(--muted); margin-inline-start: 0.5rem; }
 .conversation-entry p:last-child { margin-bottom: 0; }
 ol.conversation > li.conversation-entry.entry-support { border-left: 3px solid var(--brand-primary); }
-ol.conversation > li.conversation-entry.entry-own { background: var(--accent-soft); margin-inline-start: clamp(0rem, 8vw, 4rem); }
+ol.conversation > li.conversation-entry.entry-own { background: var(--accent-soft); }
 
 /* Action levels (TASK-180): primary is the plain button, then secondary, tertiary (text only) and destructive. */
 button.tertiary { background: none; border-color: transparent; color: var(--link); box-shadow: none; padding-inline: 0.6rem; }
@@ -807,3 +810,15 @@ main:has(.ticket-toolbar), .workspace:has(main .ticket-toolbar) .topbar, main:ha
 .work-list a { overflow-wrap: anywhere; }
 .work-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-inline-start: auto; }
 .badge.overdue { color: var(--error); }
+
+/* Customer portal (TASK-184): the filters in one row, the three steps of a request and a slim place for files. */
+.portal form.search-form .field, .portal form.search-form .field:first-child { flex: 1 1 8rem; min-width: 0; }
+.portal form.search-form .field :is(input, select) { width: 100%; min-width: 0; }
+.stage-band { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.35rem; margin: 0 0 1.25rem; padding: 0; counter-reset: stage; }
+.stage-band li { padding: 0.5rem 0.25rem 0; border-top: 4px solid var(--hairline); color: var(--muted); font-weight: 600; font-size: 0.9rem; overflow-wrap: anywhere; }
+.stage-band li[data-passed] { border-top-color: color-mix(in srgb, var(--brand-primary) 55%, var(--surface)); color: var(--brand-text); }
+.stage-band li[aria-current='step'] { border-top-color: var(--brand-primary); color: var(--brand-text); }
+.stage-band li[aria-current='step']::before { content: '● '; color: var(--brand-primary); content: '● ' / ''; }
+.dropzone.compact { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem 0.75rem; padding: 0.9rem 1rem; margin-top: 0.35rem; }
+.field .field-label { display: block; font-weight: 600; }
+.field .dropzone input { position: absolute; width: 1px; height: 1px; margin: 0; }
