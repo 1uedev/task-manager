@@ -16,8 +16,8 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
-| Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Blockiert (BLOCKIERT) | 5 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-187](#task-187-navigation-mit-projektkontext-und-konto-menü-welle-4-teil-1) | Navigation mit Projektkontext und Konto Menü (Welle 4 Teil 1) | claude-20261226-uiwave4-01 | 2026-12-26 |
 
 ### Blockiert – BLOCKIERT
 
@@ -36,6 +38,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 |---|---|---|---|
 | [TASK-128](#task-128-ki-prüfsatz-demo-lauf-gegen-echte-anbieter-und-betriebsdokumentation-a16-teil-4) | KI Prüfsatz, Demo, Lauf gegen echte Anbieter und Betriebsdokumentation (A16 Teil 4) | claude-20261117-ai-01 | 2026-11-17 |
 | [TASK-151](#task-151-laufzeit-der-suchprojektion-bei-langen-folgen-großer-sigma-begrenzen) | Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen | — | 2026-12-03 |
+| [TASK-188](#task-188-kopfleiste-schnellsuche-mit-treffern-und-suchseite-welle-4-teil-2) | Kopfleiste, Schnellsuche mit Treffern und Suchseite (Welle 4 Teil 2) | claude-20261226-uiwave4-01 | 2026-12-26 |
+| [TASK-189](#task-189-projekteinstellungen-in-reitern-welle-4-teil-3) | Projekteinstellungen in Reitern (Welle 4 Teil 3) | claude-20261226-uiwave4-01 | 2026-12-26 |
+| [TASK-190](#task-190-anforderungen-wiki-zeiten-und-verwaltung-angleichen-welle-4-teil-4) | Anforderungen, Wiki, Zeiten und Verwaltung angleichen (Welle 4 Teil 4) | claude-20261226-uiwave4-01 | 2026-12-26 |
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
@@ -51,6 +56,82 @@ Neue Aufgaben verwenden die nächste freie TASK-ID. Pflichtangaben sind Status, 
 ## Vorgemerkte Entwicklung nach gesonderter Beauftragung
 
 Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-021 als isolierten Nachweis, DEC-055 die Backendgrundlage aus TASK-022, DEC-056 die React-Grundfläche aus TASK-023 und DEC-057 das Berechtigungsmodul aus TASK-025; die weiteren Implementierungsaufgaben bleiben Vorschläge, keine laufenden Aufträge. **BLOCKIERT** bedeutet: Implementierung noch nicht beauftragt und jeweils genannte Entscheidungen/Abhängigkeiten noch nicht erfüllt. TASK-024 ist inzwischen durch Claim-PR #73 für claude-20261018-identity-01 reserviert; TASK-026 bis TASK-031 haben weiterhin keinen Besitzer oder Arbeitsbranch. Nach ausdrücklicher Freigabe hebt die Koordination den passenden Blocker auf; dann gilt die normale Claim-PR-Regel. Umfang, Detailverträge und Folgeabhängigkeiten sind vor der Reservierung gegen die tatsächliche Entscheidung zu prüfen. Ein Merge allein ersetzt keine Abnahme.
+
+## TASK-187 Navigation mit Projektkontext und Konto Menü (Welle 4 Teil 1)
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261226-uiwave4-01 · **Aktualisiert:** 2026-12-26
+
+**Bezug:** REQ-UX-001; Befunde B1 und B2 des UI und UX Reviews vom 24. Dezember 2026; DEC-204. **Abhängigkeiten:** Welle 2 und 3 (TASK-180 bis TASK-186) auf main. **Arbeitsstand:** Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (größerer Umbau).
+
+**Umfang:**
+1. Die Hauptnavigation zeigt Start, Projekte, Suche, Zeiten, Prüfwarteschlange und SLA Eskalationen; Wiki und Anforderungen wandern in den Projektkontext.
+2. Ein geöffnetes Projekt hat eine gemeinsame Unternavigation mit Tickets, Wiki, Anforderungen und den bisherigen Projektbereichen.
+3. Die Verwaltung ist eine einklappbare Gruppe mit den Untergruppen Menschen, Service und System.
+4. Name, Sprache, Anzeige und Abmelden stehen in einem Konto Menü oben rechts; auf dem Telefon liegt die Navigation hinter einem Menüknopf.
+
+**Nicht Teil:** Neue Fachfunktionen, Backend, Vertrag, Migration, Rechte, das Kundenportal.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Alle bisherigen Adressen (auch zu Wikiseiten und Anforderungen) funktionieren weiter.
+2. Jede Person erreicht genau die Bereiche, die sie heute erreicht; Verborgenes bleibt verborgen.
+3. Navigation und Menüs sind vollständig mit der Tastatur bedienbar, der Fokus ist sichtbar, das Menü schließt mit Escape.
+4. Auf 360 Pixel Breite wird kein Eintrag abgeschnitten.
+
+**Nächster Schritt:** Umsetzung nach dem Merge der Reservierung.
+
+## TASK-188 Kopfleiste, Schnellsuche mit Treffern und Suchseite (Welle 4 Teil 2)
+
+**Status:** BLOCKIERT · **Verantwortlich:** claude-20261226-uiwave4-01 · **Aktualisiert:** 2026-12-26
+
+**Bezug:** REQ-SRCH-001, REQ-UX-001; Befunde B6 und B12 des Reviews; DEC-204. **Abhängigkeiten:** TASK-187 auf main. **Arbeitsstand:** Blockiert bis zum Ergebnis von TASK-187. Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (größerer Umbau).
+
+**Umfang:**
+1. Schmale Kopfleiste; die Schnellsuche zeigt beim Tippen die besten Treffer je Bereich und ist mit Pfeiltasten bedienbar.
+2. Die Suchseite übernimmt den Text der Kopfleiste, zeigt Bereiche als Reiter und Treffer mit dem, was die Schnittstelle heute liefert.
+
+**Nicht Teil:** Änderungen an der Suche im Server, neue Filter, die die Schnittstelle nicht kennt.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Vorschläge zeigen nur, was die Suche der Person heute zeigt; späte Antworten älterer Eingaben werden verworfen.
+2. Die Eingabetaste führt wie bisher zur Suchseite; ungespeicherte Eingaben werden vor dem Verlassen erfragt.
+
+**Nächster Schritt:** Nach TASK-187 auf main.
+
+## TASK-189 Projekteinstellungen in Reitern (Welle 4 Teil 3)
+
+**Status:** BLOCKIERT · **Verantwortlich:** claude-20261226-uiwave4-01 · **Aktualisiert:** 2026-12-26
+
+**Bezug:** REQ-UX-001; Befunde B7 und B14 des Reviews; DEC-204. **Abhängigkeiten:** TASK-188 auf main. **Arbeitsstand:** Blockiert bis zum Ergebnis von TASK-188. Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (größerer Umbau).
+
+**Umfang:**
+1. Reiter für Tickettypen, Status und Abläufe, eigene Felder und Anforderungen mit einer sichtbaren Leiste zum Speichern und Veröffentlichen.
+2. Interne Schlüssel stehen nicht mehr in den Beschriftungen, Erklärtexte einmal statt je Zeile.
+
+**Nicht Teil:** Neue Konfigurationsmöglichkeiten, Vertrag, Migration, Rechte.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Entwurf, Veröffentlichung, Versionskonflikt und Zuordnung beim Entfernen verhalten sich wie bisher; Eingaben gehen beim Reiterwechsel nicht verloren.
+2. Ein Fehler in einem verdeckten Reiter wird sichtbar gemacht.
+
+**Nächster Schritt:** Nach TASK-188 auf main.
+
+## TASK-190 Anforderungen, Wiki, Zeiten und Verwaltung angleichen (Welle 4 Teil 4)
+
+**Status:** BLOCKIERT · **Verantwortlich:** claude-20261226-uiwave4-01 · **Aktualisiert:** 2026-12-26
+
+**Bezug:** REQ-UX-001; Befunde B15 bis B19 des Reviews; DEC-204. **Abhängigkeiten:** TASK-189 auf main. **Arbeitsstand:** Blockiert bis zum Ergebnis von TASK-189. Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (größerer Umbau).
+
+**Umfang:**
+1. Anforderungen mit Filterleiste, Dialog zum Anlegen und Seitenkopf mit dem Titel der Anforderung.
+2. Wiki zeigt ohne gewählte Seite einen Einstieg und „Neue Seite“ als Knopf mit Dialog.
+3. Zeiten mit „Zeit buchen“ als Hauptaktion und Auswertung in einer Zeile; Konten und Helpdesk mit Zustandsmarken und Zeilenmenüs.
+
+**Nicht Teil:** Neue Fachfunktionen, Vertrag, Migration, Rechte.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Jede bisherige Aktion bleibt erreichbar und verhält sich gleich, einschließlich Versionskonflikt und Feldrechten.
+
+**Nächster Schritt:** Nach TASK-189 auf main.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 
