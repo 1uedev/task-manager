@@ -88,7 +88,29 @@ h1:focus-visible, .error-summary:focus-visible, .success:focus-visible { outline
 .sidebar nav a:hover { background: var(--soft); color: var(--brand-text); }
 .sidebar nav a[aria-current='page'] { background: var(--accent-soft); color: var(--brand-text); font-weight: 600; }
 .sidebar nav a[aria-current='page'] svg { color: var(--link); }
-.sidebar-footer { margin-top: auto; display: grid; gap: 0.6rem; }
+/* The group "Verwaltung" folds; its subgroups carry small headings (TASK-187). */
+button.link-button.nav-section { width: 100%; padding: 0 0.7rem; font-weight: 650; color: var(--muted); text-decoration: none; min-height: 2rem; }
+button.link-button.nav-section:hover:not(:disabled) { color: var(--brand-text); }
+.nav-chevron { margin-left: auto; display: inline-flex; transition: rotate 0.15s; }
+.nav-section[aria-expanded='true'] .nav-chevron { rotate: 90deg; }
+.nav-subsection { margin: 0.6rem 0 0.15rem; padding: 0 0.7rem; font-size: 0.78rem; color: var(--muted); }
+.menu-button { display: none; }
+
+/* Name, language, display and logout at the top right (TASK-187). */
+.account { position: relative; flex: none; }
+button.link-button.account-trigger {
+  display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.6rem; padding: 0 0.7rem; max-width: 16rem;
+  border: 1px solid var(--hairline); border-radius: var(--radius-sm); background: var(--surface); text-decoration: none;
+}
+.account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-trigger svg { flex: none; }
+.account-panel {
+  position: absolute; right: 0; top: calc(100% + 0.4rem); z-index: 20; width: 15rem; display: grid; gap: 0.7rem; padding: 0.8rem;
+  background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--radius-sm); box-shadow: 0 12px 30px -10px rgb(15 20 35 / 0.35);
+}
+.account-panel[hidden] { display: none; }
+.account-panel .logout { margin: 0; }
+.language select { min-width: 0; }
 .language { display: flex; align-items: center; gap: 0.5rem; padding: 0 0.5rem; color: var(--muted); }
 .language select { flex: 1; min-height: 2.25rem; }
 .theme { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; background: var(--soft); border: 1px solid var(--hairline); border-radius: var(--radius-sm); }
@@ -101,8 +123,9 @@ h1:focus-visible, .error-summary:focus-visible, .success:focus-visible { outline
 
 .workspace { min-width: 0; display: flex; flex-direction: column; }
 /* The quick search at the top (TASK-104). */
-.topbar { width: 100%; max-width: 64rem; margin: 0 auto; padding: 1rem clamp(1rem, 4vw, 2.5rem) 0; display: flex; justify-content: flex-end; }
-.quick-search { position: relative; width: min(100%, 22rem); }
+.topbar { width: 100%; max-width: 64rem; margin: 0 auto; padding: 1rem clamp(1rem, 4vw, 2.5rem) 0; display: flex; justify-content: flex-end; gap: 0.75rem; }
+/* The search field stands bare in the head, not on a card like other forms, level with the account button. */
+.quick-search { position: relative; width: min(100%, 22rem); min-width: 0; margin: 0; }
 .quick-search input { width: 100%; padding-right: 2.2rem; }
 .quick-search kbd {
   position: absolute; right: 0.6rem; top: 50%; transform: translateY(-50%); pointer-events: none;
@@ -181,7 +204,7 @@ button:disabled { background: var(--soft); color: var(--muted); border-color: va
 .result { margin-top: 1.25rem; min-height: 6rem; }
 .result > p { color: var(--muted); }
 
-form:not(.inline-form) {
+form:not(.inline-form, .quick-search) {
   max-width: 40rem;
   background: var(--surface); border: 1px solid var(--hairline);
   border-radius: var(--radius); box-shadow: var(--shadow); padding: 0.5rem 1.6rem 1.6rem;
@@ -231,15 +254,14 @@ form:not(.inline-form) {
 @media (max-width: 48rem) {
   .shell { grid-template-columns: 1fr; }
   .sidebar {
-    position: sticky; height: auto; z-index: 5; overflow: visible;
+    position: sticky; height: auto; max-height: 100vh; z-index: 5; overflow-y: auto;
     flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem;
     padding: 0.7rem 1rem; border-right: 0; border-bottom: 1px solid var(--hairline);
   }
   .sidebar > * { flex-shrink: 1; }
-  .sidebar nav { order: 3; width: 100%; }
-  .sidebar nav ul { grid-auto-flow: column; grid-auto-columns: 1fr; }
-  .sidebar nav a { justify-content: center; gap: 0.4rem; padding: 0.5rem; }
-  .sidebar-footer { margin: 0 0 0 auto; display: flex; gap: 0.5rem; align-items: center; }
+  .sidebar nav { order: 3; width: 100%; display: none; }
+  .sidebar nav.open { display: block; }
+  button.link-button.menu-button { display: inline-flex; align-items: center; justify-content: center; margin-left: auto; min-width: 2.6rem; min-height: 2.6rem; border: 1px solid var(--hairline); border-radius: var(--radius-sm); }
   .language { padding: 0; }
   .language svg { display: none; }
   .theme { grid-template-columns: repeat(3, 2.25rem); }
@@ -381,10 +403,6 @@ main.page-board { max-width: none; }
 
 @media (max-width: 64rem) { .appearance-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 48rem) {
-  .nav-section { display: none; }
-  .sidebar nav { display: flex; gap: 2px; overflow-x: auto; }
-  .sidebar nav ul { display: flex; }
-  .sidebar nav a span { white-space: nowrap; }
   .sidebar .reorderable .grip { display: none; }
   .board { grid-template-columns: repeat(4, 15rem); }
 }
@@ -443,6 +461,8 @@ details.panel[open] > summary { margin-bottom: 0.5rem; }
 
 .tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--hairline); margin: 0 0 1.5rem; overflow-x: auto; }
 .tabs a { padding: 0.6rem 0.9rem; color: var(--muted); text-decoration: none; font-weight: 600; border-bottom: 3px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+/* The areas of a project wrap on a narrow screen instead of running out of sight (TASK-187). */
+@media (max-width: 48rem) { .tabs.project-nav { flex-wrap: wrap; overflow-x: visible; } }
 .tabs a:hover { color: var(--brand-text); }
 .tabs a[aria-current='page'] { color: var(--brand-text); border-bottom-color: var(--brand-primary); }
 
@@ -550,8 +570,6 @@ legend { font-weight: 650; margin-bottom: 0.4rem; padding: 0; }
 
 @media (max-width: 64rem) { .ticket-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 48rem) {
-  .sidebar-footer { margin-top: 0; }
-  .sidebar-footer .preferences { display: flex; flex-wrap: wrap; gap: 0.5rem; }
   .inline-form select { min-width: 0; width: 100%; }
   .panel, main > section, main > details { padding: 1rem; }
 }
@@ -559,7 +577,7 @@ legend { font-weight: 650; margin-bottom: 0.4rem; padding: 0; }
 .login-card h1 { font-size: clamp(1.6rem, 3vw, 2rem); }
 @media (max-width: 48rem) {
   .who { display: none; }
-  .sidebar-footer { flex-wrap: wrap; justify-content: flex-end; }
+  .account-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .logout { margin: 0; }
 }
 .login-card h1 + [role='status'] { margin-top: 0.75rem; }
@@ -570,6 +588,8 @@ form.search-form .field:first-child { flex: 2 1 18rem; }
    (finding F3 of the TASK-036 review) and stays visible with and without a logo (TASK-087, finding F4); a long name breaks. */
 @media (max-width: 30rem) {
   .brand { flex: 1 1 100%; flex-wrap: wrap; row-gap: 0.25rem; }
+  /* In the application only the menu button stands beside the brand, so both share one row (TASK-187). */
+  .sidebar .brand { flex: 1 1 0; }
   .brand-logo { max-width: 100%; min-width: 0; }
   .brand-name { flex: 1 1 0; }
   .brand-addition { white-space: normal; }

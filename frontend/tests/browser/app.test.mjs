@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { ANNA, BEN, NORA, createBackend } from './backend.mjs';
-import { launch, open, rowAction, startServer } from './support.mjs';
+import { launch, open, openAccount, openAdmin, rowAction, startServer } from './support.mjs';
 
 // TASK-030: the continuous interface against an in-memory backend that follows the contracts. Two accounts with
 // different rights, a first login, version conflicts, unsaved input, rights withdrawn while a page is open and an
@@ -168,6 +168,7 @@ describe('login', () => {
 
   test('signing out returns to the login with a note', async () => {
     await withApp({ as: ANNA }, async (page) => {
+      await openAccount(page);
       await page.getByRole('button', { name: 'Abmelden' }).click();
       await page.waitForSelector('h1:has-text("Anmelden")');
       assert.equal(await page.getByRole('status').innerText(), 'Sie sind abgemeldet.');
@@ -203,7 +204,7 @@ describe('keyboard navigation', () => {
       await page.keyboard.press('Enter');
       await page.waitForSelector('h1:has-text("Projekte")');
       await page.waitForFunction(() => document.activeElement?.tagName === 'H1');
-      assert.equal(await page.getByRole('link', { name: 'Projekte' }).getAttribute('aria-current'), 'page');
+      assert.equal(await page.getByRole('link', { name: 'Projekte', exact: true }).getAttribute('aria-current'), 'page');
       assert.equal(await page.title(), 'Projekte · Task Manager');
       for (const role of ['banner', 'navigation', 'main', 'contentinfo']) assert.ok(await page.getByRole(role).count() >= 1, role);
       await page.getByRole('link', { name: 'Suche' }).focus();
@@ -225,8 +226,9 @@ describe('two accounts with different rights', () => {
     const ben = await start({ backend, as: BEN, hash: ticketHash(backend, 1) });
     try {
       for (const page of [anna.page, ben.page]) await page.waitForSelector('[data-testid=history]');
-      assert.deepEqual(await anna.page.locator('.sidebar nav ul').nth(1).locator('a').allInnerTexts(), ['Konten', 'Gruppen und Rechte', 'Erscheinungsbild', 'Git']);
-      assert.deepEqual(await ben.page.locator('.sidebar nav ul').nth(1).locator('a').allInnerTexts(), ['Erscheinungsbild', 'Git']);
+      for (const page of [anna.page, ben.page]) await openAdmin(page);
+      assert.deepEqual(await anna.page.locator('#nav-admin a').allInnerTexts(), ['Konten', 'Gruppen und Rechte', 'Erscheinungsbild', 'Git']);
+      assert.deepEqual(await ben.page.locator('#nav-admin a').allInnerTexts(), ['Erscheinungsbild', 'Git']);
       assert.equal(await anna.page.getByLabel(/^Beschreibung/).inputValue(), 'Ablauf mit synthetischen Konten.');
       assert.equal(await ben.page.getByLabel(/^Titel/).count(), 0, 'no input for a reader');
       assert.match(await ben.page.locator('main').innerText(), /Beschreibung: für Sie verborgen/);
@@ -465,6 +467,7 @@ describe('review findings of TASK-030', () => {
     const backend = createBackend();
     await withApp({ backend, as: ANNA, hash: ticketHash(backend, 1) }, async (page) => {
       const nav = page.locator('.sidebar');
+      await openAdmin(page);
       await nav.getByRole('link', { name: 'Gruppen und Rechte' }).waitFor();
       await page.getByLabel(/^Titel/).fill('Anna ändert den Titel');
       backend.group('Unternehmensverwaltung').members = [];
@@ -591,6 +594,7 @@ describe('rights core hardening (TASK-043)', () => {
       assert.deepEqual(backend.group('Lesen').actions.filter((rule) => rule.projectId === backend.project.id), [{ action: 'ticket.read', projectId: backend.project.id }]);
       // The tab reloads the rights after the change; the box follows the answer of the server.
       await page.locator('[data-testid=project-rights-actions] input:checked').waitFor();
+      await openAdmin(page);
       assert.equal(await page.getByRole('link', { name: 'Gruppen und Rechte' }).count(), 0, 'no company administration');
     });
   });
@@ -640,7 +644,7 @@ describe('layout', () => {
   });
 
   for (const withLogo of [false, true]) {
-    test(`at 320 px the brand ${withLogo ? 'logo' : 'name'} stays clear of the language and theme controls`, async () => {
+    test(`at 320 px the brand ${withLogo ? 'logo' : 'name'} stays clear of the menu button`, async () => {
       for (const locale of ['de-DE', 'en-US']) {
         const backend = createBackend();
         if (withLogo) backend.state.appearance.logo = { contentType: 'image/png', size: 67, url: '/api/v1/appearance/logo?v=3' };
@@ -650,7 +654,7 @@ describe('layout', () => {
           const overlap = await page.evaluate(() => {
             const box = (element) => element.getBoundingClientRect();
             const brand = box(document.querySelector('.brand'));
-            const footer = box(document.querySelector('.sidebar-footer'));
+            const footer = box(document.querySelector('.menu-button'));
             // What the brand shows is clipped to the brand box; an element of one pixel is visually hidden.
             return [...document.querySelectorAll('.brand > *')].map(box).filter((r) => r.width > 1 && r.height > 1)
               .map((r) => ({ left: Math.max(r.left, brand.left), right: Math.min(r.right, brand.right), top: Math.max(r.top, brand.top), bottom: Math.min(r.bottom, brand.bottom) }))

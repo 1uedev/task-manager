@@ -6,6 +6,7 @@ import {
   type WikiDocument, type WikiLanguage, type WikiPage as Page, type WikiProject, type WikiRevisionContent, type WikiTree, type WikiTreeItem,
 } from '../api/product.ts';
 import type { ProblemInfo } from '../api/problem.ts';
+import { ProjectAreaNav } from './ProjectNav.tsx';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { useLoad, useUnsavedGuard } from '../app/hooks.ts';
 import { hrefFor, navigate } from '../app/route.ts';
@@ -986,6 +987,7 @@ function ProjectWiki({ projectId, pageId, entry }: { readonly projectId: string;
       <PageHead title={t('wiki.title')} intro={projectName === '' ? t('wiki.intro') : projectName}>
         <a className="button secondary" href={hrefFor('wiki')}>{t('wiki.allProjects')}</a>
       </PageHead>
+      <ProjectAreaNav projectId={projectId} current="wiki" />
       <LoadedView loaded={tree} retry={retry}>
         {(value) => {
           const nodes = buildTree(value.pages, language);

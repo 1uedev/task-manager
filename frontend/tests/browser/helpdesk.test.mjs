@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { ANNA, BEN, createBackend, MAIL_INTAKE } from './backend.mjs';
-import { launch, open, startServer } from './support.mjs';
+import { launch, open, openAdmin, startServer } from './support.mjs';
 
 // TASK-057: the helpdesk against the in-memory backend that follows the contract. Mailboxes, customers and contacts need
 // helpdesk.manage; the review queue shows a person the mails of projects in which they hold helpdesk.review; customer,
@@ -61,6 +61,7 @@ describe('helpdesk administration', () => {
     await withApp({ prepare: null }, async (page, backend) => {
       await page.getByText('Sie haben für diese Aktion keine Berechtigung.').first().waitFor();
       await page.getByRole('navigation').getByRole('link').first().waitFor();
+      await openAdmin(page);
       assert.equal(await page.getByRole('navigation').getByRole('link', { name: 'Helpdesk' }).count(), 0);
       assert.equal(backend.state.requests.filter((request) => request.path.startsWith('/api/v1/helpdesk/')
         && !request.path.startsWith('/api/v1/helpdesk/inbox')).length, 0, 'the page asks nothing it may not');
@@ -69,6 +70,7 @@ describe('helpdesk administration', () => {
 
   test('customers, contacts and a mailbox are set up and the password is never shown again', async () => {
     await withApp({}, async (page, backend) => {
+      await openAdmin(page);
       await page.getByRole('navigation').getByRole('link', { name: 'Helpdesk' }).waitFor();
       await page.getByRole('heading', { name: 'Helpdesk', level: 1 }).waitFor();
 

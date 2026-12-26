@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { ANNA, BEN, createBackend } from './backend.mjs';
-import { launch, open, startServer } from './support.mjs';
+import { launch, open, openAdmin, startServer } from './support.mjs';
 
 // TASK-068: calendars and SLA rules for holders of sla.manage, and the priority and deadlines of a ticket after its field
 // rules; TASK-070: the escalation stages of a rule, the list "SLA Eskalationen" and the hint at the ticket, against the
@@ -56,6 +56,7 @@ async function withApp({ prepare = withSlaRights, as = ANNA, hash = '#/sla' } = 
 describe('service deadlines', () => {
   test('without sla.manage there is no entry and nothing is asked', async () => {
     await withApp({ prepare: null }, async (page, backend) => {
+      await openAdmin(page);
       assert.equal(await page.getByRole('navigation').getByRole('link', { name: 'Servicefristen' }).count(), 0);
       assert.equal(backend.state.requests.filter((request) => request.path.startsWith('/api/v1/sla')).length, 0);
     });
@@ -66,6 +67,7 @@ describe('service deadlines', () => {
       withSlaRights(backend);
       backend.state.helpdesk.customers.push({ id: '00000000-0000-4000-8000-00000000c001', name: 'Nordwerk', projects: [backend.project.id], version: 1 });
     } }, async (page, backend) => {
+      await openAdmin(page);
       await page.getByRole('navigation').getByRole('link', { name: 'Servicefristen' }).waitFor();
       await page.getByRole('button', { name: 'Regel anlegen' }).waitFor();
       assert.equal(await page.getByRole('button', { name: 'Regel anlegen' }).isDisabled(), true, 'a rule needs a calendar first');

@@ -85,10 +85,10 @@ export function hrefFor(route: RouteName | Route): string {
 
 // The navigation entry a page belongs to, for marking the current entry.
 export function section(route: Route): RouteName {
-  if (route.name === 'project' || route.name === 'ticket') return 'projects';
+  // Wiki and requirements are areas of the projects (TASK-187), also their lists of all projects.
+  if (route.name === 'project' || route.name === 'ticket' || route.name === 'wiki' || route.name === 'wikiPage'
+    || route.name === 'requirements' || route.name === 'requirementPage') return 'projects';
   if (route.name === 'group') return 'groups';
-  if (route.name === 'wikiPage') return 'wiki';
-  if (route.name === 'requirementPage') return 'requirements';
   if (route.name === 'searchArea') return 'search';
   return route.name;
 }

@@ -21,7 +21,11 @@ export function ProjectsPage() {
 
   return (
     <>
-      <PageHead title={t('projects.title')} intro={t('projects.intro')} />
+      {/* Wiki and requirements are areas of a project; these lists keep them reachable without access to the project itself (TASK-187). */}
+      <PageHead title={t('projects.title')} intro={t('projects.intro')}>
+        <a className="button secondary" href={hrefFor('wiki')}>{t('projects.allWikis')}</a>
+        <a className="button secondary" href={hrefFor('requirements')}>{t('projects.allRequirements')}</a>
+      </PageHead>
       {mayCreate && <CreateProject />}
       <section aria-labelledby="project-list">
         <h2 id="project-list">{t('projects.list')}</h2>

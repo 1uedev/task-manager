@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { ANNA, BEN, createBackend } from './backend.mjs';
-import { launch, open, startServer } from './support.mjs';
+import { launch, open, openAdmin, startServer } from './support.mjs';
 
 // TASK-111: the own connections with GitHub and GitLab, the provider administration for git.manage and the repositories
 // released per project, against the in-memory backend that follows the contract.
@@ -56,6 +56,7 @@ async function withApp({ prepare = withProviders, as = ANNA, hash = '#/git' } = 
 describe('Git link', () => {
   test('every person connects their own account and comes back with the outcome', async () => {
     await withApp({ as: BEN }, async (page, backend) => {
+      await openAdmin(page);
       await page.getByRole('navigation').getByRole('link', { name: 'Git' }).waitFor();
       assert.equal(await page.getByTestId('git-admin').count(), 0, 'no administration without git.manage');
       const github = page.locator(`[data-provider="${GITHUB}"]`);
