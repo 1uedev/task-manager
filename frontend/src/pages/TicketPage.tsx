@@ -9,7 +9,7 @@ import {
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { ConfirmDialog } from '../app/dialog.tsx';
 import { Tabs } from '../app/tabs.tsx';
-import { useLoad, useLoadWatch, useUnsavedGuard } from '../app/hooks.ts';
+import { useBarHeight, useLoad, useLoadWatch, useUnsavedGuard } from '../app/hooks.ts';
 import { hrefFor } from '../app/route.ts';
 import { recordRecentTicket } from '../app/preferences.ts';
 import { useAccountName, useChoosable, useSession } from '../app/session.tsx';
@@ -157,20 +157,7 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
   const [titleError, setTitleError] = useState<string | null>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const noticeBox = useRef<HTMLDivElement>(null);
-  // The browser keeps a focused control clear of the bar by the height it really has (F2); it grows with a longer list of fields.
-  const [bar, setBar] = useState<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (bar === null) return;
-    const root = document.documentElement;
-    const measure = () => root.style.setProperty('--save-bar-height', `${bar.offsetHeight}px`);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(bar);
-    return () => {
-      observer.disconnect();
-      root.style.removeProperty('--save-bar-height');
-    };
-  }, [bar]);
+  const setBar = useBarHeight('--save-bar-height');
   useEffect(() => {
     if (notice?.kind === 'success') noticeBox.current?.scrollIntoView({ block: 'nearest' });
   }, [notice]);

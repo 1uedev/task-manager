@@ -663,6 +663,26 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Referenz:** Reservierung #69 (0619b65), Ergebnis #74 (d60c554), Gegenreview #76 (54245fd), Reservierung der Nachbesserung #81 (370a69c), Nachbesserung #82 (dbc188b), Nachprüfbericht #87 (offen), Folgeaufgabe TASK-038 mit Reservierung #89 (d837463) und Ergebnis #90 (5dbe32e).
 
+## TASK-191 Befunde der Prüfung von Welle 4: Zeitbuchung, verdeckter Fokus und Kleinigkeiten
+
+**Bezug:** REQ-UX-001; DEC-197 (Schnellablauf); Befunde F1 und F2 und Hinweise H2, H3 und H6 b der Claude Prüfung von TASK-187 bis TASK-190 (docs/REVIEW_UI_WELLE_4_CLAUDE.md, PR #465), Holgers Wahl „2 Befunde und 3 Hinweise beheben“ vom 27. Dezember 2026. **Verantwortlich:** claude-20261226-uiwave4-01. **Abgeschlossen:** 2026-12-27.
+
+**Abnahmekriterien:** (1) F1: nach einer gelungenen Buchung mit anderem Datum oder Projekt schließt der Dialog „Zeit buchen“ ohne Frage, eine danach geänderte Eingabe wird weiter erfragt; (2) F2: die untere Leiste der Projekteinstellungen verdeckt den Tastaturfokus nicht, auch nicht bei 360 × 640 Pixeln; (3) H3: nach Speichern, Veröffentlichen und Verwerfen in dieser Leiste liegt der Fokus nicht auf dem Seitenkörper; (4) H6 b: die Anleitung nennt für Wiki und Anforderungen den Weg über das Projekt; (5) H2: geklärt, ob der Schnellsuche eine Entwurfsmarke fehlt; (6) jeder neue Test ist auf main rot.
+
+**Umfang:** `frontend/src/pages/TimePage.tsx`, `ProjectConfigurationEditor.tsx`, `TicketPage.tsx` (nutzt jetzt denselben Höhenhaken), `frontend/src/app/hooks.ts` (`useBarHeight`), `frontend/src/styles.css`, `docs/DEMO.md`, zwei Browsertests (`time`, `configuration`). Ohne Vertrag, Migration, Server und Rechte.
+
+**Ergebnis:** Gebuchte Werte gelten nicht mehr als ungespeicherte Eingabe. Die Leiste der Projekteinstellungen meldet ihre Höhe an den Bildlaufabstand, fokussierte Felder landen darüber. Nach Speichern und Veröffentlichen steht der Fokus auf der Meldung der Leiste, nach Verwerfen eines Entwurfs auf dem gewählten Reiter. H2 ist ein Irrtum der Prüfung und wurde nicht geändert: die Schnellsuche fragt die Übersicht `/search/all`, und diese sucht im Wiki nur veröffentlichte Fassungen (`SearchService.overview`, `drafts = false`). Entwurfstreffer gibt es nur auf der Suchseite mit der Auswahl „Entwürfe“; der Satz „Entwürfe erscheinen nicht“ bei TASK-188 stimmt.
+
+**Grenzen:** Die Hinweise H1 (Trefferliste der Schnellsuche blinkt beim Weitertippen), H4, H5, H6 a und c (Werkzeuge und Screenshots) und H7 bleiben offen.
+
+**Prüfungen:** Gezielt, Autor, Chromium und Playwright: `tsc --noEmit`, 187 Unit Tests, `vite build`, alle Browsertests (508 von 508), `validate_repository.py`, `task_board.py --check`, 356 Repository Tests und `git diff --check origin/main...HEAD`. Die vier neuen Tests (F1, F2 in zwei Fenstergrößen, H3) waren vor der Behebung rot und sind danach grün. Nicht gelaufen: die übrigen Browsertests und die Backend Suiten, die übernimmt die CI.
+
+**Review:** Keine getrennte KI Prüfung angefordert (Schnellablauf).
+
+**Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197).
+
+**Referenz:** PR aus Branch claude/project-thread-cgczv6; Folge zu TASK-187 bis TASK-190 und docs/REVIEW_UI_WELLE_4_CLAUDE.md.
+
 ## TASK-184 Kundenportal mit Gesprächsansicht und Statusband (Welle 3 Teil 4)
 
 **Bezug:** REQ-PORTAL-001, REQ-UX-001; Befund B20 des Reviews; DEC-203. **Verantwortlich:** claude-20261225-uiwave2-01. **Abgeschlossen:** 2026-12-26.

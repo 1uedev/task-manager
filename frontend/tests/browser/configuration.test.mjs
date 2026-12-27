@@ -20,10 +20,10 @@ after(async () => {
 
 const base = () => server.url.replace('127.0.0.1', 'localhost');
 
-async function withApp(hash, body) {
+async function withApp(hash, body, options = {}) {
   const backend = createBackend();
   const session = await open(browser, `${base()}${hash(backend)}`, {
-    locale: 'de-DE', setup: (context, page) => backend.install(context, page, { as: ANNA }),
+    ...options, locale: 'de-DE', setup: (context, page) => backend.install(context, page, { as: ANNA }),
   });
   try {
     await session.page.waitForSelector('.shell main h1');
@@ -81,6 +81,53 @@ describe('configuration editor', () => {
       assert.equal(backend.state.tickets[0].values.status, 'done');
       assert.equal(backend.state.tickets[0].custom.interne_ursache, 'Treiber veraltet');
       await page.getByTestId('history').getByText('Interne Ursache: Leer wird Treiber veraltet').waitFor();
+    });
+  });
+
+  for (const viewport of [{ width: 360, height: 640 }, { width: 1100, height: 500 }]) {
+    test(`the bar of the settings never covers the focused control at ${viewport.width} by ${viewport.height} (review of wave 4, F2)`, async () => {
+      await withApp(settings, async (page) => {
+        await tab(page, 'Status und Abläufe');
+        await page.getByRole('button', { name: 'Veröffentlichen' }).waitFor();
+        await page.getByRole('tab', { name: 'Status und Abläufe' }).focus();
+        const covered = [];
+        for (let stop = 0; stop < 60; stop++) {
+          await page.keyboard.press('Tab');
+          const hidden = await page.evaluate(() => {
+            const control = document.activeElement;
+            const bar = document.querySelector('.config-bar');
+            if (control === null || bar === null || bar.contains(control) || control === document.body) return null;
+            const a = control.getBoundingClientRect();
+            const b = bar.getBoundingClientRect();
+            const under = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+            const hit = under > 0 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0 && (a.top >= b.top || under > a.height / 2);
+            return hit ? `${control.tagName} ${control.getAttribute('aria-label') ?? control.textContent?.slice(0, 20)}` : null;
+          });
+          if (hidden !== null) covered.push(hidden);
+        }
+        assert.deepEqual(covered, [], 'no focus stop lies under the bar');
+      }, { viewport });
+    });
+  }
+
+  test('saving, publishing and discarding in the bar do not drop the focus to the page body (review of wave 4, H3)', async () => {
+    await withApp(settings, async (page) => {
+      const focused = () => page.evaluate(() => (document.activeElement === document.body ? 'BODY' : document.activeElement?.textContent?.trim()));
+      const lands = (text) => page.waitForFunction((expected) => document.activeElement?.textContent === expected, text, { timeout: 5000 });
+      await tab(page, 'Tickettypen');
+      await page.getByRole('group', { name: 'Aufgabe' }).getByLabel('Name').fill('Arbeit');
+      await page.getByRole('button', { name: 'Entwurf speichern' }).press('Enter');
+      await lands('Entwurf gespeichert.');
+      await page.getByRole('button', { name: 'Veröffentlichen' }).press('Enter');
+      await lands('Version 2 ist veröffentlicht und gilt jetzt für alle Tickets.');
+
+      await page.getByRole('group', { name: 'Arbeit' }).getByLabel('Name').fill('Aufgabe');
+      await page.getByRole('button', { name: 'Entwurf speichern' }).press('Enter');
+      await lands('Entwurf gespeichert.');
+      await page.getByRole('button', { name: 'Verwerfen' }).press('Enter');
+      await page.getByRole('group', { name: 'Arbeit' }).waitFor();
+      await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'tab', null, { timeout: 5000 });
+      assert.notEqual(await focused(), 'BODY');
     });
   });
 

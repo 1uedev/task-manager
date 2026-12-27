@@ -69,6 +69,25 @@ export function useLoadWatch<K extends string>(names: readonly K[]): {
   return { reports, state };
 }
 
+// A bar that stays at the lower edge tells its height to the style sheet, so that the browser keeps a focused control clear of
+// it (review of waves 2 and 3, F2; wave 4, F2). Returns the reference of the bar.
+export function useBarHeight(property: string): (bar: HTMLElement | null) => void {
+  const [bar, setBar] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (bar === null) return;
+    const root = document.documentElement;
+    const measure = () => root.style.setProperty(property, `${bar.offsetHeight}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty(property);
+    };
+  }, [bar, property]);
+  return setBar;
+}
+
 // Unsaved input: leaving the page or the browser tab asks first, in the language of the interface.
 export function useUnsavedGuard(dirty: boolean): void {
   const { t } = useI18n();
