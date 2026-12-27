@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { ANNA, BEN, createBackend } from './backend.mjs';
 import { MAILBOX, withModel, withTicket } from './assistTicket.mjs';
-import { launch, open, startServer } from './support.mjs';
+import { launch, open, openAccount, startServer } from './support.mjs';
 
 // TASK-126: the summary of a ticket and the draft of an answer by mail and in the portal against the in-memory backend that
 // follows the contract. The summary is a preview to copy, the draft goes into the text field and is sent only through the
@@ -141,6 +141,7 @@ describe('summary of a ticket', () => {
       await button.evaluate((element) => element.click());
       await pause(200);
       assert.equal(held.length, 1, 'a second click starts nothing');
+      await openAccount(page);
       await page.getByLabel('Sprache').selectOption('en');
       const english = panel.getByRole('button', { name: 'Summarize' });
       await english.waitFor();

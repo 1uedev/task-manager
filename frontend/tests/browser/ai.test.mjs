@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { ANNA, BEN, createBackend } from './backend.mjs';
-import { launch, open, startServer } from './support.mjs';
+import { launch, open, openAdmin, startServer } from './support.mjs';
 
 // TASK-125 and TASK-129: the page "KI" for ai.manage with accesses, models, assignment, skills with trial, limits and the record, against
 // the in-memory backend that follows the contract.
@@ -50,6 +50,7 @@ async function withApp({ prepare = withAiManage, as = ANNA, hash = '#/ai' } = {}
 describe('AI administration', () => {
   test('without ai.manage there is neither entry nor page', async () => {
     await withApp({ as: BEN, prepare: null }, async (page) => {
+      await openAdmin(page);
       assert.equal(await page.getByRole('navigation').getByRole('link', { name: 'KI', exact: true }).count(), 0);
       await page.getByRole('heading', { level: 1, name: 'KI' }).waitFor();
       assert.equal(await page.getByTestId('ai-accesses').count(), 0);
@@ -58,6 +59,7 @@ describe('AI administration', () => {
 
   test('an access with its key stays write only, a model is assigned and the use case becomes available', async () => {
     await withApp({}, async (page, backend) => {
+      await openAdmin(page);
       await page.getByRole('navigation').getByRole('link', { name: 'KI', exact: true }).waitFor();
       const accesses = page.getByTestId('ai-accesses');
       await accesses.getByText('Noch kein Anbieter eingetragen.').waitFor();

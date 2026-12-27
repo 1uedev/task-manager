@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 5 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-187](#task-187-navigation-mit-projektkontext-und-konto-menü-welle-4-teil-1) | Navigation mit Projektkontext und Konto Menü (Welle 4 Teil 1) | claude-20261226-uiwave4-01 | 2026-12-26 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -44,7 +42,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-187](#task-187-navigation-mit-projektkontext-und-konto-menü-welle-4-teil-1) | Navigation mit Projektkontext und Konto Menü (Welle 4 Teil 1) | claude-20261226-uiwave4-01 | 2026-12-26 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -59,7 +59,7 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-187 Navigation mit Projektkontext und Konto Menü (Welle 4 Teil 1)
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261226-uiwave4-01 · **Aktualisiert:** 2026-12-26
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261226-uiwave4-01 · **Aktualisiert:** 2026-12-26
 
 **Bezug:** REQ-UX-001; Befunde B1 und B2 des UI und UX Reviews vom 24. Dezember 2026; DEC-204. **Abhängigkeiten:** Welle 2 und 3 (TASK-180 bis TASK-186) auf main. **Arbeitsstand:** Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (größerer Umbau).
 
@@ -77,7 +77,13 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 3. Navigation und Menüs sind vollständig mit der Tastatur bedienbar, der Fokus ist sichtbar, das Menü schließt mit Escape.
 4. Auf 360 Pixel Breite wird kein Eintrag abgeschnitten.
 
-**Nächster Schritt:** Umsetzung nach dem Merge der Reservierung.
+**Ergebnis:** Die Hauptnavigation zeigt Start, Projekte, Suche, Prüfwarteschlange, SLA Eskalationen und Zeiten. Projekt, Wiki und Anforderungen eines Projekts teilen eine Unternavigation; sie bietet Tickets, Mitglieder, Tags und Git nur bei lesbarem Projekt, Einstellungen und Rechte wie bisher, Wiki und Anforderungen nur, wenn die jeweilige Liste der Person das Projekt enthält. Die Listen aller Projekte bleiben unter `#/wiki` und `#/requirements` und sind auf der Seite Projekte verlinkt, damit auch Personen ohne Zugriff auf das Projekt selbst ihr Wiki erreichen. Die Verwaltung ist zugeklappt, öffnet sich auf ihren eigenen Seiten und gliedert sich in Menschen, Service und System. Name, Sprache, Anzeige und Abmelden stehen im Konto Menü oben rechts; unter 48rem liegt die Navigation hinter einem Menüknopf, die Bereiche eines Projekts brechen um. Das Feld der Schnellsuche steht ohne Kartenrahmen bündig neben dem Konto Menü.
+
+**Grenzen:** Die Ticketseite behält ihre Brotkrumen und hat keine Unternavigation. Eine untere Leiste auf dem Telefon, wie im Review angeregt, ist nicht gebaut. Der Zustand der Verwaltungsgruppe wird nicht gespeichert. Wiki und Anforderungen laden für die Unternavigation zusätzlich Projekt, Rechte und die beiden Projektlisten.
+
+**Prüfungen:** `npm run typecheck`, Unit Tests (187) und die Browsertests (Stellvertreter des Servers, kein echtes Backend) mit sechs neuen Fällen in `navigation.test.mjs`; bestehende Tests an Konto Menü, Verwaltungsgruppe und Sektion der Wiki und Anforderungen angeglichen. Kein Lauf gegen ein echtes Backend, kein Screenreader.
+
+**Nächster Schritt:** Merge und Abnahme durch Holger; danach TASK-188.
 
 ## TASK-188 Kopfleiste, Schnellsuche mit Treffern und Suchseite (Welle 4 Teil 2)
 

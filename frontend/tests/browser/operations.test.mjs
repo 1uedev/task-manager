@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { ANNA, BEN, createBackend, operationsReport } from './backend.mjs';
-import { launch, open, startServer } from './support.mjs';
+import { launch, open, openAdmin, startServer } from './support.mjs';
 
 // TASK-133: the page "Betrieb" against the in-memory backend that follows the contract. Only a holder of operations.read sees
 // the entry and the page; the page shows levels in words, the file store with its limits, the backup age and the mailboxes.
@@ -40,17 +40,20 @@ async function withApp({ prepare = withRight, as = ANNA, locale = 'de-DE', hash 
 describe('operations state', () => {
   test('without operations.read there is no entry, no request and the page refuses', async () => {
     await withApp({ prepare: null }, async (page, backend) => {
+      await openAdmin(page);
       assert.equal(await page.getByRole('navigation').getByRole('link', { name: 'Betrieb' }).count(), 0);
       await page.getByText('Sie haben für diese Aktion keine Berechtigung.').first().waitFor();
       assert.equal(backend.state.requests.filter((request) => request.path.startsWith('/api/v1/operations')).length, 0, 'the page asks nothing it may not');
     });
     await withApp({ prepare: null, as: BEN, hash: '#/start' }, async (page) => {
+      await openAdmin(page);
       assert.equal(await page.getByRole('navigation').getByRole('link', { name: 'Betrieb' }).count(), 0);
     });
   });
 
   test('a holder sees the entry and every section of a healthy installation', async () => {
     await withApp({}, async (page) => {
+      await openAdmin(page);
       await page.getByRole('navigation').getByRole('link', { name: 'Betrieb' }).waitFor();
       const status = page.getByTestId('operations-status');
       await status.getByText('Alles in Ordnung.').waitFor();
@@ -126,6 +129,7 @@ describe('operations state', () => {
       await page.getByTestId('operations-status').getByText('Everything is fine.').waitFor();
       assert.match(await page.getByTestId('operations-files').innerText(), /40 percent used/);
       assert.match(await page.getByTestId('operations-backup').innerText(), /15 minutes old/);
+      await openAdmin(page);
       assert.equal(await page.getByRole('navigation').getByRole('link', { name: 'Operations' }).count(), 1);
     });
   });

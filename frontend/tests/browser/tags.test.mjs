@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { ANNA, BEN, createBackend, newTag } from './backend.mjs';
-import { launch, open, startServer } from './support.mjs';
+import { launch, open, openAdmin, startServer } from './support.mjs';
 
 // TASK-072: the page "Tags" for holders of tags.manage with description, color, archive and merge, the suggestions while
 // typing at a ticket and a project, and the ticket history that names merged tags, against the in-memory backend that
@@ -48,6 +48,7 @@ const companyTag = (backend, name, extra = {}) => {
 describe('tag catalog care', () => {
   test('without tags.manage there is no entry and the page is refused', async () => {
     await withApp({ prepare: null, as: BEN }, async (page) => {
+      await openAdmin(page);
       assert.equal(await page.getByRole('navigation').getByRole('link', { name: 'Tags' }).count(), 0);
       await page.getByText('Sie haben für diese Aktion keine Berechtigung.').first().waitFor();
     });
@@ -56,6 +57,7 @@ describe('tag catalog care', () => {
   test('a tag gets a description and a color, both shown with the name', async () => {
     await withApp({}, async (page, backend) => {
       const tag = companyTag(backend, 'Kunde Nord');
+      await openAdmin(page);
       await page.getByRole('navigation').getByRole('link', { name: 'Tags' }).click();
       await page.getByRole('button', { name: 'Kunde Nord bearbeiten' }).click();
       const form = page.getByRole('form', { name: 'Tag Kunde Nord bearbeiten' });

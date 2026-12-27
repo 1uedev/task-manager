@@ -7,6 +7,7 @@ import {
   type RequirementStatus, type WikiDocument,
 } from '../api/product.ts';
 import type { ProblemInfo } from '../api/problem.ts';
+import { ProjectAreaNav } from './ProjectNav.tsx';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { useLoad, useUnsavedGuard } from '../app/hooks.ts';
 import { hrefFor, navigate } from '../app/route.ts';
@@ -1157,6 +1158,7 @@ function ProjectRequirements({ projectId, requirementId }: { readonly projectId:
             <PageHead title={t('requirements.title')} intro={project === undefined ? t('requirements.intro') : `${project.key} · ${project.name}`}>
               <a className="button secondary" href={hrefFor('requirements')}>{t('requirements.allProjects')}</a>
             </PageHead>
+            <ProjectAreaNav projectId={projectId} current="requirements" />
             {project === undefined
               ? <EmptyText text={t('requirements.error.projectNotFound')} />
               : requirementId === null

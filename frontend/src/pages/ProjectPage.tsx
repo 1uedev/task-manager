@@ -6,22 +6,18 @@ import {
 import { CUSTOM_PREFIX, customFieldsOf } from '../app/configuration.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { useLoad, useUnsavedGuard } from '../app/hooks.ts';
-import { hrefFor, type ProjectTab } from '../app/route.ts';
+import { type ProjectTab } from '../app/route.ts';
 import { useAccountName, useSession } from '../app/session.tsx';
 import { EmptyText, LoadedView, NoticeView, PageHead, SelectField, TextField, useProblemText, type Notice } from '../app/ui.tsx';
 import { TagCatalog, TagLabel, TagPicker, useTagProblemText } from './TagParts.tsx';
 import { formatDateTime } from '../i18n/format.ts';
 import { useI18n } from '../i18n/I18nProvider.tsx';
-import type { MessageKey } from '../i18n/index.ts';
 import { ProjectConfigurationEditor } from './ProjectConfigurationEditor.tsx';
+import { ProjectNav } from './ProjectNav.tsx';
 import { ProjectRightsTab } from './ProjectRights.tsx';
 import { TicketsTab } from './TicketList.tsx';
 import { GitRepositoriesTab } from './GitRepositoriesTab.tsx';
 import { strip } from './visibleText.ts';
-
-const TAB_LABEL: Record<ProjectTab, MessageKey> = {
-  tickets: 'project.tab.tickets', members: 'project.tab.members', tags: 'project.tab.tags', git: 'project.tab.git', settings: 'project.tab.settings', rights: 'project.tab.rights',
-};
 
 export function statusName(project: Project, key: string | null | undefined): string {
   return project.configuration.statuses.find((status) => status.key === key)?.name ?? key ?? '';
@@ -44,12 +40,7 @@ export function ProjectPage({ id, tab }: { readonly id: string; readonly tab: Pr
       {(value, etag) => (
         <>
           <PageHead title={`${value.key} · ${value.name}`} intro={value.description ?? undefined} />
-          <nav className="tabs" aria-label={t('project.tabs')}>
-            {(['tickets', 'members', 'tags', 'git', 'settings', 'rights'] as const)
-              .filter((name) => (name !== 'settings' || value.manageable) && (name !== 'rights' || rights.state === 'ok')).map((name) => (
-              <a key={name} href={hrefFor({ name: 'project', id, tab: name })} aria-current={name === tab ? 'page' : undefined}>{t(TAB_LABEL[name])}</a>
-            ))}
-          </nav>
+          <ProjectNav projectId={id} current={tab} manageable={value.manageable} rights={rights.state === 'ok'} />
           {tab === 'tickets' && <TicketsTab project={value} />}
           {tab === 'members' && <MembersTab project={value} />}
           {tab === 'tags' && <TagsTab project={value} />}

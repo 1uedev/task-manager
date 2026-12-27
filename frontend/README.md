@@ -46,7 +46,7 @@ Es gibt bewusst nur drei Laufzeitabhängigkeiten: React, React DOM und openapi-f
 
 ## Gestaltung und Unternehmensauftritt (TASK-036)
 
-**Rahmen.** Seitenleiste mit Marke, Navigation, Verwaltungsbereich, Sprache und Darstellung; unter 48rem wird sie zur Kopfleiste mit waagrecht scrollbarer Navigation. Hell, Dunkel oder wie das System; die Wahl gilt je Browser.
+**Rahmen.** Seitenleiste mit Marke, Hauptnavigation und einklappbarer Verwaltung (Menschen, Service, System); oben rechts neben der Schnellsuche das Konto Menü mit Name, Sprache, Darstellung und Abmelden. Unter 48rem liegt die Navigation hinter einem Menüknopf (TASK-187). Wiki und Anforderungen sind Bereiche eines Projekts und stehen in dessen Unternavigation (`pages/ProjectNav.tsx`); ihre Adressen und die Listen aller Projekte bleiben erhalten, erreichbar über die Seite Projekte. Hell, Dunkel oder wie das System; die Wahl gilt je Browser.
 
 **Akzentfarbe.** Standard ist ein sattes Orange `#F97316`. Die Schrift auf dem Akzent wählt `textOn` (warmes Dunkel oder Weiß, notfalls Schwarz), damit sie immer mindestens 4,5 erreicht; Weiß auf dem Orange käme nur auf 2,8. Verweise und Akzenttexte nutzen eine aus dem Akzent abgeleitete Farbe, die gegen die Seitenfläche 4,5 erreicht. Ein Test prüft das für 4096 Farben in Hell und Dunkel, ein Browsertest misst jeden sichtbaren Text auf allen Seiten in beiden Darstellungen.
 

@@ -37,7 +37,9 @@ test('the wiki of a project and its pages carry checked identifiers only (TASK-0
   for (const bad of ['#/wiki/x', `#/wiki/${ID}/x`, `#/wiki/${ID}/${PAGE}/more`, `#/wiki/${ID}/${PAGE}/de/more`, `#/wiki/${ID.toUpperCase()}`]) {
     assert.deepEqual(routeFromHash(bad), { name: 'start' }, bad);
   }
-  assert.equal(section({ name: 'wikiPage', projectId: ID, pageId: PAGE }), 'wiki');
+  // Wiki and requirements are areas of the projects in the navigation (TASK-187), also their lists of all projects.
+  assert.equal(section({ name: 'wikiPage', projectId: ID, pageId: PAGE }), 'projects');
+  assert.equal(section({ name: 'wiki' }), 'projects');
 });
 
 test('a search hit opens the wiki page in the language version and stage it found (TASK-102, F5)', () => {
@@ -63,7 +65,8 @@ test('the requirements of a project and one requirement carry checked identifier
   for (const bad of ['#/requirements/x', `#/requirements/${ID}/x`, `#/requirements/${ID}/${REQ}/more`]) {
     assert.deepEqual(routeFromHash(bad), { name: 'start' }, bad);
   }
-  assert.equal(section({ name: 'requirementPage', projectId: ID, requirementId: REQ }), 'requirements');
+  assert.equal(section({ name: 'requirementPage', projectId: ID, requirementId: REQ }), 'projects');
+  assert.equal(section({ name: 'requirements' }), 'projects');
 });
 
 test('the areas of the search carry their text, an unknown area falls back to the start page (TASK-104)', () => {

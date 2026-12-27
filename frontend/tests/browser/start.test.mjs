@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { ANNA, BEN, createBackend } from './backend.mjs';
-import { launch, open, startServer } from './support.mjs';
+import { launch, open, openAccount, startServer } from './support.mjs';
 
 // TASK-183: the personal start page. Every card shows only what the person may read, against the in-memory backend that
 // follows the contract; the rules of the server are tested against the real backend (SlaApiTest).
@@ -92,6 +92,7 @@ describe('start page', () => {
       assert.deepEqual(await page.getByTestId('start-recent').locator('a').allInnerTexts().then((texts) => texts.map((text) => text.split(' ')[0])), ['PLAT-1', 'PLAT-2']);
       const stored = JSON.parse(await page.evaluate(() => localStorage.getItem('taskmanager.recent')));
       assert.deepEqual(stored, { user: 'anna', tickets: [{ projectId: backend.project.id, number: 1 }, { projectId: backend.project.id, number: 2 }] });
+      await openAccount(page);
       await page.getByRole('button', { name: 'Abmelden' }).click();
       await page.getByRole('heading', { name: 'Anmelden' }).waitFor();
       assert.equal(await page.evaluate(() => localStorage.getItem('taskmanager.recent')), null);

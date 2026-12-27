@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { auditContrast } from './audit.mjs';
 import { ANNA, BEN, NORA, TOKEN, createBackend } from './backend.mjs';
-import { launch, open, startServer } from './support.mjs';
+import { launch, open, openAccount, startServer } from './support.mjs';
 
 // TASK-036: light and dark surfaces, the company accent from the server, and drag and drop with its keyboard
 // alternative. The backend is answered by page.route, so these tests check what the interface sends and shows.
@@ -62,21 +62,24 @@ describe('light and dark', () => {
   test('the display follows the system until a choice is made, and the choice is remembered', async () => {
     await withPage({ colorScheme: 'dark' }, async (page) => {
       assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+      await openAccount(page);
       assert.equal(await page.getByRole('button', { name: 'Wie das System' }).getAttribute('aria-pressed'), 'true');
       await page.getByRole('button', { name: 'Hell' }).click();
       assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
       await page.reload();
       await page.waitForSelector('main h1');
       assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+      await openAccount(page);
       assert.equal(await page.getByRole('button', { name: 'Hell' }).getAttribute('aria-pressed'), 'true');
     });
   });
 
-  // F4 of the TASK-096 review: with every navigation entry the sidebar scrolls inside itself in a low window, so language and
-  // display can be brought fully into view and used.
+  // F4 of the TASK-096 review: language and display stay reachable in a low window, since TASK-187 in the account menu at
+  // the top right.
   for (const height of [800, 600, 480]) {
     test(`the display choice stays reachable in a window of 1100 by ${height} pixels`, async () => {
       await withPage({ viewport: { width: 1100, height } }, async (page) => {
+        await openAccount(page);
         const light = page.getByRole('button', { name: 'Hell' });
         await light.click();
         assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
@@ -118,6 +121,9 @@ describe('light and dark', () => {
       await page.waitForSelector('[data-testid=history]');
       await page.keyboard.press('Shift'); // keyboard modality, so that :focus-visible applies
       await page.getByLabel(/^Titel/).focus();
+      // The language choice sits in the account menu (TASK-187); it is opened from the keyboard.
+      await page.locator('.account-trigger').focus();
+      await page.keyboard.press('Enter');
       const measured = await page.evaluate(() => {
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = 1;
@@ -130,8 +136,8 @@ describe('light and dark', () => {
         const ratio = (a, b) => { const x = light(a); const y = light(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
         const input = document.querySelector('.panel input');
         const surface = getComputedStyle(input.closest('.panel')).backgroundColor;
-        const header = document.querySelector('header');
         const language = document.querySelector('#language');
+        const header = language.closest('.account-panel');
         language.focus();
         const headerFocus = { visible: language.matches(':focus-visible'), ratio: ratio(getComputedStyle(language).outlineColor, getComputedStyle(header).backgroundColor) };
         input.focus();
@@ -198,6 +204,7 @@ describe('company appearance', () => {
       await page.getByLabel(/^Neues Passwort wiederholen/).fill('Nora Passwort 2026');
       await page.getByRole('button', { name: 'Passwort speichern' }).click();
       await page.waitForSelector('.shell main h1');
+      await openAccount(page);
       await page.getByRole('button', { name: 'Abmelden' }).click();
       await page.getByRole('heading', { name: 'Anmelden' }).waitFor();
       assert.equal(await page.getByTestId('brand-name').innerText(), 'Nordlicht Service');
@@ -608,19 +615,19 @@ describe('drag and drop', () => {
       await page.keyboard.press('Alt+ArrowUp');
       await page.keyboard.press('Alt+ArrowUp');
       const order = () => page.locator('.nav-main li').evaluateAll((items) => items.map((item) => item.dataset.route));
-      assert.deepEqual(await order(), ['start', 'projects', 'time', 'search', 'inbox', 'escalations', 'wiki', 'requirements']);
-      assert.match(await live(page), /Zeiten steht jetzt an Position 3 von 8/);
+      assert.deepEqual(await order(), ['start', 'projects', 'time', 'search', 'inbox', 'escalations']);
+      assert.match(await live(page), /Zeiten steht jetzt an Position 3 von 6/);
       assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Zeiten');
       await page.reload();
       await page.waitForSelector('.shell main h1');
-      assert.deepEqual(await order(), ['start', 'projects', 'time', 'search', 'inbox', 'escalations', 'wiki', 'requirements']);
+      assert.deepEqual(await order(), ['start', 'projects', 'time', 'search', 'inbox', 'escalations']);
     });
   });
 
   test('navigation entries can be dragged with the mouse', async () => {
     await withPage({}, async (page) => {
       await page.dragAndDrop('.nav-main li[data-route="search"]', '.nav-main li[data-route="start"]');
-      assert.deepEqual(await page.locator('.nav-main li').evaluateAll((items) => items.map((item) => item.dataset.route)), ['search', 'start', 'projects', 'inbox', 'escalations', 'time', 'wiki', 'requirements']);
+      assert.deepEqual(await page.locator('.nav-main li').evaluateAll((items) => items.map((item) => item.dataset.route)), ['search', 'start', 'projects', 'inbox', 'escalations', 'time']);
     });
   });
 
@@ -816,7 +823,7 @@ describe('company name and preview', () => {
               const name = document.querySelector('[data-testid="brand-name"]');
               const box = name.getBoundingClientRect();
               const style = getComputedStyle(name);
-              const others = [...document.querySelectorAll('.preferences, .sidebar nav')]
+              const others = [...document.querySelectorAll('.preferences, .sidebar nav, .menu-button, .account')]
                 .map((element) => element.getBoundingClientRect())
                 .filter((other) => other.width > 0 && !(other.right <= box.left || other.left >= box.right || other.bottom <= box.top || other.top >= box.bottom));
               return { width: box.width, height: box.height, clip: style.clip, inside: box.left >= 0 && box.right <= window.innerWidth + 0.5, covered: others.length,

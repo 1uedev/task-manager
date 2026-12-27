@@ -28,13 +28,14 @@ import { WikiPage } from '../pages/WikiPage.tsx';
 import { RequirementsPage } from '../pages/RequirementsPage.tsx';
 import { LoadingView, ProblemView } from '../states/StateViews.tsx';
 import {
-  AlertIcon, BoardIcon, BranchIcon, BookIcon, BrushIcon, ChecklistIcon, ClockIcon, InboxIcon, MailIcon, FolderIcon, GlobeIcon, GripIcon, HomeIcon, HourglassIcon, KeyIcon, LogoutIcon, MonitorIcon, MoonIcon, SearchIcon, ShieldIcon, SparkIcon, SunIcon, TagIcon, TimerIcon, UsersIcon,
+  AlertIcon, BoardIcon, BranchIcon, BookIcon, BrushIcon, ChecklistIcon, ChevronIcon, ClockIcon, MenuIcon, InboxIcon, MailIcon, FolderIcon, GlobeIcon, GripIcon, HomeIcon, HourglassIcon, KeyIcon, LogoutIcon, MonitorIcon, MoonIcon, SearchIcon, ShieldIcon, SparkIcon, SunIcon, TagIcon, TimerIcon, UsersIcon,
 } from './Icons.tsx';
 import { readStoredOrder, storeOrder } from './preferences.ts';
 import { hrefFor, section, useRoute, type Route, type RouteName } from './route.ts';
 import { useSession } from './session.tsx';
 import { formatDateTime } from '../i18n/format.ts';
 import { useReorder } from './useReorder.ts';
+import { AccountMenu } from './AccountMenu.tsx';
 
 const NAV_LABEL: Record<RouteName, MessageKey> = {
   start: 'nav.start', projects: 'nav.projects', search: 'nav.search', inbox: 'nav.inbox', board: 'nav.board', escalations: 'nav.escalations', time: 'nav.time', wiki: 'nav.wiki', requirements: 'nav.requirements', accounts: 'nav.accounts', groups: 'nav.groups', helpdesk: 'nav.helpdesk', sla: 'nav.sla', jobs: 'nav.jobs', operations: 'nav.operations', tags: 'nav.tags', appearance: 'nav.appearance', git: 'nav.git', ai: 'nav.ai',
@@ -50,7 +51,13 @@ const THEME_ICON: Record<Theme, () => ReactNode> = { light: SunIcon, dark: MoonI
 // The main entries can be put in a personal order; the administration section stays fixed below them.
 // The board is only a preview with sample cards until the real board follows after V1 (DEC-041); it stays reachable under
 // #/board but is not offered in the navigation, so that nobody takes the invented cards for a defect (B13 of the UI review).
-const MAIN_ROUTES: readonly RouteName[] = ['start', 'projects', 'search', 'inbox', 'escalations', 'time', 'wiki', 'requirements'];
+// Wiki and requirements are areas of a project and are reached from there (TASK-187); their addresses stay as they are.
+const MAIN_ROUTES: readonly RouteName[] = ['start', 'projects', 'search', 'inbox', 'escalations', 'time'];
+const ADMIN_GROUPS: readonly { readonly label: MessageKey; readonly routes: readonly RouteName[] }[] = [
+  { label: 'nav.admin.people', routes: ['accounts', 'groups'] },
+  { label: 'nav.admin.service', routes: ['helpdesk', 'sla'] },
+  { label: 'nav.admin.system', routes: ['jobs', 'operations', 'tags', 'appearance', 'git', 'ai'] },
+];
 
 function Preferences() {
   const { t, language, languages, setLanguage } = useI18n();
@@ -205,7 +212,7 @@ function pageTitle(route: Route): MessageKey {
 function Shell() {
   const { t, language } = useI18n();
   const { brand } = useBrand();
-  const { view, has, signOut } = useSession();
+  const { view, has } = useSession();
   const [route, visit] = useRoute();
   const current = section(route);
   const main = useRef<HTMLElement>(null);
@@ -220,6 +227,10 @@ function Shell() {
   );
   const routeKey = hrefFor(route);
   const who = view.state === 'ready' ? view.session.displayName ?? view.session.username ?? '' : '';
+  // On a narrow screen the navigation waits behind a button; following a link closes it again.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => setMenuOpen(false), [routeKey]);
 
   useEffect(() => {
     document.title = `${t(pageTitle(route))} · ${brand.name}`;
@@ -267,6 +278,16 @@ function Shell() {
   const allowed = (name: RouteName) => name !== 'accounts' && name !== 'groups' && name !== 'jobs' && name !== 'operations' && name !== 'helpdesk' && name !== 'sla' && name !== 'tags' && name !== 'ai'
     ? true : admin.includes(name);
 
+  // The administration is closed until asked for, and opens by itself when one of its pages is shown.
+  const inAdmin = admin.includes(current);
+  const [adminOpen, setAdminOpen] = useState(inAdmin);
+  useEffect(() => {
+    if (inAdmin) setAdminOpen(true);
+  }, [routeKey, inAdmin]);
+  // Wiki pages and requirements keep their own page styles although they belong to the projects in the navigation.
+  const pageKind = route.name === 'wikiPage' ? 'wiki' : route.name === 'requirementPage' ? 'requirements'
+    : route.name === 'wiki' || route.name === 'requirements' ? route.name : current;
+
   return (
     <div className="shell">
       <a className="skip-link" href="#main" onClick={(event) => {
@@ -275,9 +296,21 @@ function Shell() {
       }}>
         {t('app.skipToContent')}
       </a>
-      <header className="sidebar">
+      <header className="sidebar" onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !menuOpen) return;
+        event.preventDefault();
+        setMenuOpen(false);
+        menuButton.current?.focus();
+      }}>
         <BrandMark />
-        <nav aria-label={t('nav.label')}>
+        <button ref={menuButton} type="button" className="link-button menu-button" aria-expanded={menuOpen} aria-controls="main-nav"
+          onClick={() => setMenuOpen(!menuOpen)}>
+          <MenuIcon />
+          <span className="visually-hidden">{t('nav.menu')}</span>
+        </button>
+        <nav id="main-nav" aria-label={t('nav.label')} className={menuOpen ? 'open' : undefined} onClick={(event) => {
+          if ((event.target as Element).closest('a') !== null) setMenuOpen(false);
+        }}>
           <ul className="nav-main" aria-describedby="nav-hint">
             {order.map((target, index) => (
               <li key={target} className="reorderable" data-route={target} {...itemProps(index)}>
@@ -287,21 +320,33 @@ function Shell() {
             ))}
           </ul>
           <p id="nav-hint" className="visually-hidden">{t('dnd.hint')}</p>
-          <p className="nav-section"><ShieldIcon />{t('nav.admin')}</p>
-          <ul>
-            {admin.map((target) => <li key={target}>{link(target)}</li>)}
-          </ul>
+          <button type="button" className="link-button nav-section" aria-expanded={adminOpen} aria-controls="nav-admin"
+            onClick={() => setAdminOpen(!adminOpen)}>
+            <ShieldIcon />{t('nav.admin')}<span className="nav-chevron"><ChevronIcon /></span>
+          </button>
+          <div id="nav-admin" hidden={!adminOpen}>
+            {ADMIN_GROUPS.map((group) => {
+              const entries = group.routes.filter((target) => admin.includes(target));
+              if (entries.length === 0) return null;
+              return (
+                <div key={group.label} role="group" aria-label={t(group.label)}>
+                  <p className="nav-subsection" aria-hidden="true">{t(group.label)}</p>
+                  <ul>
+                    {entries.map((target) => <li key={target}>{link(target)}</li>)}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
         </nav>
-        <div className="sidebar-footer">
-          <p className="who" data-testid="who">{who}</p>
-          <button type="button" className="link-button logout" onClick={() => void signOut()}><LogoutIcon />{t('session.logout')}</button>
-          <Preferences />
-        </div>
         <p className="visually-hidden" aria-live="polite">{announcement}</p>
       </header>
       <div className="workspace">
-        <div className="topbar"><QuickSearch /></div>
-        <main id="main" ref={main} tabIndex={-1} className={`page-${current}`}>
+        <div className="topbar">
+          <QuickSearch />
+          <AccountMenu who={who}><Preferences /></AccountMenu>
+        </div>
+        <main id="main" ref={main} tabIndex={-1} className={`page-${pageKind}`}>
           {!allowed(current) && <><h1 tabIndex={-1}>{t(PAGE_TITLE[current])}</h1><ProblemView problem={{ kind: 'forbidden', status: 403, code: null, correlationId: null }} /></>}
           {route.name === 'start' && <StartPage />}
           {route.name === 'projects' && <ProjectsPage />}

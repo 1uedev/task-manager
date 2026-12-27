@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { ANNA, BEN, createBackend } from './backend.mjs';
-import { launch, open, startServer } from './support.mjs';
+import { launch, open, openAccount, startServer } from './support.mjs';
 
 // TASK-093: the wiki of a project with tree, shared draft, explicit publication, history, conflict, archive, images and
 // the paste filter, after the actions wiki.read, wiki.edit and wiki.publish, against the in-memory backend that follows
@@ -592,10 +592,12 @@ describe('wiki', () => {
     }, async (page, backend) => {
       const content = page.getByTestId('wiki-content');
       await content.getByText('Monday Anna').waitFor();
+      await openAccount(page);
       await page.locator('#language').selectOption('de');
       await content.getByText('Montag Anna').waitFor();
       assert.equal(await page.getByTestId('wiki-title').getAttribute('lang'), 'de');
       assert.equal(await page.getByTestId('wiki-fallback').count(), 0);
+      await openAccount(page);
       await page.locator('#language').selectOption('en');
       await content.getByText('Monday Anna').waitFor();
 
@@ -604,6 +606,7 @@ describe('wiki', () => {
       await editor.getByText('Monday Anna').click();
       await page.keyboard.press('End');
       await page.keyboard.type(' and Ben');
+      await openAccount(page);
       await page.locator('#language').selectOption('de');
       await page.getByTestId('wiki-save-state').getByText('Ungespeicherte Änderungen').waitFor();
       assert.equal(await editor.textContent(), 'Monday Anna and Ben', 'the English input stays in the editor');
@@ -698,6 +701,7 @@ describe('wiki', () => {
       assert.equal(await compare.getByTestId('wiki-compare-diff').locator('ins').first().getAttribute('lang'), 'de');
 
       // The interface language changes while the history is open: the page follows with its English version.
+      await openAccount(page);
       await page.locator('#language').selectOption('en');
       await history.locator('[data-revision="1"]').getByText('Procedures').waitFor();
       assert.equal(await history.getByTestId('wiki-revision-view').count(), 0, 'the German revision is no longer shown');
@@ -735,6 +739,7 @@ describe('wiki', () => {
       const arrived = () => new Promise((resolve) => { arrivals.push(resolve); });
 
       await page.getByTestId('wiki-title').getByText('Procedures').waitFor();
+      await openAccount(page);
       await page.locator('#language').selectOption('de');
       await page.getByTestId('wiki-title').getByText('Abläufe').waitFor();
       await page.getByTestId('wiki-history-open').click();
@@ -755,6 +760,7 @@ describe('wiki', () => {
       first = arrived();
       await history.locator('[data-revision="1"]').getByRole('button', { name: 'Ansehen' }).click();
       await first;
+      await openAccount(page);
       await page.locator('#language').selectOption('en');
       await history.locator('[data-revision="1"]').getByText('Procedures').waitFor();
       releases.shift()();

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { ANNA, BEN, createBackend } from './backend.mjs';
-import { launch, open, startServer } from './support.mjs';
+import { launch, open, openAccount, startServer } from './support.mjs';
 
 // TASK-127: the AI review of a requirement and the AI revision of a wiki draft against the in-memory backend that follows the
 // contract. A finding or a revised text goes only into the editor and is saved by the normal save; the AI never approves,
@@ -276,6 +276,7 @@ describe('AI review of a requirement', () => {
       await until(() => starts.length === 1, 'the start');
       await panel.getByText('Die KI arbeitet …').waitFor();
       assert.equal(await panel.getByTestId('requirement-ai-start').isDisabled(), true, 'the start is locked until the execution ended');
+      await openAccount(page);
       await page.getByLabel('Sprache').selectOption('en');
       await page.locator('[data-testid="requirement-ai"] [data-testid="requirement-ai-start"]:enabled').waitFor();
       assert.equal(await panel.getByText('The AI is working …').count(), 0, 'the dropped execution is no longer shown as running');
@@ -303,6 +304,7 @@ describe('AI review of a requirement', () => {
       const held = await holdTakeovers(page, backend);
       await findings.first().getByTestId('requirement-ai-take').click();
       await until(() => held.length === 1, 'the check of the take over');
+      await openAccount(page);
       await page.getByLabel('Sprache').selectOption('en');
       held[0].release();
       await held[0];

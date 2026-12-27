@@ -64,3 +64,15 @@ export async function rowAction(page, row, name, menu = `Aktionen für ${row}`) 
   await page.getByRole('button', { name: menu, exact: true }).click();
   return page.getByRole('menuitem', { name, exact: true });
 }
+
+// Name, language, display and logout sit behind the account button at the top right (TASK-187). Opening again is harmless.
+export async function openAccount(page) {
+  const trigger = page.locator('.account-trigger');
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
+}
+
+// The administration entries of the navigation are folded away until asked for (TASK-187). Opening again is harmless.
+export async function openAdmin(page) {
+  const toggle = page.locator('.nav-section');
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+}

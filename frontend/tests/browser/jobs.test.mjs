@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { ANNA, BEN, createBackend } from './backend.mjs';
-import { launch, open, startServer } from './support.mjs';
+import { launch, open, openAdmin, startServer } from './support.mjs';
 
 // TASK-054: the background jobs for the operation, against the in-memory backend that follows the contract. Only a holder of
 // jobs.manage sees the entry and the page; a failed job shows its code and log reference and can be queued again.
@@ -74,11 +74,13 @@ async function hold(page, matches, { times = Infinity } = {}) {
 describe('background jobs', () => {
   test('without jobs.manage there is no entry and the page refuses', async () => {
     await withApp({ prepare: null }, async (page, backend) => {
+      await openAdmin(page);
       assert.equal(await page.getByRole('navigation').getByRole('link', { name: 'Hintergrundaufträge' }).count(), 0);
       await page.getByText('Sie haben für diese Aktion keine Berechtigung.').first().waitFor();
       assert.equal(backend.state.requests.filter((request) => request.path.startsWith('/api/v1/jobs')).length, 0, 'the page asks nothing it may not');
     });
     await withApp({ prepare: null, as: BEN, hash: '#/start' }, async (page) => {
+      await openAdmin(page);
       assert.equal(await page.getByRole('navigation').getByRole('link', { name: 'Hintergrundaufträge' }).count(), 0);
     });
   });
@@ -90,6 +92,7 @@ describe('background jobs', () => {
       backend.addJob('mail.send', 'failed', { attempts: 5, errorCode: 'job.timeout', errorReference: '11111111-2222-4333-8444-555555555555' });
       backend.addJob('mail.send', 'queued');
     } }, async (page) => {
+      await openAdmin(page);
       await page.getByRole('navigation').getByRole('link', { name: 'Hintergrundaufträge' }).waitFor();
       const summary = page.getByTestId('jobs-summary');
       await summary.getByText('Die Warteschlange wird abgearbeitet.').waitFor();
