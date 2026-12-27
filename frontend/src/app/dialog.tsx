@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 
 // A modal dialog on the native dialog element (TASK-180): the page behind it is inert, Escape cancels, and closing puts the
@@ -8,7 +8,7 @@ export function Modal({ title, describedBy, onCancel, children, testId }: {
   readonly describedBy?: string;
   readonly onCancel: () => void;
   readonly children: ReactNode;
-  readonly testId?: string;
+  readonly testId?: string | undefined;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -45,6 +45,43 @@ export function Modal({ title, describedBy, onCancel, children, testId }: {
       <h2 id={titleId}>{title}</h2>
       {children}
     </dialog>
+  );
+}
+
+// What a form in a dialog tells it: whether something was typed and whether it is being sent.
+export interface FormState {
+  readonly dirty: boolean;
+  readonly busy: boolean;
+}
+
+// A form that creates something, in a dialog (TASK-190). Escape and cancelling ask before typed input is dropped, and do
+// nothing while the input is being sent.
+export function FormDialog({ title, testId, discardText, onClose, children }: {
+  readonly title: string;
+  readonly testId?: string;
+  readonly discardText: string;
+  readonly onClose: () => void;
+  readonly children: (report: (state: FormState) => void, cancel: () => void) => ReactNode;
+}) {
+  const { t } = useI18n();
+  const [asking, setAsking] = useState(false);
+  const form = useRef<FormState>({ dirty: false, busy: false });
+  const cancel = () => {
+    if (form.current.busy) return;
+    if (form.current.dirty) setAsking(true);
+    else onClose();
+  };
+  return (
+    <>
+      <Modal title={title} onCancel={cancel} testId={testId}>
+        {children((state) => { form.current = state; }, cancel)}
+      </Modal>
+      {asking && (
+        <ConfirmDialog title={t('dialog.discard.title')} confirmLabel={t('dialog.discard.confirm')} destructive onConfirm={onClose} onCancel={() => setAsking(false)}>
+          <p>{discardText}</p>
+        </ConfirmDialog>
+      )}
+    </>
   );
 }
 

@@ -56,6 +56,7 @@ describe('requirements', () => {
     await withApp({ prepare: (backend) => grant(backend, [backend.anna, backend.ben], EVERYTHING) }, async (page, backend) => {
       await page.getByTestId('requirement-project').getByRole('link').click();
       await page.getByTestId('requirement-list').or(page.getByText('Keine Anforderungen gefunden.')).waitFor();
+      await page.getByRole('button', { name: 'Neue Anforderung' }).click();
       const create = page.getByTestId('requirement-create');
       await create.getByLabel('Titel').fill('Anmeldung mit Firmenkonto');
       await create.getByLabel('Priorität').selectOption('high');
@@ -451,6 +452,7 @@ describe('requirements', () => {
 
   test('typed input of a requirement not created yet asks before leaving (F6 of the TASK-096 review)', async () => {
     await withApp({ prepare: (backend) => grant(backend, [backend.anna], EVERYTHING), hash: listHash }, async (page) => {
+      await page.getByRole('button', { name: 'Neue Anforderung' }).click();
       const create = page.getByTestId('requirement-create');
       await create.getByLabel('Titel').fill('Noch nicht angelegt');
       let asked = 0;
@@ -458,13 +460,41 @@ describe('requirements', () => {
         asked++;
         void confirm.dismiss();
       });
-      await page.getByRole('link', { name: 'Start' }).click();
+      // The page behind the dialog is inert, so the way out is the address.
+      await page.evaluate(() => { location.hash = '#/'; });
       await page.waitForFunction(() => location.hash.startsWith('#/requirements/'));
       assert.equal(asked, 1);
       assert.equal(await create.getByLabel('Titel').inputValue(), 'Noch nicht angelegt', 'the input stays');
       await create.getByRole('button', { name: 'Anlegen' }).click();
       await page.waitForFunction(() => location.hash.split('/').length === 4);
       assert.equal(asked, 1, 'creating leaves without a question');
+    });
+  });
+
+  // TASK-190: the dialog of a new requirement keeps typed input until the person decides to drop it.
+  test('closing the dialog of a new requirement asks only when something was typed', async () => {
+    await withApp({ prepare: (backend) => grant(backend, [backend.anna], EVERYTHING), hash: listHash }, async (page, backend) => {
+      const open = page.getByRole('button', { name: 'Neue Anforderung' });
+      await open.click();
+      const create = page.getByTestId('requirement-create');
+      await create.waitFor();
+      await page.keyboard.press('Escape');
+      await create.waitFor({ state: 'detached' });
+      assert.equal(await open.evaluate((button) => button === document.activeElement), true, 'the focus returns to the button');
+
+      await open.click();
+      await create.getByLabel('Titel').fill('Halbfertig');
+      await page.keyboard.press('Escape');
+      const question = page.getByTestId('confirm-dialog');
+      await question.getByText('Die neue Anforderung wird nicht angelegt', { exact: false }).waitFor();
+      await question.getByRole('button', { name: 'Abbrechen' }).click();
+      assert.equal(await create.getByLabel('Titel').inputValue(), 'Halbfertig');
+      await create.getByRole('button', { name: 'Abbrechen' }).click();
+      await question.getByRole('button', { name: 'Verwerfen' }).click();
+      await create.waitFor({ state: 'detached' });
+      await open.click();
+      assert.equal(await create.getByLabel('Titel').inputValue(), '');
+      assert.equal(backend.writes().length, 0);
     });
   });
 
@@ -487,7 +517,7 @@ describe('requirements', () => {
       const filters = page.getByTestId('requirement-filters');
       assert.equal(await filters.getByLabel('Priorität').count(), 0);
       assert.equal(await filters.getByLabel('Verantwortlich').count(), 0);
-      assert.equal(await page.getByTestId('requirement-create').count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Neue Anforderung' }).count(), 0);
 
       await list.getByRole('link', { name: 'ANF-1' }).click();
       await page.getByTestId('requirement-content-criteria-list').getByText('Text vor dem Absenden sichtbar').waitFor();

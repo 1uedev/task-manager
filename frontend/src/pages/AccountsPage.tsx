@@ -125,22 +125,20 @@ export function AccountsPage() {
     setNotice({ kind: 'success', text: t('accounts.delayCleared', { name: account.username }) });
   }
 
-  // What became of the one time password, without ever showing it.
-  const stateText = (account: Account): string => {
-    if (!account.active) return t('accounts.inactive');
-    const parts: string[] = account.kind === 'portal' ? [t('accounts.portal')] : [];
-    if (account.authKind === 'ldap') {
-      parts.push(t('accounts.fromDirectory'));
-      if (account.loginDelayedUntil) parts.push(t('accounts.delayed', { date: formatDateTime(account.loginDelayedUntil, language) }));
-      return parts.join('. ');
-    }
+  // The state of an account as short marks (TASK-190), including what became of the one time password without ever showing it.
+  const stateMarks = (account: Account): readonly StateMark[] => {
+    if (!account.active) return [{ text: t('accounts.inactive'), tone: 'neutral' }];
+    const marks: StateMark[] = account.kind === 'portal' ? [{ text: t('accounts.portal'), tone: 'neutral' }] : [];
+    const delayed: StateMark[] = account.loginDelayedUntil
+      ? [{ text: t('accounts.delayed', { date: formatDateTime(account.loginDelayedUntil, language) }), tone: 'danger' }]
+      : [];
+    if (account.authKind === 'ldap') return [...marks, { text: t('accounts.fromDirectory'), tone: '' }, ...delayed];
     const expires = account.oneTimePasswordExpiresAt;
-    if (account.oneTimePasswordState === 'open') parts.push(t('accounts.oneTimeOpen', { date: expires ? formatDateTime(expires, language) : '' }));
-    else if (account.oneTimePasswordState === 'expired') parts.push(t('accounts.oneTimeExpired'));
-    else if (account.oneTimePasswordState === 'used') parts.push(t('accounts.oneTimeUsed'));
-    else parts.push(t('accounts.active'));
-    if (account.loginDelayedUntil) parts.push(t('accounts.delayed', { date: formatDateTime(account.loginDelayedUntil, language) }));
-    return parts.join('. ');
+    if (account.oneTimePasswordState === 'open') marks.push({ text: t('accounts.oneTimeOpen', { date: expires ? formatDateTime(expires, language) : '' }), tone: 'warning' });
+    else if (account.oneTimePasswordState === 'expired') marks.push({ text: t('accounts.oneTimeExpired'), tone: 'danger' });
+    else if (account.oneTimePasswordState === 'used') marks.push({ text: t('accounts.oneTimeUsed'), tone: 'warning' });
+    else marks.push({ text: t('accounts.active'), tone: '' });
+    return [...marks, ...delayed];
   };
 
   async function act(account: Account, action: 'deactivate' | 'reactivate' | 'reset', list: readonly Account[]) {
@@ -208,7 +206,7 @@ export function AccountsPage() {
       <NoticeView notice={notice} />
       <LoadedView loaded={accounts} retry={reload}>
         {(list) => (
-          <AccountTable list={list} stateText={stateText} actions={(account) => actions(account, list)} editor={(account) => editing?.id === account.id ? (
+          <AccountTable list={list} stateMarks={stateMarks} actions={(account) => actions(account, list)} editor={(account) => editing?.id === account.id ? (
             <form className="inline-form" onSubmit={(event) => {
               event.preventDefault();
               void rename(account, editing.value, list);
@@ -234,9 +232,14 @@ export function AccountsPage() {
 }
 
 // The account list: one line per account, sortable by name, display name and state, the actions in a menu per row (TASK-180).
-function AccountTable({ list, stateText, actions, editor }: {
+interface StateMark {
+  readonly text: string;
+  readonly tone: '' | 'neutral' | 'warning' | 'danger';
+}
+
+function AccountTable({ list, stateMarks, actions, editor }: {
   readonly list: readonly Account[];
-  readonly stateText: (account: Account) => string;
+  readonly stateMarks: (account: Account) => readonly StateMark[];
   readonly actions: (account: Account) => readonly MenuItem[];
   /** The form that takes the place of the display name of the account being edited. */
   readonly editor: (account: Account) => ReactNode;
@@ -245,7 +248,7 @@ function AccountTable({ list, stateText, actions, editor }: {
   const { sorted, sort, toggle } = useSort<Account, 'username' | 'displayName' | 'state'>(list, {
     username: (account) => account.username,
     displayName: (account) => account.displayName ?? '',
-    state: stateText,
+    state: (account) => stateMarks(account).map((mark) => mark.text).join(' '),
   });
   return (
     <div className="data-table">
@@ -263,7 +266,7 @@ function AccountTable({ list, stateText, actions, editor }: {
             <tr key={account.id}>
               <td>{account.username}</td>
               <td>{editor(account) ?? account.displayName ?? ''}</td>
-              <td>{stateText(account)}</td>
+              <td><span className="marks">{stateMarks(account).map((mark) => <span key={mark.text} className={mark.tone === '' ? 'badge' : `badge ${mark.tone}`}>{mark.text}</span>)}</span></td>
               <td className="menu-cell"><RowMenu label={t('accounts.rowActions', { name: account.username })} items={actions(account)} /></td>
             </tr>
           ))}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { createTicket, listMembers, listTickets, lookupAllTags, type Member, type Project, type Tag, type TicketListItem } from '../api/product.ts';
 import { CUSTOM_PREFIX, customFieldsOf, sendValue } from '../app/configuration.ts';
-import { ConfirmDialog, Modal } from '../app/dialog.tsx';
+import { FormDialog, type FormState } from '../app/dialog.tsx';
 import { useLoad, useUnsavedGuard } from '../app/hooks.ts';
 import { hrefFor, navigate, navigateAsked } from '../app/route.ts';
 import { useAccountName, useChoosable } from '../app/session.tsx';
@@ -261,26 +261,16 @@ function TicketTable({ project, rows, state, selection, onSort }: {
 // A new ticket in a dialog; leaving it with unsaved input asks first.
 function CreateDialog({ project, onClose }: { readonly project: Project; readonly onClose: () => void }) {
   const { t } = useI18n();
-  const [asking, setAsking] = useState(false);
-  const dirty = useRef(false);
-  const cancel = () => (dirty.current ? setAsking(true) : onClose());
   return (
-    <>
-      <Modal title={t('tickets.create')} onCancel={cancel} testId="ticket-create">
-        <CreateTicket project={project} onDirty={(value) => { dirty.current = value; }} onCancel={cancel} />
-      </Modal>
-      {asking && (
-        <ConfirmDialog title={t('tickets.discard.title')} confirmLabel={t('tickets.discard.confirm')} destructive onConfirm={onClose} onCancel={() => setAsking(false)}>
-          <p>{t('tickets.discard.text')}</p>
-        </ConfirmDialog>
-      )}
-    </>
+    <FormDialog title={t('tickets.create')} testId="ticket-create" discardText={t('tickets.discard.text')} onClose={onClose}>
+      {(report, cancel) => <CreateTicket project={project} onState={report} onCancel={cancel} />}
+    </FormDialog>
   );
 }
 
-function CreateTicket({ project, onDirty, onCancel }: {
+function CreateTicket({ project, onState, onCancel }: {
   readonly project: Project;
-  readonly onDirty: (dirty: boolean) => void;
+  readonly onState: (state: FormState) => void;
   readonly onCancel: () => void;
 }) {
   const { t } = useI18n();
@@ -306,7 +296,7 @@ function CreateTicket({ project, onDirty, onCancel }: {
     ? members.value.filter((member: Member) => choosable(member.accountId)).map((member: Member) => ({ id: member.accountId, name: name(member.accountId) }))
     : [];
   const dirty = title !== '' || description !== '' || Object.values(custom).some((value) => value !== '');
-  onDirty(dirty);
+  onState({ dirty, busy });
   useUnsavedGuard(dirty);
 
   async function submit(event: FormEvent) {

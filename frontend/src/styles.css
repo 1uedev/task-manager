@@ -298,6 +298,8 @@ a.button {
   background: var(--brand-primary); color: var(--brand-on-primary);
   box-shadow: 0 1px 2px rgb(15 20 35 / 0.15), 0 6px 16px -8px var(--brand-primary);
 }
+a.button.secondary { background: var(--surface); color: var(--brand-text); border: 1px solid var(--border); box-shadow: none; }
+a.button.secondary:hover { background: var(--soft); }
 button:not(.secondary):not(.tertiary):not(.destructive):not(.link-button):not(.swatch-button):not(.card-grip):not(.menu-trigger):not(.sort):not([role='menuitem']):not([role='tab']):not([aria-pressed]):not(:disabled) { box-shadow: 0 1px 2px rgb(15 20 35 / 0.15), 0 6px 16px -8px var(--brand-primary); }
 
 /* Navigation sections and reordering */
@@ -874,3 +876,26 @@ main:has(.ticket-toolbar), .workspace:has(main .ticket-toolbar) .topbar, main:ha
   .config-bar .actions { gap: 0.4rem; justify-content: flex-start; }
   .config-bar .actions button { padding: 0.45rem 0.7rem; font-size: 0.9rem; }
 }
+
+/* TASK-190: filters in one row, small marks for states and the create forms in dialogs. */
+form.filter-row:not(.inline-form, .quick-search) { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; max-width: none; padding: 0.75rem 1rem 1rem; }
+.filter-row .field { margin: 0; flex: 1 1 9rem; min-width: 0; }
+.filter-row .field :is(input, select) { width: 100%; min-width: 0; }
+.filter-row .field input { margin-top: 0.45rem; }
+.filter-row .actions, .filter-row .check { margin: 0; }
+.filter-row .field:first-child { flex-basis: 13rem; }
+.panel form.filter-row:not(.inline-form, .quick-search) { background: none; border: 0; box-shadow: none; padding: 0; margin-top: 0.75rem; }
+.requirement-status { white-space: nowrap; }
+.badge.neutral { background: var(--soft); border: 1px solid var(--hairline); color: var(--muted); }
+.revision-marks { white-space: nowrap; }
+.revision-marks .badge:first-child { margin-left: 0; }
+.requirement .page-head { margin-bottom: 0; }
+.requirement .page-head h1 { margin: 0; overflow-wrap: anywhere; }
+.requirement-key { color: var(--muted); font-weight: 600; }
+.wiki-tree-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.wiki-start h2 { margin: 0; font-size: 1.15rem; }
+.wiki-start .work-list { margin: 0; }
+.marks { display: flex; flex-wrap: wrap; gap: 0.25rem 0.35rem; }
+.marks .badge { margin: 0; }
+.badge.warning { background: var(--surface); border: 1px solid var(--accent-line); color: var(--brand-text); }
+.badge.danger { background: color-mix(in srgb, var(--error) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--error) 40%, var(--surface)); color: var(--brand-text); }

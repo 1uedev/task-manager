@@ -17,8 +17,8 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
 | Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
-| Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 3 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 4 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -36,7 +36,6 @@ Derzeit keine Aufgaben in dieser Kategorie.
 |---|---|---|---|
 | [TASK-128](#task-128-ki-prüfsatz-demo-lauf-gegen-echte-anbieter-und-betriebsdokumentation-a16-teil-4) | KI Prüfsatz, Demo, Lauf gegen echte Anbieter und Betriebsdokumentation (A16 Teil 4) | claude-20261117-ai-01 | 2026-11-17 |
 | [TASK-151](#task-151-laufzeit-der-suchprojektion-bei-langen-folgen-großer-sigma-begrenzen) | Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen | — | 2026-12-03 |
-| [TASK-190](#task-190-anforderungen-wiki-zeiten-und-verwaltung-angleichen-welle-4-teil-4) | Anforderungen, Wiki, Zeiten und Verwaltung angleichen (Welle 4 Teil 4) | claude-20261226-uiwave4-01 | 2026-12-26 |
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
@@ -45,6 +44,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | [TASK-187](#task-187-navigation-mit-projektkontext-und-konto-menü-welle-4-teil-1) | Navigation mit Projektkontext und Konto Menü (Welle 4 Teil 1) | claude-20261226-uiwave4-01 | 2026-12-26 |
 | [TASK-188](#task-188-kopfleiste-schnellsuche-mit-treffern-und-suchseite-welle-4-teil-2) | Kopfleiste, Schnellsuche mit Treffern und Suchseite (Welle 4 Teil 2) | claude-20261226-uiwave4-01 | 2026-12-27 |
 | [TASK-189](#task-189-projekteinstellungen-in-reitern-welle-4-teil-3) | Projekteinstellungen in Reitern (Welle 4 Teil 3) | claude-20261226-uiwave4-01 | 2026-12-27 |
+| [TASK-190](#task-190-anforderungen-wiki-zeiten-und-verwaltung-angleichen-welle-4-teil-4) | Anforderungen, Wiki, Zeiten und Verwaltung angleichen (Welle 4 Teil 4) | claude-20261226-uiwave4-01 | 2026-12-27 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -135,9 +135,9 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-190 Anforderungen, Wiki, Zeiten und Verwaltung angleichen (Welle 4 Teil 4)
 
-**Status:** BLOCKIERT · **Verantwortlich:** claude-20261226-uiwave4-01 · **Aktualisiert:** 2026-12-26
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261226-uiwave4-01 · **Aktualisiert:** 2026-12-27
 
-**Bezug:** REQ-UX-001; Befunde B15 bis B19 des Reviews; DEC-204. **Abhängigkeiten:** TASK-189 auf main. **Arbeitsstand:** Blockiert bis zum Ergebnis von TASK-189. Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (größerer Umbau).
+**Bezug:** REQ-UX-001; Befunde B15 bis B19 des Reviews; DEC-204. **Abhängigkeiten:** TASK-189 auf main (PR #463). **Arbeitsstand:** Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (größerer Umbau).
 
 **Umfang:**
 1. Anforderungen mit Filterleiste, Dialog zum Anlegen und Seitenkopf mit dem Titel der Anforderung.
@@ -149,7 +149,13 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 **Abnahmekriterien:** Vorschlag, zur Prüfung:
 1. Jede bisherige Aktion bleibt erreichbar und verhält sich gleich, einschließlich Versionskonflikt und Feldrechten.
 
-**Nächster Schritt:** Nach TASK-189 auf main.
+**Ergebnis:** Anforderungen haben „Neue Anforderung“ im Seitenkopf mit Dialog, die Filter stehen in einer Zeile, Revision und Freigabe sind zwei Marken, die Detailseite trägt Kennung und Titel als Seitenkopf mit einem Rückweg zur Liste und nur eine Hauptaktion (Einreichen oder Freigeben vor Bearbeiten). Das Wiki zeigt ohne gewählte Seite die zuletzt geänderten Seiten; „Neue Seite“ am Baum und „Unterseite anlegen“ öffnen denselben Dialog, der Archivfilter steht am Baumkopf. „Zeit buchen“ ist die Hauptaktion im Seitenkopf der Zeiten und öffnet einen Dialog, der für die nächste Buchung offen bleibt; die Filter der Auswertung stehen in einer Zeile. Konten zeigen ihren Zustand als Marken, die Kunden stehen in einer Tabelle wie die Kontakte, Postfächer, Kunden und Kontakte haben Zeilenmenüs. Alle Dialoge fragen nur bei Eingaben nach (gemeinsamer Baustein `FormDialog`, auch für neue Tickets). Verknüpfte Schaltflächen wie „Alle Projekte“ sehen jetzt als zweite Aktion aus.
+
+**Grenzen:** Aus den Befunden B15 bis B19 nicht umgesetzt, weil außerhalb des Umfangs: Abschnitte der Anforderung als Reiter, die Woche als Tabelle, gemerkte Zeiträume, Suche und Filter der Kontenliste, das Protokoll als eigener Reiter und ein Leerzustand mit Einrichtungsknopf im Helpdesk. Die Zeitbuchung am Ticket bleibt aufklappbar.
+
+**Prüfungen:** `npm run typecheck`, Unit Tests (187), `vite build` und alle Browsertests (504, Stellvertreter des Servers, kein echtes Backend) mit neuen Fällen für den Dialog der Anforderungen, den Einstieg und die Dialoge des Wiki und das Schließen der Zeitbuchung; bestehende Fälle nutzen die neuen Knöpfe. Bildschirmfotos mit dem Stellvertreter. Kein Lauf gegen ein echtes Backend, kein Screenreader, das Aufnahmewerkzeug `take.cjs` ist nicht ausgeführt.
+
+**Nächster Schritt:** Merge und Abnahme durch Holger; danach die gemeinsame Claude Prüfung der ganzen Welle 4.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 
