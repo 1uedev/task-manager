@@ -104,7 +104,7 @@ Kurzer Wegweiser; die Regeln stehen in der jeweiligen Aufgabe in DONE.md oder TO
 
 | Bereich | Seiten und Teile | Aufgaben |
 |---|---|---|
-| Projektkonfiguration | Reiter Einstellungen: Tickettypen, Status, Abläufe je Typ, Pflichtfelder je Übergang, eigene Felder, Entwurf und Veröffentlichung | TASK-044, TASK-052 |
+| Projektkonfiguration | Reiter Einstellungen mit den Reitern Allgemein, Tickettypen, Status und Abläufe (auch Abläufe je Typ und Pflichtfelder je Übergang), Felder und Anforderungen; Leiste zum Speichern, Veröffentlichen und Verwerfen | TASK-044, TASK-052, TASK-189 |
 | Konten | Einmalpasswort, Anzeigename, Protokoll, Wartezeit beenden, LDAP Anbindung, Umstellen auf lokal, Portalkonten | TASK-045 bis TASK-050, TASK-075 |
 | Anhänge | Bereich Anhänge im Ticket mit Ablegen, Herunterladen und Entfernen, Sichtbarkeit für Kunden | TASK-051, TASK-053, TASK-076 |
 | Hintergrundaufträge | Zustand der Warteschlange, Liste, Wiederholen und Abbrechen | TASK-054 bis TASK-056, TASK-065, TASK-066 |

@@ -859,3 +859,18 @@ main:has(.ticket-toolbar), .workspace:has(main .ticket-toolbar) .topbar, main:ha
 .dropzone.compact { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem 0.75rem; padding: 0.9rem 1rem; margin-top: 0.35rem; }
 .field .field-label { display: block; font-weight: 600; }
 .field .dropzone input { position: absolute; width: 1px; height: 1px; margin: 0; }
+
+/* TASK-189: saving and publishing the configuration stay in view below the tabs of the settings. */
+.config-bar { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem 1rem; background: var(--surface); border-top: 1px solid var(--hairline); padding: 0.75rem 0; margin-top: 1.25rem; }
+.config-bar > * { margin: 0; }
+.config-bar > p:not(.actions) { flex: 1 1 14rem; }
+.keys { margin-top: 0.75rem; }
+.keys summary { cursor: pointer; color: var(--muted); }
+.keys ul { list-style: none; padding: 0; margin: 0.4rem 0 0; display: grid; gap: 0.2rem; }
+.item-list > li.panel { padding: 0.9rem 1rem; }
+.config-bar .actions { justify-content: flex-end; }
+@media (max-width: 48rem) {
+  .config-bar { padding: 0.5rem 0; }
+  .config-bar .actions { gap: 0.4rem; justify-content: flex-start; }
+  .config-bar .actions button { padding: 0.45rem 0.7rem; font-size: 0.9rem; }
+}

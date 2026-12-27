@@ -101,7 +101,9 @@ async function get(state, path) {
     await page.getByRole('button', { name: 'Entwurf mit KI' }).click();
     await page.getByText('Der Entwurf steht im Textfeld.', { exact: false }).waitFor();
   }, true);
-  await shot(admin, '08-projekt-konfiguration', `projects/${HELP}/settings`, null, true);
+  await shot(admin, '08-projekt-konfiguration', `projects/${HELP}/settings`, async (page) => {
+    await page.getByRole('tab', { name: 'Status und Abläufe' }).click();
+  }, true);
   await shot(admin, '09-projekt-rechte', `projects/${HELP}/rights`, async (page) => {
     await page.getByLabel('Gruppe').selectOption({ label: 'Projektleitung' });
   }, true);
