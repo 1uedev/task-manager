@@ -46,7 +46,7 @@ Es gibt bewusst nur drei Laufzeitabhängigkeiten: React, React DOM und openapi-f
 
 ## Gestaltung und Unternehmensauftritt (TASK-036)
 
-**Rahmen.** Seitenleiste mit Marke, Hauptnavigation und einklappbarer Verwaltung (Menschen, Service, System); oben rechts neben der Schnellsuche das Konto Menü mit Name, Sprache, Darstellung und Abmelden. Unter 48rem liegt die Navigation hinter einem Menüknopf (TASK-187). Wiki und Anforderungen sind Bereiche eines Projekts und stehen in dessen Unternavigation (`pages/ProjectNav.tsx`); ihre Adressen und die Listen aller Projekte bleiben erhalten, erreichbar über die Seite Projekte. Hell, Dunkel oder wie das System; die Wahl gilt je Browser.
+**Rahmen.** Seitenleiste mit Marke, Hauptnavigation und einklappbarer Verwaltung (Menschen, Service, System); oben rechts neben der Schnellsuche das Konto Menü mit Name, Sprache, Darstellung und Abmelden. Unter 48rem liegt die Navigation hinter einem Menüknopf (TASK-187). Die Schnellsuche zeigt ab dem zweiten Zeichen die ersten Treffer je Bereich, so wie die Suche der Person sie liefert; die Pfeiltasten wählen, die Eingabetaste öffnet, Esc schließt. Ohne gewählten Treffer führt die Eingabetaste wie bisher zum Objekt mit genau dieser Kennung oder zur Übersicht. Auf der Suchseite sind die Bereiche Reiter (TASK-188). Wiki und Anforderungen sind Bereiche eines Projekts und stehen in dessen Unternavigation (`pages/ProjectNav.tsx`); ihre Adressen und die Listen aller Projekte bleiben erhalten, erreichbar über die Seite Projekte. Hell, Dunkel oder wie das System; die Wahl gilt je Browser.
 
 **Akzentfarbe.** Standard ist ein sattes Orange `#F97316`. Die Schrift auf dem Akzent wählt `textOn` (warmes Dunkel oder Weiß, notfalls Schwarz), damit sie immer mindestens 4,5 erreicht; Weiß auf dem Orange käme nur auf 2,8. Verweise und Akzenttexte nutzen eine aus dem Akzent abgeleitete Farbe, die gegen die Seitenfläche 4,5 erreicht. Ein Test prüft das für 4096 Farben in Hell und Dunkel, ein Browsertest misst jeden sichtbaren Text auf allen Seiten in beiden Darstellungen.
 
@@ -117,6 +117,6 @@ Kurzer Wegweiser; die Regeln stehen in der jeweiligen Aufgabe in DONE.md oder TO
 | Zeiten | Bereich Zeiten im Ticket, Seite Zeiten mit eigener Woche, Auswertung und CSV Export | TASK-069, TASK-092 |
 | Wiki | Seitenbaum, Tiptap Editor, Entwurf, Veröffentlichung, Historie, Archiv, Sprachfassungen | TASK-093 bis TASK-095 |
 | Anforderungen | Liste mit Filtern, Kriterien, Revisionen, Freigabe, Vergleich, Verknüpfungen, eigene Felder | TASK-096 bis TASK-101 |
-| Suche | Übersicht „Alle“ und Reiter je Bereich, Schnellsuche oben mit Kennung | TASK-102 bis TASK-110 |
+| Suche | Übersicht „Alle“ und Reiter je Bereich, Schnellsuche oben mit Kennung und Treffern beim Tippen | TASK-102 bis TASK-110, TASK-188 |
 | Git | eigene Verbindungen, Verwaltung der Instanzen, Freigabe je Projekt, Verknüpfungen an Ticket und Anforderung | TASK-111 bis TASK-124 |
 | KI | Verwaltung von Anbietern, Modellen, Skills und Grenzen; Zusammenfassung und Antwortentwurf am Ticket, Prüfung der Anforderung, Überarbeitung im Wiki | TASK-125 bis TASK-127, TASK-129, TASK-130, TASK-138, TASK-141 bis TASK-150 |

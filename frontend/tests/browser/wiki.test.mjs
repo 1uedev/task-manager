@@ -811,7 +811,7 @@ describe('wiki', () => {
         backend.addWikiPage(backend.anna, 'Plan Datensicherung', doc('Noch offen'));
       },
     }, async (page) => {
-      await page.getByRole('radio', { name: 'Wiki' }).check();
+      await page.getByRole('tab', { name: 'Wiki', exact: true }).click();
       const form = page.getByRole('search', { name: 'Wiki durchsuchen' });
       await form.getByLabel('Suchtext').fill('datensich');
       await form.getByRole('button', { name: 'Suchen' }).click();
@@ -845,7 +845,7 @@ describe('wiki', () => {
           { headers: { 'if-match': '"1"' }, query: 'language=en' });
       },
     }, async (app) => {
-      await app.getByRole('radio', { name: 'Wiki' }).check();
+      await app.getByRole('tab', { name: 'Wiki', exact: true }).click();
       const form = app.getByRole('search', { name: 'Wiki durchsuchen' });
       await form.getByLabel('Suchtext').fill('handbook');
       await form.getByRole('button', { name: 'Suchen' }).click();
@@ -876,7 +876,7 @@ describe('wiki', () => {
           { headers: { 'if-match': '"1"' }, query: 'language=de' });
       },
     }, async (app, backend) => {
-      await app.getByRole('radio', { name: 'Wiki' }).check();
+      await app.getByRole('tab', { name: 'Wiki', exact: true }).click();
       const form = app.getByRole('search', { name: 'Wiki durchsuchen' });
       await form.getByLabel('Suchtext').fill('ueberschrift');
       await form.getByRole('button', { name: 'Suchen' }).click();
@@ -908,7 +908,7 @@ describe('wiki', () => {
           if (english) backend.addWikiLanguage(page, 'en', backend.anna, { title: 'Withdrawal page', content: doc('English text'), publish: true });
         },
       }, async (app, backend) => {
-        await app.getByRole('radio', { name: 'Wiki' }).check();
+        await app.getByRole('tab', { name: 'Wiki', exact: true }).click();
         const form = app.getByRole('search', { name: 'Wiki durchsuchen' });
         await form.getByLabel('Suchtext').fill('rueckzug');
         await form.getByLabel('Sprache').selectOption('de');
@@ -950,7 +950,7 @@ describe('wiki', () => {
         assert.equal(saved.status, 200);
       },
     }, async (app, backend) => {
-      await app.getByRole('radio', { name: 'Wiki' }).check();
+      await app.getByRole('tab', { name: 'Wiki', exact: true }).click();
       const form = app.getByRole('search', { name: 'Wiki durchsuchen' });
       await form.getByLabel('Suchtext').fill('rueckzug');
       await form.getByLabel('Sprache').selectOption('de');
@@ -987,7 +987,7 @@ describe('wiki', () => {
           assert.equal(saved.status, 200);
         },
       }, async (app, backend) => {
-        await app.getByRole('radio', { name: 'Wiki' }).check();
+        await app.getByRole('tab', { name: 'Wiki', exact: true }).click();
         const form = app.getByRole('search', { name: 'Wiki durchsuchen' });
         await form.getByLabel('Suchtext').fill('rueckzug');
         await form.getByLabel('Sprache').selectOption('de');
@@ -1027,7 +1027,7 @@ describe('wiki', () => {
         }
       },
     }, async (app) => {
-      await app.getByRole('radio', { name: 'Wiki' }).check();
+      await app.getByRole('tab', { name: 'Wiki', exact: true }).click();
       const form = app.getByRole('search', { name: 'Wiki durchsuchen' });
       await form.getByLabel('Suchtext').fill('sprachseite');
       await form.getByLabel('Sprache').selectOption('de');
@@ -1066,7 +1066,7 @@ describe('wiki', () => {
         }
       },
     }, async (app) => {
-      await app.getByRole('radio', { name: 'Wiki' }).check();
+      await app.getByRole('tab', { name: 'Wiki', exact: true }).click();
       const form = app.getByRole('search', { name: 'Wiki durchsuchen' });
       await form.getByLabel('Suchtext').fill('sprachseite');
       await form.getByLabel('Sprache').selectOption('de');
@@ -1115,7 +1115,7 @@ describe('wiki', () => {
           { headers: { 'if-match': '"1"' }, query: 'language=de' });
       },
     }, async (app) => {
-      await app.getByRole('radio', { name: 'Wiki' }).check();
+      await app.getByRole('tab', { name: 'Wiki', exact: true }).click();
       const form = app.getByRole('search', { name: 'Wiki durchsuchen' });
       await form.getByLabel('Suchtext').fill('ueberschrift');
       await form.getByRole('button', { name: 'Suchen' }).click();
@@ -1137,7 +1137,7 @@ describe('wiki', () => {
         for (let n = 1; n <= 25; n += 1) backend.addWikiPage(backend.anna, `Seite ${String(n).padStart(2, '0')}`, doc('Gemeinsam'), { publish: true });
       },
     }, async (app) => {
-      await app.getByRole('radio', { name: 'Wiki' }).check();
+      await app.getByRole('tab', { name: 'Wiki', exact: true }).click();
       const form = app.getByRole('search', { name: 'Wiki durchsuchen' });
       await form.getByLabel('Entwürfe durchsuchen').check();
       assert.equal(await form.getByLabel('Archivierte einbeziehen').count(), 0, 'no archive filter without wiki.publish');
@@ -1179,7 +1179,7 @@ describe('wiki', () => {
         backend.addWikiPage(backend.anna, 'Gelesen', doc('Gemeinsam'), { publish: true, projectId: reading.id });
       },
     }, async (app, backend) => {
-      await app.getByRole('radio', { name: 'Wiki' }).check();
+      await app.getByRole('tab', { name: 'Wiki', exact: true }).click();
       const form = app.getByRole('search', { name: 'Wiki durchsuchen' });
       await form.getByLabel('Projekt').selectOption(backend.project.id);
       await form.getByLabel('Entwürfe durchsuchen').check();

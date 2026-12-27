@@ -94,9 +94,9 @@ function classes(tickets) {
       async prepare(page) {
         await openPage(page, '#/start');
         this.ticket = pick(tickets);
-        await page.getByRole('searchbox', { name: 'Schnellsuche' }).fill(this.ticket.key);
+        await page.getByRole('combobox', { name: 'Schnellsuche' }).fill(this.ticket.key);
       },
-      trigger: (page) => page.getByRole('searchbox', { name: 'Schnellsuche' }).press('Enter'),
+      trigger: (page) => page.getByRole('combobox', { name: 'Schnellsuche' }).press('Enter'),
       // Exactly the page of that ticket with its key as the start of the heading, never PLAT-10 for PLAT-1 (H3).
       visible(page) {
         return page.waitForFunction(({ key, path }) => {

@@ -3,6 +3,7 @@ import { listProjects, searchAll, searchProjects, searchTickets, type ProjectHit
 import type { ProblemInfo } from '../api/problem.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { useLoad } from '../app/hooks.ts';
+import { Tabs } from '../app/tabs.tsx';
 import { hrefFor, type SearchArea } from '../app/route.ts';
 import { EmptyText, PageHead, SelectField, TextField } from '../app/ui.tsx';
 import { useI18n } from '../i18n/I18nProvider.tsx';
@@ -59,23 +60,21 @@ export function SearchPage({ area: initial = 'all', q = '' }: { readonly area?: 
   const box = (value: Area) => (element: HTMLDivElement | null) => {
     areaBoxes.current[value] = element;
   };
+  const panel = (value: Area) => {
+    if (value === 'all') return <OverviewSearch start={starts.all} onShowAll={showAll} />;
+    if (value === 'tickets') return <TicketSearch start={starts.tickets} />;
+    if (value === 'projects') return <ProjectSearch start={starts.projects} />;
+    if (value === 'wiki') return <WikiSearch start={starts.wiki} />;
+    return <RequirementSearch start={starts.requirements} />;
+  };
   return (
     <>
       <PageHead title={t('search.title')} intro={t('search.intro')} />
-      <fieldset className="search-areas">
-        <legend>{t('search.area')}</legend>
-        {AREAS.map((value) => (
-          <label key={value} className="check">
-            <input type="radio" name="search-area" value={value} checked={area === value} onChange={() => choose(value)} />
-            {' '}{t(AREA_LABELS[value])}
-          </label>
-        ))}
-      </fieldset>
-      {opened.has('all') && <div hidden={area !== 'all'}><OverviewSearch start={starts.all} onShowAll={showAll} /></div>}
-      {opened.has('tickets') && <div ref={box('tickets')} hidden={area !== 'tickets'}><TicketSearch start={starts.tickets} /></div>}
-      {opened.has('projects') && <div ref={box('projects')} hidden={area !== 'projects'}><ProjectSearch start={starts.projects} /></div>}
-      {opened.has('wiki') && <div ref={box('wiki')} hidden={area !== 'wiki'}><WikiSearch start={starts.wiki} /></div>}
-      {opened.has('requirements') && <div ref={box('requirements')} hidden={area !== 'requirements'}><RequirementSearch start={starts.requirements} /></div>}
+      <Tabs label={t('search.area')} selected={area} onSelect={(id) => choose(id as Area)} tabs={AREAS.map((value) => ({
+        id: value,
+        label: t(AREA_LABELS[value]),
+        content: opened.has(value) ? <div ref={box(value)}>{panel(value)}</div> : null,
+      }))} />
     </>
   );
 }

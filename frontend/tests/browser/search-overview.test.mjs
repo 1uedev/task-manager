@@ -56,7 +56,7 @@ async function withApp({ prepare, as = ANNA, hash = '#/search' }, body) {
 describe('the overview "Alle" (TASK-104)', () => {
   test('one word is found in a ticket, a project, a published wiki page and a current requirement, never in a draft', async () => {
     await withApp({ prepare: polarlicht }, async (page) => {
-      assert.equal(await page.getByRole('radio', { name: 'Alle' }).isChecked(), true, '"Alle" is the first tab');
+      assert.equal(await page.getByRole('tab', { name: 'Alle', exact: true }).getAttribute('aria-selected'), 'true', '"Alle" is the first tab');
       const form = page.getByRole('search', { name: 'Alles durchsuchen' });
       await form.getByLabel('Suchtext').fill('polarlicht');
       await form.getByRole('button', { name: 'Suchen' }).click();
@@ -106,7 +106,7 @@ describe('the overview "Alle" (TASK-104)', () => {
       await form.getByLabel('Suchtext').fill('anderes');
       await tickets.getByRole('button', { name: 'Alle anzeigen: Tickets' }).focus();
       await page.keyboard.press('Enter');
-      assert.equal(await page.getByRole('radio', { name: 'Tickets' }).isChecked(), true);
+      assert.equal(await page.getByRole('tab', { name: 'Tickets', exact: true }).getAttribute('aria-selected'), 'true');
       const area = page.getByRole('search', { name: 'Tickets durchsuchen' });
       assert.equal(await area.getByLabel('Suchtext').inputValue(), 'nordlicht', 'the text that was searched, not the one typed since');
       await page.waitForFunction(() => document.activeElement?.closest('form[role=search]')?.getAttribute('aria-label') === 'Tickets durchsuchen');
@@ -119,7 +119,7 @@ describe('the overview "Alle" (TASK-104)', () => {
 describe('the quick search (TASK-104)', () => {
   test('"/" focuses the field, but not while typing in another field', async () => {
     await withApp({ hash: '#/search/tickets' }, async (page) => {
-      const quick = page.getByRole('searchbox', { name: 'Schnellsuche' });
+      const quick = page.getByRole('combobox', { name: 'Schnellsuche' });
       await page.getByRole('search', { name: 'Tickets durchsuchen' }).getByLabel('Suchtext').fill('a/b');
       assert.equal(await page.getByRole('search', { name: 'Tickets durchsuchen' }).getByLabel('Suchtext').inputValue(), 'a/b');
       assert.equal(await quick.evaluate((element) => element === document.activeElement), false);
@@ -139,7 +139,7 @@ describe('the quick search (TASK-104)', () => {
         requirement = backend.state.requirements.items[0];
       },
     }, async (page, backend) => {
-      const quick = page.getByRole('searchbox', { name: 'Schnellsuche' });
+      const quick = page.getByRole('combobox', { name: 'Schnellsuche' });
       await quick.fill('plat-2');
       await quick.press('Enter');
       await page.waitForSelector('h1:has-text("PLAT-2")');
@@ -158,12 +158,12 @@ describe('the quick search (TASK-104)', () => {
 
   test('a key the person may not read and any other text open "Alle" with the text, without a hint', async () => {
     await withApp({ as: BEN, hash: '#/start', prepare: polarlicht }, async (page) => {
-      const quick = page.getByRole('searchbox', { name: 'Schnellsuche' });
+      const quick = page.getByRole('combobox', { name: 'Schnellsuche' });
       await quick.fill('PLAT ANF-1');
       await quick.press('Enter');
       await page.waitForFunction(() => location.hash === '#/search/all?q=PLAT%20ANF-1');
       await page.getByTestId('overview').waitFor();
-      assert.equal(await page.getByRole('radio', { name: 'Alle' }).isChecked(), true);
+      assert.equal(await page.getByRole('tab', { name: 'Alle', exact: true }).getAttribute('aria-selected'), 'true');
       assert.equal(await page.getByRole('search', { name: 'Alles durchsuchen' }).getByLabel('Suchtext').inputValue(), 'PLAT ANF-1');
       assert.equal(await page.getByTestId('overview-requirements').count(), 0, 'no area and no hint for the hidden requirement');
 
@@ -181,7 +181,7 @@ describe('the quick search after the review of TASK-104 (TASK-110)', () => {
     await withApp({ hash: (backend) => `#/projects/${backend.project.id}/tickets/1` }, async (page) => {
       await page.waitForSelector('[data-testid=history]');
       await page.getByLabel(/^Titel/).fill('Noch nicht gespeichert');
-      const quick = page.getByRole('searchbox', { name: 'Schnellsuche' });
+      const quick = page.getByRole('combobox', { name: 'Schnellsuche' });
       await quick.fill('plat-2');
       let asked = null;
       page.once('dialog', (dialog) => {
@@ -208,7 +208,7 @@ describe('the quick search after the review of TASK-104 (TASK-110)', () => {
     await withApp({ hash: '#/start' }, async (page, backend) => {
       let release;
       backend.state.hold = { '/api/v1/search/all': new Promise((resolve) => { release = resolve; }) };
-      const quick = page.getByRole('searchbox', { name: 'Schnellsuche' });
+      const quick = page.getByRole('combobox', { name: 'Schnellsuche' });
       await quick.fill('plat-1');
       await quick.press('Enter');
       await page.waitForFunction(() => document.querySelector('#quick-search')?.getAttribute('aria-busy') === 'true');
@@ -230,11 +230,11 @@ describe('the quick search after the review of TASK-104 (TASK-110)', () => {
       await form.getByLabel('Suchtext').fill('tags');
       await form.getByRole('button', { name: 'Suchen' }).click();
       await page.waitForFunction(() => /PLAT-2/.test(document.querySelector('[data-testid=overview-tickets]')?.textContent ?? ''));
-      await page.getByRole('radio', { name: 'Tickets' }).check();
-      const quick = page.getByRole('searchbox', { name: 'Schnellsuche' });
+      await page.getByRole('tab', { name: 'Tickets', exact: true }).click();
+      const quick = page.getByRole('combobox', { name: 'Schnellsuche' });
       await quick.fill('polarlicht');
       await quick.press('Enter');
-      await page.waitForFunction(() => document.querySelector('input[name=search-area][value=all]')?.checked === true);
+      await page.waitForFunction(() => [...document.querySelectorAll('main [role=tab]')].find((tab) => tab.textContent === 'Alle')?.getAttribute('aria-selected') === 'true');
       assert.equal(new URL(page.url()).hash, '#/search/all?q=polarlicht');
       assert.equal(await page.getByRole('search', { name: 'Alles durchsuchen' }).getByLabel('Suchtext').inputValue(), 'polarlicht');
       await page.waitForFunction(() => /Polarlicht prüfen/.test(document.querySelector('[data-testid=overview-tickets]')?.textContent ?? '')
@@ -255,7 +255,7 @@ describe('the quick search after the review of TASK-104 (TASK-110)', () => {
       assert.equal(overview.projects, null);
       assert.equal(overview.direct, null);
 
-      const quick = page.getByRole('searchbox', { name: 'Schnellsuche' });
+      const quick = page.getByRole('combobox', { name: 'Schnellsuche' });
       await quick.fill('plat-1');
       await quick.press('Enter');
       await page.waitForSelector('h1:has-text("PLAT-1 · Anmeldung prüfen")');
@@ -314,5 +314,125 @@ describe('the search of the stand in answers like the server (TASK-110, F7)', ()
     backend.state.projectTags.push({ project: backend.project.id, tag: tag.id });
     assert.deepEqual(search(backend, 'projects', 'q=leucht').body.items.map((hit) => hit.key), ['PLAT']);
     assert.equal(search(backend, 'projects', `q=${encodeURIComponent('ＰＬＡＴ')}`).body.total, 1);
+  });
+});
+
+// TASK-188: hits while typing, chosen with the arrows, and the areas of the search page as tabs.
+const hits = (page) => page.getByRole('listbox', { name: 'Treffer der Schnellsuche' });
+const quickField = (page) => page.getByRole('combobox', { name: 'Schnellsuche' });
+const chosenHit = (page) => page.evaluate(() => {
+  const id = document.querySelector('#quick-search')?.getAttribute('aria-activedescendant');
+  return id ? document.getElementById(id)?.textContent : null;
+});
+
+describe('the quick search while typing (TASK-188)', () => {
+  test('shows the hits of each area the person may search, chosen with the arrows and opened with Enter', async () => {
+    await withApp({ hash: '#/start', prepare: polarlicht }, async (page, backend) => {
+      const quick = quickField(page);
+      await quick.fill('p');
+      await page.waitForTimeout(500);
+      assert.equal(await quick.getAttribute('aria-expanded'), 'false', 'one character suggests nothing');
+      assert.equal(backend.state.requests.filter((request) => request.path === '/api/v1/search/all').length, 0);
+
+      await quick.fill('polarlicht');
+      await hits(page).waitFor();
+      for (const area of ['tickets', 'projects', 'wiki', 'requirements']) await page.getByTestId(`quick-${area}`).waitFor();
+      assert.equal(await quick.getAttribute('aria-expanded'), 'true');
+      assert.doesNotMatch(await hits(page).innerText(), /Polarlicht Entwurf/, 'drafts are not suggested');
+      assert.equal(await chosenHit(page), null, 'nothing is chosen before an arrow');
+
+      await page.keyboard.press('ArrowDown');
+      assert.match(await chosenHit(page), /PLAT-1\s*Polarlicht prüfen/);
+      assert.equal(await hits(page).getByRole('option').first().getAttribute('aria-selected'), 'true');
+      await page.keyboard.press('ArrowUp');
+      assert.equal(await chosenHit(page), null, 'past the first hit the choice returns to the field');
+      await page.keyboard.press('ArrowUp');
+      assert.match(await chosenHit(page), /Polarlicht anzeigen/);
+      assert.equal(await quick.evaluate((element) => element === document.activeElement), true, 'the focus stays in the field');
+
+      await page.keyboard.press('Escape');
+      await hits(page).waitFor({ state: 'hidden' });
+      assert.equal(await quick.inputValue(), 'polarlicht');
+      await page.keyboard.press('ArrowDown');
+      await hits(page).waitFor();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('h1:has-text("PLAT-1")');
+      assert.match(page.url(), new RegExp(`#/projects/${backend.project.id}/tickets/1$`));
+      assert.equal(await quick.inputValue(), '');
+      await hits(page).waitFor({ state: 'hidden' });
+    });
+  });
+
+  test('a person sees only what their own search returns, and a click or leaving the field closes the list', async () => {
+    await withApp({ as: BEN, hash: '#/start', prepare: polarlicht }, async (page) => {
+      const quick = quickField(page);
+      await quick.fill('polarlicht');
+      await hits(page).waitFor();
+      assert.equal(await page.getByTestId('quick-requirements').count(), 0);
+      assert.equal(await page.getByTestId('quick-wiki').count(), 0);
+      await page.locator('.brand').click();
+      await hits(page).waitFor({ state: 'hidden' });
+      await quick.fill('polarlich');
+      await hits(page).waitFor();
+      await hits(page).getByRole('option', { name: /PLAT-1/ }).click();
+      await page.waitForSelector('h1:has-text("PLAT-1")');
+    });
+  });
+
+  test('only the answer to the latest text counts', async () => {
+    await withApp({ hash: '#/start', prepare: polarlicht }, async (page, backend) => {
+      let release;
+      backend.state.hold = { '/api/v1/search/all': new Promise((resolve) => { release = resolve; }) };
+      const quick = quickField(page);
+      await quick.fill('polarlicht');
+      const sent = () => backend.state.requests.filter((request) => request.path === '/api/v1/search/all').length;
+      for (let wait = 0; wait < 100 && sent() === 0; wait += 1) await page.waitForTimeout(50);
+      assert.equal(sent(), 1);
+      backend.state.hold = {};
+      await quick.fill('tags');
+      await page.waitForFunction(() => /PLAT-2/.test(document.querySelector('#quick-search-results')?.textContent ?? ''));
+      release();
+      await page.waitForTimeout(400);
+      assert.doesNotMatch(await hits(page).innerText(), /Polarlicht/, 'the late answer to the earlier text is dropped');
+    });
+  });
+
+  test('a chosen hit asks first when the page holds unsaved input', async () => {
+    await withApp({ hash: (backend) => `#/projects/${backend.project.id}/tickets/1` }, async (page) => {
+      await page.waitForSelector('[data-testid=history]');
+      await page.getByLabel(/^Titel/).fill('Noch nicht gespeichert');
+      await quickField(page).fill('tags');
+      await hits(page).getByRole('option', { name: /PLAT-2/ }).waitFor();
+      page.once('dialog', (dialog) => void dialog.dismiss());
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(300);
+      assert.match(page.url(), /tickets\/1$/);
+      assert.equal(await page.getByLabel(/^Titel/).inputValue(), 'Noch nicht gespeichert');
+      assert.equal(await quickField(page).inputValue(), 'tags');
+    });
+  });
+
+  test('a text without hits says so', async () => {
+    await withApp({ hash: '#/start' }, async (page) => {
+      await quickField(page).fill('gibtesnicht');
+      await page.getByText('Keine Treffer.').waitFor();
+      assert.equal(await quickField(page).getAttribute('aria-expanded'), 'false');
+    });
+  });
+
+  test('the areas of the search page are tabs, moved through with the arrows', async () => {
+    await withApp({ prepare: polarlicht }, async (page) => {
+      const tabs = page.getByRole('tablist', { name: 'Bereich' }).getByRole('tab');
+      assert.deepEqual(await tabs.allInnerTexts(), ['Alle', 'Tickets', 'Projekte', 'Wiki', 'Anforderungen']);
+      await tabs.first().focus();
+      await page.keyboard.press('ArrowRight');
+      await page.getByRole('search', { name: 'Tickets durchsuchen' }).waitFor();
+      assert.equal(await page.getByRole('tab', { name: 'Tickets', exact: true }).getAttribute('aria-selected'), 'true');
+      assert.equal(await page.getByRole('search', { name: 'Alles durchsuchen' }).count(), 0, 'the other area is hidden');
+      await page.keyboard.press('End');
+      await page.getByRole('search', { name: 'Anforderungen durchsuchen' }).waitFor();
+    });
   });
 });
