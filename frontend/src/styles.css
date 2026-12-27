@@ -897,5 +897,6 @@ form.filter-row:not(.inline-form, .quick-search) { display: flex; flex-wrap: wra
 .wiki-start .work-list { margin: 0; }
 .marks { display: flex; flex-wrap: wrap; gap: 0.25rem 0.35rem; }
 .marks .badge { margin: 0; }
+.data-table .marks { flex-wrap: nowrap; }
 .badge.warning { background: var(--surface); border: 1px solid var(--accent-line); color: var(--brand-text); }
 .badge.danger { background: color-mix(in srgb, var(--error) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--error) 40%, var(--surface)); color: var(--brand-text); }
