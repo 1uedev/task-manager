@@ -78,8 +78,42 @@ describe('wiki', () => {
     });
   });
 
+  // TASK-190: without a chosen page the wiki shows what changed last, and "Neue Seite" opens a dialog that keeps typed input.
+  test('the start of a wiki lists the recently changed pages and creates a page or sub page in a dialog', async () => {
+    let parent;
+    await withApp({
+      prepare: (backend) => {
+        grant(backend, [backend.anna], ['wiki.edit']);
+        parent = backend.addWikiPage(backend.anna, 'Betrieb', doc('a'));
+      },
+      hash: wikiHash,
+    }, async (page, backend) => {
+      await page.getByTestId('wiki-start').getByRole('link', { name: 'Betrieb' }).waitFor();
+      await page.getByTestId('wiki-start').getByRole('heading', { name: 'Zuletzt geändert' }).waitFor();
+      assert.equal(await page.getByTestId('wiki-create').count(), 0, 'no form before the button');
+
+      await page.getByRole('button', { name: 'Neue Seite' }).click();
+      const create = page.getByTestId('wiki-create');
+      await create.getByLabel('Titel').fill('Verworfen');
+      await page.keyboard.press('Escape');
+      await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Verwerfen' }).click();
+      await create.waitFor({ state: 'detached' });
+      assert.equal(backend.writes().length, 0);
+
+      await page.getByTestId('wiki-start').getByRole('link', { name: 'Betrieb' }).click();
+      await page.getByTestId('wiki-child').click();
+      await create.getByLabel('Titel').fill('Neustart');
+      await create.getByRole('button', { name: 'Seite anlegen' }).click();
+      await page.getByTestId('wiki-title').getByText('Neustart').waitFor();
+      await create.waitFor({ state: 'detached' });
+      const sent = JSON.parse(backend.writes().at(-1).body.toString('utf8'));
+      assert.equal(sent.parentId, parent.id);
+    });
+  });
+
   test('a page is created, saved as draft and published with exactly the revision shown', async () => {
     await withApp({ prepare: (backend) => grant(backend, [backend.anna], ['wiki.edit', 'wiki.publish']), hash: wikiHash }, async (page, backend) => {
+      await page.getByRole('button', { name: 'Neue Seite' }).click();
       const create = page.getByTestId('wiki-create');
       await create.getByRole('button', { name: 'Seite anlegen' }).click();
       await create.getByText('Bitte einen Titel angeben.').waitFor();

@@ -5,7 +5,8 @@ import {
 } from '../api/product.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { durationInput, formatHours, formatMinutes, parseDuration } from '../app/duration.ts';
-import { useLoad } from '../app/hooks.ts';
+import { FormDialog, type FormState } from '../app/dialog.tsx';
+import { useLoad, useUnsavedGuard } from '../app/hooks.ts';
 import { hrefFor } from '../app/route.ts';
 import { useAccountName } from '../app/session.tsx';
 import { EmptyText, LoadedView, NoticeView, PageHead, SelectField, TextField, useProblemText, type Notice } from '../app/ui.tsx';
@@ -66,7 +67,7 @@ interface Submit {
   (projectId: string, input: TimeInput, person: string | null, reason: string | null, removeHiddenTicket: boolean): Promise<Notice | null>;
 }
 
-function EntryForm({ initial, projects, fixedProject, fixedTicket, people, correcting, onSubmit, onCancel, testId }: {
+function EntryForm({ initial, projects, fixedProject, fixedTicket, people, correcting, onSubmit, onCancel, onState, testId }: {
   readonly initial: { readonly projectId: string; readonly date: string; readonly minutes: number | null; readonly description: string; readonly ticket: number | null };
   readonly projects: readonly TimeProject[];
   readonly fixedProject: boolean;
@@ -75,6 +76,8 @@ function EntryForm({ initial, projects, fixedProject, fixedTicket, people, corre
   readonly correcting: { readonly reasonRequired: boolean; readonly ticketHidden: boolean } | null;
   readonly onSubmit: Submit;
   readonly onCancel?: () => void;
+  // Set for the form in a dialog: it then tells what was typed and guards it against leaving the page.
+  readonly onState?: (state: FormState) => void;
   readonly testId: string;
 }) {
   const { t, language } = useI18n();
@@ -95,6 +98,10 @@ function EntryForm({ initial, projects, fixedProject, fixedTicket, people, corre
   const hiddenTicket = correcting?.ticketHidden === true && ticket === '';
   const project = projects.find((item) => item.projectId === projectId);
   const others = project?.access.manage && people !== null ? people(projectId) : [];
+  const dirty = duration !== '' || description !== '' || person !== '' || (!fixedTicket && ticket !== '')
+    || date !== initial.date || projectId !== initial.projectId;
+  onState?.({ dirty, busy });
+  useUnsavedGuard(onState !== undefined && dirty);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -150,10 +157,18 @@ function EntryForm({ initial, projects, fixedProject, fixedTicket, people, corre
           error={errors.reason ?? null} disabled={busy} hint={correcting.reasonRequired ? t('time.reasonForeign') : t('time.reasonOwn')} />
       )}
       <NoticeView notice={notice} />
-      <div className="actions">
-        <button type="submit" disabled={busy}>{t(correcting === null ? 'time.book' : 'time.saveCorrection')}</button>
-        {onCancel && <button type="button" className="secondary" onClick={onCancel} disabled={busy}>{t('time.discard')}</button>}
-      </div>
+      {onState === undefined ? (
+        <div className="actions">
+          <button type="submit" disabled={busy}>{t(correcting === null ? 'time.book' : 'time.saveCorrection')}</button>
+          {onCancel && <button type="button" className="secondary" onClick={onCancel} disabled={busy}>{t('time.discard')}</button>}
+        </div>
+      ) : (
+        // In the dialog the buttons stand like in every dialog: the way out first, the main action last.
+        <p className="modal-actions">
+          <button type="button" className="secondary" onClick={onCancel} disabled={busy}>{t('dialog.close')}</button>
+          <button type="submit" disabled={busy}>{t('time.book')}</button>
+        </p>
+      )}
     </form>
   );
 }
@@ -357,14 +372,18 @@ export function TimePage() {
   const { t } = useI18n();
   const { api } = useBrand();
   const [projects, reload] = useLoad(() => listTimeProjects(api), [api]);
+  const [booking, setBooking] = useState(false);
+  const bookable = projects.state === 'ok' && projects.value.some((item) => item.access.book || item.access.manage);
   return (
     <>
-      <PageHead title={t('time.title')} intro={t('time.intro')} />
+      <PageHead title={t('time.title')} intro={t('time.intro')}>
+        {bookable ? <button type="button" onClick={() => setBooking(true)}>{t('time.bookNew')}</button> : undefined}
+      </PageHead>
       <LoadedView loaded={projects} retry={reload}>
         {(list) => (
           list.length === 0 ? <EmptyText text={t('time.noProjects')} /> : (
           <>
-            <MyWeek projects={list} />
+            <MyWeek projects={list} booking={booking} onBookingClosed={() => setBooking(false)} />
             <Evaluation projects={list} />
           </>
         ))}
@@ -373,7 +392,9 @@ export function TimePage() {
   );
 }
 
-function MyWeek({ projects }: { readonly projects: readonly TimeProject[] }) {
+function MyWeek({ projects, booking, onBookingClosed }: {
+  readonly projects: readonly TimeProject[]; readonly booking: boolean; readonly onBookingClosed: () => void;
+}) {
   const { t, language } = useI18n();
   const { api } = useBrand();
   const violation = useViolationText();
@@ -424,19 +445,21 @@ function MyWeek({ projects }: { readonly projects: readonly TimeProject[] }) {
           );
         }}
       </LoadedView>
-      {bookable.length > 0 && bookable[0] !== undefined && (
-        <details>
-          <summary>{t('time.bookNew')}</summary>
-          <EntryForm testId="time-form" projects={bookable} fixedProject={false} fixedTicket={false} people={null} correcting={null}
-            initial={{ projectId: bookable[0].projectId, date: today(), minutes: null, description: '', ticket: null }}
-            onSubmit={async (projectId, input) => {
-              const result = await bookTime(api, projectId, input, null);
-              if (result.kind !== 'ok') return { kind: 'info', text: violation(result.problem) };
-              setAnchor(input.date);
-              changed();
-              return { kind: 'success', text: t('time.booked') };
-            }} />
-        </details>
+      {booking && bookable[0] !== undefined && (
+        <FormDialog title={t('time.bookNew')} discardText={t('time.book.discard')} onClose={onBookingClosed}>
+          {(report, cancel) => bookable[0] !== undefined && (
+            <EntryForm testId="time-form" projects={bookable} fixedProject={false} fixedTicket={false} people={null} correcting={null}
+              initial={{ projectId: bookable[0].projectId, date: today(), minutes: null, description: '', ticket: null }}
+              onState={report} onCancel={cancel}
+              onSubmit={async (projectId, input) => {
+                const result = await bookTime(api, projectId, input, null);
+                if (result.kind !== 'ok') return { kind: 'info', text: violation(result.problem) };
+                setAnchor(input.date);
+                changed();
+                return { kind: 'success', text: t('time.booked') };
+              }} />
+          )}
+        </FormDialog>
       )}
     </section>
   );
@@ -479,7 +502,7 @@ function Evaluation({ projects }: { readonly projects: readonly TimeProject[] })
     <section aria-labelledby="time-evaluation" className="panel" data-testid="time-evaluation">
       <h2 id="time-evaluation">{t('time.evaluation')}</h2>
       <p className="hint">{t('time.evaluationHint')}</p>
-      <form className="stack" onSubmit={show} noValidate data-testid="time-filter">
+      <form className="filter-row" onSubmit={show} noValidate data-testid="time-filter">
         <SelectField label={t('time.project')} value={project} onChange={(next) => { setProject(next); setPerson(''); }}
           options={[{ value: '', label: t('time.allProjects') }, ...projects.map((item) => ({ value: item.projectId, label: `${item.key} · ${item.name}` }))]} />
         {readsAll && people.state === 'ok' && (

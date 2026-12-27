@@ -9,6 +9,7 @@ import { useLoad, useUnsavedGuard, type Loaded } from '../app/hooks.ts';
 import { EmptyText, LoadedView, NoticeView, PageHead, SelectField, TextField, useProblemText, type Notice } from '../app/ui.tsx';
 import { de } from '../i18n/de.ts';
 import { formatDateTime } from '../i18n/format.ts';
+import { RowMenu } from '../app/menu.tsx';
 import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { typeName } from './ProjectPage.tsx';
@@ -83,6 +84,7 @@ function Mailboxes({ projects }: { readonly projects: readonly ProjectSummary[] 
   const projectName = (id: string) => projects.find((project) => project.id === id)?.name ?? id.slice(0, 8);
 
   async function check(mailbox: Mailbox) {
+    if (testing !== null) return;
     setNotice(null);
     setTesting(mailbox.id);
     const result = await testMailbox(api, mailbox.id);
@@ -98,6 +100,7 @@ function Mailboxes({ projects }: { readonly projects: readonly ProjectSummary[] 
       <h2 id="helpdesk-mailboxes">{t('helpdesk.mailboxes')}</h2>
       <p className="hint">{t('helpdesk.mailboxesIntro')}</p>
       <NoticeView notice={notice} />
+      {testing !== null && <p className="hint" role="status">{t('helpdesk.testing')}</p>}
       <LoadedView loaded={mailboxes} retry={reload}>
         {(list) => list.length === 0
           ? <EmptyText text={t('helpdesk.mailboxesEmpty')} /> : (
@@ -106,17 +109,20 @@ function Mailboxes({ projects }: { readonly projects: readonly ProjectSummary[] 
               <thead>
                 <tr>
                   <th scope="col">{t('helpdesk.name')}</th><th scope="col">{t('helpdesk.project')}</th>
-                  <th scope="col">{t('helpdesk.server')}</th><th scope="col">{t('helpdesk.state')}</th><th scope="col">{t('helpdesk.actions')}</th>
+                  <th scope="col">{t('helpdesk.server')}</th><th scope="col">{t('helpdesk.state')}</th>
+                  <th scope="col" className="menu-cell"><span className="visually-hidden">{t('helpdesk.actions')}</span></th>
                 </tr>
               </thead>
               <tbody>
                 {list.map((mailbox) => (
                   <tr key={mailbox.id} data-mailbox={mailbox.name}>
-                    <td>{mailbox.name}{!mailbox.enabled && <p className="hint">{t('helpdesk.disabled')}</p>}</td>
+                    <td>{mailbox.name}{!mailbox.enabled && <span className="badge neutral">{t('helpdesk.disabled')}</span>}</td>
                     <td>{projectName(mailbox.projectId)}</td>
                     <td>
                       <span>{`${mailbox.username} @ ${mailbox.imapHost}:${mailbox.imapPort}`}</span>
-                      <p className="hint">{mailbox.passwordSet ? t('helpdesk.passwordSet') : t('helpdesk.passwordMissing')}</p>
+                      <p>{mailbox.passwordSet
+                        ? <span className="hint">{t('helpdesk.passwordSet')}</span>
+                        : <span className="badge warning">{t('helpdesk.passwordMissing')}</span>}</p>
                     </td>
                     <td data-testid="mailbox-state">
                       {mailbox.status.errorCode
@@ -126,9 +132,11 @@ function Mailboxes({ projects }: { readonly projects: readonly ProjectSummary[] 
                         : <p className="hint">{t('helpdesk.notFetched')}</p>}
                       {mailbox.status.notice && <p className="mode-notice">{code(mailbox.status.notice)}</p>}
                     </td>
-                    <td className="row-actions">
-                      <button type="button" className="secondary" onClick={() => setEditing(mailbox)}>{t('helpdesk.edit')}</button>
-                      <button type="button" className="secondary" disabled={testing !== null} onClick={() => void check(mailbox)}>{t('helpdesk.test')}</button>
+                    <td className="menu-cell">
+                      <RowMenu label={t('helpdesk.rowActions', { name: mailbox.name })} items={[
+                        { key: 'edit', label: t('helpdesk.edit'), onSelect: () => setEditing(mailbox) },
+                        { key: 'test', label: t('helpdesk.test'), onSelect: () => void check(mailbox) },
+                      ]} />
                     </td>
                   </tr>
                 ))}
@@ -267,15 +275,32 @@ function Customers({ projects, customers, reload }: {
       <LoadedView loaded={customers} retry={reload}>
         {(list) => list.length === 0
           ? <EmptyText text={t('helpdesk.customersEmpty')} /> : (
-          <ul className="plain-list">
-            {list.map((customer) => (
-              <li key={customer.id} data-customer={customer.name}>
-                <strong>{customer.name}</strong>{' '}
-                <span className="hint">{customer.projects.length === 0 ? t('helpdesk.noProjects') : customer.projects.map(projectName).join(', ')}</span>{' '}
-                <button type="button" className="link-button" onClick={() => setEditing(customer)}>{t('helpdesk.edit')}</button>
-              </li>
-            ))}
-          </ul>
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{t('helpdesk.name')}</th><th scope="col">{t('helpdesk.released')}</th>
+                  <th scope="col" className="menu-cell"><span className="visually-hidden">{t('helpdesk.actions')}</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.map((customer) => (
+                  <tr key={customer.id} data-customer={customer.name}>
+                    <td>{customer.name}</td>
+                    <td>
+                      {customer.projects.length === 0
+                        ? <span className="badge neutral">{t('helpdesk.noProjects')}</span>
+                        : <span className="marks">{customer.projects.map((id) => <span key={id} className="badge">{projectName(id)}</span>)}</span>}
+                    </td>
+                    <td className="menu-cell">
+                      <RowMenu label={t('helpdesk.rowActions', { name: customer.name })}
+                        items={[{ key: 'edit', label: t('helpdesk.edit'), onSelect: () => setEditing(customer) }]} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </LoadedView>
       {editing === null
@@ -360,7 +385,7 @@ function Contacts({ customers }: { readonly customers: readonly Customer[] }) {
           <div className="table-scroll">
             <table>
               <thead>
-                <tr><th scope="col">{t('helpdesk.name')}</th><th scope="col">{t('helpdesk.customer')}</th><th scope="col">{t('helpdesk.addresses')}</th><th scope="col">{t('helpdesk.language')}</th><th scope="col">{t('helpdesk.actions')}</th></tr>
+                <tr><th scope="col">{t('helpdesk.name')}</th><th scope="col">{t('helpdesk.customer')}</th><th scope="col">{t('helpdesk.addresses')}</th><th scope="col">{t('helpdesk.language')}</th><th scope="col" className="menu-cell"><span className="visually-hidden">{t('helpdesk.actions')}</span></th></tr>
               </thead>
               <tbody>
                 {list.map((contact) => (
@@ -369,7 +394,10 @@ function Contacts({ customers }: { readonly customers: readonly Customer[] }) {
                     <td>{customerName(contact.customerId)}</td>
                     <td>{contact.addresses.join(', ')}</td>
                     <td>{t(contact.language === 'en' ? 'helpdesk.languageEn' : 'helpdesk.languageDe')}</td>
-                    <td className="row-actions"><button type="button" className="secondary" onClick={() => setEditing(contact)}>{t('helpdesk.edit')}</button></td>
+                    <td className="menu-cell">
+                      <RowMenu label={t('helpdesk.rowActions', { name: contact.name })}
+                        items={[{ key: 'edit', label: t('helpdesk.edit'), onSelect: () => setEditing(contact) }]} />
+                    </td>
                   </tr>
                 ))}
               </tbody>

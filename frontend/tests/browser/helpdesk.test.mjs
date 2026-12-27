@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { ANNA, BEN, createBackend, MAIL_INTAKE } from './backend.mjs';
-import { launch, open, openAdmin, startServer } from './support.mjs';
+import { launch, open, openAdmin, rowAction, startServer } from './support.mjs';
 
 // TASK-057: the helpdesk against the in-memory backend that follows the contract. Mailboxes, customers and contacts need
 // helpdesk.manage; the review queue shows a person the mails of projects in which they hold helpdesk.review; customer,
@@ -124,7 +124,7 @@ describe('helpdesk administration', () => {
       assert.ok(!(await page.content()).includes(SECRET), 'the password is nowhere on the page');
 
       // Editing without a new password keeps it; the test names the result.
-      await row.getByRole('button', { name: 'Bearbeiten' }).click();
+      await (await rowAction(page, 'Support', 'Bearbeiten')).click();
       assert.equal(await page.getByTestId('mailbox-form').getByLabel('Passwort', { exact: true }).inputValue(), '');
       await page.getByTestId('mailbox-form').getByLabel(/^Name/).fill('Support DE');
       await page.getByTestId('mailbox-form').getByRole('button', { name: 'Speichern' }).click();
@@ -133,7 +133,7 @@ describe('helpdesk administration', () => {
       assert.equal(update.ifMatch, '"1"');
       assert.ok(!('password' in JSON.parse(update.body.toString('utf8'))), 'an empty field keeps the stored password');
       assert.equal(backend.state.helpdesk.mailboxes[0].password, SECRET);
-      await page.locator('tr[data-mailbox="Support DE"]').getByRole('button', { name: 'Verbindung prüfen' }).click();
+      await (await rowAction(page, 'Support DE', 'Verbindung prüfen')).click();
       await page.getByText('Die Verbindung zu Support DE funktioniert.').waitFor();
       assert.ok(backend.writes().every((request) => request.csrf !== null), 'every change carries the CSRF token');
     });
@@ -153,7 +153,7 @@ describe('helpdesk administration', () => {
       const row = page.locator('tr[data-mailbox="Alt"]');
       await row.getByText('Anmeldung am Postfach abgelehnt', { exact: false }).waitFor();
       await row.getByText('Der Ordner wurde auf dem Server neu aufgebaut', { exact: false }).waitFor();
-      await row.getByRole('button', { name: 'Verbindung prüfen' }).click();
+      await (await rowAction(page, 'Alt', 'Verbindung prüfen')).click();
       await page.getByText('Die Verbindung zu Alt gelingt nicht: Anmeldung am Postfach abgelehnt').waitFor();
       await page.getByRole('button', { name: 'Postfach hinzufügen' }).click();
       await page.getByTestId('mailbox-form').getByRole('button', { name: 'Speichern' }).click();

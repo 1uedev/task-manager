@@ -76,6 +76,12 @@ describe('the account table', () => {
       const heights = await accountTable(page).locator('tbody tr').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
       assert.ok(heights.length >= 3);
       for (const height of heights) assert.ok(height <= 56, `row height ${height}`);
+      // Two state marks in one row stay side by side when the room gets narrow; the table scrolls instead (TASK-190).
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 820, height: size.height });
+      const narrow = await accountTable(page).locator('tbody tr').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+      for (const height of narrow) assert.ok(height <= 56, `row height at 820px ${height}`);
+      await page.setViewportSize(size);
       assert.equal(await accountTable(page).locator('tbody button').count(), heights.length, 'one button per row');
       assert.equal(await accountTable(page).locator('thead th').first().evaluate((head) => getComputedStyle(head).position), 'sticky');
     });

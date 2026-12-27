@@ -9,6 +9,7 @@ import {
 import type { ProblemInfo } from '../api/problem.ts';
 import { ProjectAreaNav } from './ProjectNav.tsx';
 import { useBrand } from '../brand/BrandProvider.tsx';
+import { FormDialog, type FormState } from '../app/dialog.tsx';
 import { useLoad, useUnsavedGuard } from '../app/hooks.ts';
 import { hrefFor, navigate } from '../app/route.ts';
 import { useAccountName, useSession } from '../app/session.tsx';
@@ -128,7 +129,9 @@ interface ListState {
   readonly problem: ProblemInfo | null;
 }
 
-function CreateForm({ projectId, access }: { readonly projectId: string; readonly access: RequirementAccess }) {
+function CreateForm({ projectId, access, onState, onCancel }: {
+  readonly projectId: string; readonly access: RequirementAccess; readonly onState: (state: FormState) => void; readonly onCancel: () => void;
+}) {
   const { t } = useI18n();
   const { api } = useBrand();
   const problem = useRequirementProblem();
@@ -138,7 +141,9 @@ function CreateForm({ projectId, access }: { readonly projectId: string; readonl
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
   // Typed input of a requirement not created yet is protected like that of the editor (F6 of the TASK-096 review).
-  useUnsavedGuard(title !== '' || priority !== 'normal');
+  const dirty = title !== '' || priority !== 'normal';
+  onState({ dirty, busy });
+  useUnsavedGuard(dirty);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -153,15 +158,17 @@ function CreateForm({ projectId, access }: { readonly projectId: string; readonl
   }
 
   return (
-    <form className="card stack" onSubmit={(event) => void submit(event)} noValidate data-testid="requirement-create">
-      <h2>{t('requirements.create.title')}</h2>
+    <form className="stack" onSubmit={(event) => void submit(event)} noValidate data-testid="requirement-create">
       <TextField label={t('requirements.field.title')} value={title} onChange={setTitle} required maxLength={200} error={error} disabled={busy} />
       {writable(access, 'priority') && (
         <SelectField label={t('requirements.field.priority')} value={priority} onChange={(value) => setPriority(value as RequirementPriority)} disabled={busy}
           options={PRIORITIES.map((value) => ({ value, label: t(priorityKey(value)) }))} />
       )}
       <NoticeView notice={notice} />
-      <div className="actions"><button type="submit" disabled={busy}>{t('requirements.create.submit')}</button></div>
+      <p className="modal-actions">
+        <button type="button" className="secondary" disabled={busy} onClick={onCancel}>{t('dialog.cancel')}</button>
+        <button type="submit" disabled={busy}>{t('requirements.create.submit')}</button>
+      </p>
     </form>
   );
 }
@@ -181,6 +188,7 @@ function ListView({ project }: { readonly project: RequirementProject }) {
   // Only the answer of the latest request counts: a late page of an earlier filter is dropped.
   const request = useRef(0);
   const access = state.access ?? project.access;
+  const [creating, setCreating] = useState(false);
 
   async function load(filter: RequirementFilter, after: number) {
     const ticket = ++request.current;
@@ -210,7 +218,17 @@ function ListView({ project }: { readonly project: RequirementProject }) {
   const people = [...directory.values()].filter((entry) => entry.active).sort((a, b) => name(a.id).localeCompare(name(b.id), language));
   return (
     <div className="stack">
-      <form className="card filters" onSubmit={search} data-testid="requirement-filters" aria-label={t('requirements.filter.label')}>
+      <PageHead title={t('requirements.title')} intro={`${project.key} · ${project.name}`}>
+        {access.edit && writable(access, 'title') && <button type="button" onClick={() => setCreating(true)}>{t('requirements.create.title')}</button>}
+        <a className="button secondary" href={hrefFor('requirements')}>{t('requirements.allProjects')}</a>
+      </PageHead>
+      <ProjectAreaNav projectId={project.projectId} current="requirements" />
+      {creating && (
+        <FormDialog title={t('requirements.create.title')} discardText={t('requirements.create.discard')} onClose={() => setCreating(false)}>
+          {(report, cancel) => <CreateForm projectId={project.projectId} access={access} onState={report} onCancel={cancel} />}
+        </FormDialog>
+      )}
+      <form className="card filters filter-row" onSubmit={search} data-testid="requirement-filters" aria-label={t('requirements.filter.label')}>
         <SelectField label={t('requirements.field.status')} value={status} onChange={setStatus}
           options={[{ value: '', label: t('requirements.filter.active') }, ...STATUSES.map((value) => ({ value, label: t(statusKey(value)) }))]} />
         {readable(access, 'priority') && (
@@ -254,11 +272,9 @@ function ListView({ project }: { readonly project: RequirementProject }) {
                   <td><StatusBadge status={item.status} /></td>
                   {readable(access, 'priority') && <td>{item.priority === null ? '' : t(priorityKey(item.priority))}</td>}
                   {readable(access, 'owner') && <td>{name(item.ownerId)}</td>}
-                  <td>
-                    {t('requirements.revision', { revision: item.revision })}
-                    {item.approvedRevision !== null && item.approvedRevision !== item.revision && (
-                      <span className="hint"> {t('requirements.approvedRevision', { revision: item.approvedRevision })}</span>
-                    )}
+                  <td className="revision-marks">
+                    <span className="badge neutral">{t('requirements.revisionShort', { revision: item.revision })}</span>
+                    {item.approvedRevision !== null && <span className="badge">{t('requirements.approvedShort', { revision: item.approvedRevision })}</span>}
                   </td>
                   <td>{formatDateTime(item.updatedAt, language)}</td>
                 </tr>
@@ -275,7 +291,6 @@ function ListView({ project }: { readonly project: RequirementProject }) {
           </button>
         </div>
       )}
-      {access.edit && writable(access, 'title') && <CreateForm projectId={project.projectId} access={access} />}
     </div>
   );
 }
@@ -1009,7 +1024,8 @@ function ComparisonView({ comparison, legend }: { readonly comparison: Compariso
 type Mode = 'read' | 'edit' | 'approve' | 'return' | 'discard' | 'history';
 type Change = typeof submitRequirement extends (...args: never[]) => infer R ? () => R : never;
 
-function DetailView({ projectId, requirementId }: { readonly projectId: string; readonly requirementId: string }) {
+function DetailView({ project, requirementId }: { readonly project: RequirementProject; readonly requirementId: string }) {
+  const projectId = project.projectId;
   const { t, language } = useI18n();
   const { api } = useBrand();
   const name = useAccountName();
@@ -1040,6 +1056,21 @@ function DetailView({ projectId, requirementId }: { readonly projectId: string; 
     changed(result.data.value, success(result.data.value));
   }
 
+  const listLink = (
+    <p className="breadcrumb">
+      <a href={hrefFor({ name: 'requirementPage', projectId, requirementId: null })}>{`${project.key} · ${project.name} · ${t('requirements.title')}`}</a>
+    </p>
+  );
+  // A requirement that cannot be read keeps a way back and a page heading.
+  if (loaded.state === 'problem') {
+    return (
+      <>
+        {listLink}
+        <PageHead title={t('requirements.title')} />
+        <LoadedView loaded={loaded} retry={retry}>{() => null}</LoadedView>
+      </>
+    );
+  }
   return (
     <LoadedView loaded={loaded} retry={retry}>
       {(requirement) => {
@@ -1049,11 +1080,13 @@ function DetailView({ projectId, requirementId }: { readonly projectId: string; 
         return (
           <article className="stack requirement" data-testid="requirement" data-id={requirement.id} data-status={requirement.status}
             data-version={requirement.version} data-revision={requirement.revision}>
-            <p className="breadcrumb"><a href={hrefFor({ name: 'requirementPage', projectId, requirementId: null })}>{t('requirements.backToList')}</a></p>
-            <h2 data-testid="requirement-title">
-              <span className="requirement-key">{requirement.key}</span>{' '}
-              {content.title ?? <span className="hint">{t('requirements.hidden')}</span>}
-            </h2>
+            {listLink}
+            <div className="page-head">
+              <h1 tabIndex={-1} data-testid="requirement-title">
+                <span className="requirement-key">{requirement.key}</span>{' '}
+                {content.title ?? <span className="hint">{t('requirements.hidden')}</span>}
+              </h1>
+            </div>
             <p className="hint" data-testid="requirement-state">
               <StatusBadge status={requirement.status} />{' '}
               {t('requirements.revision', { revision: requirement.revision })}
@@ -1086,7 +1119,11 @@ function DetailView({ projectId, requirementId }: { readonly projectId: string; 
             {mode !== 'edit' && (
               <div className="actions" data-testid="requirement-actions">
                 {mode !== 'read' && <button type="button" className="secondary" onClick={() => setMode('read')}>{t('requirements.action.read')}</button>}
-                {canEdit && <button type="button" onClick={() => { setNotice(null); setProposal(null); setMode('edit'); }} data-testid="requirement-edit-open">{t('requirements.action.edit')}</button>}
+                {canEdit && (
+                  // One main action: submitting or approving goes before editing.
+                  <button type="button" className={(access.edit && requirement.status === 'draft') || (access.approve && requirement.status === 'review') ? 'secondary' : undefined}
+                    onClick={() => { setNotice(null); setProposal(null); setMode('edit'); }} data-testid="requirement-edit-open">{t('requirements.action.edit')}</button>
+                )}
                 {access.edit && requirement.status === 'draft' && (
                   <button type="button" disabled={busy} data-testid="requirement-submit"
                     onClick={() => void act(() => submitRequirement(api, requirement.id, requirement.version),
@@ -1153,19 +1190,19 @@ function ProjectRequirements({ projectId, requirementId }: { readonly projectId:
     <LoadedView loaded={projects} retry={retry}>
       {(list) => {
         const project = list.find((item) => item.projectId === projectId);
-        return (
-          <div className="stack">
-            <PageHead title={t('requirements.title')} intro={project === undefined ? t('requirements.intro') : `${project.key} · ${project.name}`}>
-              <a className="button secondary" href={hrefFor('requirements')}>{t('requirements.allProjects')}</a>
-            </PageHead>
-            <ProjectAreaNav projectId={projectId} current="requirements" />
-            {project === undefined
-              ? <EmptyText text={t('requirements.error.projectNotFound')} />
-              : requirementId === null
-                ? <ListView project={project} />
-                : <DetailView key={requirementId} projectId={projectId} requirementId={requirementId} />}
-          </div>
-        );
+        if (project === undefined) {
+          return (
+            <div className="stack">
+              <PageHead title={t('requirements.title')} intro={t('requirements.intro')}>
+                <a className="button secondary" href={hrefFor('requirements')}>{t('requirements.allProjects')}</a>
+              </PageHead>
+              <EmptyText text={t('requirements.error.projectNotFound')} />
+            </div>
+          );
+        }
+        return requirementId === null
+          ? <ListView key={projectId} project={project} />
+          : <div className="stack"><DetailView key={requirementId} project={project} requirementId={requirementId} /></div>;
       }}
     </LoadedView>
   );

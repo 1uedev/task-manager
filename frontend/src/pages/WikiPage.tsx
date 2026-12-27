@@ -8,6 +8,7 @@ import {
 import type { ProblemInfo } from '../api/problem.ts';
 import { ProjectAreaNav } from './ProjectNav.tsx';
 import { useBrand } from '../brand/BrandProvider.tsx';
+import { FormDialog, type FormState } from '../app/dialog.tsx';
 import { useLoad, useUnsavedGuard } from '../app/hooks.ts';
 import { hrefFor, navigate } from '../app/route.ts';
 import { useAccountName } from '../app/session.tsx';
@@ -121,11 +122,26 @@ function TreeView({ nodes, projectId, current, drafts }: {
 
 // ---------------------------------------------------------------- creating a page
 
-function CreateForm({ projectId, tree, parentId, onCancel }: {
+type Rows = readonly { readonly item: WikiTreeItem; readonly depth: number }[];
+
+// "Neue Seite" and "Unterseite anlegen" open the same form in a dialog (TASK-190).
+function CreateDialog({ projectId, tree, parentId, onClose }: {
+  readonly projectId: string; readonly tree: Rows; readonly parentId: string | null; readonly onClose: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <FormDialog title={t(parentId === null ? 'wiki.create.title' : 'wiki.action.child')} discardText={t('wiki.create.discard')} onClose={onClose}>
+      {(report, cancel) => <CreateForm projectId={projectId} tree={tree} parentId={parentId} onState={report} onCancel={cancel} />}
+    </FormDialog>
+  );
+}
+
+function CreateForm({ projectId, tree, parentId, onState, onCancel }: {
   readonly projectId: string;
-  readonly tree: readonly { readonly item: WikiTreeItem; readonly depth: number }[];
+  readonly tree: Rows;
   readonly parentId: string | null;
-  readonly onCancel?: () => void;
+  readonly onState: (state: FormState) => void;
+  readonly onCancel: () => void;
 }) {
   const { t, language } = useI18n();
   const { api } = useBrand();
@@ -135,6 +151,9 @@ function CreateForm({ projectId, tree, parentId, onCancel }: {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
+  const dirty = title !== '' || parent !== (parentId ?? '');
+  onState({ dirty, busy });
+  useUnsavedGuard(dirty);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -148,17 +167,16 @@ function CreateForm({ projectId, tree, parentId, onCancel }: {
   }
 
   return (
-    <form className="card stack" onSubmit={(event) => void submit(event)} noValidate data-testid="wiki-create">
-      <h2>{t('wiki.create.title')}</h2>
+    <form className="stack" onSubmit={(event) => void submit(event)} noValidate data-testid="wiki-create">
       <TextField label={t('wiki.field.title')} value={title} onChange={setTitle} required maxLength={200} error={error} disabled={busy} />
       <SelectField label={t('wiki.field.parent')} value={parent} onChange={setParent} disabled={busy}
         options={[{ value: '', label: t('wiki.parent.top') },
           ...tree.filter((row) => roomBelow(row.depth)).map((row) => ({ value: row.item.id, label: `${'· '.repeat(row.depth - 1)}${row.item.title}` }))]} />
       <NoticeView notice={notice} />
-      <div className="actions">
+      <p className="modal-actions">
+        <button type="button" className="secondary" onClick={onCancel} disabled={busy}>{t('wiki.cancel')}</button>
         <button type="submit" disabled={busy}>{t('wiki.create.submit')}</button>
-        {onCancel && <button type="button" className="secondary" onClick={onCancel} disabled={busy}>{t('wiki.cancel')}</button>}
-      </div>
+      </p>
     </form>
   );
 }
@@ -908,7 +926,7 @@ function PageView({ pageId, projectId, projectName, tree, onTreeChanged, entry }
                 onDone={(published) => changed(published, t('wiki.published', { revision: draft.revision }), 'read', true)} />
             )}
             {mode === 'move' && <MoveForm page={page} tree={nodes} onCancel={() => setMode('read')} onDone={(moved) => changed(moved, t('wiki.moved'))} />}
-            {mode === 'create' && <CreateForm projectId={projectId} tree={flat} parentId={page.id} onCancel={() => setMode('read')} />}
+            {mode === 'create' && <CreateDialog projectId={projectId} tree={flat} parentId={page.id} onClose={() => setMode('read')} />}
             {/* R1 of the follow up review: the history belongs to one page and language version. A change of the version gives a
                 new panel, so a shown revision, a comparison and late answers of the former version are dropped. */}
             {mode === 'history' && (
@@ -975,6 +993,8 @@ function ProjectWiki({ projectId, pageId, entry }: { readonly projectId: string;
   const [tree, retry] = useLoad(() => readWikiTree(api, projectId, wikiLanguage(language)), [api, projectId, pageId, language]);
   const [archive, retryArchive] = useLoad(() => (archived ? readWikiTree(api, projectId, wikiLanguage(language), true)
     : Promise.resolve({ kind: 'ok' as const, data: { value: null, etag: null } })), [api, projectId, archived, language]);
+  const [creating, setCreating] = useState(false);
+  useEffect(() => setCreating(false), [pageId]);
   const project = projects.state === 'ok' ? projects.value.find((item) => item.projectId === projectId) : undefined;
   const projectName = project === undefined ? '' : `${project.key} · ${project.name}`;
   const refresh = () => {
@@ -995,40 +1015,61 @@ function ProjectWiki({ projectId, pageId, entry }: { readonly projectId: string;
           return (
             <div className="wiki-layout">
               <nav className="wiki-tree card" aria-label={t('wiki.tree')} data-testid="wiki-tree">
-                <a href={hrefFor({ name: 'wikiPage', projectId, pageId: null })} aria-current={pageId === null ? 'page' : undefined}>{t('wiki.home')}</a>
+                <div className="wiki-tree-head">
+                  <a href={hrefFor({ name: 'wikiPage', projectId, pageId: null })} aria-current={pageId === null ? 'page' : undefined}>{t('wiki.home')}</a>
+                  {value.access.edit && <button type="button" onClick={() => setCreating(true)}>{t('wiki.create.title')}</button>}
+                </div>
+                {value.access.publish && (
+                  <label className="check">
+                    <input type="checkbox" checked={archived} onChange={(event) => setArchived(event.target.checked)} data-testid="wiki-show-archived" />
+                    {' '}{t('wiki.showArchived')}
+                  </label>
+                )}
                 {nodes.length === 0 ? <EmptyText text={t(drafts ? 'wiki.tree.emptyEditor' : 'wiki.tree.empty')} /> : (
                   <TreeView nodes={nodes} projectId={projectId} current={pageId} drafts={drafts} />
                 )}
-                {value.access.publish && (
-                  <div className="stack">
-                    <label className="check">
-                      <input type="checkbox" checked={archived} onChange={(event) => setArchived(event.target.checked)} data-testid="wiki-show-archived" />
-                      {' '}{t('wiki.showArchived')}
-                    </label>
-                    {archived && (
-                      <LoadedView loaded={archive} retry={retryArchive}>
-                        {(list) => <ArchiveList pages={list?.pages ?? []} projectId={projectId} />}
-                      </LoadedView>
-                    )}
-                  </div>
+                {value.access.publish && archived && (
+                  <LoadedView loaded={archive} retry={retryArchive}>
+                    {(list) => <ArchiveList pages={list?.pages ?? []} projectId={projectId} />}
+                  </LoadedView>
                 )}
               </nav>
               <div className="wiki-main">
                 {pageId === null
-                  ? (
-                    <div className="stack">
-                      <p className="hint">{t(nodes.length === 0 ? 'wiki.start.empty' : 'wiki.start.choose')}</p>
-                      {value.access.edit && <CreateForm projectId={projectId} tree={flatten(nodes)} parentId={null} />}
-                    </div>
-                  )
+                  ? <WikiStart nodes={nodes} projectId={projectId} />
                   : <PageView key={`${pageId} ${entry.language ?? ''} ${entry.published}`} pageId={pageId} projectId={projectId} projectName={projectName} tree={value}
                     onTreeChanged={refresh} entry={entry} />}
               </div>
+              {creating && value.access.edit && <CreateDialog projectId={projectId} tree={flatten(nodes)} parentId={null} onClose={() => setCreating(false)} />}
             </div>
           );
         }}
       </LoadedView>
     </div>
+  );
+}
+
+// The entry of a wiki without a chosen page: what changed last, or else the pages of the top level (UI review B15).
+function WikiStart({ nodes, projectId }: { readonly nodes: readonly Node[]; readonly projectId: string }) {
+  const { t, language } = useI18n();
+  if (nodes.length === 0) return <EmptyText text={t('wiki.start.empty')} />;
+  const recent = flatten(nodes).map((row) => row.item)
+    .flatMap((item) => (item.savedAt === null ? [] : [{ item, savedAt: item.savedAt }]))
+    .sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt))
+    .slice(0, 8);
+  const rows = recent.length > 0 ? recent : nodes.map((node) => ({ item: node.item, savedAt: null }));
+  return (
+    <section className="card stack wiki-start" aria-labelledby="wiki-start" data-testid="wiki-start">
+      <h2 id="wiki-start">{t(recent.length > 0 ? 'wiki.start.recent' : 'wiki.start.pages')}</h2>
+      <ul className="work-list">
+        {rows.map(({ item, savedAt }) => (
+          <li key={item.id}>
+            <a href={hrefFor({ name: 'wikiPage', projectId, pageId: item.id })} lang={item.language}>{item.title}</a>
+            {savedAt !== null && <span className="hint">{formatDateTime(savedAt, language)}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

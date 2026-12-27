@@ -128,7 +128,7 @@ describe('time entries', () => {
     await withApp({ prepare: (backend) => grant(backend, [backend.ben], ['time.book']) }, async (page, backend) => {
       const week = page.getByTestId('time-week');
       await week.locator('[data-testid="time-week-total"][data-minutes="0"]').waitFor();
-      await week.getByText('Zeit buchen').click();
+      await page.getByRole('button', { name: 'Zeit buchen' }).click();
       const form = week.getByTestId('time-form');
       await form.getByLabel('Ticketnummer').fill('2');
       await form.getByLabel('Dauer').fill('2 h');
@@ -143,6 +143,14 @@ describe('time entries', () => {
       await week.locator('[data-testid="time-week-total"][data-minutes="120"]').waitFor();
       await week.locator(`[data-testid="time-days"] li[data-day="${today()}"][data-minutes="120"]`).waitFor();
       assert.match(await week.getByTestId('time-entry').innerText(), /PLAT-2 Suche nach Tags/);
+      // The dialog stays open for the next booking; with nothing typed it closes without a question (TASK-190).
+      await form.getByRole('button', { name: 'Schließen' }).click();
+      await form.waitFor({ state: 'detached' });
+      await page.getByRole('button', { name: 'Zeit buchen' }).click();
+      await form.getByLabel('Dauer').fill('15m');
+      await page.keyboard.press('Escape');
+      await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Verwerfen' }).click();
+      await form.waitFor({ state: 'detached' });
 
       await week.getByRole('button', { name: 'Vorige Woche' }).click();
       await week.locator('[data-testid="time-week-total"][data-minutes="0"]').waitFor();
