@@ -787,7 +787,7 @@ describe('requirements in the search (TASK-103)', () => {
         reviseApproved(backend, item, 'Export als Tabellenblatt');
       },
     }, async (page) => {
-      await page.getByRole('radio', { name: 'Anforderungen' }).check();
+      await page.getByRole('tab', { name: 'Anforderungen', exact: true }).click();
       const form = page.getByRole('search', { name: 'Anforderungen durchsuchen' });
       await form.getByLabel('Suchtext').fill('tabellen');
       await form.getByRole('button', { name: 'Suchen' }).click();
@@ -825,7 +825,7 @@ describe('requirements in the search (TASK-103)', () => {
           description: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Vertraulich' }] }] }, ownerId: backend.anna.id });
       },
     }, async (page) => {
-      await page.getByRole('radio', { name: 'Anforderungen' }).check();
+      await page.getByRole('tab', { name: 'Anforderungen', exact: true }).click();
       const form = page.getByRole('search', { name: 'Anforderungen durchsuchen' });
       await form.getByLabel('Stand').waitFor();
       assert.equal(await form.getByLabel('Priorität').count(), 0);

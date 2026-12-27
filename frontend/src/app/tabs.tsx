@@ -9,10 +9,18 @@ export interface Tab {
 }
 
 // Tabs whose panels all stay mounted: input typed in one tab and loads of another are not lost by switching.
-export function Tabs({ label, tabs }: { readonly label: string; readonly tabs: readonly Tab[] }) {
+export function Tabs({ label, tabs, selected, onSelect }: {
+  readonly label: string;
+  readonly tabs: readonly Tab[];
+  /** The page chooses the tab itself, for example from its address; without it the tabs keep the choice. */
+  readonly selected?: string;
+  readonly onSelect?: (id: string) => void;
+}) {
   const base = useId();
   const shown = tabs.filter((tab) => !tab.hidden);
-  const [chosen, setChosen] = useState(tabs[0]?.id ?? '');
+  const [own, setOwn] = useState(tabs[0]?.id ?? '');
+  const chosen = selected ?? own;
+  const setChosen = onSelect ?? setOwn;
   const active = shown.some((tab) => tab.id === chosen) ? chosen : shown[0]?.id ?? '';
 
   // Arrow keys, Home and End move between the tabs, as the pattern for tabs expects.

@@ -17,8 +17,8 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
 | Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
-| Blockiert (BLOCKIERT) | 5 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 2 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -36,7 +36,6 @@ Derzeit keine Aufgaben in dieser Kategorie.
 |---|---|---|---|
 | [TASK-128](#task-128-ki-prüfsatz-demo-lauf-gegen-echte-anbieter-und-betriebsdokumentation-a16-teil-4) | KI Prüfsatz, Demo, Lauf gegen echte Anbieter und Betriebsdokumentation (A16 Teil 4) | claude-20261117-ai-01 | 2026-11-17 |
 | [TASK-151](#task-151-laufzeit-der-suchprojektion-bei-langen-folgen-großer-sigma-begrenzen) | Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen | — | 2026-12-03 |
-| [TASK-188](#task-188-kopfleiste-schnellsuche-mit-treffern-und-suchseite-welle-4-teil-2) | Kopfleiste, Schnellsuche mit Treffern und Suchseite (Welle 4 Teil 2) | claude-20261226-uiwave4-01 | 2026-12-26 |
 | [TASK-189](#task-189-projekteinstellungen-in-reitern-welle-4-teil-3) | Projekteinstellungen in Reitern (Welle 4 Teil 3) | claude-20261226-uiwave4-01 | 2026-12-26 |
 | [TASK-190](#task-190-anforderungen-wiki-zeiten-und-verwaltung-angleichen-welle-4-teil-4) | Anforderungen, Wiki, Zeiten und Verwaltung angleichen (Welle 4 Teil 4) | claude-20261226-uiwave4-01 | 2026-12-26 |
 
@@ -45,6 +44,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
 | [TASK-187](#task-187-navigation-mit-projektkontext-und-konto-menü-welle-4-teil-1) | Navigation mit Projektkontext und Konto Menü (Welle 4 Teil 1) | claude-20261226-uiwave4-01 | 2026-12-26 |
+| [TASK-188](#task-188-kopfleiste-schnellsuche-mit-treffern-und-suchseite-welle-4-teil-2) | Kopfleiste, Schnellsuche mit Treffern und Suchseite (Welle 4 Teil 2) | claude-20261226-uiwave4-01 | 2026-12-27 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -87,9 +87,9 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-188 Kopfleiste, Schnellsuche mit Treffern und Suchseite (Welle 4 Teil 2)
 
-**Status:** BLOCKIERT · **Verantwortlich:** claude-20261226-uiwave4-01 · **Aktualisiert:** 2026-12-26
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261226-uiwave4-01 · **Aktualisiert:** 2026-12-27
 
-**Bezug:** REQ-SRCH-001, REQ-UX-001; Befunde B6 und B12 des Reviews; DEC-204. **Abhängigkeiten:** TASK-187 auf main. **Arbeitsstand:** Blockiert bis zum Ergebnis von TASK-187. Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (größerer Umbau).
+**Bezug:** REQ-SRCH-001, REQ-UX-001; Befunde B6 und B12 des Reviews; DEC-204. **Abhängigkeiten:** TASK-187 auf main (PR #461). **Arbeitsstand:** Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (größerer Umbau).
 
 **Umfang:**
 1. Schmale Kopfleiste; die Schnellsuche zeigt beim Tippen die besten Treffer je Bereich und ist mit Pfeiltasten bedienbar.
@@ -101,7 +101,13 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 1. Vorschläge zeigen nur, was die Suche der Person heute zeigt; späte Antworten älterer Eingaben werden verworfen.
 2. Die Eingabetaste führt wie bisher zur Suchseite; ungespeicherte Eingaben werden vor dem Verlassen erfragt.
 
-**Nächster Schritt:** Nach TASK-187 auf main.
+**Ergebnis:** Die Kopfleiste ist schmal und ohne Karte, die Schnellsuche links, das Konto Menü rechts. Ab dem zweiten Zeichen und 250 ms nach der letzten Eingabe zeigt die Schnellsuche die ersten Treffer je Bereich aus `/search/all`, also nur das, was die Suche der Person zeigt; Entwürfe erscheinen nicht. Die Pfeiltasten wählen (der Fokus bleibt im Feld), die Eingabetaste oder ein Klick öffnet, Esc und das Verlassen des Felds schließen, ungespeicherte Eingaben werden vor dem Wechsel erfragt. Antworten zu älteren Eingaben, anderer Sprache oder einer verlassenen Seite werden verworfen. Ohne gewählten Treffer bleibt die Eingabetaste wie bisher (exakte Kennung direkt, sonst „Alle“). Auf der Suchseite sind die Bereiche Reiter, mit Pfeiltasten, Pos1 und Ende bedienbar. Das Messwerkzeug für die Suche im Browser sucht das Feld jetzt als Auswahlfeld.
+
+**Grenzen:** Keine letzten Suchbegriffe (im Browser werden nur Anzeigeeinstellungen und zuletzt geöffnete Tickets gespeichert) und keine Zahlen in den Reitern, wie im Review angeregt. Keine neuen Filter. Jede Eingabepause löst eine zusätzliche Suchanfrage über alle vier Bereiche aus. Bei einer Ablehnung oder einem Fehler der Anfrage zeigt sich keine Liste; die Eingabetaste führt wie bisher zur Suchseite, die den Fall erklärt.
+
+**Prüfungen:** `npm run typecheck`, Unit Tests (187), `vite build` und alle Browsertests (500, Stellvertreter des Servers, kein echtes Backend) mit sechs neuen Fällen in `search-overview.test.mjs`; bestehende Tests an Auswahlfeld und Reiter angeglichen. Kein Lauf gegen ein echtes Backend, kein Lauf des Messwerkzeugs, kein Screenreader.
+
+**Nächster Schritt:** Merge und Abnahme durch Holger; danach TASK-189. Die gemeinsame Claude Prüfung der ganzen Welle 4 folgt nach TASK-190.
 
 ## TASK-189 Projekteinstellungen in Reitern (Welle 4 Teil 3)
 
