@@ -217,18 +217,15 @@ function SettingsTab({ project, etag, onSaved }: { readonly project: Project; re
     setNotice({ kind: 'info', text: text(result.problem, { 'project.version_conflict': 'settings.conflict' }) });
   }
 
-  return (
+  const general = (
     <>
-      <section aria-labelledby="settings-general">
-        <h2 id="settings-general">{t('settings.general')}</h2>
-        <NoticeView notice={notice} />
-        <form onSubmit={(event) => void submit(event)} noValidate>
-          <TextField label={t('projects.name')} value={name} onChange={setName} required maxLength={80} />
-          <TextField label={t('projects.description')} value={description} onChange={setDescription} multiline maxLength={2000} />
-          <button type="submit" disabled={!dirty}>{t('settings.save')}</button>
-        </form>
-      </section>
-      <ProjectConfigurationEditor project={project} etag={etag} onPublished={onSaved} />
+      <NoticeView notice={notice} />
+      <form onSubmit={(event) => void submit(event)} noValidate>
+        <TextField label={t('projects.name')} value={name} onChange={setName} required maxLength={80} />
+        <TextField label={t('projects.description')} value={description} onChange={setDescription} multiline maxLength={2000} />
+        <button type="submit" disabled={!dirty}>{t('settings.save')}</button>
+      </form>
     </>
   );
+  return <ProjectConfigurationEditor project={project} etag={etag} onPublished={onSaved} general={general} />;
 }

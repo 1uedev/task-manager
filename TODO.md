@@ -17,8 +17,8 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
 | Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
-| Blockiert (BLOCKIERT) | 4 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 2 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 3 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -36,7 +36,6 @@ Derzeit keine Aufgaben in dieser Kategorie.
 |---|---|---|---|
 | [TASK-128](#task-128-ki-prüfsatz-demo-lauf-gegen-echte-anbieter-und-betriebsdokumentation-a16-teil-4) | KI Prüfsatz, Demo, Lauf gegen echte Anbieter und Betriebsdokumentation (A16 Teil 4) | claude-20261117-ai-01 | 2026-11-17 |
 | [TASK-151](#task-151-laufzeit-der-suchprojektion-bei-langen-folgen-großer-sigma-begrenzen) | Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen | — | 2026-12-03 |
-| [TASK-189](#task-189-projekteinstellungen-in-reitern-welle-4-teil-3) | Projekteinstellungen in Reitern (Welle 4 Teil 3) | claude-20261226-uiwave4-01 | 2026-12-26 |
 | [TASK-190](#task-190-anforderungen-wiki-zeiten-und-verwaltung-angleichen-welle-4-teil-4) | Anforderungen, Wiki, Zeiten und Verwaltung angleichen (Welle 4 Teil 4) | claude-20261226-uiwave4-01 | 2026-12-26 |
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
@@ -45,6 +44,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 |---|---|---|---|
 | [TASK-187](#task-187-navigation-mit-projektkontext-und-konto-menü-welle-4-teil-1) | Navigation mit Projektkontext und Konto Menü (Welle 4 Teil 1) | claude-20261226-uiwave4-01 | 2026-12-26 |
 | [TASK-188](#task-188-kopfleiste-schnellsuche-mit-treffern-und-suchseite-welle-4-teil-2) | Kopfleiste, Schnellsuche mit Treffern und Suchseite (Welle 4 Teil 2) | claude-20261226-uiwave4-01 | 2026-12-27 |
+| [TASK-189](#task-189-projekteinstellungen-in-reitern-welle-4-teil-3) | Projekteinstellungen in Reitern (Welle 4 Teil 3) | claude-20261226-uiwave4-01 | 2026-12-27 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -111,9 +111,9 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-189 Projekteinstellungen in Reitern (Welle 4 Teil 3)
 
-**Status:** BLOCKIERT · **Verantwortlich:** claude-20261226-uiwave4-01 · **Aktualisiert:** 2026-12-26
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261226-uiwave4-01 · **Aktualisiert:** 2026-12-27
 
-**Bezug:** REQ-UX-001; Befunde B7 und B14 des Reviews; DEC-204. **Abhängigkeiten:** TASK-188 auf main. **Arbeitsstand:** Blockiert bis zum Ergebnis von TASK-188. Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (größerer Umbau).
+**Bezug:** REQ-UX-001; Befunde B7 und B14 des Reviews; DEC-204. **Abhängigkeiten:** TASK-188 auf main (PR #462). **Arbeitsstand:** Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (größerer Umbau).
 
 **Umfang:**
 1. Reiter für Tickettypen, Status und Abläufe, eigene Felder und Anforderungen mit einer sichtbaren Leiste zum Speichern und Veröffentlichen.
@@ -125,7 +125,13 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 1. Entwurf, Veröffentlichung, Versionskonflikt und Zuordnung beim Entfernen verhalten sich wie bisher; Eingaben gehen beim Reiterwechsel nicht verloren.
 2. Ein Fehler in einem verdeckten Reiter wird sichtbar gemacht.
 
-**Nächster Schritt:** Nach TASK-188 auf main.
+**Ergebnis:** Die Einstellungen haben die Reiter Allgemein, Tickettypen, Status und Abläufe, Felder (Pflichtfelder bei der Anlage und eigene Felder) und Anforderungen. Alle Reiter bleiben geladen, sodass Eingaben beim Wechsel erhalten bleiben. „Entwurf speichern“, „Veröffentlichen“ und „Entwurf verwerfen“ stehen in einer Leiste, die unten sichtbar bleibt; auf „Allgemein“ erscheint sie nur bei Änderungen, einem Entwurf oder einer Meldung. Lehnt der Server ab, stehen die Gründe über den Reitern und jeder betroffene Reiter zeigt die Zahl der Fehler; die Zuordnung beim Entfernen steht ebenfalls darüber und wird in den sichtbaren Bereich geholt. Die Beschriftungen heißen „Name“ und „Entfernen“, die Schaltflächen behalten für Screenreader den vollen Namen, die technischen Schlüssel stehen eingeklappt je Liste, der Hinweis zu den Servicefristen und zum festen Typ steht einmal.
+
+**Grenzen:** Kein Ablauf als Matrix oder Diagramm und kein Ziehen zur Statusreihenfolge (Empfehlung B14, nicht im Umfang). Der gewählte Reiter steht nicht in der Adresse; nach einem Neuladen beginnt „Allgemein“.
+
+**Prüfungen:** `npm run typecheck`, Unit Tests (187), `vite build` und alle Browsertests (502, Stellvertreter des Servers, kein echtes Backend) mit zwei neuen Fällen in `configuration.test.mjs`; bestehende Fälle wählen ihren Reiter. Die Fehlermarke ist gegen eine nachgestellte Ablehnung geprüft, weil der Stellvertreter Entwürfe nicht prüft. Kein Lauf gegen ein echtes Backend, kein Screenreader, das Aufnahmewerkzeug `take.cjs` ist angepasst, aber nicht ausgeführt.
+
+**Nächster Schritt:** Merge und Abnahme durch Holger; danach TASK-190. Die gemeinsame Claude Prüfung der ganzen Welle 4 folgt nach TASK-190.
 
 ## TASK-190 Anforderungen, Wiki, Zeiten und Verwaltung angleichen (Welle 4 Teil 4)
 

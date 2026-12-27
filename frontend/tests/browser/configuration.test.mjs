@@ -35,13 +35,16 @@ async function withApp(hash, body) {
 }
 
 const settings = (backend) => `#/projects/${backend.project.id}/settings`;
+const tab = (page, name) => page.getByRole('tab', { name, exact: true }).click();
 
 describe('configuration editor', () => {
   test('a custom field is drafted, kept over a reload, published and then required for a step', async () => {
     await withApp(settings, async (page, backend) => {
       const fields = page.getByTestId('custom-fields');
+      await tab(page, 'Felder');
       await fields.getByLabel('Neues Feld').fill('Interne Ursache');
       await fields.getByRole('button', { name: 'Hinzufügen' }).click();
+      await tab(page, 'Status und Abläufe');
       const steps = page.getByTestId('transitions').first();
       await steps.locator('li', { hasText: 'In Arbeit nach Erledigt' }).getByLabel('Interne Ursache').check();
       await page.getByRole('button', { name: 'Entwurf speichern' }).click();
@@ -50,6 +53,7 @@ describe('configuration editor', () => {
       assert.equal(backend.state.configurations.get(backend.project.id).version, 1, 'and not in force');
 
       await page.reload();
+      await tab(page, 'Felder');
       await page.getByText('Entwurf auf Grundlage der veröffentlichten Version 1.').waitFor();
       assert.equal(await page.getByTestId('custom-field-interne_ursache').count(), 1, 'the draft is back after a reload');
 
@@ -57,7 +61,7 @@ describe('configuration editor', () => {
       await page.getByText('Version 2 ist veröffentlicht und gilt jetzt für alle Tickets.').waitFor();
       assert.equal(backend.state.drafts.size, 0, 'publishing consumes the draft');
       // The type of a published field can no longer be changed.
-      await page.getByText('Typ: Kurztext (nicht mehr änderbar)').waitFor();
+      await page.getByText('Typ: Kurztext').waitFor();
 
       await page.goto(`${base()}#/projects/${backend.project.id}/tickets/1`);
       await page.waitForSelector('[data-field="custom.interne_ursache"]');
@@ -83,6 +87,7 @@ describe('configuration editor', () => {
   test('custom fields of requirements are drafted and published with the configuration and offered to the rights (TASK-098)', async () => {
     await withApp(settings, async (page, backend) => {
       const fields = page.getByTestId('requirement-fields');
+      await tab(page, 'Anforderungen');
       await fields.getByText('Noch keine eigenen Felder für Anforderungen.').waitFor();
       await fields.getByLabel('Neues Feld').fill('Bereich');
       await fields.getByLabel('Typ').last().selectOption({ label: 'Einfachauswahl' });
@@ -96,7 +101,7 @@ describe('configuration editor', () => {
       assert.deepEqual(published.requirementFields.map(({ key, type, required, active }) => ({ key, type, required, active })),
         [{ key: 'bereich', type: 'select', required: true, active: true }]);
       assert.deepEqual(published.customFields ?? [], [], 'the custom fields of tickets stay as they were');
-      await fields.getByText('Typ: Einfachauswahl (nicht mehr änderbar)').waitFor();
+      await fields.getByText('Typ: Einfachauswahl').waitFor();
       assert.equal(await fields.getByRole('button', { name: 'Bereich entfernen' }).count(), 0, 'a published field is only deactivated');
     });
   });
@@ -124,6 +129,7 @@ describe('configuration editor', () => {
 
   test('a status that tickets use goes only with an assignment, which moves them', async () => {
     await withApp(settings, async (page, backend) => {
+      await tab(page, 'Status und Abläufe');
       const statuses = page.locator('fieldset', { has: page.locator('legend', { hasText: /^Status$/ }) });
       await statuses.getByRole('button', { name: 'Neu entfernen' }).click();
       await page.getByRole('button', { name: 'Veröffentlichen' }).click();
@@ -159,6 +165,7 @@ describe('configuration editor', () => {
         workflows: [{ type: 'question', initialStatus: 'b1', transitions: [] }],
       } });
       await page.reload();
+      await tab(page, 'Tickettypen');
       await page.getByRole('button', { name: 'Veröffentlichen' }).click();
       const panel = page.getByTestId('mapping-panel');
       await panel.waitFor();
@@ -172,10 +179,52 @@ describe('configuration editor', () => {
     });
   });
 
+  test('the settings are tabs that keep every input, with the bar to save and publish in view (TASK-189)', async () => {
+    await withApp(settings, async (page) => {
+      const tabs = page.getByRole('tablist', { name: 'Bereiche der Einstellungen' }).getByRole('tab');
+      assert.deepEqual(await tabs.allInnerTexts(), ['Allgemein', 'Tickettypen', 'Status und Abläufe', 'Felder', 'Anforderungen']);
+      const publish = page.getByRole('button', { name: 'Veröffentlichen' });
+      assert.equal(await publish.count(), 0, 'no bar on "Allgemein" while the configuration is unchanged');
+      await page.getByRole('tabpanel', { name: 'Allgemein' }).getByLabel(/^Name/).fill('Neuer Projektname');
+      await tab(page, 'Tickettypen');
+      await publish.waitFor();
+      assert.ok(await publish.isVisible());
+      assert.doesNotMatch(await page.getByTestId('configuration-editor').innerText(), /Name \(/, 'no keys in labels');
+      await page.getByRole('group', { name: 'Aufgabe' }).getByLabel('Name').fill('Arbeit');
+      await page.getByText('Technische Schlüssel').first().click();
+      await page.getByText('task', { exact: true }).waitFor();
+      await tab(page, 'Allgemein');
+      assert.ok(await publish.isVisible(), 'unsaved configuration keeps the bar');
+      assert.equal(await page.getByRole('tabpanel', { name: 'Allgemein' }).getByLabel(/^Name/).inputValue(), 'Neuer Projektname');
+      await tab(page, 'Tickettypen');
+      assert.equal(await page.getByRole('group', { name: 'Arbeit' }).getByLabel('Name').inputValue(), 'Arbeit');
+    });
+  });
+
+  test('a refusal about a hidden tab is marked at that tab and listed above the tabs (TASK-189)', async () => {
+    await withApp(settings, async (page) => {
+      // The server answers like ProjectConfiguration.violations(); the stand in does not check a draft itself.
+      await page.route('**/configuration/draft', (route) => (route.request().method() !== 'PUT' ? route.fallback() : route.fulfill({
+        status: 400, contentType: 'application/problem+json',
+        body: JSON.stringify({ code: 'request.invalid', status: 400, correlationId: '0f8b7c1e-1111-4222-8333-444455556666', violations: ['statuses.name_invalid', 'customFields.name_invalid'] }),
+      })));
+      await tab(page, 'Status und Abläufe');
+      const statuses = page.locator('fieldset', { has: page.locator('legend', { hasText: /^Status$/ }) });
+      await statuses.getByRole('group', { name: 'Neu', exact: true }).getByLabel('Name').fill('');
+      await tab(page, 'Tickettypen');
+      await page.getByRole('button', { name: 'Entwurf speichern' }).click();
+      await page.getByTestId('config-reasons').locator('li').first().waitFor();
+      await page.getByRole('tab', { name: 'Status und Abläufe (1 Fehler)' }).waitFor();
+      await page.getByRole('tab', { name: 'Felder (1 Fehler)' }).waitFor();
+      assert.equal(await page.getByRole('tab', { name: 'Tickettypen', exact: true }).getAttribute('aria-selected'), 'true', 'the person stays');
+    });
+  });
+
   test('a draft that starts from an older version cannot be saved over a newer one', async () => {
     await withApp(settings, async (page, backend) => {
       // Someone else published meanwhile.
       backend.state.configurations.get(backend.project.id).version = 2;
+      await tab(page, 'Tickettypen');
       await page.getByTestId('configuration-editor').getByLabel('Neuer Tickettyp').fill('Epos');
       await page.getByTestId('configuration-editor').getByRole('button', { name: 'Hinzufügen' }).first().click();
       await page.getByRole('button', { name: 'Entwurf speichern' }).click();

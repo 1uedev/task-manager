@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   discardDraft, publishDraft, readDraft, readUsage, saveDraft, type Configuration, type ConfigurationUsage, type Project,
 } from '../api/product.ts';
@@ -7,6 +7,7 @@ import {
   type FieldKind, type Transition, type Workflow,
 } from '../app/configuration.ts';
 import { useLoad, useUnsavedGuard } from '../app/hooks.ts';
+import { Tabs } from '../app/tabs.tsx';
 import { EmptyText, NoticeView, SelectField, TextField, useProblemText, type Notice } from '../app/ui.tsx';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { de } from '../i18n/de.ts';
@@ -46,42 +47,75 @@ function whole(config: Configuration): Configuration & { workflows: Workflow[]; 
 
 type Whole = ReturnType<typeof whole>;
 
-export function ProjectConfigurationEditor({ project, etag, onPublished }: {
+// The settings of a project in tabs (TASK-189). "Allgemein" is handed in by the page; the others show parts of the same
+// draft, so switching keeps every input. Publishing, saving and discarding stand in a bar that stays in view.
+const TABS = ['general', 'types', 'flow', 'fields', 'requirements'] as const;
+type TabId = (typeof TABS)[number];
+const TAB_LABEL: Record<TabId, MessageKey> = {
+  general: 'config.tab.general', types: 'config.tab.types', flow: 'config.tab.flow', fields: 'config.tab.fields',
+  requirements: 'config.tab.requirements',
+};
+
+/** The tab that holds what a refusal reason is about, so that a reason about a hidden tab is marked there. */
+function tabOfReason(code: string): TabId | null {
+  const head = code.split(':')[0]!;
+  if (head.startsWith('type.') || head.startsWith('ticketTypes.')) return 'types';
+  if (head.startsWith('requirementFields.')) return 'requirements';
+  if (head.startsWith('customFields.') || head.startsWith('custom.')) return 'fields';
+  if (/^(status|statuses|initialStatus|transitions|workflows)(\.|$)/.test(head)) return 'flow';
+  return null;
+}
+
+export function ProjectConfigurationEditor({ project, etag, onPublished, general }: {
   readonly project: Project;
   readonly etag: string;
   readonly onPublished: (project: Project, etag: string | null) => void;
+  readonly general: ReactNode;
 }) {
   const { t } = useI18n();
   const { api } = useBrand();
   const [draft, reload] = useLoad(() => readDraft(api, project.id), [api, project.id, project.configurationVersion]);
   // The editor starts afresh with every published version, so the note about the publication lives here.
+  // It is shown in the bar, where the publication was asked for.
   const [published, setPublished] = useState<number | null>(null);
-  if (draft.state === 'loading') return <LoadingView />;
-  if (draft.state === 'problem' && draft.problem.status !== 404) return <ProblemView problem={draft.problem} onAction={reload} actionLabel="states.retry" />;
+  const [tab, setTab] = useState<TabId>('general');
+  if (draft.state === 'loading' || (draft.state === 'problem' && draft.problem.status !== 404)) {
+    const waiting = draft.state === 'loading' ? <LoadingView /> : <ProblemView problem={draft.problem} onAction={reload} actionLabel="states.retry" />;
+    return (
+      <section aria-labelledby="settings-config" data-testid="configuration-editor">
+        <h2 id="settings-config" className="visually-hidden">{t('project.tab.settings')}</h2>
+        <Tabs label={t('config.tabs')} selected={tab} onSelect={(id) => setTab(id as TabId)} tabs={TABS.map((id) => ({
+          id, label: t(TAB_LABEL[id]), content: id === 'general' ? general : id === tab ? waiting : null,
+        }))} />
+      </section>
+    );
+  }
   const start = draft.state === 'ok'
     ? { configuration: draft.value.configuration, revision: draft.etag, base: draft.value.baseVersion }
     : { configuration: project.configuration, revision: null, base: project.configurationVersion };
   // A draft that started from an older published version cannot be saved or published; it is shown so it can be discarded.
   return (
-    <>
-      {published !== null && <p role="status" className="success">{t('config.published', { version: published })}</p>}
-      <Editor key={`${project.configurationVersion}-${start.revision ?? 'published'}`} project={project} etag={etag} start={start}
-        onPublished={(next, nextEtag) => {
-          setPublished(next.configurationVersion);
-          onPublished(next, nextEtag);
-        }}
-        onEdited={() => setPublished(null)} reload={reload} />
-    </>
+    <Editor key={`${project.configurationVersion}-${start.revision ?? 'published'}`} project={project} etag={etag} start={start}
+      onPublished={(next, nextEtag) => {
+        setPublished(next.configurationVersion);
+        onPublished(next, nextEtag);
+      }}
+      onEdited={() => setPublished(null)} reload={reload} general={general} tab={tab} onTab={setTab} published={published} />
   );
 }
 
-function Editor({ project, etag, start, onPublished, onEdited, reload }: {
+function Editor({ project, etag, start, onPublished, onEdited, reload, general, tab, onTab, published: version }: {
   readonly project: Project;
   readonly etag: string;
   readonly start: { readonly configuration: Configuration; readonly revision: string | null; readonly base: number };
   readonly onPublished: (project: Project, etag: string | null) => void;
   readonly onEdited: () => void;
   readonly reload: () => void;
+  readonly general: ReactNode;
+  readonly tab: TabId;
+  readonly onTab: (tab: TabId) => void;
+  /** The version just published, until the next edit. */
+  readonly published: number | null;
 }) {
   const { t } = useI18n();
   const { api } = useBrand();
@@ -95,6 +129,11 @@ function Editor({ project, etag, start, onPublished, onEdited, reload }: {
   const [mapping, setMapping] = useState<readonly string[] | null>(null);
   const dirty = JSON.stringify(config) !== saved;
   useUnsavedGuard(dirty);
+  // Reasons and the assignment stand above the tabs; a refusal from the bar below brings them into view.
+  const messages = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (reasons.length > 0 || mapping !== null) messages.current?.scrollIntoView({ block: 'nearest' });
+  }, [reasons, mapping]);
 
   const published = useMemo(() => whole(project.configuration), [project.configuration]);
   const typeNames = useMemo<Names>(() => Object.fromEntries(config.ticketTypes.map((item) => [item.key, item.name])), [config.ticketTypes]);
@@ -180,30 +219,68 @@ function Editor({ project, etag, start, onPublished, onEdited, reload }: {
     setReasons(problem.violations ?? []);
   }
 
+  const errors = (id: TabId) => reasons.filter((code) => tabOfReason(code) === id).length;
+  const content: Record<TabId, ReactNode> = {
+    general,
+    types: <TypesEditor config={config} update={update} />,
+    flow: (
+      <>
+        <StatusesEditor config={config} update={update} />
+        <WorkflowSection config={config} update={update} fieldNames={fieldNames} statusNames={statusNames} typeNames={typeNames} />
+      </>
+    ),
+    fields: (
+      <>
+        <StandardFields config={config} update={update} />
+        <CustomFieldsEditor config={config} published={published} update={update} list="customFields" />
+      </>
+    ),
+    requirements: <CustomFieldsEditor config={config} published={published} update={update} list="requirementFields" />,
+  };
+  // On "Allgemein" the bar only appears when the configuration has something to say or to save.
+  const bar = tab !== 'general' || dirty || revision !== null || notice !== null || version !== null;
+
   return (
     <section aria-labelledby="settings-config" data-testid="configuration-editor">
-      <h2 id="settings-config">{t('settings.configuration')}</h2>
-      <p className="hint">{t(revision === null ? 'config.hintPublished' : 'config.hintDraft', { version: project.configurationVersion })}</p>
-      <NoticeView notice={notice} />
-      {reasons.length > 0 && (
-        <ul className="field-error" data-testid="config-reasons">{reasons.map((code) => <li key={code}>{describeReason(t, code, typeNames, statusNames, fieldNames)}</li>)}</ul>
+      <h2 id="settings-config" className="visually-hidden">{t('project.tab.settings')}</h2>
+      <div ref={messages}>
+        {reasons.length > 0 && (
+          <ul className="field-error" data-testid="config-reasons">{reasons.map((code) => <li key={code}>{describeReason(t, code, typeNames, statusNames, fieldNames)}</li>)}</ul>
+        )}
+        {mapping !== null && (
+          <MappingPanel project={project} reasons={mapping} config={config} typeNames={typeNames} statusNames={statusNames} busy={busy}
+            onConfirm={(statusMapping, typeMapping) => void onPublish(statusMapping, typeMapping)} onCancel={() => setMapping(null)} />
+        )}
+      </div>
+      {tab !== 'general' && <p className="hint">{t(revision === null ? 'config.hintPublished' : 'config.hintDraft', { version: project.configurationVersion })}</p>}
+      <Tabs label={t('config.tabs')} selected={tab} onSelect={(id) => onTab(id as TabId)} tabs={TABS.map((id) => ({
+        id, content: content[id],
+        label: errors(id) > 0 ? t('config.tabErrors', { label: t(TAB_LABEL[id]), count: errors(id) }) : t(TAB_LABEL[id]),
+      }))} />
+      {bar && (
+        <div className="config-bar">
+          {version !== null && <p role="status" className="success">{t('config.published', { version })}</p>}
+          <NoticeView notice={notice} />
+          <p className="actions">
+            <button type="button" disabled={busy || !dirty} onClick={() => void onSave()}>{t('config.saveDraft')}</button>
+            <button type="button" disabled={busy} onClick={() => void onPublish({}, {})}>{t('config.publish')}</button>
+            <button type="button" className="secondary" disabled={busy || (!dirty && revision === null)} onClick={() => void onDiscard()}>{t('config.discard')}</button>
+          </p>
+        </div>
       )}
-      <TypesEditor config={config} update={update} />
-      <StatusesEditor config={config} update={update} />
-      <WorkflowSection config={config} update={update} fieldNames={fieldNames} statusNames={statusNames} typeNames={typeNames} />
-      <StandardFields config={config} update={update} />
-      <CustomFieldsEditor config={config} published={published} update={update} list="customFields" />
-      <CustomFieldsEditor config={config} published={published} update={update} list="requirementFields" />
-      {mapping !== null && (
-        <MappingPanel project={project} reasons={mapping} config={config} typeNames={typeNames} statusNames={statusNames} busy={busy}
-          onConfirm={(statusMapping, typeMapping) => void onPublish(statusMapping, typeMapping)} onCancel={() => setMapping(null)} />
-      )}
-      <p className="actions">
-        <button type="button" disabled={busy || !dirty} onClick={() => void onSave()}>{t('config.saveDraft')}</button>
-        <button type="button" disabled={busy} onClick={() => void onPublish({}, {})}>{t('config.publish')}</button>
-        <button type="button" className="secondary" disabled={busy || (!dirty && revision === null)} onClick={() => void onDiscard()}>{t('config.discard')}</button>
-      </p>
     </section>
+  );
+}
+
+// The keys are what rules and the programming interface use; they stay out of the labels and are listed once per list.
+function Keys({ items }: { readonly items: readonly { readonly key: string; readonly name: string }[] }) {
+  const { t } = useI18n();
+  if (items.length === 0) return null;
+  return (
+    <details className="keys">
+      <summary>{t('config.keys')}</summary>
+      <ul>{items.map((item) => <li key={item.key}>{item.name} <code>{item.key}</code></li>)}</ul>
+    </details>
   );
 }
 
@@ -219,19 +296,22 @@ function TypesEditor({ config, update }: { readonly config: Whole; readonly upda
       <legend>{t('settings.types')}</legend>
       <ul className="item-list">
         {config.ticketTypes.map((item, index) => (
-          <li key={item.key} className="item-row">
-            <TextField label={t('config.nameOf', { key: item.key })} value={item.name} maxLength={80}
+          <li key={item.key}>
+          <div className="item-row" role="group" aria-label={item.name || item.key}>
+            <TextField label={t('config.name')} value={item.name} maxLength={80}
               onChange={(value) => update((c) => ({ ...c, ticketTypes: c.ticketTypes.map((x, i) => (i === index ? { ...x, name: value } : x)) }))} />
             <label className="check">
               <input type="checkbox" checked={item.portal === true}
                 onChange={(event) => update((c) => ({ ...c, ticketTypes: c.ticketTypes.map((x, i) => (i === index ? { ...x, portal: event.target.checked } : x)) }))} />
               {` ${t('config.portalType', { name: item.name })}`}
             </label>
-            <button type="button" className="secondary" disabled={config.ticketTypes.length === 1}
-              onClick={() => update((c) => removeType(c, item.key))}>{t('config.remove', { name: item.name })}</button>
+            <button type="button" className="secondary" disabled={config.ticketTypes.length === 1} aria-label={t('config.remove', { name: item.name })}
+              onClick={() => update((c) => removeType(c, item.key))}>{t('config.removeShort')}</button>
+          </div>
           </li>
         ))}
       </ul>
+      <Keys items={config.ticketTypes} />
       <div className="inline-form">
         <TextField label={t('config.newType')} value={name} onChange={setName} maxLength={80} />
         <button type="button" disabled={strip(name) === ''} onClick={() => {
@@ -249,22 +329,26 @@ function StatusesEditor({ config, update }: { readonly config: Whole; readonly u
   return (
     <fieldset>
       <legend>{t('settings.statuses')}</legend>
+      <p className="hint">{t('config.slaHint')}</p>
       <ul className="item-list">
         {config.statuses.map((item, index) => (
-          <li key={item.key} className="item-row">
-            <TextField label={t('config.nameOf', { key: item.key })} value={item.name} maxLength={80}
+          <li key={item.key}>
+          <div className="item-row" role="group" aria-label={item.name || item.key}>
+            <TextField label={t('config.name')} value={item.name} maxLength={80}
               onChange={(value) => update((c) => ({ ...c, statuses: c.statuses.map((x, i) => (i === index ? { ...x, name: value } : x)) }))} />
             <SelectField label={t('config.category')} value={item.category}
               onChange={(value) => update((c) => ({ ...c, statuses: c.statuses.map((x, i) => (i === index ? { ...x, category: value as typeof item.category } : x)) }))}
               options={CATEGORIES.map((category) => ({ value: category, label: t(`config.category.${category}` as MessageKey) }))} />
-            <SelectField label={t('config.sla')} value={item.sla ?? 'open'} hint={t('config.slaHint')}
+            <SelectField label={t('config.sla')} value={item.sla ?? 'open'}
               onChange={(value) => update((c) => ({ ...c, statuses: c.statuses.map((x, i) => (i === index ? { ...x, sla: value as NonNullable<typeof item.sla> } : x)) }))}
               options={SLA_KINDS.map((kind) => ({ value: kind, label: t(`config.sla.${kind}` as MessageKey) }))} />
-            <button type="button" className="secondary" disabled={config.statuses.length === 1}
-              onClick={() => update((c) => removeStatus(c, item.key))}>{t('config.remove', { name: item.name })}</button>
+            <button type="button" className="secondary" disabled={config.statuses.length === 1} aria-label={t('config.remove', { name: item.name })}
+              onClick={() => update((c) => removeStatus(c, item.key))}>{t('config.removeShort')}</button>
+          </div>
           </li>
         ))}
       </ul>
+      <Keys items={config.statuses} />
       <div className="inline-form">
         <TextField label={t('config.newStatus')} value={name} onChange={setName} maxLength={80} />
         <button type="button" disabled={strip(name) === ''} onClick={() => {
@@ -347,8 +431,9 @@ function WorkflowEditor({ title, config, value, onChange, fieldNames, statusName
                   </label>
                 ))}
               </fieldset>
-              <button type="button" className="secondary" onClick={() => emit(value.initialStatus, value.transitions.filter((x) => x !== transition))}>
-                {t('config.removeTransition', { from: statusNames[transition.from] ?? transition.from, to: statusNames[transition.to] ?? transition.to })}
+              <button type="button" className="secondary" onClick={() => emit(value.initialStatus, value.transitions.filter((x) => x !== transition))}
+                aria-label={t('config.removeTransition', { from: statusNames[transition.from] ?? transition.from, to: statusNames[transition.to] ?? transition.to })}>
+                {t('config.removeShort')}
               </button>
             </li>
           ))}
@@ -404,7 +489,8 @@ function CustomFieldsEditor({ config, published, update, list }: {
         <ul className="item-list">
           {fields.map((field) => (
             <li key={field.key} className="panel" data-testid={`${tickets ? 'custom' : 'requirement'}-field-${field.key}`}>
-              <TextField label={t('config.nameOf', { key: `${CUSTOM_PREFIX}${field.key}` })} value={field.name} maxLength={80}
+            <div role="group" aria-label={field.name || field.key}>
+              <TextField label={t('config.name')} value={field.name} maxLength={80}
                 onChange={(value) => change(field.key, (x) => ({ ...x, name: value }))} />
               {locked(field.key)
                 ? <p className="hint">{t('config.kindFixed', { kind: t(`config.kind.${field.type}` as MessageKey) })}</p>
@@ -421,12 +507,14 @@ function CustomFieldsEditor({ config, published, update, list }: {
               {field.type === 'select' && <OptionsEditor field={field} publishedField={published[list].find((x) => x.key === field.key)}
                 onChange={(options) => change(field.key, (x) => ({ ...x, options }))} />}
               {!locked(field.key) && (
-                <button type="button" className="secondary" onClick={() => remove(field.key)}>{t('config.remove', { name: field.name })}</button>
+                <button type="button" className="secondary" aria-label={t('config.remove', { name: field.name })} onClick={() => remove(field.key)}>{t('config.removeShort')}</button>
               )}
+            </div>
             </li>
           ))}
         </ul>
       )}
+      <Keys items={fields.map((field) => ({ name: field.name, key: `${CUSTOM_PREFIX}${field.key}` }))} />
       <div className="inline-form">
         <TextField label={t('config.newField')} value={name} onChange={setName} maxLength={80} />
         <SelectField label={t('config.kind')} value={kind} onChange={(value) => setKind(value as FieldKind)}
@@ -456,19 +544,23 @@ function OptionsEditor({ field, publishedField, onChange }: {
       <h4>{t('config.options', { name: field.name })}</h4>
       <ul className="item-list">
         {options.map((option) => (
-          <li key={option.key} className="item-row">
-            <TextField label={t('config.nameOf', { key: option.key })} value={option.name} maxLength={80}
+          <li key={option.key}>
+          <div className="item-row" role="group" aria-label={option.name || option.key}>
+            <TextField label={t('config.name')} value={option.name} maxLength={80}
               onChange={(value) => onChange(options.map((x) => (x.key === option.key ? { ...x, name: value } : x)))} />
             <label className="check">
               <input type="checkbox" checked={option.active} onChange={(event) => onChange(options.map((x) => (x.key === option.key ? { ...x, active: event.target.checked } : x)))} />
               <span>{t('config.optionActive')}</span>
             </label>
             {!locked(option.key) && options.length > 1 && (
-              <button type="button" className="secondary" onClick={() => onChange(options.filter((x) => x.key !== option.key))}>{t('config.remove', { name: option.name })}</button>
+              <button type="button" className="secondary" aria-label={t('config.remove', { name: option.name })}
+                onClick={() => onChange(options.filter((x) => x.key !== option.key))}>{t('config.removeShort')}</button>
             )}
+          </div>
           </li>
         ))}
       </ul>
+      <Keys items={options} />
       <div className="inline-form">
         <TextField label={t('config.newOption')} value={name} onChange={setName} maxLength={80} />
         <button type="button" disabled={strip(name) === ''} onClick={() => {
