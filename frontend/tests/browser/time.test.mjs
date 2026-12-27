@@ -160,6 +160,37 @@ describe('time entries', () => {
     });
   });
 
+  test('after booking another day in another project the dialog closes without a question (review of wave 4, F1)', async () => {
+    await withApp({ prepare: (backend) => {
+      grant(backend, [backend.ben], ['time.book']);
+      const other = { ...backend.project, id: '00000000-0000-4000-8000-000000007201', key: 'ZWEI', name: 'Zweites Projekt' };
+      backend.state.projects.push(other);
+      backend.state.configurations.set(other.id, structuredClone(backend.state.configurations.get(backend.project.id)));
+      backend.state.members.set(other.id, structuredClone(backend.state.members.get(backend.project.id)));
+    } }, async (page, backend) => {
+      await page.getByTestId('time-week').locator('[data-testid="time-week-total"][data-minutes="0"]').waitFor();
+      await page.getByRole('button', { name: 'Zeit buchen' }).click();
+      const form = page.getByTestId('time-form');
+      await form.getByLabel('Projekt').selectOption({ label: 'ZWEI · Zweites Projekt' });
+      await form.getByLabel('Datum').fill('2026-01-05');
+      await form.getByLabel('Dauer').fill('2 h');
+      await form.getByLabel('Beschreibung').fill('Nachgetragen');
+      await form.getByRole('button', { name: 'Buchen' }).click();
+      await form.getByText('Die Zeit ist gebucht.').waitFor();
+      assert.equal(backend.state.time.length, 1);
+      await form.getByRole('button', { name: 'Schließen' }).click();
+      await form.waitFor({ state: 'detached', timeout: 5000 });
+      assert.equal(await page.getByTestId('confirm-dialog').count(), 0, 'what was booked is no unsaved input');
+
+      // What was changed after the booking is still asked about.
+      await page.getByRole('button', { name: 'Zeit buchen' }).click();
+      await form.getByLabel('Datum').fill('2026-01-06');
+      await form.getByRole('button', { name: 'Schließen' }).click();
+      await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Verwerfen' }).click();
+      await form.waitFor({ state: 'detached' });
+    });
+  });
+
   test('time.manage books for a member, a foreign change needs a reason and the evaluation sums and exports', async () => {
     await withApp({ as: ANNA, prepare: (backend) => {
       grant(backend, [backend.anna], ['time.manage']);

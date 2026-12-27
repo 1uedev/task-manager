@@ -98,8 +98,10 @@ function EntryForm({ initial, projects, fixedProject, fixedTicket, people, corre
   const hiddenTicket = correcting?.ticketHidden === true && ticket === '';
   const project = projects.find((item) => item.projectId === projectId);
   const others = project?.access.manage && people !== null ? people(projectId) : [];
+  // Day and project are compared with the form as it opened or as it was last booked; what is booked is not unsaved input.
+  const [base, setBase] = useState({ date: initial.date, projectId: initial.projectId });
   const dirty = duration !== '' || description !== '' || person !== '' || (!fixedTicket && ticket !== '')
-    || date !== initial.date || projectId !== initial.projectId;
+    || date !== base.date || projectId !== base.projectId;
   onState?.({ dirty, busy });
   useUnsavedGuard(onState !== undefined && dirty);
 
@@ -124,6 +126,7 @@ function EntryForm({ initial, projects, fixedProject, fixedTicket, people, corre
       // The next booking is the person's own again, so no second entry lands on someone else by mistake.
       setPerson('');
       if (!fixedTicket) setTicket('');
+      setBase({ date, projectId });
     }
   }
 

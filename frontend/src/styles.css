@@ -864,6 +864,7 @@ main:has(.ticket-toolbar), .workspace:has(main .ticket-toolbar) .topbar, main:ha
 
 /* TASK-189: saving and publishing the configuration stay in view below the tabs of the settings. */
 .config-bar { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem 1rem; background: var(--surface); border-top: 1px solid var(--hairline); padding: 0.75rem 0; margin-top: 1.25rem; }
+:root:has(.config-bar) { scroll-padding-bottom: calc(var(--config-bar-height, 9rem) + 1rem); }
 .config-bar > * { margin: 0; }
 .config-bar > p:not(.actions) { flex: 1 1 14rem; }
 .keys { margin-top: 0.75rem; }

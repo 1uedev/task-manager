@@ -6,7 +6,7 @@ import {
   CUSTOM_PREFIX, FIELD_KINDS, customFieldsOf, keyFromName, requirementFieldsOf, mappingRows, optionsOf, workflowOf, workflowsOf, type CustomField, type CustomOption,
   type FieldKind, type Transition, type Workflow,
 } from '../app/configuration.ts';
-import { useLoad, useUnsavedGuard } from '../app/hooks.ts';
+import { useBarHeight, useLoad, useUnsavedGuard } from '../app/hooks.ts';
 import { Tabs } from '../app/tabs.tsx';
 import { EmptyText, NoticeView, SelectField, TextField, useProblemText, type Notice } from '../app/ui.tsx';
 import { useBrand } from '../brand/BrandProvider.tsx';
@@ -79,6 +79,8 @@ export function ProjectConfigurationEditor({ project, etag, onPublished, general
   // It is shown in the bar, where the publication was asked for.
   const [published, setPublished] = useState<number | null>(null);
   const [tab, setTab] = useState<TabId>('general');
+  // Set from an action of the bar until the next edit: the editor may be rebuilt by it and then places the focus again.
+  const refocus = useRef(false);
   if (draft.state === 'loading' || (draft.state === 'problem' && draft.problem.status !== 404)) {
     const waiting = draft.state === 'loading' ? <LoadingView /> : <ProblemView problem={draft.problem} onAction={reload} actionLabel="states.retry" />;
     return (
@@ -100,11 +102,11 @@ export function ProjectConfigurationEditor({ project, etag, onPublished, general
         setPublished(next.configurationVersion);
         onPublished(next, nextEtag);
       }}
-      onEdited={() => setPublished(null)} reload={reload} general={general} tab={tab} onTab={setTab} published={published} />
+      onEdited={() => setPublished(null)} reload={reload} general={general} tab={tab} onTab={setTab} published={published} refocus={refocus} />
   );
 }
 
-function Editor({ project, etag, start, onPublished, onEdited, reload, general, tab, onTab, published: version }: {
+function Editor({ project, etag, start, onPublished, onEdited, reload, general, tab, onTab, published: version, refocus }: {
   readonly project: Project;
   readonly etag: string;
   readonly start: { readonly configuration: Configuration; readonly revision: string | null; readonly base: number };
@@ -116,6 +118,7 @@ function Editor({ project, etag, start, onPublished, onEdited, reload, general, 
   readonly onTab: (tab: TabId) => void;
   /** The version just published, until the next edit. */
   readonly published: number | null;
+  readonly refocus: { current: boolean };
 }) {
   const { t } = useI18n();
   const { api } = useBrand();
@@ -134,6 +137,16 @@ function Editor({ project, etag, start, onPublished, onEdited, reload, general, 
   useEffect(() => {
     if (reasons.length > 0 || mapping !== null) messages.current?.scrollIntoView({ block: 'nearest' });
   }, [reasons, mapping]);
+  const setBar = useBarHeight('--config-bar-height');
+  // The buttons of the bar are disabled during and often after their action, which drops the focus to the page body. It goes
+  // to what the action says in the bar, else to the selected tab (review of wave 4, H3).
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!refocus.current || busy || (document.activeElement !== null && document.activeElement !== document.body)) return;
+    const message = section.current?.querySelector<HTMLElement>('.config-bar > :not(.actions)');
+    if (message) message.tabIndex = -1;
+    (message ?? section.current?.querySelector<HTMLElement>('[role=tab][aria-selected=true]'))?.focus({ preventScroll: true });
+  }, [busy]);
 
   const published = useMemo(() => whole(project.configuration), [project.configuration]);
   const typeNames = useMemo<Names>(() => Object.fromEntries(config.ticketTypes.map((item) => [item.key, item.name])), [config.ticketTypes]);
@@ -143,6 +156,7 @@ function Editor({ project, etag, start, onPublished, onEdited, reload, general, 
     ...Object.fromEntries(config.customFields.map((field) => [`${CUSTOM_PREFIX}${field.key}`, field.name])),
   }), [config.customFields, t]);
   const update = (change: (current: Whole) => Whole) => {
+    refocus.current = false;
     onEdited();
     setConfig(change);
     setNotice(null);
@@ -168,6 +182,7 @@ function Editor({ project, etag, start, onPublished, onEdited, reload, general, 
   }
 
   async function onSave() {
+    refocus.current = true;
     setBusy(true);
     setNotice(null);
     setReasons([]);
@@ -176,6 +191,7 @@ function Editor({ project, etag, start, onPublished, onEdited, reload, general, 
   }
 
   async function onDiscard() {
+    refocus.current = true;
     if (revision === null) {
       setConfig(whole(project.configuration));
       setSaved(JSON.stringify(whole(project.configuration)));
@@ -192,6 +208,7 @@ function Editor({ project, etag, start, onPublished, onEdited, reload, general, 
   }
 
   async function onPublish(statusMapping: Mapping, typeMapping: Mapping) {
+    refocus.current = true;
     setBusy(true);
     setNotice(null);
     setReasons([]);
@@ -241,7 +258,7 @@ function Editor({ project, etag, start, onPublished, onEdited, reload, general, 
   const bar = tab !== 'general' || dirty || revision !== null || notice !== null || version !== null;
 
   return (
-    <section aria-labelledby="settings-config" data-testid="configuration-editor">
+    <section ref={section} aria-labelledby="settings-config" data-testid="configuration-editor">
       <h2 id="settings-config" className="visually-hidden">{t('project.tab.settings')}</h2>
       <div ref={messages}>
         {reasons.length > 0 && (
@@ -258,7 +275,7 @@ function Editor({ project, etag, start, onPublished, onEdited, reload, general, 
         label: errors(id) > 0 ? t('config.tabErrors', { label: t(TAB_LABEL[id]), count: errors(id) }) : t(TAB_LABEL[id]),
       }))} />
       {bar && (
-        <div className="config-bar">
+        <div className="config-bar" ref={setBar}>
           {version !== null && <p role="status" className="success">{t('config.published', { version })}</p>}
           <NoticeView notice={notice} />
           <p className="actions">
