@@ -42,6 +42,8 @@ Die fachlichen Anforderungen stehen ausschließlich hier. [DECISIONS.md](DECISIO
 
 **Abnahme:** Vor der Implementierung sind Referenzsystem, Version, typische Aufgaben und Messverfahren festgelegt. Die spätere Abnahme vergleicht unter nachvollziehbaren Bedingungen Bearbeitungsdauer, Bedienprobleme und Antwortzeiten. Konkrete Zielwerte sind noch offen; eine Überlegenheit wird vorher nicht behauptet.
 
+**Abweichung für V1 (DEC-205, Holger, 28. Dezember 2026):** Der Vergleich mit Easy8 oder Easy Redmine unter gleichen Bedingungen ist keine Bedingung für die Freigabe von V1 und wird in den Pilot verlegt. Die gemessenen Antwortzeiten bleiben Teil der Abnahme.
+
 ## Unternehmen und Projekte
 
 ### REQ-ORG-001 Eine Installation pro Unternehmen
@@ -62,11 +64,15 @@ Die fachlichen Anforderungen stehen ausschließlich hier. [DECISIONS.md](DECISIO
 
 **Abnahme:** Zwei Projekte können unterschiedliche Regeln verwenden. Ungültige Übergänge oder fehlende Pflichtangaben werden auch über die API abgewiesen. Die erlaubte Automationssprache und die Behandlung bereits vorhandener Datensätze sind vor Umsetzung zu spezifizieren.
 
+**Abweichung für V1 (DEC-205, Holger, 28. Dezember 2026):** Formulare und Automationen je Projekt entfallen für V1; die übrigen Teile (Typen, Status, Übergänge, Pflichtfelder, eigene Felder, Berechtigungen) sind umgesetzt. Grund: Die erlaubte Automationssprache ist offen (OPEN-007), und Automationen brauchen eine ausführende Identität, Schleifenschutz und Protokoll. Dies ist eine Abweichung von einer bestätigten Anforderung (B) und gilt nur für V1.
+
 ### REQ-ORG-004 Projektvorlagen und Projektlebenszyklus
 
 **V · V1.** Wiederverwendbare Projektvorlagen sowie Archivieren und Wiederöffnen sollen die Einrichtung und Pflege vereinfachen.
 
 **Abnahme:** Vorlagen übernehmen nur ausdrücklich ausgewählte Einstellungen. Archivierung erhält Historie und Verknüpfungen. Auswirkungen auf neue E-Mails, Zeitbuchungen und KI-Vorschläge sind festgelegt.
+
+**Abweichung für V1 (DEC-205, Holger, 28. Dezember 2026):** Projektvorlagen entfallen für V1. Archivieren und Wiederöffnen wird nachgeholt.
 
 ## Benutzergruppen und Berechtigungen
 
@@ -146,6 +152,8 @@ Die fachlichen Anforderungen stehen ausschließlich hier. [DECISIONS.md](DECISIO
 
 **Abnahme:** Beziehungen sind von beiden Seiten aus erreichbar, soweit der Nutzer die Ziele sehen darf. Unzulässige Zyklen und das Verhalten bei Archivierung sind festgelegt. Verborgene Ziele verraten keine Titel oder Inhalte.
 
+**Abweichung für V1 (DEC-205, Holger, 28. Dezember 2026):** Unteraufgaben und Hierarchien entfallen für V1; „verwandt mit“, „blockiert“, „Duplikat von“ und die Verknüpfung mit einer Wikiseite werden nachgeholt. Die Hierarchie folgt in einer späteren Ausbaustufe.
+
 ### REQ-TKT-003 Kommentare und Anhänge
 
 **V · V1.** Tickets unterstützen Kommentare und Dateien. Interne Notizen und kundenlesbare Kommunikation sind klar unterscheidbar.
@@ -160,11 +168,15 @@ Die fachlichen Anforderungen stehen ausschließlich hier. [DECISIONS.md](DECISIO
 
 **Abnahme:** Nutzer finden eigene offene Vorgänge und überfällige Vorgänge eines berechtigten Projekts. Zähler, Vorschautexte und Suchvorschläge berücksichtigen dieselben Rechte wie die Treffer.
 
+**Abweichung für V1 (DEC-205, Holger, 28. Dezember 2026):** Gespeicherte Ansichten je Person entfallen für V1. Es gelten die festen Ansichten „Alle“, „Meine offenen“ und „Überfällig“ mit Filtern und Sortierung in der Adresse (TASK-181); eigene Ansichten folgen in einer späteren Ausbaustufe.
+
 ### REQ-TKT-005 Änderungen und Benachrichtigungen
 
 **V · V1.** Fachlich relevante Änderungen werden historisiert. Benachrichtigungen richten sich nach Empfängerrechten und konfigurierten Ereignissen.
 
 **Abnahme:** Die Historie zeigt Urheber und Zeitpunkt. Wiederholte interne Verarbeitung erzeugt keinen zweiten Versandauftrag für dieselbe Benachrichtigung. Ein unklarer SMTP-Annahmestatus wird ausdrücklich erfasst und kontrolliert geklärt; eine generell garantierte einmalige externe Zustellung wird nicht vorausgesetzt. Gleichzeitige Änderungen werden erkannt; stille Datenverluste sind ausgeschlossen.
+
+**Abweichung für V1 (DEC-205, Holger, 28. Dezember 2026):** Benachrichtigungen mit Einstellungen je Person und Anzeige in der Anwendung entfallen für V1. Nachgeholt wird die Mail in Stufe 1 bei Zuweisung, neuer Kundenantwort und SLA Eskalation.
 
 ## Tags und Suche
 
@@ -247,6 +259,8 @@ Die fachlichen Anforderungen stehen ausschließlich hier. [DECISIONS.md](DECISIO
 **V · V1.** Freigegebene Dokumentation soll im Portal zugänglich sein.
 
 **Abnahme:** Eine für interne Nutzer sichtbare Seite wird nicht allein durch ihre Verknüpfung mit einem Kundenticket öffentlich. Suchergebnisse, Anhänge und Übersetzungen folgen der Freigabe der jeweiligen Inhalte.
+
+**Abweichung für V1 (DEC-205, Holger, 28. Dezember 2026):** Dokumentation im Portal entfällt für V1. Grund: Sie braucht ein eigenes Sichtbarkeitsmodell je Seite, Sprachfassung und Bild; ein Fehler wäre ein Datenleck nach außen.
 
 ### REQ-PORTAL-003 Zugang und Kontoanlage
 
@@ -347,6 +361,8 @@ Die fachlichen Anforderungen stehen ausschließlich hier. [DECISIONS.md](DECISIO
 **B · V1.** Datum, Zahlen und Zeiten werden passend zur Benutzereinstellung dargestellt.
 
 **Abnahme:** Sprache, Formatierung und Zeitzone sind nachvollziehbar festgelegt. Datenaustausch und gespeicherte Zeitpunkte bleiben eindeutig. Dieselbe Zeitbuchung hat in deutscher und englischer Darstellung denselben fachlichen Wert.
+
+**Abweichung für V1 (DEC-205, Holger, 28. Dezember 2026):** Eine eigene Zeitzoneneinstellung je Person entfällt für V1. Es gilt die dokumentierte Regel: Zeiten erscheinen in der Zeitzone des Browsers; gespeicherte Zeitpunkte sind eindeutig, Zeitbuchungen sind zeitzonenfrei. Dies ist eine Abweichung von einer bestätigten Anforderung (B) und gilt nur für V1.
 
 ### REQ-BRAND-001 Unternehmensauftritt
 
@@ -493,6 +509,8 @@ Bestätigt für V1 sind Ticketzusammenfassung, Antwortentwurf, Anforderungsprüf
 
 **Abnahme:** Archivieren, Löschen und Wiederherstellen haben unterscheidbare Wirkungen. Referenzen, Suchdaten und Sprachfassungen werden konsistent behandelt. Es werden keine gesetzlichen Aufbewahrungsfristen ohne fachliche beziehungsweise rechtliche Klärung erfunden. Die Werte im [Betriebsentwurf](docs/OPERATIONS.md) sind ausdrücklich offene Diskussionsvorschläge und aktivieren keine automatische Löschung.
 
+**Abweichung für V1 (DEC-205, Holger, 28. Dezember 2026):** Ein übergreifendes Konzept zur Löschung von Fachinhalten, Protokollen, Mails und KI Inhalten entfällt für V1 (OPEN-016 bleibt offen). Nachgeliefert wird eine kurze Beschreibung, was wo liegt und was sich von selbst löscht. Gesetzliche Fristen werden nicht erfunden.
+
 ## Auslieferung und Betrieb
 
 ### REQ-OPS-001 Docker Auslieferung
@@ -536,6 +554,8 @@ Bestätigt für V1 sind Ticketzusammenfassung, Antwortentwurf, Anforderungsprüf
 **V · V1.** Vor Kundeneinsatz werden Bedrohungen für Anmeldung, Rechte, Uploads, Rich Text, E-Mail, API und ausgehende Integrationen geprüft. Geheimnisse werden getrennt von gewöhnlichen Konfigurations- und Protokolldaten behandelt.
 
 **Abnahme:** Es liegen negative Zugriffstests und überprüfbare Schutzmaßnahmen vor. HTML-Inhalte können keine unerlaubten Skripte ausführen. Kundeneigene interne Dienste wie LDAP und Ollama bleiben gezielt konfigurierbar; ausgehende Verbindungen folgen einer ausdrücklich definierten Vertrauensgrenze.
+
+**Abweichung für V1 (DEC-205, Holger, 28. Dezember 2026):** Die Bedrohungsanalyse wird nachgeholt. Die Prüfung durch Dritte entfällt für die Freigabe von V1 und ist vor der ersten Kundenzusage nachzuweisen.
 
 ## Leistung und Kapazität
 
