@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 4 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-193](#task-193-beziehungen-zwischen-tickets-und-verknüpfung-mit-wikiseiten) | Beziehungen zwischen Tickets und Verknüpfung mit Wikiseiten | claude-20261228-relations-01 | 2026-12-28 |
 
 ### Blockiert – BLOCKIERT
 
@@ -56,6 +58,29 @@ Neue Aufgaben verwenden die nächste freie TASK-ID. Pflichtangaben sind Status, 
 ## Vorgemerkte Entwicklung nach gesonderter Beauftragung
 
 Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-021 als isolierten Nachweis, DEC-055 die Backendgrundlage aus TASK-022, DEC-056 die React-Grundfläche aus TASK-023 und DEC-057 das Berechtigungsmodul aus TASK-025; die weiteren Implementierungsaufgaben bleiben Vorschläge, keine laufenden Aufträge. **BLOCKIERT** bedeutet: Implementierung noch nicht beauftragt und jeweils genannte Entscheidungen/Abhängigkeiten noch nicht erfüllt. TASK-024 ist inzwischen durch Claim-PR #73 für claude-20261018-identity-01 reserviert; TASK-026 bis TASK-031 haben weiterhin keinen Besitzer oder Arbeitsbranch. Nach ausdrücklicher Freigabe hebt die Koordination den passenden Blocker auf; dann gilt die normale Claim-PR-Regel. Umfang, Detailverträge und Folgeabhängigkeiten sind vor der Reservierung gegen die tatsächliche Entscheidung zu prüfen. Ein Merge allein ersetzt keine Abnahme.
+
+## TASK-193 Beziehungen zwischen Tickets und Verknüpfung mit Wikiseiten
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261228-relations-01 · **Aktualisiert:** 2026-12-28
+
+**Bezug:** REQ-TKT-002, REQ-ACL-004; DEC-205, DEC-207. **Abhängigkeiten:** keine; TASK-097 und TASK-112 sind die Vorbilder für Feld, Historie und Rechte, die gleichzeitige Aufgabe „Kommentare an Tickets“ (DEC-205) läuft parallel und teilt sich nur TODO.md, AGENTS.md, CLAUDE.md und die Nummer der Migration. **Arbeitsstand:** Branch claude/project-thread-o3bome. Der schnelle Ablauf gilt nicht (neues fachliches Verhalten, Migration, Vertrag).
+
+**Umfang:**
+1. Beziehungen zwischen Tickets der Arten „verwandt mit“ (gegenseitig), „blockiert“ mit der Gegenseite „blockiert durch“ und „Duplikat von“ mit der Gegenseite „hat Duplikate“, beidseitig am Ticket sichtbar und von beiden Seiten lösbar. Ein Ticket kann mit Tickets anderer Projekte desselben Unternehmens verbunden werden, jede Kombination aus Paar und Art einmal, höchstens 50 Beziehungen je Ticket.
+2. Die Verknüpfung eines Tickets mit Wikiseiten desselben Projekts; die Wikiseite zeigt die lesbaren verknüpften Tickets in einem Abschnitt „Tickets“.
+3. Das Ticketfeld `relations` mit eigenen Feldrechten (Ressourcentyp `ticket`), Einträge in der Historie beider Tickets ohne Änderung ihrer Version, Abschnitt „Beziehungen“ an der Ticketseite mit Suche und Verknüpfen, die Marke „blockiert“ an der Ticketseite und in der Ticketliste, solange ein lesbares blockierendes Ticket nicht erledigt ist.
+4. Der Dienst `Relations` in einem Modul `relations` mit Migration, Vertrag `contracts/relations.openapi.yaml`, Oberfläche und Demodaten.
+
+**Nicht Teil:** Unteraufgaben und Hierarchien (Abweichung, DEC-205), Beziehungen zu Anforderungen, Zeitbuchungen und Git Objekten (bestehen bereits), Beziehungen zwischen Wikiseiten, Suche und Filter nach Beziehungen, Massenänderung, Sperren von Statusübergängen durch „blockiert“, automatisches Schließen von Duplikaten, Benachrichtigungen, Beziehungen im Kundenportal.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. DEV-1 blockiert DEV-2: DEV-2 zeigt „blockiert durch DEV-1“, DEV-1 zeigt „blockiert DEV-2“; beide Historien zeigen den Eintrag, die Versionen beider Tickets bleiben unverändert; Lösen ist von beiden Seiten möglich.
+2. Verknüpfen und Lösen verlangen `ticket.edit` am bearbeiteten Ticket, die Schreibregel des Feldes `relations` und `ticket.read` am Gegenstück; eine Wikiseite verlangt `wiki.read`. Ein nicht lesbares Gegenstück wird weder gezeigt noch gezählt und beim Verknüpfen wie ein unbekanntes behandelt; eine nicht lesbare Wikiseite erscheint nur als „Seite nicht verfügbar“ ohne Titel.
+3. Zyklen werden abgelehnt: „blockiert“ bildet auch über Ketten (A blockiert B, B blockiert C, C blockiert A) und über nicht lesbare Tickets hinweg keinen Kreis, ohne in der Antwort etwas über nicht lesbare Tickets zu verraten; ein Ticket ist höchstens von einem anderen das Duplikat, nie von sich selbst und nie im Kreis.
+4. Das Verhalten bei Archivierung ist festgelegt: Beziehungen bleiben bestehen; eine archivierte Wikiseite erscheint mit Marke „archiviert“ für Personen mit `wiki.read`.
+5. Gleichzeitige Änderungen derselben Tickets sperren in fester Reihenfolge und antworten bei einem Sperrfehler wiederholbar (503) statt 500; Migration, Vertrag gegen Routen, Backend Tests, Browsertests an Ticketseite, Liste und Wikiseite, Demodaten.
+
+**Nächster Schritt:** Umsetzung nach dem Merge der Reservierung. Die Migration trägt V0076 (V0075 gehört der Aufgabe „Kommentare an Tickets“).
 
 ## TASK-187 Navigation mit Projektkontext und Konto Menü (Welle 4 Teil 1)
 
