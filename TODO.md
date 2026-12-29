@@ -18,7 +18,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
 | Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 3 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 2 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -42,7 +42,6 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
 | [TASK-192](#task-192-kommentare-und-interne-notizen-an-tickets) | Kommentare und interne Notizen an Tickets | claude-20261228-comments-01 | 2026-12-29 |
-| [TASK-193](#task-193-beziehungen-zwischen-tickets-und-verknüpfung-mit-wikiseiten) | Beziehungen zwischen Tickets und Verknüpfung mit Wikiseiten | claude-20261228-relations-01 | 2026-12-29 |
 | [TASK-194](#task-194-mail-benachrichtigungen-stufe-1) | Mail Benachrichtigungen Stufe 1 | claude-20261229-notify-01 | 2026-12-29 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
@@ -90,31 +89,6 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 **Grenzen:** Keine kundensichtbaren Kommentare, keine Dateien an Notizen, keine Erwähnungen, keine Benachrichtigungen, keine Suche in Notizen, keine Notizen als KI Quelle, kein Löschen. Ein zurückgezogener Text bleibt in den Fassungen für Leser des Felds lesbar (gewollt, Nachvollziehbarkeit). Die Reihenfolge der Reiter der Ticketseite hat sich geändert (Notizen vor Anhängen); der Browsertest der Pfeiltasten ist angepasst. Bei gleichzeitigem Merge mit dem Paket „Beziehungen“ kollidieren Migrationsliste und Zählung in `lifecycle-check.sh`, `DatabaseFoundationTest`, `ApplicationLifecycleTest`, `ModuleStructureTest` sowie TODO, DECISIONS, AGENTS und CLAUDE; wer später mergt, löst sie auf.
 
 **Nächster Schritt:** Prüfung und Abnahme durch Holger; auf Wunsch zuvor eine getrennte Claude oder Codex Prüfung.
-
-## TASK-193 Beziehungen zwischen Tickets und Verknüpfung mit Wikiseiten
-
-**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261228-relations-01 · **Aktualisiert:** 2026-12-29
-
-**Bezug:** REQ-TKT-002, REQ-ACL-004; DEC-205, DEC-207. **Abhängigkeiten:** keine; TASK-097 und TASK-112 sind die Vorbilder für Feld, Historie und Rechte, die gleichzeitige Aufgabe „Kommentare an Tickets“ (DEC-205) läuft parallel und teilt sich nur TODO.md, AGENTS.md, CLAUDE.md und die Nummer der Migration. **Arbeitsstand:** Branch claude/project-thread-o3bome. Der schnelle Ablauf gilt nicht (neues fachliches Verhalten, Migration, Vertrag).
-
-**Umfang:**
-1. Beziehungen zwischen Tickets der Arten „verwandt mit“ (gegenseitig), „blockiert“ mit der Gegenseite „blockiert durch“ und „Duplikat von“ mit der Gegenseite „hat Duplikate“, beidseitig am Ticket sichtbar und von beiden Seiten lösbar. Ein Ticket kann mit Tickets anderer Projekte desselben Unternehmens verbunden werden, jede Kombination aus Paar und Art einmal, höchstens 50 Beziehungen je Ticket.
-2. Die Verknüpfung eines Tickets mit Wikiseiten desselben Projekts; die Wikiseite zeigt die lesbaren verknüpften Tickets in einem Abschnitt „Tickets“.
-3. Das Ticketfeld `relations` mit eigenen Feldrechten (Ressourcentyp `ticket`), Einträge in der Historie beider Tickets ohne Änderung ihrer Version, Abschnitt „Beziehungen“ an der Ticketseite mit Suche und Verknüpfen, die Marke „blockiert“ an der Ticketseite und in der Ticketliste, solange ein lesbares blockierendes Ticket nicht erledigt ist.
-4. Der Dienst `Relations` in einem Modul `relations` mit Migration, Vertrag `contracts/relations.openapi.yaml`, Oberfläche und Demodaten.
-
-**Nicht Teil:** Unteraufgaben und Hierarchien (Abweichung, DEC-205), Beziehungen zu Anforderungen, Zeitbuchungen und Git Objekten (bestehen bereits), Beziehungen zwischen Wikiseiten, Suche und Filter nach Beziehungen, Massenänderung, Sperren von Statusübergängen durch „blockiert“, automatisches Schließen von Duplikaten, Benachrichtigungen, Beziehungen im Kundenportal.
-
-**Abnahmekriterien:** Vorschlag, zur Prüfung:
-1. DEV-1 blockiert DEV-2: DEV-2 zeigt „blockiert durch DEV-1“, DEV-1 zeigt „blockiert DEV-2“; beide Historien zeigen den Eintrag, die Versionen beider Tickets bleiben unverändert; Lösen ist von beiden Seiten möglich.
-2. Verknüpfen und Lösen verlangen `ticket.edit` am bearbeiteten Ticket, die Schreibregel des Feldes `relations` und `ticket.read` am Gegenstück; eine Wikiseite verlangt `wiki.read`. Ein nicht lesbares Gegenstück wird weder gezeigt noch gezählt und beim Verknüpfen wie ein unbekanntes behandelt; eine nicht lesbare Wikiseite erscheint nur als „Seite nicht verfügbar“ ohne Titel.
-3. Zyklen werden abgelehnt: „blockiert“ bildet auch über Ketten (A blockiert B, B blockiert C, C blockiert A) und über nicht lesbare Tickets hinweg keinen Kreis, ohne in der Antwort etwas über nicht lesbare Tickets zu verraten; ein Ticket ist höchstens von einem anderen das Duplikat, nie von sich selbst und nie im Kreis.
-4. Das Verhalten bei Archivierung ist festgelegt: Beziehungen bleiben bestehen; eine archivierte Wikiseite erscheint mit Marke „archiviert“ für Personen mit `wiki.read`.
-5. Gleichzeitige Änderungen derselben Tickets sperren in fester Reihenfolge und antworten bei einem Sperrfehler wiederholbar (503) statt 500; Migration, Vertrag gegen Routen, Backend Tests, Browsertests an Ticketseite, Liste und Wikiseite, Demodaten.
-
-**Übergabe:** Das Ergebnis liegt im Ergebnis PR dieser Aufgabe vor: Modul `relations` mit Migration V0076, Vertrag `contracts/relations.openapi.yaml`, Ticketfeld `relations` mit Feldrechten, Historie in beiden Tickets ohne Versionsänderung, Zählung `blocked` in der Ticketliste, Abschnitt „Beziehungen“ an der Ticketseite, Abschnitt „Tickets“ an der Wikiseite, Demodaten (HELP-1 blockiert HELP-2, verwandt mit HELP-3, Wikiseite verknüpft), README und DEMO. Eigene Gegenprüfung: docs/REVIEW_TASK-193_SELF.md mit gedeckten Varianten und benannten Grenzen. Ausgeführt wurden nur gezielte Tests (Backend: RelationsApiTest 10, Vertrags und Strukturtests, TicketsApiTest; Frontend: tsc, 187 Unit Tests, Browsertests relations, ticket-list, ticket-page, wiki, requirementLinks); Gesamtläufe, Lifecycle Prüfung und Mutationen laufen in CI und bei Codex.
-
-**Nächster Schritt:** Holger wartet auf grüne CI, setzt den Ergebnis PR auf bereit und führt ihn zusammen; danach unabhängige Prüfung und Abnahme.
 
 ## TASK-194 Mail Benachrichtigungen Stufe 1
 

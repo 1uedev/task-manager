@@ -27,6 +27,37 @@ Jeder Eintrag enthält:
 
 Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen erzeugen neue, verknüpfte Aufgaben in TODO.md. Sachliche Berichtigungen werden als datierter Nachtrag kenntlich gemacht. Eine erledigte Spezifikationsaufgabe wird nicht als erledigte Produktfunktion bezeichnet.
 
+## TASK-193 Beziehungen zwischen Tickets und Verknüpfung mit Wikiseiten
+
+**Bezug:** REQ-TKT-002, REQ-ACL-004; DEC-205, DEC-207. **Abhängigkeiten:** keine; TASK-097 und TASK-112 sind die Vorbilder für Feld, Historie und Rechte, die gleichzeitige Aufgabe „Kommentare an Tickets“ (DEC-205) läuft parallel und teilt sich nur TODO.md, AGENTS.md, CLAUDE.md und die Nummer der Migration. **Arbeitsstand:** Branch claude/project-thread-o3bome, Claim PR #470, Ergebnis PR #474. Der schnelle Ablauf galt nicht (neues fachliches Verhalten, Migration, Vertrag). **Verantwortlich:** claude-20261228-relations-01. **Abgeschlossen:** 2026-12-29.
+
+**Umfang:**
+1. Beziehungen zwischen Tickets der Arten „verwandt mit“ (gegenseitig), „blockiert“ mit der Gegenseite „blockiert durch“ und „Duplikat von“ mit der Gegenseite „hat Duplikate“, beidseitig am Ticket sichtbar und von beiden Seiten lösbar. Ein Ticket kann mit Tickets anderer Projekte desselben Unternehmens verbunden werden, jede Kombination aus Paar und Art einmal, höchstens 50 Beziehungen je Ticket.
+2. Die Verknüpfung eines Tickets mit Wikiseiten desselben Projekts; die Wikiseite zeigt die lesbaren verknüpften Tickets in einem Abschnitt „Tickets“.
+3. Das Ticketfeld `relations` mit eigenen Feldrechten (Ressourcentyp `ticket`), Einträge in der Historie beider Tickets ohne Änderung ihrer Version, Abschnitt „Beziehungen“ an der Ticketseite mit Suche und Verknüpfen, die Marke „blockiert“ an der Ticketseite und in der Ticketliste, solange ein lesbares blockierendes Ticket nicht erledigt ist.
+4. Der Dienst `Relations` in einem Modul `relations` mit Migration, Vertrag `contracts/relations.openapi.yaml`, Oberfläche und Demodaten.
+
+**Nicht Teil:** Unteraufgaben und Hierarchien (Abweichung, DEC-205), Beziehungen zu Anforderungen, Zeitbuchungen und Git Objekten (bestehen bereits), Beziehungen zwischen Wikiseiten, Suche und Filter nach Beziehungen, Massenänderung, Sperren von Statusübergängen durch „blockiert“, automatisches Schließen von Duplikaten, Benachrichtigungen, Beziehungen im Kundenportal.
+
+**Abnahmekriterien:**
+1. DEV-1 blockiert DEV-2: DEV-2 zeigt „blockiert durch DEV-1“, DEV-1 zeigt „blockiert DEV-2“; beide Historien zeigen den Eintrag, die Versionen beider Tickets bleiben unverändert; Lösen ist von beiden Seiten möglich.
+2. Verknüpfen und Lösen verlangen `ticket.edit` am bearbeiteten Ticket, die Schreibregel des Feldes `relations` und `ticket.read` am Gegenstück; eine Wikiseite verlangt `wiki.read`. Ein nicht lesbares Gegenstück wird weder gezeigt noch gezählt und beim Verknüpfen wie ein unbekanntes behandelt; eine nicht lesbare Wikiseite erscheint nur als „Seite nicht verfügbar“ ohne Titel.
+3. Zyklen werden abgelehnt: „blockiert“ bildet auch über Ketten (A blockiert B, B blockiert C, C blockiert A) und über nicht lesbare Tickets hinweg keinen Kreis, ohne in der Antwort etwas über nicht lesbare Tickets zu verraten; ein Ticket ist höchstens von einem anderen das Duplikat, nie von sich selbst und nie im Kreis.
+4. Das Verhalten bei Archivierung ist festgelegt: Beziehungen bleiben bestehen; eine archivierte Wikiseite erscheint mit Marke „archiviert“ für Personen mit `wiki.read`.
+5. Gleichzeitige Änderungen derselben Tickets sperren in fester Reihenfolge und antworten bei einem Sperrfehler wiederholbar (503) statt 500; Migration, Vertrag gegen Routen, Backend Tests, Browsertests an Ticketseite, Liste und Wikiseite, Demodaten.
+
+**Ergebnis:** Modul `relations` mit Migration V0076 (`ticket_relation`, `ticket_wiki_link`), Vertrag `contracts/relations.openapi.yaml` (Routen unter `/api/v1/relations`), Ticketfeld `relations` mit Feldrechten (im Feldkatalog der Rechteverwaltung, Vertrag der Rechte 0.7.0), Historie in beiden Tickets ohne Versionsänderung, Zählung `blocked` in der Ticketliste, Abschnitt „Beziehungen“ an der Ticketseite, Abschnitt „Tickets“ an der Wikiseite und Demodaten (HELP-1 blockiert HELP-2, ist mit HELP-3 verwandt und mit der Wikiseite „Serviceanfrage ergänzen“ verknüpft). Gleichzeitige Änderungen sperren in fester Reihenfolge (Rechte, Unternehmenssperre, Ticketzeilen nach Textform der Bezeichner) und antworten bei einem Sperrfehler mit 503 `relation.busy`.
+
+**Grenzen:** Die Kreisprüfung läuft über alle Beziehungen und kann schwach verraten, dass ein verborgener Pfad besteht; ebenso verraten `relation.has_original` und `relation.too_many` etwas über nicht lesbare Tickets (Hinweis H1 der Claude Prüfung, noch nicht in README und Vertrag benannt). Eine Beziehung zählt für die Grenze 50 auch mit nicht lesbarer Gegenseite; ein Blocker mit nicht lesbarem Status gilt als offen. Offen bleiben die Hinweise der Claude Prüfung: H2 (der Titel einer archivierten Wikiseite ist hier für `wiki.read` sichtbar, im Wikimodul nur für `wiki.publish`, Entscheidung Holgers steht aus), H3 (wer ein Ticket nur lesen darf, kann ihm Beziehungen anlegen lassen, nicht dokumentiert), H4 (ein Ladefehler des Abschnitts „Beziehungen“ bleibt unsichtbar) und H5 (Ladewege und gemeinsame Sperre nicht gemessen). Keine Unteraufgaben, keine Beziehungen zu Anforderungen, Zeiteinträgen und Git Objekten, keine Suche und Filter nach Beziehungen, kein Sperren von Statusübergängen, keine Benachrichtigungen, nichts im Kundenportal.
+
+**Prüfungen:** Eigene Gegenprüfung docs/REVIEW_TASK-193_SELF.md. Gezielt, Autor: `RelationsApiTest` (10), `RelationsContractTest`, `TicketsApiTest` (14), `DatabaseFoundationTest`, `ModuleStructureTest`, `MigrationConventionTest`, `PermissionsContractTest`, `TicketsContractTest` gegen PostgreSQL 16; im Frontend `tsc --noEmit`, 187 Unit Tests und die Browsertests `relations`, `ticket-list`, `ticket-page`, `wiki` und `requirementLinks`. Die Claude Prüfung ließ `RelationsApiTest` (10), `RelationsContractTest`, `ModuleStructureTest`, `MigrationConventionTest`, das Erzeugen der Typen, `tsc`, `vite build` und den Browsertest `relations` (7) laufen, alle grün, dazu Gegenproben als Wegwerf Test (nicht im Bestand). Nicht gelaufen: Gesamtläufe, Mutationen, `lifecycle-check.sh`, Demo Lauf; die CI des Merge Commits `4109eae` und von PR #476 war grün.
+
+**Review:** Getrennte Claude Schlussprüfung am 29. Dezember 2026 (docs/REVIEW_TASK-193_PR-474.md, PR #476): annehmen, fünf Hinweise ohne Pflicht (H1 bis H5), kein Befund.
+
+**Abnahme:** Holger, 2026-12-29, im Projektgespräch: „193 ist abgenommen“; bestätigt durch Merge dieses PR. Die Hinweise H1 bis H5 sind damit nicht beauftragt.
+
+**Referenz:** Claim PR #470, Ergebnis PR #474 (Commit `4109eae`), Prüfbericht PR #476.
+
 ## TASK-195 Interne Notizen: Hinweistexte zum Zurückziehen deutlicher machen
 
 **Bezug:** REQ-TKT-003; DEC-197 (Schnellablauf); Hinweis H4 der Prüfung von TASK-192 (docs/REVIEW_TASK-192_PR-471.md) und Holgers Antwort „H4 das was du empfiehlst“ vom 29. Dezember 2026. **Verantwortlich:** claude-20261229-commentsreview-01. **Abgeschlossen:** 2026-12-29.
