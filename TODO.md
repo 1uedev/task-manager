@@ -18,7 +18,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
 | Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 2 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -41,7 +41,6 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
-| [TASK-192](#task-192-kommentare-und-interne-notizen-an-tickets) | Kommentare und interne Notizen an Tickets | claude-20261228-comments-01 | 2026-12-29 |
 | [TASK-194](#task-194-mail-benachrichtigungen-stufe-1) | Mail Benachrichtigungen Stufe 1 | claude-20261229-notify-01 | 2026-12-29 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
@@ -54,41 +53,6 @@ Neue Aufgaben verwenden die nächste freie TASK-ID. Pflichtangaben sind Status, 
 ## Vorgemerkte Entwicklung nach gesonderter Beauftragung
 
 Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-021 als isolierten Nachweis, DEC-055 die Backendgrundlage aus TASK-022, DEC-056 die React-Grundfläche aus TASK-023 und DEC-057 das Berechtigungsmodul aus TASK-025; die weiteren Implementierungsaufgaben bleiben Vorschläge, keine laufenden Aufträge. **BLOCKIERT** bedeutet: Implementierung noch nicht beauftragt und jeweils genannte Entscheidungen/Abhängigkeiten noch nicht erfüllt. TASK-024 ist inzwischen durch Claim-PR #73 für claude-20261018-identity-01 reserviert; TASK-026 bis TASK-031 haben weiterhin keinen Besitzer oder Arbeitsbranch. Nach ausdrücklicher Freigabe hebt die Koordination den passenden Blocker auf; dann gilt die normale Claim-PR-Regel. Umfang, Detailverträge und Folgeabhängigkeiten sind vor der Reservierung gegen die tatsächliche Entscheidung zu prüfen. Ein Merge allein ersetzt keine Abnahme.
-
-## TASK-192 Kommentare und interne Notizen an Tickets
-
-**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261228-comments-01 · **Aktualisiert:** 2026-12-29
-
-**Bezug:** REQ-TKT-003, REQ-ACL-003, REQ-ACL-004; DEC-205, DEC-206. **Abhängigkeiten:** keine; das Paket „Beziehungen zwischen Tickets“ läuft parallel; die Migrationsnummern sind abgestimmt (diese Aufgabe nimmt V0075, die parallele Aufgabe die nächste). **Arbeitsstand:** Branch claude/project-thread-1ny51l. Der schnelle Ablauf gilt nicht (neues fachliches Verhalten, Migration, Vertrag, Rechte).
-
-**Entscheidung zur offenen Frage aus DEC-205:** Ein Kommentar ist eine interne Notiz und nie kundensichtbar. Die kundenlesbare Kommunikation bleibt die Mailantwort und der Beitrag des Portalgesprächs; sie tragen die Prüfung vor dem Versand, die Bindung an die Kundenorganisation (TASK-079) und die Zielgruppen der Anhänge und werden nicht ein zweites Mal als Kommentar abgebildet. Die Beiträge des Portalgesprächs sind also keine Kommentare. Die Ticketseite zeigt beides getrennt und klar gekennzeichnet.
-
-**Umfang:**
-1. Das Modul `comments` mit Notizen an Tickets: Klartext mit Zeilenumbrüchen von 1 bis 20.000 Zeichen, mit Autorin oder Autor, Zeit und Version.
-2. Das Ticketfeld `comments` im Feldrechtemodell (Lesen und Schreiben getrennt) und die Projektaktion `ticket.comment` zum Schreiben. Portalkonten erhalten beides nie; die feste Feldliste der Portalregeln bleibt unverändert.
-3. Ändern und Zurückziehen nur durch die Autorin oder den Autor, mit If-Match auf die Version. Frühere Fassungen bleiben erhalten und sind für Leser des Felds sichtbar; ein Löschen gibt es nicht.
-4. Einträge in der Tickethistorie („Notiz hinzugefügt“, „geändert“, „zurückgezogen“) nur mit Art und Kennung, nie mit Text, sichtbar mit der Leseregel des Felds `comments`; die Version des Tickets bleibt.
-5. Der Abschnitt „Interne Notizen“ auf der Ticketseite mit dem Hinweis „Nur intern, Kunden sehen das nicht“ vor dem Speichern, getrennt vom Abschnitt der Kundenkommunikation.
-6. Migration V0075, Vertrag mit erzeugten Typen, README und Dokumentation (PERMISSIONS, DEMO, FUNCTION_INVENTORY), zwei Beispielnotizen in den Demodaten.
-
-**Nicht Teil:** Kundensichtbare Kommentare, Dateien an einer Notiz (Anhänge bleiben am Ticket mit ihrer Zielgruppe), Erwähnungen von Personen, Benachrichtigungen (eigenes Paket danach), Suche in Notizen, Notizen als Quelle der KI Funktionen (die Antwortentwürfe an Kunden dürfen sie nicht kennen), Formatierung über Klartext hinaus, Löschen.
-
-**Abnahmekriterien:** Vorschlag, zur Prüfung:
-1. Vor dem Speichern ist erkennbar, dass die Notiz nur intern ist; eine Notiz erscheint auf keinem Weg für ein Portalkonto (Portalendpunkte, Ticketantwort, Zeitleiste, Verlauf, Suche, KI Quellen), nachgewiesen je Weg. Einen Export von Notizen gibt es nicht.
-2. Schreiben verlangt `ticket.comment` und die Schreibregel des Felds; ein Leseverbot des Felds verbirgt Notizen, Fassungen und Historieneinträge zugleich; fehlendes Recht antwortet wie ein unbekanntes Ticket.
-3. Ändern und Zurückziehen nur durch die Autorin oder den Autor; ein zweiter gleichzeitiger Versuch auf dieselbe Version endet mit 412; Rechte, Sitzung und Konto werden am Commit erneut geprüft; ein gehaltenes Schloss antwortet 503 `comments.busy`.
-4. Die Historie enthält nie den Text; die Ticketversion ändert sich nicht. Ein eigenes Prüfprotokoll gibt es nicht: die Fassungen mit Person und Zeit sind der Nachweis.
-5. Leere, zu lange und ungültige Texte antworten 400 mit benannten Gründen; ein Ticket eines anderen Projekts oder Unternehmens ist nicht erreichbar.
-6. Das Konto der Autorin oder des Autors kann deaktiviert werden; die Notizen bleiben mit ihrem Namen lesbar.
-7. Gezielte Backend und Browser Tests; die übrigen Läufe übernimmt CI.
-
-**Ergebnis (Übergabe):** Umgesetzt wie im Umfang beschrieben, Migration V0075 (`ticket_comment`, `ticket_comment_revision`), Vertrag `contracts/comments.openapi.yaml` mit `CommentContractTest` und erzeugten Typen, Oberfläche als Reiter „Interne Notizen“ der Ticketseite (Hinweis zur Zielgruppe vor dem Speichern, Ändern, Zurückziehen nach Rückfrage, Fassungen, Einträge ohne Text in der Historie), Rechtekatalog (`ticket.comment`, Feld `comments`), Stand in des Browsertests, Demodaten (Rechte der drei Gruppen, zwei Beispielnotizen an HELP-1, Prüfungen in `verify`) und README. Die Beiträge des Portalgesprächs und die Mailantworten sind keine Notizen (siehe Entscheidung oben).
-
-**Nachweise (gelaufen):** `CommentApiTest` (11 Fälle: Lebenslauf mit Versionen und Fassungen, nur die Autorin oder der Autor, Rechtematrix mit Leseverbot und Schreibverbot, Texte, Entzug, gleichzeitige Änderung, deaktiviertes Konto, Verlust der Schreibregel, gehaltene Schlösser für Hinzufügen, Ändern und Zurückziehen, Katalog, Suche), `CommentRequestsTest`, `CommentServicePortalGateTest`, `CommentContractTest`, `PortalAccountsApiTest#theInternalEndpointsStayClosed` (ein Portalkonto, auch mit ausdrücklich gegebenen Rechten, erreicht auf keiner Route eine Notiz und sieht keinen Text in Ticket, Gespräch oder Liste), `ModuleStructureTest` (kein Modul hängt von `comments` ab, daher keine Notiz in Suche, KI Quellen, Helpdesk oder Portal), `ApplicationLifecycleTest`, `DatabaseFoundationTest`, `MigrationConventionTest`, `PermissionsApiTest`, `PermissionsContractTest`; Frontend: Typprüfung, Einheitstests (187), Build, `comments.test.mjs` (9 Fälle) und die berührten Browserdateien (ticket-page, app, attachments, portal, helpdesk, accounts); `demo.py seed` und `verify` gegen die gepackte Anwendung mit PostgreSQL 16 (alle Prüfungen zu Notizen grün). Vier Gegenproben liefen rot (Autorenprüfung entfernt, Leseregel des Felds entfernt, Historienfilter entfernt, Text eines zurückgezogenen Eintrags in der Liste); die fünfte, das Portalgatter des Dienstes entfernt, überlebte alle API Tests, weil die Rechteprüfung des Kerns ein Portalkonto an dieser Stelle ohnehin abweist. Dafür gibt es jetzt `CommentServicePortalGateTest` mit einem Port, der alles erlaubt; mit entferntem Gatter ist er rot. Nicht gelaufen: die gesamten Backend und Browser Suiten, Mutationswerkzeug, Docker Image, CI übernimmt sie.
-
-**Grenzen:** Keine kundensichtbaren Kommentare, keine Dateien an Notizen, keine Erwähnungen, keine Benachrichtigungen, keine Suche in Notizen, keine Notizen als KI Quelle, kein Löschen. Ein zurückgezogener Text bleibt in den Fassungen für Leser des Felds lesbar (gewollt, Nachvollziehbarkeit). Die Reihenfolge der Reiter der Ticketseite hat sich geändert (Notizen vor Anhängen); der Browsertest der Pfeiltasten ist angepasst. Bei gleichzeitigem Merge mit dem Paket „Beziehungen“ kollidieren Migrationsliste und Zählung in `lifecycle-check.sh`, `DatabaseFoundationTest`, `ApplicationLifecycleTest`, `ModuleStructureTest` sowie TODO, DECISIONS, AGENTS und CLAUDE; wer später mergt, löst sie auf.
-
-**Nächster Schritt:** Prüfung und Abnahme durch Holger; auf Wunsch zuvor eine getrennte Claude oder Codex Prüfung.
 
 ## TASK-194 Mail Benachrichtigungen Stufe 1
 
