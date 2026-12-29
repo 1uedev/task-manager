@@ -18,7 +18,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
 | Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 4 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -41,12 +41,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-187](#task-187-navigation-mit-projektkontext-und-konto-menü-welle-4-teil-1) | Navigation mit Projektkontext und Konto Menü (Welle 4 Teil 1) | claude-20261226-uiwave4-01 | 2026-12-26 |
-| [TASK-188](#task-188-kopfleiste-schnellsuche-mit-treffern-und-suchseite-welle-4-teil-2) | Kopfleiste, Schnellsuche mit Treffern und Suchseite (Welle 4 Teil 2) | claude-20261226-uiwave4-01 | 2026-12-27 |
-| [TASK-189](#task-189-projekteinstellungen-in-reitern-welle-4-teil-3) | Projekteinstellungen in Reitern (Welle 4 Teil 3) | claude-20261226-uiwave4-01 | 2026-12-27 |
-| [TASK-190](#task-190-anforderungen-wiki-zeiten-und-verwaltung-angleichen-welle-4-teil-4) | Anforderungen, Wiki, Zeiten und Verwaltung angleichen (Welle 4 Teil 4) | claude-20261226-uiwave4-01 | 2026-12-27 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -87,106 +82,6 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 7. Gezielte Backend und Browser Tests; die übrigen Läufe übernimmt CI.
 
 **Nächster Schritt:** Umsetzung nach dem Merge der Reservierung.
-
-## TASK-187 Navigation mit Projektkontext und Konto Menü (Welle 4 Teil 1)
-
-**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261226-uiwave4-01 · **Aktualisiert:** 2026-12-26
-
-**Bezug:** REQ-UX-001; Befunde B1 und B2 des UI und UX Reviews vom 24. Dezember 2026; DEC-204. **Abhängigkeiten:** Welle 2 und 3 (TASK-180 bis TASK-186) auf main. **Arbeitsstand:** Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (größerer Umbau).
-
-**Umfang:**
-1. Die Hauptnavigation zeigt Start, Projekte, Suche, Zeiten, Prüfwarteschlange und SLA Eskalationen; Wiki und Anforderungen wandern in den Projektkontext.
-2. Ein geöffnetes Projekt hat eine gemeinsame Unternavigation mit Tickets, Wiki, Anforderungen und den bisherigen Projektbereichen.
-3. Die Verwaltung ist eine einklappbare Gruppe mit den Untergruppen Menschen, Service und System.
-4. Name, Sprache, Anzeige und Abmelden stehen in einem Konto Menü oben rechts; auf dem Telefon liegt die Navigation hinter einem Menüknopf.
-
-**Nicht Teil:** Neue Fachfunktionen, Backend, Vertrag, Migration, Rechte, das Kundenportal.
-
-**Abnahmekriterien:** Vorschlag, zur Prüfung:
-1. Alle bisherigen Adressen (auch zu Wikiseiten und Anforderungen) funktionieren weiter.
-2. Jede Person erreicht genau die Bereiche, die sie heute erreicht; Verborgenes bleibt verborgen.
-3. Navigation und Menüs sind vollständig mit der Tastatur bedienbar, der Fokus ist sichtbar, das Menü schließt mit Escape.
-4. Auf 360 Pixel Breite wird kein Eintrag abgeschnitten.
-
-**Ergebnis:** Die Hauptnavigation zeigt Start, Projekte, Suche, Prüfwarteschlange, SLA Eskalationen und Zeiten. Projekt, Wiki und Anforderungen eines Projekts teilen eine Unternavigation; sie bietet Tickets, Mitglieder, Tags und Git nur bei lesbarem Projekt, Einstellungen und Rechte wie bisher, Wiki und Anforderungen nur, wenn die jeweilige Liste der Person das Projekt enthält. Die Listen aller Projekte bleiben unter `#/wiki` und `#/requirements` und sind auf der Seite Projekte verlinkt, damit auch Personen ohne Zugriff auf das Projekt selbst ihr Wiki erreichen. Die Verwaltung ist zugeklappt, öffnet sich auf ihren eigenen Seiten und gliedert sich in Menschen, Service und System. Name, Sprache, Anzeige und Abmelden stehen im Konto Menü oben rechts; unter 48rem liegt die Navigation hinter einem Menüknopf, die Bereiche eines Projekts brechen um. Das Feld der Schnellsuche steht ohne Kartenrahmen bündig neben dem Konto Menü.
-
-**Grenzen:** Die Ticketseite behält ihre Brotkrumen und hat keine Unternavigation. Eine untere Leiste auf dem Telefon, wie im Review angeregt, ist nicht gebaut. Der Zustand der Verwaltungsgruppe wird nicht gespeichert. Wiki und Anforderungen laden für die Unternavigation zusätzlich Projekt, Rechte und die beiden Projektlisten.
-
-**Prüfungen:** `npm run typecheck`, Unit Tests (187) und die Browsertests (Stellvertreter des Servers, kein echtes Backend) mit sechs neuen Fällen in `navigation.test.mjs`; bestehende Tests an Konto Menü, Verwaltungsgruppe und Sektion der Wiki und Anforderungen angeglichen. Kein Lauf gegen ein echtes Backend, kein Screenreader.
-
-**Nächster Schritt:** Merge und Abnahme durch Holger; danach TASK-188.
-
-## TASK-188 Kopfleiste, Schnellsuche mit Treffern und Suchseite (Welle 4 Teil 2)
-
-**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261226-uiwave4-01 · **Aktualisiert:** 2026-12-27
-
-**Bezug:** REQ-SRCH-001, REQ-UX-001; Befunde B6 und B12 des Reviews; DEC-204. **Abhängigkeiten:** TASK-187 auf main (PR #461). **Arbeitsstand:** Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (größerer Umbau).
-
-**Umfang:**
-1. Schmale Kopfleiste; die Schnellsuche zeigt beim Tippen die besten Treffer je Bereich und ist mit Pfeiltasten bedienbar.
-2. Die Suchseite übernimmt den Text der Kopfleiste, zeigt Bereiche als Reiter und Treffer mit dem, was die Schnittstelle heute liefert.
-
-**Nicht Teil:** Änderungen an der Suche im Server, neue Filter, die die Schnittstelle nicht kennt.
-
-**Abnahmekriterien:** Vorschlag, zur Prüfung:
-1. Vorschläge zeigen nur, was die Suche der Person heute zeigt; späte Antworten älterer Eingaben werden verworfen.
-2. Die Eingabetaste führt wie bisher zur Suchseite; ungespeicherte Eingaben werden vor dem Verlassen erfragt.
-
-**Ergebnis:** Die Kopfleiste ist schmal und ohne Karte, die Schnellsuche links, das Konto Menü rechts. Ab dem zweiten Zeichen und 250 ms nach der letzten Eingabe zeigt die Schnellsuche die ersten Treffer je Bereich aus `/search/all`, also nur das, was die Suche der Person zeigt; Entwürfe erscheinen nicht. Die Pfeiltasten wählen (der Fokus bleibt im Feld), die Eingabetaste oder ein Klick öffnet, Esc und das Verlassen des Felds schließen, ungespeicherte Eingaben werden vor dem Wechsel erfragt. Antworten zu älteren Eingaben, anderer Sprache oder einer verlassenen Seite werden verworfen. Ohne gewählten Treffer bleibt die Eingabetaste wie bisher (exakte Kennung direkt, sonst „Alle“). Auf der Suchseite sind die Bereiche Reiter, mit Pfeiltasten, Pos1 und Ende bedienbar. Das Messwerkzeug für die Suche im Browser sucht das Feld jetzt als Auswahlfeld.
-
-**Grenzen:** Keine letzten Suchbegriffe (im Browser werden nur Anzeigeeinstellungen und zuletzt geöffnete Tickets gespeichert) und keine Zahlen in den Reitern, wie im Review angeregt. Keine neuen Filter. Jede Eingabepause löst eine zusätzliche Suchanfrage über alle vier Bereiche aus. Bei einer Ablehnung oder einem Fehler der Anfrage zeigt sich keine Liste; die Eingabetaste führt wie bisher zur Suchseite, die den Fall erklärt.
-
-**Prüfungen:** `npm run typecheck`, Unit Tests (187), `vite build` und alle Browsertests (500, Stellvertreter des Servers, kein echtes Backend) mit sechs neuen Fällen in `search-overview.test.mjs`; bestehende Tests an Auswahlfeld und Reiter angeglichen. Kein Lauf gegen ein echtes Backend, kein Lauf des Messwerkzeugs, kein Screenreader.
-
-**Nächster Schritt:** Merge und Abnahme durch Holger; danach TASK-189. Die gemeinsame Claude Prüfung der ganzen Welle 4 folgt nach TASK-190.
-
-## TASK-189 Projekteinstellungen in Reitern (Welle 4 Teil 3)
-
-**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261226-uiwave4-01 · **Aktualisiert:** 2026-12-27
-
-**Bezug:** REQ-UX-001; Befunde B7 und B14 des Reviews; DEC-204. **Abhängigkeiten:** TASK-188 auf main (PR #462). **Arbeitsstand:** Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (größerer Umbau).
-
-**Umfang:**
-1. Reiter für Tickettypen, Status und Abläufe, eigene Felder und Anforderungen mit einer sichtbaren Leiste zum Speichern und Veröffentlichen.
-2. Interne Schlüssel stehen nicht mehr in den Beschriftungen, Erklärtexte einmal statt je Zeile.
-
-**Nicht Teil:** Neue Konfigurationsmöglichkeiten, Vertrag, Migration, Rechte.
-
-**Abnahmekriterien:** Vorschlag, zur Prüfung:
-1. Entwurf, Veröffentlichung, Versionskonflikt und Zuordnung beim Entfernen verhalten sich wie bisher; Eingaben gehen beim Reiterwechsel nicht verloren.
-2. Ein Fehler in einem verdeckten Reiter wird sichtbar gemacht.
-
-**Ergebnis:** Die Einstellungen haben die Reiter Allgemein, Tickettypen, Status und Abläufe, Felder (Pflichtfelder bei der Anlage und eigene Felder) und Anforderungen. Alle Reiter bleiben geladen, sodass Eingaben beim Wechsel erhalten bleiben. „Entwurf speichern“, „Veröffentlichen“ und „Entwurf verwerfen“ stehen in einer Leiste, die unten sichtbar bleibt; auf „Allgemein“ erscheint sie nur bei Änderungen, einem Entwurf oder einer Meldung. Lehnt der Server ab, stehen die Gründe über den Reitern und jeder betroffene Reiter zeigt die Zahl der Fehler; die Zuordnung beim Entfernen steht ebenfalls darüber und wird in den sichtbaren Bereich geholt. Die Beschriftungen heißen „Name“ und „Entfernen“, die Schaltflächen behalten für Screenreader den vollen Namen, die technischen Schlüssel stehen eingeklappt je Liste, der Hinweis zu den Servicefristen und zum festen Typ steht einmal.
-
-**Grenzen:** Kein Ablauf als Matrix oder Diagramm und kein Ziehen zur Statusreihenfolge (Empfehlung B14, nicht im Umfang). Der gewählte Reiter steht nicht in der Adresse; nach einem Neuladen beginnt „Allgemein“.
-
-**Prüfungen:** `npm run typecheck`, Unit Tests (187), `vite build` und alle Browsertests (502, Stellvertreter des Servers, kein echtes Backend) mit zwei neuen Fällen in `configuration.test.mjs`; bestehende Fälle wählen ihren Reiter. Die Fehlermarke ist gegen eine nachgestellte Ablehnung geprüft, weil der Stellvertreter Entwürfe nicht prüft. Kein Lauf gegen ein echtes Backend, kein Screenreader, das Aufnahmewerkzeug `take.cjs` ist angepasst, aber nicht ausgeführt.
-
-**Nächster Schritt:** Merge und Abnahme durch Holger; danach TASK-190. Die gemeinsame Claude Prüfung der ganzen Welle 4 folgt nach TASK-190.
-
-## TASK-190 Anforderungen, Wiki, Zeiten und Verwaltung angleichen (Welle 4 Teil 4)
-
-**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261226-uiwave4-01 · **Aktualisiert:** 2026-12-27
-
-**Bezug:** REQ-UX-001; Befunde B15 bis B19 des Reviews; DEC-204. **Abhängigkeiten:** TASK-189 auf main (PR #463). **Arbeitsstand:** Branch claude/project-thread-cgczv6. Der schnelle Ablauf gilt nicht (größerer Umbau).
-
-**Umfang:**
-1. Anforderungen mit Filterleiste, Dialog zum Anlegen und Seitenkopf mit dem Titel der Anforderung.
-2. Wiki zeigt ohne gewählte Seite einen Einstieg und „Neue Seite“ als Knopf mit Dialog.
-3. Zeiten mit „Zeit buchen“ als Hauptaktion und Auswertung in einer Zeile; Konten und Helpdesk mit Zustandsmarken und Zeilenmenüs.
-
-**Nicht Teil:** Neue Fachfunktionen, Vertrag, Migration, Rechte.
-
-**Abnahmekriterien:** Vorschlag, zur Prüfung:
-1. Jede bisherige Aktion bleibt erreichbar und verhält sich gleich, einschließlich Versionskonflikt und Feldrechten.
-
-**Ergebnis:** Anforderungen haben „Neue Anforderung“ im Seitenkopf mit Dialog, die Filter stehen in einer Zeile, Revision und Freigabe sind zwei Marken, die Detailseite trägt Kennung und Titel als Seitenkopf mit einem Rückweg zur Liste und nur eine Hauptaktion (Einreichen oder Freigeben vor Bearbeiten). Das Wiki zeigt ohne gewählte Seite die zuletzt geänderten Seiten; „Neue Seite“ am Baum und „Unterseite anlegen“ öffnen denselben Dialog, der Archivfilter steht am Baumkopf. „Zeit buchen“ ist die Hauptaktion im Seitenkopf der Zeiten und öffnet einen Dialog, der für die nächste Buchung offen bleibt; die Filter der Auswertung stehen in einer Zeile. Konten zeigen ihren Zustand als Marken, die Kunden stehen in einer Tabelle wie die Kontakte, Postfächer, Kunden und Kontakte haben Zeilenmenüs. Alle Dialoge fragen nur bei Eingaben nach (gemeinsamer Baustein `FormDialog`, auch für neue Tickets). Verknüpfte Schaltflächen wie „Alle Projekte“ sehen jetzt als zweite Aktion aus.
-
-**Grenzen:** Aus den Befunden B15 bis B19 nicht umgesetzt, weil außerhalb des Umfangs: Abschnitte der Anforderung als Reiter, die Woche als Tabelle, gemerkte Zeiträume, Suche und Filter der Kontenliste, das Protokoll als eigener Reiter und ein Leerzustand mit Einrichtungsknopf im Helpdesk. Die Zeitbuchung am Ticket bleibt aufklappbar.
-
-**Prüfungen:** `npm run typecheck`, Unit Tests (187), `vite build` und alle Browsertests (504, Stellvertreter des Servers, kein echtes Backend) mit neuen Fällen für den Dialog der Anforderungen, den Einstieg und die Dialoge des Wiki und das Schließen der Zeitbuchung; bestehende Fälle nutzen die neuen Knöpfe. Bildschirmfotos mit dem Stellvertreter. Kein Lauf gegen ein echtes Backend, kein Screenreader, das Aufnahmewerkzeug `take.cjs` ist nicht ausgeführt.
-
-**Nächster Schritt:** Merge und Abnahme durch Holger; danach die gemeinsame Claude Prüfung der ganzen Welle 4.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 
