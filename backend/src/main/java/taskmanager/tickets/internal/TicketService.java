@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -34,6 +35,7 @@ import taskmanager.tickets.TicketListPlanning.Deadline;
 import taskmanager.tickets.TicketListTags;
 import taskmanager.tickets.TicketListTags.ListTag;
 import taskmanager.tickets.TicketOrganizations;
+import taskmanager.tickets.TicketRelationViews;
 import taskmanager.tickets.TicketRequirementReaders;
 import taskmanager.tickets.TicketTagFilter;
 
@@ -69,7 +71,7 @@ public class TicketService {
      */
     private static final Set<String> SEPARATE_FIELDS = Set.of(TicketAccess.TAGS_FIELD, TicketAccess.ATTACHMENTS_FIELD,
         TicketAccess.CUSTOMER_FIELD, TicketAccess.CONTACT_FIELD, TicketAccess.MAIL_FIELD, TicketAccess.PRIORITY_FIELD, TicketAccess.GIT_FIELD,
-        TicketAccess.COMMENTS_FIELD);
+        TicketAccess.RELATIONS_FIELD, TicketAccess.COMMENTS_FIELD);
     private static final Set<String> HISTORY_FIELDS = union(FIELDS, SEPARATE_FIELDS);
     private static final int TITLE_MAX = 200;
     private static final int DESCRIPTION_MAX = 20_000;
@@ -85,14 +87,16 @@ public class TicketService {
     private final ObjectProvider<TicketRequirementReaders> requirementReaders;
     private final ObjectProvider<TicketListPlanning> listPlanning;
     private final ObjectProvider<TicketListTags> listTags;
+    private final ObjectProvider<TicketRelationViews> relationViews;
     private final AccountNames names;
 
     TicketService(TicketRepository tickets, ProjectAccess projects, Permissions permissions, IdentityVerification identity, Clock clock,
             ApplicationEventPublisher events, TicketOrganizations organizations, ObjectProvider<TicketTagFilter> tagFilter,
             ObjectProvider<TicketRequirementReaders> requirementReaders, ObjectProvider<TicketListPlanning> listPlanning,
-            ObjectProvider<TicketListTags> listTags, AccountNames names) {
+            ObjectProvider<TicketListTags> listTags, ObjectProvider<TicketRelationViews> relationViews, AccountNames names) {
         this.listPlanning = listPlanning;
         this.listTags = listTags;
+        this.relationViews = relationViews;
         this.names = names;
         this.tagFilter = tagFilter;
         this.requirementReaders = requirementReaders;
@@ -239,9 +243,10 @@ public class TicketService {
 
     /**
      * One ticket of the list (TASK-181): the ticket and, where the caller may read them, its priority, its tags and its open
-     * deadline. {@code null} means not readable or not there; {@code overdue} is only set with a deadline.
+     * deadline. {@code null} means not readable or not there; {@code overdue} is only set with a deadline. {@code blocked} is the
+     * number of readable tickets that block this one and are not done (TASK-193), only with the read rule of {@code relations}.
      */
-    public record ListedTicket(TicketView view, String priority, List<ListTag> tags, Instant due, Boolean overdue) {
+    public record ListedTicket(TicketView view, String priority, List<ListTag> tags, Instant due, Boolean overdue, Integer blocked) {
     }
 
     /**
@@ -256,14 +261,16 @@ public class TicketService {
         Decision read = readable(actor, resource, projectId);
         Set<String> writable = writable(actor, resource, projectId);
         Set<String> extra = permissions.inspect(actor, resource, READ,
-            Set.of(TicketAccess.TAGS_FIELD, TicketAccess.PRIORITY_FIELD, TicketAccess.CUSTOMER_FIELD)).readableFields();
+            Set.of(TicketAccess.TAGS_FIELD, TicketAccess.PRIORITY_FIELD, TicketAccess.CUSTOMER_FIELD, TicketAccess.RELATIONS_FIELD)).readableFields();
         String key = projects.key(projectId).orElseThrow(TicketService::projectNotFound);
         ProjectConfiguration configuration = configuration(projectId);
         TicketListPlanning planning = actor.external() ? null : listPlanning.getIfUnique();
         TicketListTags tagged = actor.external() ? null : listTags.getIfUnique();
+        TicketRelationViews related = actor.external() ? null : relationViews.getIfUnique();
         boolean priorities = planning != null && extra.contains(TicketAccess.PRIORITY_FIELD);
         boolean deadlines = priorities && extra.contains(TicketAccess.CUSTOMER_FIELD);
         boolean tags = tagged != null && extra.contains(TicketAccess.TAGS_FIELD);
+        boolean relations = related != null && extra.contains(TicketAccess.RELATIONS_FIELD);
         requireReadable(query, read.readableFields(), priorities, deadlines, tags);
         List<Ticket> page;
         if (query.plain()) {
@@ -292,11 +299,12 @@ public class TicketService {
         Map<UUID, String> priority = priorities ? planning.priorities(actor.companyId(), projectId, shown) : Map.of();
         Map<UUID, Deadline> due = deadlines ? planning.deadlines(actor.companyId(), projectId, shown) : Map.of();
         Map<UUID, List<ListTag>> carried = tags ? tagged.tags(actor.companyId(), projectId, shown) : Map.of();
+        Map<UUID, Integer> blockers = relations ? related.openBlockers(actor, projectId, shown) : Map.of();
         return page.stream().map(ticket -> {
             Deadline deadline = due.get(ticket.id());
             return new ListedTicket(new TicketView(ticket, key, read.readableFields(), writable, configuration), priority.get(ticket.id()),
                 tags ? carried.getOrDefault(ticket.id(), List.of()) : null, deadline == null ? null : deadline.due(),
-                deadline == null ? null : deadline.overdue());
+                deadline == null ? null : deadline.overdue(), relations ? blockers.getOrDefault(ticket.id(), 0) : null);
         }).toList();
     }
 
@@ -359,6 +367,7 @@ public class TicketService {
         Ticket ticket = tickets.find(actor.companyId(), projectId, number).orElseThrow(TicketService::notFound);
         TicketRequirementReaders readers = requirementReaders.getIfUnique();
         boolean requirements = readers != null && readers.mayRead(actor, projectId);
+        TicketRelationViews related = actor.external() ? null : relationViews.getIfUnique();
         List<HistoryEntry> entries = new ArrayList<>();
         HistoryEntry fields = null;
         for (TicketRepository.Change change : tickets.changes(ticket.id())) {
@@ -366,7 +375,22 @@ public class TicketService {
             if (link ? !requirements : !readable.contains(change.field())) {
                 continue;
             }
-            FieldChange fieldChange = new FieldChange(change.field(), change.oldValue(), change.newValue());
+            String oldValue = change.oldValue();
+            String newValue = change.newValue();
+            if (TicketAccess.RELATIONS_FIELD.equals(change.field())) {
+                if (related == null) {
+                    continue;
+                }
+                // A relation is visible only to a person who may read the other ticket too; one value is enough to decide.
+                Optional<String> from = oldValue == null ? Optional.empty() : related.historyValue(actor, oldValue);
+                Optional<String> to = newValue == null ? Optional.empty() : related.historyValue(actor, newValue);
+                if ((oldValue != null && from.isEmpty()) || (newValue != null && to.isEmpty())) {
+                    continue;
+                }
+                oldValue = from.orElse(null);
+                newValue = to.orElse(null);
+            }
+            FieldChange fieldChange = new FieldChange(change.field(), oldValue, newValue);
             if (link || SEPARATE_FIELDS.contains(change.field())) {
                 entries.add(new HistoryEntry(change.version(), change.occurredAt(), change.actor(), List.of(fieldChange)));
                 fields = null;

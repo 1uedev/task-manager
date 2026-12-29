@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Editor } from '@tiptap/react';
 import {
-  addWikiLanguage, archiveWikiPage, createWikiPage, listWikiProjects, moveWikiPage, publishWikiPage, readWikiHistory, readWikiPage, readWikiRevision, readWikiTree,
+  addWikiLanguage, archiveWikiPage, createWikiPage, listWikiProjects, moveWikiPage, readPageTickets, publishWikiPage, readWikiHistory, readWikiPage, readWikiRevision, readWikiTree,
   restoreWikiRevision, saveWikiDraft, unarchiveWikiPage, uploadWikiImage, withdrawWikiPage,
   type WikiDocument, type WikiLanguage, type WikiPage as Page, type WikiProject, type WikiRevisionContent, type WikiTree, type WikiTreeItem,
 } from '../api/product.ts';
@@ -975,10 +975,36 @@ function PageView({ pageId, projectId, projectName, tree, onTreeChanged, entry }
                       )
                       : <EmptyText text={t('wiki.empty')} />
             )}
+            {mode === 'read' && <PageTickets pageId={page.id} version={page.version} />}
           </article>
         );
       }}
     </LoadedView>
+  );
+}
+
+// The tickets linked with the page that the person may read (TASK-193). The server leaves out every ticket the person may not
+// read and counts none of them; a load that is refused leaves the section out instead of disturbing the page.
+function PageTickets({ pageId, version }: { readonly pageId: string; readonly version: number }) {
+  const { t } = useI18n();
+  const { api } = useBrand();
+  const [loaded] = useLoad(() => readPageTickets(api, pageId), [api, pageId, version]);
+  if (loaded.state !== 'ok') return null;
+  return (
+    <section className="stack" aria-labelledby="wiki-tickets" data-testid="wiki-tickets">
+      <h2 id="wiki-tickets">{t('wiki.tickets.title')}</h2>
+      {loaded.value.tickets.length === 0 ? <EmptyText text={t('wiki.tickets.empty')} /> : (
+        <ul className="list">
+          {loaded.value.tickets.map((item) => (
+            <li key={item.ticket.ticketId} data-testid="wiki-ticket" data-key={item.ticket.key}>
+              <a href={hrefFor({ name: 'ticket', projectId: item.ticket.projectId, number: item.ticket.number })}>{item.ticket.key}</a>{' '}
+              {item.ticket.title ?? ''}
+              {item.ticket.statusName != null && <span className="hint"> · {item.ticket.statusName}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

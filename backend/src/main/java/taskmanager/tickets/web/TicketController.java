@@ -115,12 +115,14 @@ class TicketController {
 
     /**
      * A ticket of the list: the fields of {@link TicketBody} and, where the caller may read them, priority, tags, the next
-     * deadline and whether one is missed (TASK-181). Absent members mean not readable or not there.
+     * deadline and whether one is missed (TASK-181), and with the read rule of {@code relations} the number of open readable tickets
+     * that block it (TASK-193). Absent members mean not readable or not there.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    record ListItemBody(@JsonUnwrapped TicketBody ticket, String priority, List<ListTag> tags, Instant due, Boolean overdue) {
+    record ListItemBody(@JsonUnwrapped TicketBody ticket, String priority, List<ListTag> tags, Instant due, Boolean overdue,
+            Integer blocked) {
         static ListItemBody of(ListedTicket listed) {
-            return new ListItemBody(TicketBody.of(listed.view()), listed.priority(), listed.tags(), listed.due(), listed.overdue());
+            return new ListItemBody(TicketBody.of(listed.view()), listed.priority(), listed.tags(), listed.due(), listed.overdue(), listed.blocked());
         }
     }
 

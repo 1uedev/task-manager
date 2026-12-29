@@ -3,6 +3,7 @@ package taskmanager.wiki;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import taskmanager.permissions.AccessContext;
@@ -19,6 +20,25 @@ public interface WikiPages {
      * an unknown, archived or unpublished page and every page of a caller without {@code wiki.read} are missing from the answer.
      */
     Map<UUID, String> publishedTitles(AccessContext actor, UUID projectId, Collection<UUID> pageIds, String language);
+
+    /** A linked page as a reader sees it: the published title when there is one, and whether the page is archived. */
+    record PageInfo(String title, boolean archived) {
+    }
+
+    /**
+     * The pages of the project that the caller may read for the links of tickets (TASK-193): with {@code wiki.read}, in any state.
+     * {@code title} is the published title in {@code language} or the fallback of TASK-094, never a draft, and {@code null}
+     * without a published version. A page of another project, an unknown page and every page of a caller without
+     * {@code wiki.read} are missing from the answer.
+     */
+    Map<UUID, PageInfo> pages(AccessContext actor, UUID projectId, Collection<UUID> pageIds, String language);
+
+    /**
+     * The project of a page the caller may read (TASK-193, DEC-207): the page exists in the company and the caller holds
+     * {@code wiki.read} in its project. Any state counts, also an archived page or one without a published version. Empty for an
+     * unknown page and for a caller without the right, so the two cannot be told apart.
+     */
+    Optional<UUID> readableProject(AccessContext actor, UUID pageId);
 
     /**
      * One page above a found page (TASK-102, DEC-132): {@code available} with identifier and title, else neither, shown as

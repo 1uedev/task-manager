@@ -233,7 +233,12 @@ function TicketTable({ project, rows, state, selection, onSort }: {
             <tr key={ticket.id} className="clickable" onClick={(event) => open(event, ticket)}>
               <td><SelectTicket selection={selection} id={ticket.id} ticketKey={ticket.key} /></td>
               <td><a href={hrefFor({ name: 'ticket', projectId: project.id, number: ticket.number })}>{ticket.key}</a></td>
-              <td>{'title' in ticket.fields ? ticket.fields.title : hidden}</td>
+              <td>
+                {'title' in ticket.fields ? ticket.fields.title : hidden}
+                {ticket.blocked !== undefined && ticket.blocked > 0 && (
+                  <>{' '}<span className="badge overdue" data-testid="ticket-blocked-mark" aria-label={t('tickets.blockedAria', { count: ticket.blocked })}>{t('tickets.blocked')}</span></>
+                )}
+              </td>
               <td>{ticket.priority === undefined ? hidden : <span className={`priority priority-${ticket.priority}`}>{t(`priority.${ticket.priority}`)}</span>}</td>
               <td>{'status' in ticket.fields ? statusName(project, ticket.fields.status) : hidden}</td>
               <td>{'assignee' in ticket.fields ? name(ticket.fields.assignee) || t('field.nobody') : hidden}</td>
