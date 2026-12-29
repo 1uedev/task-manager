@@ -16,8 +16,8 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
-| Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 2 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
@@ -28,7 +28,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-196](#task-196-befunde-der-prüfungen-der-mail-benachrichtigungen-beheben) | Befunde der Prüfungen der Mail Benachrichtigungen beheben | claude-20261229-notifyfix-01 | 2026-12-29 |
 
 ### Blockiert – BLOCKIERT
 
@@ -36,6 +38,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 |---|---|---|---|
 | [TASK-128](#task-128-ki-prüfsatz-demo-lauf-gegen-echte-anbieter-und-betriebsdokumentation-a16-teil-4) | KI Prüfsatz, Demo, Lauf gegen echte Anbieter und Betriebsdokumentation (A16 Teil 4) | claude-20261117-ai-01 | 2026-11-17 |
 | [TASK-151](#task-151-laufzeit-der-suchprojektion-bei-langen-folgen-großer-sigma-begrenzen) | Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen | — | 2026-12-03 |
+| [TASK-197](#task-197-portalbeiträge-ohne-zuständigkeit-in-neue-kundenantworten-zeigen) | Portalbeiträge ohne Zuständigkeit in „Neue Kundenantworten“ zeigen | — | 2026-12-29 |
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
@@ -123,6 +126,55 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 **Übergabe:** Das Ergebnis liegt im Ergebnis PR dieser Aufgabe vor: Modul `notifications` mit Migration V0078 (Einstellungen, Warteschlange, Protokoll), Migration V0077 (Mailadresse am Konto mit `PUT /accounts/{id}/email`), Vertrag `contracts/notifications.openapi.yaml` und Erweiterung des Identitätsvertrags, Unternehmensrecht `notifications.manage`, die Ereignisse `TicketAssigned`, `CustomerAnswered` mit `entryId` und `EscalationReached`, der Versand als Auftrag `notifications.send` über den SMTP Zugang eines Helpdesk Postfachs mit den Zuständen wartend, gesendet, übersprungen, fehlgeschlagen und unklar, die Überwachung `notifications.watch`, die Prüfung der Rechte der Person beim Senden (`Permissions.inspectAccount`), die Seite „Benachrichtigungen“, die Mailadresse in der Kontenliste und synthetische Adressen der Demokonten, README, PERMISSIONS und DEMO. Eigene Gegenprüfung: docs/REVIEW_TASK-194_SELF.md mit gedeckten Varianten je Ereignisart und benannten Grenzen. Zwei Abweichungen vom Entwurf brauchen Holgers Urteil: keine Aktion „klären“ oder „erneut senden“ für unklare Zeilen (sie bleiben sichtbar und werden nie von selbst wiederholt) und kein Beispielabsender in den Demodaten (das Vorführimage hat keinen SMTP Server). Ausgeführt wurden nur gezielte Tests (Backend: NotificationApiTest 17, Vertrags und Strukturtests, Identitäts, Rechte, SLA, Ticket, Helpdesk und Portaltests der berührten Stellen; Frontend: tsc, 187 Unit Tests, Build, Browsertests notifications, accounts, navigation, jobs; Python: test_demo_tool); Gesamtläufe, Lifecycle Prüfung und Mutationen laufen in CI und bei Codex.
 
 **Nächster Schritt:** Holger wartet auf grüne CI, setzt den Ergebnis PR auf bereit und führt ihn zusammen; danach unabhängige Prüfung und Abnahme.
+
+## TASK-196 Befunde der Prüfungen der Mail Benachrichtigungen beheben
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261229-notifyfix-01 · **Aktualisiert:** 2026-12-29
+
+**Bezug:** TASK-194; REQ-TKT-005, REQ-HD-005, REQ-ACL-003, REQ-ACL-004; DEC-208, DEC-209. **Abhängigkeiten:** Ergebnis von TASK-194 ist auf main (PR #477). **Arbeitsstand:** Branch claude/project-thread-ro84n4. Der schnelle Ablauf gilt nicht (Verhalten, Migration, Vertrag, Rechte, Mail).
+
+**Grundlage:** [Codex Prüfung](docs/REVIEW_TASK-194_PR-477.md) und [Claude Prüfung mit Abgleich](docs/REVIEW_TASK-194_CLAUDE.md). Dort stehen Fundstellen, Abläufe und Folgen je Befund.
+
+**Umfang:** Je Punkt die ganze Befundklasse.
+1. *Rücksicherung* (Claude F1): `after-restore` hält Benachrichtigungen in `pending` und `sending`, auch mit eingereihtem, laufendem oder auf Wiederholung wartendem Auftrag, und nimmt sie nie von selbst wieder auf. Bericht, Audit, docs/BACKUP_RESTORE.md (Tabelle, Prüffall O09, Probe) und der Hinweis auf den erneuten Mailabruf.
+2. *Rechte je Ereignisart* (Codex F1, Claude F2): Eine Mail geht nur an Personen, denen die Anwendung genau diese Auskunft selbst zeigt. Eskalation: die Leseregeln der SLA Ansicht (`customer`, `priority`). Kundenantwort per Mail und per Portalbeitrag: die Rechte, mit denen die Anwendung diesen Eintrag zeigt (bei Mails wie die Liste „Neue Kundenantworten“). Zuweisung: `ticket.read` und die Leseregel `title` für den Titel.
+3. *Empfängerauswahl* (Codex F2, F5, F6): Die handelnde Person erhält bei keiner Ereignisart eine Mail, auch nicht bei selbst zugeordneter Kundenmail oder selbst ausgelöster Eskalation. Keine Obergrenze schließt eine berechtigte Person vor der Rechteprüfung aus. Adresse, Zuständigkeit, Gruppenmitgliedschaft und Schalter werden nach den Sperren gelesen.
+4. *Ausfall des Mailservers* (Codex F4): Versandaufträge (Benachrichtigungen und Mailantworten) belegen zusammen nie alle Ausführer, auch bei einem Server, der die Verbindung annimmt und nicht antwortet; `sla.watch`, Mailabruf und andere Aufträge laufen weiter.
+5. *Gehaltene Sperren* (Codex F3): Alle Endpunkte der Benachrichtigungen antworten 503 `notifications.busy` mit `Retry-After`, auch wenn schon die Vorprüfung des Rechts auf die gehaltene Rechtezeile wartet.
+6. *Adresse* (Claude F3, Codex H2): Eine Regel für Konto, Datenbank und Versand (unter anderem höchstens 63 Zeichen je Namensteil). Bestandswerte, die sie verletzen, lassen die Migration nicht scheitern und sind benannt behandelt.
+7. *Seite* (Claude F4, Codex F8): Jeder Ausgang des Speicherns (gespeichert, unverändert, Konflikt, Ablehnung, 503, Ladefehler) zeigt einen bleibenden Hinweis mit Fokus und passender Art. Der Browsertest zum Konflikt prüft, dass der Hinweis bleibt, und ist stabil.
+8. *Klären* (Codex F7): Eine unklare Zeile kann mit `notifications.manage` als geklärt vermerkt werden, ohne erneuten Versand, mit Versions oder Sperrschutz, Audit und Anzeige.
+
+**Nicht Teil:** erneutes Senden aus der Verwaltung, Portalbeiträge in „Neue Kundenantworten“ (TASK-197), die übrigen Hinweise beider Berichte, der Beispielabsender in den Demodaten (Holger entscheidet bei der Abnahme von TASK-194), dieselbe Vorprüfung der Rechte in den Verwaltungsendpunkten anderer Module.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Nach Sicherungspunkt, Versand, Rücksicherung und `after-restore` geht keine Benachrichtigung ein zweites Mal hinaus; nachgewiesen je Zustand der Zeile.
+2. Je Ereignisart ist für jede fehlende Regel des Rechteprofils nachgewiesen, dass keine Mail geht, und mit allen Regeln, dass sie geht.
+3. Handelnde Person, mehr als 200 Gruppenmitglieder und eine Änderung während der Vorbereitung sind je Fall nachgewiesen.
+4. Mit hängendem SMTP Server und wartenden Versandaufträgen läuft `sla.watch` innerhalb seines Takts.
+5. Gehaltene Rechtezeile und gehaltene Einstellungszeile antworten an jedem Endpunkt der Benachrichtigungen 503.
+6. Grenzfälle der Adresse (63 und 64 Zeichen) sind an Konto und Datenbank nachgewiesen; was das Konto annimmt, nimmt der Versand an.
+7. Jeder Ausgang der Seite ist im Browser nachgewiesen, mit Warten nach dem Erscheinen des Hinweises.
+8. Vermerk „geklärt“ verändert nur unklare Zeilen, löst keinen Versand aus und steht im Protokoll.
+9. Je Befund zuerst ein roter Test, eigene Gegenprüfung aller Varianten, getrennte Claude Prüfung vor dem Ergebnis PR; nur gezielte Tests, die übrigen Läufe übernimmt CI.
+
+**Nächster Schritt:** Nach dem Merge der Reservierung setzt die Sitzung claude-20261229-notifyfix-01 um. Danach Abnahme von TASK-194 und TASK-196 zusammen.
+
+## TASK-197 Portalbeiträge ohne Zuständigkeit in „Neue Kundenantworten“ zeigen
+
+**Status:** BLOCKIERT · **Verantwortlich:** — · **Aktualisiert:** 2026-12-29
+
+**Bezug:** TASK-067, TASK-076, TASK-194; REQ-HD-005. **Abhängigkeiten:** TASK-196 auf main. **Arbeitsstand:** noch nicht begonnen.
+
+**Anlass:** Ein Beitrag im Portalgespräch an einem Ticket ohne zuständige Person erzeugt keine Mail und steht nicht in „Neue Kundenantworten“, weil die Liste nur Mails liest. Der Entwurf von TASK-194 hatte das Gegenteil angenommen (Codex F9 in [REVIEW_TASK-194_PR-477.md](docs/REVIEW_TASK-194_PR-477.md)).
+
+**Umfang:** Vorschlag. Die Liste und der Hinweis am Ticket zeigen auch neue Portalbeiträge mit denselben Rechten, mit denen die Anwendung den Beitrag zeigt, und dem Vermerk „gesehen“ wie bei Mails.
+
+**Abnahmekriterien:** Vorschlag, bei der Reservierung zu verfeinern:
+1. Ein Portalbeitrag an einem Ticket ohne Zuständigkeit erscheint in der Liste, bis eine berechtigte Person ihn als gesehen vermerkt.
+2. Ohne das Recht, den Beitrag zu lesen, erscheint er nicht.
+
+**Nächster Schritt:** Die Koordination hat Holgers „Ja“ vom 29. Dezember 2026 so gelesen, dass diese Aufgabe mit vorgemerkt wird; Holger kann widersprechen. Nach TASK-196 reservieren.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 
