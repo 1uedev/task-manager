@@ -131,6 +131,17 @@ class HelpdeskApiTest {
     @Autowired CompanyContext companies;
     @Autowired PlatformTransactionManager transactions;
     @Autowired MailIntake intake;
+
+    /** Collects the answers of customers the notifications module listens to (TASK-194): its dedup key is the entry the event names. */
+    @org.springframework.boot.test.context.TestConfiguration
+    static class Answers {
+        static final List<CustomerAnswered> SEEN = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        @org.springframework.context.event.EventListener
+        void customerAnswered(CustomerAnswered event) {
+            SEEN.add(event);
+        }
+    }
     @Autowired org.springframework.context.ApplicationContext context;
 
     // ---------------------------------------------------------------- a minimal browser
@@ -1240,6 +1251,9 @@ class HelpdeskApiTest {
         intake.fetch(setup.mailbox());
         UUID answer = jdbc.queryForObject("select id from helpdesk_message where mailbox_id = ? order by uid desc limit 1", UUID.class,
             setup.mailbox());
+        assertEquals(List.of(answer), Answers.SEEN.stream().filter(event -> event.projectId().equals(setup.project()))
+            .filter(event -> event.entryId().equals(answer)).map(CustomerAnswered::entryId).toList(),
+            "the event of the joined mail names the stored mail as its entry, once");
         Response list = replier.get("/api/v1/helpdesk/answers");
         assertEquals(200, list.status(), list.body());
         assertEquals(1, list.json().size(), list.body());

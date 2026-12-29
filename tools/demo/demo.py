@@ -406,6 +406,9 @@ def seed_demo(args) -> None:
 
     print("accounts")
     people = {username: builder.account(username, display, password) for username, display, _, _ in DEMO_PEOPLE}
+    # Mail addresses of the notifications (TASK-194): synthetic, never delivered, because the demo sets no sender mailbox.
+    for username, person in people.items():
+        admin.call("PUT", f"/accounts/{person}/email", {"email": f"{username}@demo.example"})
     print("groups and rights")
     specs = {
         "Projektleitung": GroupSpec("Projektleitung", PROJECT_ACTIONS_FULL + WIKI_ACTIONS_FULL, ALL_FIELDS, ALL_FIELDS),

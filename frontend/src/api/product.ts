@@ -7,6 +7,7 @@ import type { components as GitTypes } from './generated/git';
 import type { components as HelpdeskTypes } from './generated/helpdesk';
 import type { components as IdentityTypes } from './generated/identity';
 import type { components as JobTypes } from './generated/jobs';
+import type { components as NotificationTypes } from './generated/notifications';
 import type { components as OperationsTypes } from './generated/operations';
 import type { components as PermissionTypes } from './generated/permissions';
 import type { components as PortalTypes } from './generated/portal';
@@ -71,6 +72,9 @@ export type ProjectGroup = PermissionTypes['schemas']['ProjectGroup'];
 export type Job = JobTypes['schemas']['Job'];
 export type JobState = JobTypes['schemas']['JobState'];
 export type JobSummary = JobTypes['schemas']['JobSummary'];
+export type NotificationSettings = NotificationTypes['schemas']['NotificationSettings'];
+export type NotificationSettingsRequest = NotificationTypes['schemas']['NotificationSettingsRequest'];
+export type NotificationItem = NotificationTypes['schemas']['NotificationItem'];
 export type OperationsReport = OperationsTypes['schemas']['StatusReport'];
 export type OperationsLevel = OperationsTypes['schemas']['Level'];
 export type OperationsMailbox = OperationsTypes['schemas']['Mailbox'];
@@ -731,6 +735,25 @@ export const listJobs = (api: ServerApi, state: JobState | null, before: number 
     listOf<Job>(isJob));
 export const retryJob = (api: ServerApi, id: string) => run(() => api.jobs.POST('/jobs/{id}/retry', { params: { path: { id } } }), one<Job>(isJob));
 export const cancelJob = (api: ServerApi, id: string) => run(() => api.jobs.POST('/jobs/{id}/cancel', { params: { path: { id } } }), one<Job>(isJob));
+
+// ---------------------------------------------------------------- mail notifications (TASK-194)
+
+export const NOTIFICATIONS_PAGE = 50;
+export const NOTIFICATION_STATES: readonly NotificationItem['state'][] = ['pending', 'sending', 'sent', 'skipped', 'failed', 'uncertain'];
+const isNotificationSettings = (v: unknown) => record(v) && typeof v.version === 'number' && typeof v.senderUsable === 'boolean' && Array.isArray(v.senders)
+  && (v.language === 'de' || v.language === 'en') && typeof v.assignment === 'boolean' && typeof v.answer === 'boolean' && typeof v.escalation === 'boolean';
+const isNotificationItem = (v: unknown) => hasStrings(v, 'id', 'kind', 'state', 'createdAt') && typeof (v as NotificationItem).position === 'number'
+  && NOTIFICATION_STATES.includes((v as NotificationItem).state);
+export const readNotificationSettings = (api: ServerApi) =>
+  run(() => api.notifications.GET('/notifications/settings'), one<NotificationSettings>(isNotificationSettings));
+export const saveNotificationSettings = (api: ServerApi, etag: string, body: NotificationSettingsRequest) =>
+  run(() => api.notifications.PUT('/notifications/settings', { params: ifMatch(etag), body }), one<NotificationSettings>(isNotificationSettings));
+// Newest first; the next page starts below the smallest position of the previous one.
+export const listNotifications = (api: ServerApi, before: number | null) =>
+  run(() => api.notifications.GET('/notifications/items', { params: { query: { limit: NOTIFICATIONS_PAGE, ...(before === null ? {} : { before }) } } }),
+    listOf<NotificationItem>(isNotificationItem));
+export const changeAccountEmail = (api: ServerApi, id: string, email: string | null) =>
+  run(() => api.identity.PUT('/accounts/{accountId}/email', { params: { path: { accountId: id } }, body: { email } }), one<Account>(isAccount));
 
 // ---------------------------------------------------------------- operations state (TASK-133)
 

@@ -16,10 +16,12 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import taskmanager.helpdesk.CustomerAnswered;
+import taskmanager.sla.EscalationReached;
 import taskmanager.helpdesk.CustomerDirectory;
 import taskmanager.helpdesk.ReplySent;
 import taskmanager.helpdesk.TicketCustomerChanged;
@@ -64,17 +66,19 @@ public class TicketSla {
     private final CustomerDirectory customers;
     private final Permissions permissions;
     private final GroupDirectory groups;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
     private final Map<String, WorkCalendar> calendars = new ConcurrentHashMap<>();
 
     TicketSla(SlaRepository repository, TicketAccess tickets, ProjectAccess projects, CustomerDirectory customers, Permissions permissions,
-            GroupDirectory groups, Clock clock) {
+            GroupDirectory groups, ApplicationEventPublisher events, Clock clock) {
         this.repository = repository;
         this.tickets = tickets;
         this.projects = projects;
         this.customers = customers;
         this.permissions = permissions;
         this.groups = groups;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -374,7 +378,8 @@ public class TicketSla {
             Set<Integer> done = new HashSet<>();
             stored.stream().filter(e -> e.kind().equals(item.kind())).forEach(e -> done.add(e.stage()));
             for (Escalations.Due due : Escalations.due(item, stages, done, at, calendar)) {
-                boolean added = repository.insertEscalation(new SlaRepository.Escalation(UUID.randomUUID(), row.companyId(), row.projectId(),
+                UUID escalationId = UUID.randomUUID();
+                boolean added = repository.insertEscalation(new SlaRepository.Escalation(escalationId, row.companyId(), row.projectId(),
                     row.ticketId(), cycle.id(), cycle.number(), null, item.kind(), due.stage(), due.definition().percent(), due.definition().groupId(),
                     due.thresholdAt(), reachedAt, due.skipped()));
                 if (added && due.skipped()) {
@@ -382,6 +387,8 @@ public class TicketSla {
                         cycle.number());
                 } else if (added) {
                     reached++;
+                    events.publishEvent(new EscalationReached(row.companyId(), row.projectId(), row.ticketId(), escalationId, due.definition().groupId(),
+                        item.kind(), due.definition().percent()));
                 }
             }
         }

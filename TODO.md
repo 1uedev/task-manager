@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 2 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 3 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-194](#task-194-mail-benachrichtigungen-stufe-1) | Mail Benachrichtigungen Stufe 1 | claude-20261229-notify-01 | 2026-12-29 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -45,6 +43,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 |---|---|---|---|
 | [TASK-192](#task-192-kommentare-und-interne-notizen-an-tickets) | Kommentare und interne Notizen an Tickets | claude-20261228-comments-01 | 2026-12-29 |
 | [TASK-193](#task-193-beziehungen-zwischen-tickets-und-verknüpfung-mit-wikiseiten) | Beziehungen zwischen Tickets und Verknüpfung mit Wikiseiten | claude-20261228-relations-01 | 2026-12-29 |
+| [TASK-194](#task-194-mail-benachrichtigungen-stufe-1) | Mail Benachrichtigungen Stufe 1 | claude-20261229-notify-01 | 2026-12-29 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -119,7 +118,7 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-194 Mail Benachrichtigungen Stufe 1
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261229-notify-01 · **Aktualisiert:** 2026-12-29
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261229-notify-01 · **Aktualisiert:** 2026-12-29
 
 **Bezug:** REQ-TKT-005, REQ-HD-005, REQ-ACL-003, REQ-ACL-004; DEC-205, DEC-208. **Abhängigkeiten:** TASK-192 ist auf main (PR #471); TASK-193 ist mit V0076 auf main (PR #474); diese Aufgabe nimmt V0077 und V0078. **Arbeitsstand:** Branch claude/project-thread-ro84n4. Der schnelle Ablauf gilt nicht (neues fachliches Verhalten, Migration, Vertrag, Rechte, Mail).
 
@@ -147,7 +146,9 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 5. Ohne gewählten Absender oder mit ausgeschaltetem Schalter wird nichts gesendet, und die Seite zeigt das; Format und Länge der Adresse werden geprüft (400 mit benannten Gründen); gehaltene Schlösser antworten 503 statt 500; Rechte, Sitzung und Konto werden am Commit erneut geprüft.
 6. Gezielte Backend und Browser Tests mit einem Stand in des SMTP Servers; die übrigen Läufe übernimmt CI.
 
-**Nächster Schritt:** Umsetzung nach dem Merge der Reservierung; danach eigene Gegenprüfung aller Wege jeder Ereignisart und Ergebnis PR.
+**Übergabe:** Das Ergebnis liegt im Ergebnis PR dieser Aufgabe vor: Modul `notifications` mit Migration V0078 (Einstellungen, Warteschlange, Protokoll), Migration V0077 (Mailadresse am Konto mit `PUT /accounts/{id}/email`), Vertrag `contracts/notifications.openapi.yaml` und Erweiterung des Identitätsvertrags, Unternehmensrecht `notifications.manage`, die Ereignisse `TicketAssigned`, `CustomerAnswered` mit `entryId` und `EscalationReached`, der Versand als Auftrag `notifications.send` über den SMTP Zugang eines Helpdesk Postfachs mit den Zuständen wartend, gesendet, übersprungen, fehlgeschlagen und unklar, die Überwachung `notifications.watch`, die Prüfung der Rechte der Person beim Senden (`Permissions.inspectAccount`), die Seite „Benachrichtigungen“, die Mailadresse in der Kontenliste und synthetische Adressen der Demokonten, README, PERMISSIONS und DEMO. Eigene Gegenprüfung: docs/REVIEW_TASK-194_SELF.md mit gedeckten Varianten je Ereignisart und benannten Grenzen. Zwei Abweichungen vom Entwurf brauchen Holgers Urteil: keine Aktion „klären“ oder „erneut senden“ für unklare Zeilen (sie bleiben sichtbar und werden nie von selbst wiederholt) und kein Beispielabsender in den Demodaten (das Vorführimage hat keinen SMTP Server). Ausgeführt wurden nur gezielte Tests (Backend: NotificationApiTest 17, Vertrags und Strukturtests, Identitäts, Rechte, SLA, Ticket, Helpdesk und Portaltests der berührten Stellen; Frontend: tsc, 187 Unit Tests, Build, Browsertests notifications, accounts, navigation, jobs; Python: test_demo_tool); Gesamtläufe, Lifecycle Prüfung und Mutationen laufen in CI und bei Codex.
+
+**Nächster Schritt:** Holger wartet auf grüne CI, setzt den Ergebnis PR auf bereit und führt ihn zusammen; danach unabhängige Prüfung und Abnahme.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 

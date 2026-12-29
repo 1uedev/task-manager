@@ -225,6 +225,39 @@ paths:
         '404': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Busy'}
+  /accounts/{accountId}/email:
+    parameters:
+      - {$ref: '#/components/parameters/AccountId'}
+    put:
+      operationId: changeAccountEmail
+      summary: Mailadresse für Benachrichtigungen setzen oder entfernen (Recht accounts.manage)
+      description: |
+        Die Adresse gehört nur zum Konto einer Person der Anwendung und dient allein den Benachrichtigungen (TASK-194). Sie wird
+        ohne Rand getrimmt und in Kleinbuchstaben gespeichert; ein leerer Wert entfernt sie. Eine einfache Adresse `name@domain`
+        mit höchstens 254 Zeichen, ohne Leerraum, Steuerzeichen und die Zeichen `<>",;()[]\` (400 mit `email.invalid` oder
+        `email.too_long`). Ein Portalkonto bekommt keine (400 mit `email.not_for_portal`). Der Server liest keine Adresse aus dem
+        Verzeichnis. Das Protokoll hält nur fest, dass eine Adresse gesetzt oder entfernt wurde (`account.email_changed`,
+        `account.email_removed`), nie die Adresse. Bleibt sie gleich, wird nichts geschrieben.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                email: {type: [string, 'null'], maxLength: 254}
+      responses:
+        '200':
+          description: Geändert
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Account'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
   /accounts/{accountId}/clear-login-delay:
     parameters:
       - {$ref: '#/components/parameters/AccountId'}
@@ -468,7 +501,7 @@ components:
         request.invalid (mit violations), auth.required, auth.session_expired, auth.invalid_credentials,
         auth.one_time_password_expired, auth.one_time_password_used, auth.password_change_required, auth.csrf_invalid, auth.forbidden,
         password.current_incorrect, password.policy_violation (mit violations), account.not_found,
-        account.username_taken, account.last_administrator, account.not_administrator, account.directory_managed, account.already_local, ldap.not_configured,
+        account.username_taken, email.invalid, email.too_long, email.not_for_portal, account.last_administrator, account.not_administrator, account.directory_managed, account.already_local, ldap.not_configured,
         auth.directory_unavailable (503, das Verzeichnis antwortet nicht), auth.busy (503 mit Retry-After, siehe `Busy`). Gründe in `violations` der Konten: username.invalid,
         username.required, displayName.too_long, displayName.invalid, paging.invalid.
       headers:
@@ -535,7 +568,7 @@ components:
           type: array
           items:
             type: string
-            enum: [accounts.manage, ai.manage, appearance.manage, git.manage, helpdesk.manage, jobs.manage, operations.read, permissions.manage, projects.manage, session_duration.manage, sla.manage, tags.manage]
+            enum: [accounts.manage, ai.manage, appearance.manage, git.manage, helpdesk.manage, jobs.manage, notifications.manage, operations.read, permissions.manage, projects.manage, session_duration.manage, sla.manage, tags.manage]
           description: |
             Die Verwaltungsrechte, die diese Sitzung gerade hält, sortiert. Nur in der Antwort auf den Zustand einer angemeldeten
             Sitzung (GET /session), leer bei eingeschränkter Sitzung und bei einer Installation ohne Unternehmen; in Antworten auf
@@ -586,6 +619,7 @@ components:
         id: {type: string, format: uuid}
         username: {type: string}
         displayName: {type: [string, 'null']}
+        email: {type: [string, 'null'], description: 'Mailadresse für Benachrichtigungen (TASK-194); null ohne Adresse und immer null bei Portalkonten'}
         active: {type: boolean}
         passwordChangeRequired: {type: boolean}
         oneTimePasswordState:

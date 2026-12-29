@@ -11,6 +11,7 @@ import { GitPage } from '../pages/GitPage.tsx';
 import { HELPDESK_RIGHT, HelpdeskPage } from '../pages/HelpdeskPage.tsx';
 import { InboxPage } from '../pages/InboxPage.tsx';
 import { JOBS_RIGHT, JobsPage } from '../pages/JobsPage.tsx';
+import { NOTIFICATIONS_RIGHT, NotificationsPage } from '../pages/NotificationsPage.tsx';
 import { OPERATIONS_RIGHT, OperationsPage } from '../pages/OperationsPage.tsx';
 import { LoginPage, PasswordPage } from '../pages/LoginPage.tsx';
 import { PortalPage } from '../pages/PortalPage.tsx';
@@ -28,7 +29,7 @@ import { WikiPage } from '../pages/WikiPage.tsx';
 import { RequirementsPage } from '../pages/RequirementsPage.tsx';
 import { LoadingView, ProblemView } from '../states/StateViews.tsx';
 import {
-  AlertIcon, BoardIcon, BranchIcon, BookIcon, BrushIcon, ChecklistIcon, ChevronIcon, ClockIcon, MenuIcon, InboxIcon, MailIcon, FolderIcon, GlobeIcon, GripIcon, HomeIcon, HourglassIcon, KeyIcon, LogoutIcon, MonitorIcon, MoonIcon, SearchIcon, ShieldIcon, SparkIcon, SunIcon, TagIcon, TimerIcon, UsersIcon,
+  AlertIcon, BellIcon, BoardIcon, BranchIcon, BookIcon, BrushIcon, ChecklistIcon, ChevronIcon, ClockIcon, MenuIcon, InboxIcon, MailIcon, FolderIcon, GlobeIcon, GripIcon, HomeIcon, HourglassIcon, KeyIcon, LogoutIcon, MonitorIcon, MoonIcon, SearchIcon, ShieldIcon, SparkIcon, SunIcon, TagIcon, TimerIcon, UsersIcon,
 } from './Icons.tsx';
 import { readStoredOrder, storeOrder } from './preferences.ts';
 import { hrefFor, section, useRoute, type Route, type RouteName } from './route.ts';
@@ -38,13 +39,13 @@ import { useReorder } from './useReorder.ts';
 import { AccountMenu } from './AccountMenu.tsx';
 
 const NAV_LABEL: Record<RouteName, MessageKey> = {
-  start: 'nav.start', projects: 'nav.projects', search: 'nav.search', inbox: 'nav.inbox', board: 'nav.board', escalations: 'nav.escalations', time: 'nav.time', wiki: 'nav.wiki', requirements: 'nav.requirements', accounts: 'nav.accounts', groups: 'nav.groups', helpdesk: 'nav.helpdesk', sla: 'nav.sla', jobs: 'nav.jobs', operations: 'nav.operations', tags: 'nav.tags', appearance: 'nav.appearance', git: 'nav.git', ai: 'nav.ai',
+  start: 'nav.start', projects: 'nav.projects', search: 'nav.search', inbox: 'nav.inbox', board: 'nav.board', escalations: 'nav.escalations', time: 'nav.time', wiki: 'nav.wiki', requirements: 'nav.requirements', accounts: 'nav.accounts', groups: 'nav.groups', helpdesk: 'nav.helpdesk', sla: 'nav.sla', jobs: 'nav.jobs', notifications: 'nav.notifications', operations: 'nav.operations', tags: 'nav.tags', appearance: 'nav.appearance', git: 'nav.git', ai: 'nav.ai',
 };
 const NAV_ICON: Record<RouteName, () => ReactNode> = {
-  start: HomeIcon, projects: FolderIcon, search: SearchIcon, inbox: InboxIcon, board: BoardIcon, escalations: AlertIcon, time: HourglassIcon, wiki: BookIcon, requirements: ChecklistIcon, accounts: KeyIcon, groups: UsersIcon, helpdesk: MailIcon, sla: TimerIcon, jobs: ClockIcon, operations: MonitorIcon, tags: TagIcon, appearance: BrushIcon, git: BranchIcon, ai: SparkIcon,
+  start: HomeIcon, projects: FolderIcon, search: SearchIcon, inbox: InboxIcon, board: BoardIcon, escalations: AlertIcon, time: HourglassIcon, wiki: BookIcon, requirements: ChecklistIcon, accounts: KeyIcon, groups: UsersIcon, helpdesk: MailIcon, sla: TimerIcon, jobs: ClockIcon, notifications: BellIcon, operations: MonitorIcon, tags: TagIcon, appearance: BrushIcon, git: BranchIcon, ai: SparkIcon,
 };
 const PAGE_TITLE: Record<RouteName, MessageKey> = {
-  start: 'start.title', projects: 'projects.title', search: 'search.title', inbox: 'inbox.title', board: 'board.title', escalations: 'escalations.title', time: 'time.title', wiki: 'wiki.title', requirements: 'requirements.title', accounts: 'accounts.title', groups: 'groups.title', helpdesk: 'helpdesk.title', sla: 'sla.title', jobs: 'jobs.title', operations: 'operations.title', tags: 'tagsPage.title', appearance: 'appearance.title', git: 'git.title', ai: 'ai.title',
+  start: 'start.title', projects: 'projects.title', search: 'search.title', inbox: 'inbox.title', board: 'board.title', escalations: 'escalations.title', time: 'time.title', wiki: 'wiki.title', requirements: 'requirements.title', accounts: 'accounts.title', groups: 'groups.title', helpdesk: 'helpdesk.title', sla: 'sla.title', jobs: 'jobs.title', notifications: 'notifications.title', operations: 'operations.title', tags: 'tagsPage.title', appearance: 'appearance.title', git: 'git.title', ai: 'ai.title',
 };
 const THEME_LABEL: Record<Theme, MessageKey> = { light: 'theme.light', dark: 'theme.dark', system: 'theme.system' };
 const THEME_ICON: Record<Theme, () => ReactNode> = { light: SunIcon, dark: MoonIcon, system: MonitorIcon };
@@ -56,7 +57,7 @@ const MAIN_ROUTES: readonly RouteName[] = ['start', 'projects', 'search', 'inbox
 const ADMIN_GROUPS: readonly { readonly label: MessageKey; readonly routes: readonly RouteName[] }[] = [
   { label: 'nav.admin.people', routes: ['accounts', 'groups'] },
   { label: 'nav.admin.service', routes: ['helpdesk', 'sla'] },
-  { label: 'nav.admin.system', routes: ['jobs', 'operations', 'tags', 'appearance', 'git', 'ai'] },
+  { label: 'nav.admin.system', routes: ['jobs', 'notifications', 'operations', 'tags', 'appearance', 'git', 'ai'] },
 ];
 
 function Preferences() {
@@ -269,13 +270,14 @@ function Shell() {
     ...(has(HELPDESK_RIGHT) ? ['helpdesk' as const] : []),
     ...(has(SLA_RIGHT) ? ['sla' as const] : []),
     ...(has(JOBS_RIGHT) ? ['jobs' as const] : []),
+    ...(has(NOTIFICATIONS_RIGHT) ? ['notifications' as const] : []),
     ...(has(OPERATIONS_RIGHT) ? ['operations' as const] : []),
     ...(has(TAGS_RIGHT) ? ['tags' as const] : []),
     'appearance',
     'git',
     ...(has(AI_RIGHT) ? ['ai' as const] : []),
   ];
-  const allowed = (name: RouteName) => name !== 'accounts' && name !== 'groups' && name !== 'jobs' && name !== 'operations' && name !== 'helpdesk' && name !== 'sla' && name !== 'tags' && name !== 'ai'
+  const allowed = (name: RouteName) => name !== 'accounts' && name !== 'groups' && name !== 'jobs' && name !== 'notifications' && name !== 'operations' && name !== 'helpdesk' && name !== 'sla' && name !== 'tags' && name !== 'ai'
     ? true : admin.includes(name);
 
   // The administration is closed until asked for, and opens by itself when one of its pages is shown.
@@ -370,6 +372,7 @@ function Shell() {
           {route.name === 'helpdesk' && allowed('helpdesk') && <HelpdeskPage />}
           {route.name === 'sla' && allowed('sla') && <SlaPage />}
           {route.name === 'jobs' && allowed('jobs') && <JobsPage />}
+          {route.name === 'notifications' && allowed('notifications') && <NotificationsPage />}
           {route.name === 'operations' && allowed('operations') && <OperationsPage />}
           {route.name === 'tags' && allowed('tags') && <TagsPage />}
           {route.name === 'appearance' && <AppearancePage />}

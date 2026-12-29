@@ -79,6 +79,20 @@ public class JdbcPermissions implements Permissions, PermissionAdministration, C
     }
 
     @Override
+    public Decision inspectAccount(UUID companyId, UUID accountId, Supplier<ResourceContext> resource, String action, Set<String> fields) {
+        try {
+            return bounded(() -> {
+                Locked locked = lockAccount(companyId, accountId);
+                // The context only carries company and kind for the policy; it is never presented as a session of the person.
+                AccessContext person = new AccessContext(companyId, accountId, new UUID(0, 0), 0, false, false, null);
+                return locked.policy().decide(person, resource(resource), key(action), keys(fields));
+            });
+        } catch (PermissionDenied denied) {
+            return Decision.denied();
+        }
+    }
+
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public boolean current(AccessContext actor) {
         Instant until;
@@ -434,12 +448,28 @@ public class JdbcPermissions implements Permissions, PermissionAdministration, C
             + (exclusive ? "update" : "share"), Long.class, actor.companyId());
         if (versions.size() != 1 || versions.getFirst() != actor.rightsVersion()) throw new PermissionDenied();
         Instant until = adapter().currentUntil(actor).orElseThrow(PermissionDenied::new);
+        return new Locked(policyOf(actor.companyId(), actor.userId()), until);
+    }
+
+    /**
+     * The rights lock for another person without a session (TASK-194): the shared rights version, then the locking identity check
+     * of an active internal account, then its policy. The context it returns claims no session; nothing here is a session check.
+     */
+    private Locked lockAccount(UUID companyId, UUID accountId) {
+        if (companyId == null || accountId == null) throw new PermissionDenied();
+        var versions = jdbc.queryForList("select revision from permissions_revision where company_id = ? for share", Long.class, companyId);
+        if (versions.size() != 1) throw new PermissionDenied();
+        if (!adapter().userActive(companyId, accountId)) throw new PermissionDenied();
+        return new Locked(policyOf(companyId, accountId), Instant.MAX);
+    }
+
+    private Policy policyOf(UUID companyId, UUID userId) {
         var actions = jdbc.query("select a.project_id, a.action_key from permissions_action a join permissions_membership m on a.company_id=m.company_id and a.group_id=m.group_id where m.company_id=? and m.user_id=?",
-            (rs, row) -> new Policy.Action(rs.getObject(1, UUID.class), rs.getString(2)), actor.companyId(), actor.userId());
+            (rs, row) -> new Policy.Action(rs.getObject(1, UUID.class), rs.getString(2)), companyId, userId);
         var fields = jdbc.query("select f.project_id, f.resource_type, f.field_key, f.operation, f.effect from permissions_field f join permissions_membership m on f.company_id=m.company_id and f.group_id=m.group_id where m.company_id=? and m.user_id=?",
             (rs, row) -> new Policy.Field(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)),
-            actor.companyId(), actor.userId());
-        return new Locked(new Policy(actions, fields), until);
+            companyId, userId);
+        return new Policy(actions, fields);
     }
 
     /**

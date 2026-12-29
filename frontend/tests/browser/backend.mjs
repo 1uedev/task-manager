@@ -22,7 +22,7 @@ export const MAIL_INTAKE = '00000000-0000-0000-0000-00004d41494c';
 // The rule of the name, the same as AppearanceService on the server and frontend/src/api/client.ts (TASK-087).
 const NAME_EDGES = /^[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+|[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+$/gu;
 const NAME_FORBIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\u{110bd}\u{110cd}\u{13430}-\u{1343f}\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0001}\u{e0020}-\u{e007f}\ud800-\udfff]/u;
-const COMPANY_ACTIONS = ['accounts.manage', 'appearance.manage', 'helpdesk.manage', 'jobs.manage', 'operations.read', 'permissions.audit.read', 'permissions.manage', 'projects.manage', 'session_duration.manage', 'sla.manage', 'git.manage', 'ai.manage'];
+const COMPANY_ACTIONS = ['accounts.manage', 'appearance.manage', 'helpdesk.manage', 'jobs.manage', 'notifications.manage', 'operations.read', 'permissions.audit.read', 'permissions.manage', 'projects.manage', 'session_duration.manage', 'sla.manage', 'git.manage', 'ai.manage'];
 const PROJECT_ACTIONS = ['ai.use', 'helpdesk.reply', 'helpdesk.review', 'project.manage', 'project.read', 'tag.create', 'tags.manage', 'ticket.comment', 'ticket.create', 'ticket.edit', 'ticket.read', 'time.book', 'time.manage', 'time.read', 'wiki.edit', 'wiki.publish', 'wiki.read', 'requirement.approve', 'requirement.edit', 'requirement.read'];
 // The fields of requirements in the rights core (TASK-096).
 const REQUIREMENT_FIELDS = ['criteria', 'description', 'owner', 'priority', 'title'];
@@ -174,6 +174,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     accountAudit: [],
     // The background jobs (TASK-054), newest last, and how many executors report; `jobConflict` makes the next action fail like a concurrent change.
     jobs: [],
+    // The settings and the list of the mail notifications (TASK-194).
+    notifications: { mailboxId: null, language: 'de', assignment: false, answer: false, escalation: false, version: 0, items: [] },
     // The operating state (TASK-133): the report the page shows; `storageFull` makes uploads answer 507 like the server from 90 percent.
     operations: null,
     storageFull: false,
@@ -962,6 +964,25 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         const before = Number(query.get('before') ?? Infinity);
         return ok([...state.accountAudit].filter((entry) => entry.id < before).sort((a, b) => b.id - a.id).slice(0, Number(query.get('limit') ?? 50)));
       }
+      const emailRoute = p.match(/^\/accounts\/([^/]+)\/email$/);
+      if (emailRoute && method === 'PUT') {
+        const target = state.accounts.find((item) => item.id === emailRoute[1]);
+        if (!target) return problem(404, 'account.not_found');
+        // AccountService.changeEmail: trimmed and lower case, plain form, at most 254 characters, never on a portal account.
+        const raw = body.email === null || body.email === undefined ? null : typeof body.email === 'string' ? javaTrim(body.email).toLowerCase() : false;
+        if (raw === false) return problem(400, 'request.invalid', { violations: ['email.invalid'] });
+        const address = raw === '' ? null : raw;
+        if (address !== null) {
+          if (address.length > 254) return problem(400, 'request.invalid', { violations: ['email.too_long'] });
+          if (!/^[^@\s<>",;()[\]\\]+@[^@\s<>",;()[\]\\]+$/.test(address) || address.length < 3) return problem(400, 'request.invalid', { violations: ['email.invalid'] });
+          if ((target.kind ?? 'internal') === 'portal') return problem(400, 'request.invalid', { violations: ['email.not_for_portal'] });
+        }
+        if ((target.email ?? null) !== address) {
+          target.email = address;
+          logAccount(account, address === null ? 'account.email_removed' : 'account.email_changed', target);
+        }
+        return ok(accountView(target));
+      }
       const single = p.match(/^\/accounts\/([^/]+)$/);
       if (single && method === 'PUT') {
         const target = state.accounts.find((item) => item.id === single[1]);
@@ -1065,6 +1086,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (p === '/search/all') return overviewSearch(account, query);
     if (p.startsWith('/permissions')) return permissionsRoute(account, session, method, p, body, query);
     if (p.startsWith('/jobs')) return jobsRoute(account, method, p, query);
+    if (p.startsWith('/notifications')) return notificationsRoute(account, method, p, query, headers, body);
     if (p === '/operations/overview' && method === 'GET') return operationsRoute(account);
     if (p === '/tickets/work' && method === 'GET') return ticketWork(account);
     if (p.startsWith('/helpdesk/inbox')) return inboxRoute(account, method, p, query, headers, body);
@@ -1624,6 +1646,39 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
   function operationsRoute(account) {
     if (!may(account, 'operations.read')) return problem(403, 'auth.forbidden');
     return ok(state.operations ?? operationsReport());
+  }
+
+  // The mail notifications (TASK-194): settings with a version, the usable senders and the list without address, ticket or text.
+  function notificationsRoute(account, method, p, query, headers, body) {
+    if (!may(account, 'notifications.manage')) return problem(403, 'auth.forbidden');
+    const note = state.notifications;
+    const senders = () => hd.mailboxes.filter((mailbox) => mailbox.enabled && mailbox.smtpHost && mailbox.address)
+      .map((mailbox) => ({ id: mailbox.id, name: mailbox.name, address: mailbox.address }));
+    const view = () => ({ mailboxId: note.mailboxId, senderUsable: note.mailboxId !== null && senders().some((entry) => entry.id === note.mailboxId),
+      language: note.language, assignment: note.assignment, answer: note.answer, escalation: note.escalation, senders: senders(), version: note.version,
+      updatedAt: note.version === 0 ? null : now() });
+    if (p === '/notifications/settings' && method === 'GET') return ok(view(), `"${note.version}"`);
+    if (p === '/notifications/settings' && method === 'PUT') {
+      if (!headers['if-match']) return problem(428, 'notifications.precondition_required');
+      if (headers['if-match'] !== `"${note.version}"`) return problem(412, 'notifications.version_conflict');
+      if (!['de', 'en'].includes(body.language)) return problem(400, 'notifications.language_invalid');
+      if (![body.assignment, body.answer, body.escalation].every((value) => typeof value === 'boolean')) return problem(400, 'notifications.switch_missing');
+      const mailboxId = body.mailboxId ?? null;
+      if (mailboxId === null && (body.assignment || body.answer || body.escalation)) return problem(400, 'notifications.sender_required');
+      if (mailboxId !== null && !senders().some((entry) => entry.id === mailboxId)) return problem(400, 'notifications.sender_invalid');
+      const next = { mailboxId, language: body.language, assignment: body.assignment, answer: body.answer, escalation: body.escalation };
+      if (Object.keys(next).some((key) => next[key] !== note[key])) {
+        Object.assign(note, next, { version: note.version + 1 });
+      }
+      return ok(view(), `"${note.version}"`);
+    }
+    if (p === '/notifications/items' && method === 'GET') {
+      const limit = query.get('limit') === null ? 50 : Number(query.get('limit'));
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) return problem(400, 'notifications.limit_invalid');
+      const before = Number(query.get('before') ?? Infinity);
+      return ok(note.items.filter((item) => item.position < before).sort((a, b) => b.position - a.position).slice(0, limit));
+    }
+    return problem(404, 'request.not_found');
   }
 
   // The background jobs as the operation sees them (TASK-054): no payload, a failure only with code and reference.
