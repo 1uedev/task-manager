@@ -96,6 +96,17 @@ public interface TicketAccess {
     void lockForGitChange(UUID ticketId);
 
     /**
+     * Records in the history that a relation to another ticket or a link with a wiki page was added ({@code removed} is
+     * {@code null}) or removed ({@code added} is {@code null}) (TASK-193). The value is {@code kind:identifier:label}, see the
+     * relations module. Like a tag change it leaves the version of the ticket as it is and holds the ticket row {@code FOR SHARE}
+     * until the commit; the entries are shown through {@link TicketRelationViews}.
+     */
+    void recordRelationChange(UUID ticketId, Instant occurredAt, UUID actor, String removed, String added);
+
+    /** Locks the ticket row {@code FOR SHARE} before the caller takes the time of a relation change. */
+    void lockForRelationChange(UUID ticketId);
+
+    /**
      * Records in the history that an internal note was added, changed or retracted (TASK-192). {@code added} names the kind and
      * the identifier of the note as {@code added:<id>}, {@code edited:<id>} or {@code retracted:<id>}, never its text. Like a
      * tag change it leaves the version of the ticket as it is and holds the ticket row {@code FOR SHARE} until the commit; the
@@ -154,6 +165,9 @@ public interface TicketAccess {
 
     /** The Git objects linked to the ticket (TASK-112); kept by the git module, only its changes are in the history. */
     String GIT_FIELD = "git";
+
+    /** The relations and wiki links of the ticket (TASK-193); kept by the relations module, only its changes are in the history. */
+    String RELATIONS_FIELD = "relations";
 
     /** The actor of what the mail intake does by itself, such as a ticket from a confirmed contact; no account has it. */
     UUID MAIL_INTAKE = new UUID(0, 0x4d41494cL);

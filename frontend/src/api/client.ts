@@ -15,6 +15,7 @@ import type { paths as TimePaths } from './generated/time';
 import type { paths as CommentPaths } from './generated/comments';
 import type { paths as WikiPaths } from './generated/wiki';
 import type { paths as RequirementsPaths } from './generated/requirements';
+import type { paths as RelationsPaths } from './generated/relations';
 import type { paths as PortalPaths } from './generated/portal';
 import type { paths as IdentityPaths } from './generated/identity';
 import type { paths as PermissionsPaths } from './generated/permissions';
@@ -158,6 +159,7 @@ export function createServerApi(fetcher: typeof fetch = (...args) => globalThis.
     comments: createClient<CommentPaths>({ baseUrl, fetch }),
     wiki: createClient<WikiPaths>({ baseUrl, fetch }),
     requirements: createClient<RequirementsPaths>({ baseUrl, fetch }),
+    relations: createClient<RelationsPaths>({ baseUrl, fetch }),
     portal: createClient<PortalPaths>({ baseUrl, fetch }),
     git: createClient<GitPaths>({ baseUrl, fetch }),
     ai: createClient<AiPaths>({ baseUrl, fetch }),
