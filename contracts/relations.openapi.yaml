@@ -1,0 +1,289 @@
+openapi: 3.1.1
+info:
+  title: Task Manager API, Beziehungen von Tickets (TASK-193)
+  version: 0.1.0
+  description: |
+    Beziehungen zwischen Tickets und die Verknüpfung eines Tickets mit Wikiseiten seines Projekts (DEC-205, DEC-207). Jeder
+    Endpunkt verlangt eine vollständige Anmeldung (vor dem Passwortwechsel 403 `auth.password_change_required`). Sitzung, CSRF und
+    `Cache-Control: no-store` gelten wie im Identitätsvertrag. Portalkonten erhalten 403 `auth.forbidden`.
+
+    Arten: `related` (verwandt mit, symmetrisch), `blocks` (blockiert), `blocked_by` (blockiert durch), `duplicate_of` (Duplikat
+    von) und `has_duplicate` (hat Duplikat). Eine Beziehung wird einmal gespeichert und an beiden Tickets mit der Sicht des
+    jeweiligen Tickets gezeigt; `direction` nennt die Sicht des angefragten Tickets. Sie verbindet Tickets derselben Firma, auch
+    aus verschiedenen Projekten. Dieselbe Art zwischen demselben Paar gibt es nur einmal (409 `relation.exists`), ein Ticket
+    trägt höchstens 50 Beziehungen zu Tickets und, getrennt davon, höchstens 50 Verknüpfungen mit Wikiseiten (409
+    `relation.too_many`). `blocks` und `duplicate_of` bilden nie einen Kreis, auch nicht über Ketten (409 `relation.cycle`); ein
+    Ticket ist Duplikat höchstens eines anderen Tickets (409 `relation.has_original`). Der Server sagt bei einem Kreis nicht,
+    über welche Tickets er läuft; er kann dabei nur schwach verraten, dass zwischen den beiden Tickets ein Weg über Tickets
+    besteht, die die Person nicht lesen darf. Eine Beziehung ändert weder Status noch Version eines Tickets, sperrt keinen
+    Statuswechsel und schließt kein Duplikat: sie ist eine Information.
+
+    Rechte: Beziehungen eines Tickets zu sehen verlangt `ticket.read` dort und die Leseregel des Felds `relations` (ohne sie
+    ist `read` falsch und die Listen sind leer); ändern verlangt `ticket.edit` mit der Schreibregel von `relations`
+    (sonst 403 `auth.forbidden`). Das andere Ticket muss die Person mit `ticket.read` in seinem Projekt lesen dürfen. Ein Ticket,
+    das sie nicht lesen darf, wird beim Anlegen wie ein unbekanntes behandelt (400 `ticketId.unknown`), beim Lösen einer
+    Beziehung wie eine unbekannte Beziehung (404 `relation.not_found`), und es erscheint weder in einer Liste noch in einer
+    Zählung. `title` und `status` des anderen Tickets stehen nur mit ihren Leseregeln in der Antwort; `done` ist nur mit lesbarem
+    Status wahr. Das Feld `relations` hat in der Rechteverwaltung des Ressourcentyps `ticket` eigene Regeln; vorhandene
+    Gruppen erhalten keine Regel von selbst.
+
+    Wikiseiten: Verknüpft wird eine Seite des Projekts des Tickets, die die Person mit `wiki.read` lesen darf, die nicht
+    archiviert ist und eine veröffentlichte Fassung hat (400 `pageId.unknown` sonst). Die Verknüpfung einer später archivierten
+    Seite bleibt und trägt `archived`; die einer Seite, die die Person nicht lesen darf oder die keine veröffentlichte Fassung
+    mehr hat, hat `available` falsch und keinen Titel. Das Lösen einer Verknüpfung verlangt kein Recht an der Seite. Die Wikiseite
+    zeigt die Tickets, die die Person lesen darf und deren Feld `relations` sie lesen darf (`GET /pages/{pageId}/tickets`).
+
+    Historie: Jede Änderung steht an beiden Tickets in der Historie mit dem Feld `relations` und dem Wert
+    `<Sicht>:<Ticket-ID>:<Schlüssel>` (Wikiseite `wiki:<Seiten-ID>:<Titel>`), ohne die Version zu ändern. Einen Eintrag sieht, wer
+    die Leseregel von `relations` hat und das andere Ticket lesen darf; den einer Wikiseite sieht sie ohne Titel, wenn sie die
+    Seite nicht lesen darf.
+
+    Die Ticketliste nennt je Ticket `blocked`, die Zahl lesbarer, nicht erledigter Tickets, die es blockieren (Tickets.openapi.yaml).
+
+    Ist die Datenbank kurz belegt, antwortet der Server mit 503 `relation.busy` und `Retry-After`; die ganze Anfrage darf
+    wiederholt werden.
+servers:
+  - url: /api/v1
+security:
+  - sessionCookie: []
+paths:
+  /relations/projects/{projectId}/tickets/{number}:
+    get:
+      operationId: readTicketRelations
+      summary: Beziehungen und Wikiseiten eines Tickets
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/TicketNumber'
+        - $ref: '#/components/parameters/Language'
+      responses:
+        '200': {$ref: '#/components/responses/TicketRelations'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: addTicketRelation
+      summary: Beziehung zu einem anderen Ticket anlegen (ticket.edit mit Schreibregel von relations, ticket.read am anderen)
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/TicketNumber'
+        - $ref: '#/components/parameters/Language'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, ticketId]
+              properties:
+                kind: {$ref: '#/components/schemas/Direction'}
+                ticketId: {type: string, format: uuid, description: 'Das andere Ticket (`ticketId.invalid`, `ticketId.self`, `ticketId.unknown`)'}
+      responses:
+        '200': {$ref: '#/components/responses/TicketRelations'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /relations/projects/{projectId}/tickets/{number}/{relationId}:
+    delete:
+      operationId: removeTicketRelation
+      summary: Beziehung lösen, von beiden Tickets aus (ticket.edit mit Schreibregel von relations, ticket.read am anderen)
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/TicketNumber'
+        - $ref: '#/components/parameters/RelationId'
+        - $ref: '#/components/parameters/Language'
+      responses:
+        '200': {$ref: '#/components/responses/TicketRelations'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /relations/projects/{projectId}/tickets/{number}/pages:
+    post:
+      operationId: linkTicketPage
+      summary: Veröffentlichte Wikiseite desselben Projekts verknüpfen (ticket.edit mit Schreibregel von relations, wiki.read)
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/TicketNumber'
+        - $ref: '#/components/parameters/Language'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pageId]
+              properties:
+                pageId: {type: string, format: uuid, description: '`pageId.invalid`, `pageId.unknown`'}
+      responses:
+        '200': {$ref: '#/components/responses/TicketRelations'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /relations/projects/{projectId}/tickets/{number}/pages/{pageId}:
+    delete:
+      operationId: unlinkTicketPage
+      summary: Verknüpfung mit einer Wikiseite lösen (ticket.edit mit Schreibregel von relations)
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/TicketNumber'
+        - $ref: '#/components/parameters/PageId'
+        - $ref: '#/components/parameters/Language'
+      responses:
+        '200': {$ref: '#/components/responses/TicketRelations'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /relations/pages/{pageId}/tickets:
+    get:
+      operationId: readPageTickets
+      summary: Tickets, die mit einer Wikiseite verknüpft sind und die die Person lesen darf (wiki.read an der Seite)
+      parameters:
+        - $ref: '#/components/parameters/PageId'
+      responses:
+        '200':
+          description: Lesbare verknüpfte Tickets nach Schlüssel; ohne Zählung der nicht lesbaren
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PageTickets'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-tm-session
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    TicketNumber:
+      name: number
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    RelationId:
+      name: relationId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    PageId:
+      name: pageId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    Language:
+      name: language
+      in: query
+      required: false
+      description: Sprache der Seitentitel, `de` oder `en` (`language.invalid`); ohne Angabe die Quellsprache jeder Seite
+      schema: {type: string, enum: [de, en]}
+  responses:
+    TicketRelations:
+      description: Beziehungen des Tickets nach der Anfrage oder Änderung
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/TicketRelations'}
+    Problem:
+      description: |
+        Problem nach RFC 9457. Codes dieses Bereichs: request.invalid, relation.not_found, relation.page_not_found, relation.exists,
+        relation.too_many, relation.cycle, relation.has_original, relation.busy, project.not_found, ticket.not_found, auth.required,
+        auth.forbidden, auth.csrf_invalid, auth.password_change_required.
+      headers:
+        X-Correlation-Id: {schema: {type: string, format: uuid}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+  schemas:
+    Problem:
+      type: object
+      required: [title, status, instance, code, correlationId]
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        instance: {type: string}
+        code: {type: string}
+        correlationId: {type: string, format: uuid}
+        violations:
+          type: array
+          items: {type: string}
+      additionalProperties: true
+    Direction:
+      type: string
+      description: Sicht eines Tickets auf die Beziehung
+      enum: [related, blocks, blocked_by, duplicate_of, has_duplicate]
+    Ticket:
+      type: object
+      required: [ticketId, projectId, number, key, done]
+      properties:
+        ticketId: {type: string, format: uuid}
+        projectId: {type: string, format: uuid}
+        number: {type: integer, format: int64}
+        key: {type: string, description: 'Schlüssel des Projekts und Nummer, zum Beispiel `PLAT-12`'}
+        title: {type: [string, 'null'], description: Nur mit der Leseregel von `title`}
+        status: {type: [string, 'null'], description: Nur mit der Leseregel von `status`}
+        statusName: {type: [string, 'null']}
+        done: {type: boolean, description: Der Status gehört zur Kategorie erledigt; ohne lesbaren Status falsch}
+    Relation:
+      type: object
+      required: [id, direction, ticket, linkedAt, linkedBy]
+      properties:
+        id: {type: string, format: uuid}
+        direction: {$ref: '#/components/schemas/Direction'}
+        ticket: {$ref: '#/components/schemas/Ticket'}
+        linkedAt: {type: string, format: date-time}
+        linkedBy: {type: string, format: uuid}
+    Page:
+      type: object
+      required: [pageId, archived, available, linkedAt, linkedBy]
+      properties:
+        pageId: {type: string, format: uuid}
+        title: {type: [string, 'null'], description: Veröffentlichter Titel; ohne Titel, wenn die Seite nicht verfügbar ist}
+        archived: {type: boolean}
+        available: {type: boolean, description: Die Person darf die Seite lesen und sie hat eine veröffentlichte Fassung}
+        linkedAt: {type: string, format: date-time}
+        linkedBy: {type: string, format: uuid}
+    TicketRelations:
+      type: object
+      required: [ticketId, read, edit, blocked, relations, pages]
+      properties:
+        ticketId: {type: string, format: uuid}
+        read: {type: boolean, description: Die Person darf das Feld `relations` lesen}
+        edit: {type: boolean, description: Die Person darf Beziehungen ändern}
+        blocked: {type: integer, minimum: 0, description: Lesbare, nicht erledigte Tickets, die dieses blockieren}
+        relations:
+          type: array
+          items: {$ref: '#/components/schemas/Relation'}
+        pages:
+          type: array
+          items: {$ref: '#/components/schemas/Page'}
+    PageTicket:
+      type: object
+      required: [ticket, linkedAt]
+      properties:
+        ticket: {$ref: '#/components/schemas/Ticket'}
+        linkedAt: {type: string, format: date-time}
+    PageTickets:
+      type: object
+      required: [pageId, tickets]
+      properties:
+        pageId: {type: string, format: uuid}
+        tickets:
+          type: array
+          items: {$ref: '#/components/schemas/PageTicket'}

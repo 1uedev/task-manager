@@ -130,6 +130,9 @@ export interface paths {
          *     Seit Version 0.6.0 (TASK-112, DEC-142) haben beide Ressourcentypen das Feld `git` für ihre Git Verknüpfungen;
          *     bestehende Gruppen erhalten keine Regel dafür von selbst.
          *
+         *     Seit Version 0.7.0 (TASK-193, DEC-207) hat der Ressourcentyp `ticket` das Feld `relations` für seine Beziehungen zu
+         *     anderen Tickets und seine Wikiseiten; auch dafür erhalten bestehende Gruppen keine Regel von selbst.
+         *
          *     Seit Version 0.5.0 (TASK-098, DEC-128) gilt dasselbe für die eigenen Felder der Anforderungen: `custom.<schlüssel>`
          *     mit dem Ressourcentyp `requirement` braucht ein `projectId` und ein Feld aus `requirementFields` der aktuellen
          *     Konfiguration, sonst 400 und `field.unknown`.

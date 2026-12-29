@@ -28,6 +28,7 @@ const PROJECT_ACTIONS = ['ai.use', 'helpdesk.reply', 'helpdesk.review', 'project
 const REQUIREMENT_FIELDS = ['criteria', 'description', 'owner', 'priority', 'title'];
 // The field of Git links of tickets and requirements (TASK-112); kept by the Git routes, like tags and attachments for tickets.
 const GIT_FIELD = 'git';
+const RELATIONS_FIELD = 'relations';
 const ADMIN_RIGHTS = ['permissions.manage', 'accounts.manage', 'session_duration.manage', 'appearance.manage', 'projects.manage'];
 const CONFIGURATION = {
   ticketTypes: [{ key: 'task', name: 'Aufgabe' }, { key: 'bug', name: 'Fehler' }],
@@ -209,6 +210,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     wiki: { pages: [], revisions: [], events: [], images: [] },
     // The requirements (TASK-096) with their revisions and events, and the last number per project.
     requirements: { items: [], revisions: [], events: [], counters: new Map(), ticketLinks: [], pageLinks: [] },
+    // The relations of tickets (TASK-193): one row per relation as the server stores it (from blocks to, from is a duplicate of to,
+    // related with the smaller identifier first) and the links of tickets with wiki pages.
+    relations: { items: [], pages: [] },
     wikiConflict: null,
   };
 
@@ -446,7 +450,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       customFields: customReadable(account, ticket.projectId) ? Object.fromEntries(custom.filter((entry) => ticket.custom[entry.key] !== undefined).map((entry) => [entry.key, ticket.custom[entry.key]])) : {},
       writableFields: [...writable(account, ticket.projectId), ...(customWritable(account, ticket.projectId) ? custom.filter((entry) => entry.active !== false).map((entry) => `custom.${entry.key}`) : []),
         // Like the server since review F1 of TASK-051: tags and attachments are named when their own write rule allows it.
-        ...[TAG_FIELD, ATTACHMENT_FIELD, GIT_FIELD].filter((name) => may(account, 'ticket.edit', ticket.projectId) && field(account, ticket.projectId, name, 'read') && field(account, ticket.projectId, name, 'write'))],
+        ...[TAG_FIELD, ATTACHMENT_FIELD, GIT_FIELD, RELATIONS_FIELD].filter((name) => may(account, 'ticket.edit', ticket.projectId) && field(account, ticket.projectId, name, 'read') && field(account, ticket.projectId, name, 'write'))],
       createdAt: ticket.createdAt, createdBy: ticket.createdBy, updatedAt: ticket.updatedAt, updatedBy: ticket.updatedBy };
   };
   // Like the server since TASK-100 (F1 of the review of TASK-098): the custom fields of requirements only for who manages the project.
@@ -1125,6 +1129,151 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (assistDocument) return assistDocumentRoute(account, method, assistDocument[1], assistDocument[2], assistDocument[3] ?? '', query, body);
     if (p.startsWith('/wiki')) return wikiRoute(account, method, p, query, headers, body);
     if (p.startsWith('/requirements')) return requirementRoute(account, method, p, query, headers, body);
+    if (p.startsWith('/relations')) return relationRoute(account, method, p, query, body);
+    return problem(404, 'resource.not_found');
+  }
+
+  // ------------------------------------------------------------------ relations of tickets (TASK-193), as the server
+  const REL = state.relations;
+  const RELATION_DIRECTIONS = ['related', 'blocks', 'blocked_by', 'duplicate_of', 'has_duplicate'];
+  const directionOf = (relation, ticketId) => (relation.kind === 'related' ? 'related' : relation.kind === 'blocks'
+    ? (relation.from === ticketId ? 'blocks' : 'blocked_by') : (relation.from === ticketId ? 'duplicate_of' : 'has_duplicate'));
+  const otherEnd = (relation, ticketId) => (relation.from === ticketId ? relation.to : relation.from);
+  // The other ticket as the caller may see it: only with ticket.read, title and status after their read rules, done only with a readable status.
+  const relationTicket = (account, ticketId, details = true) => {
+    const ticket = state.tickets.find((entry) => entry.id === ticketId);
+    if (!ticket || !may(account, 'ticket.read', ticket.projectId)) return null;
+    if (!details) return { ticketId: ticket.id, projectId: ticket.projectId, number: ticket.number, key: ticket.key };
+    const shown = readable(account, ticket.projectId);
+    const status = shown.includes('status') ? ticket.values.status : null;
+    const known = status === null ? null : configurationOf(ticket.projectId).statuses.find((entry) => entry.key === status) ?? null;
+    return { ticketId: ticket.id, projectId: ticket.projectId, number: ticket.number, key: ticket.key, title: shown.includes('title') ? ticket.values.title : null,
+      status, statusName: known?.name ?? null, done: known?.category === 'done' };
+  };
+  const openBlockers = (account, ticket) => REL.items.filter((entry) => entry.kind === 'blocks' && entry.to === ticket.id)
+    .map((entry) => relationTicket(account, entry.from)).filter((entry) => entry !== null && !entry.done).length;
+  // A history value "<view>:<ticket id>:<key>" or "wiki:<page id>:<title>"; an entry about an unreadable ticket is left out and the
+  // title of a page the caller may not read is removed.
+  const relationChange = (account, change) => {
+    const shownValue = (value) => {
+      if (value === null) return null;
+      const [kind, id, ...rest] = value.split(':');
+      if (kind === 'wiki') {
+        const page = wiki.pages.find((entry) => entry.id === id);
+        return page && may(account, 'wiki.read', page.projectId) ? value : `wiki:${id}:`;
+      }
+      return relationTicket(account, id, false) === null ? undefined : value;
+    };
+    const from = shownValue(change.from);
+    const to = shownValue(change.to);
+    return from === undefined || to === undefined ? null : { ...change, from, to };
+  };
+  const relationHistory = (account, ticket, from, to) => state.history.push({ ticket: ticket.id, version: ticket.version, occurredAt: now(), actor: account.id,
+    changes: [{ field: RELATIONS_FIELD, from, to }] });
+  const relationView = (account, ticket, language) => {
+    if (!field(account, ticket.projectId, RELATIONS_FIELD, 'read')) return { ticketId: ticket.id, read: false, edit: false, blocked: 0, relations: [], pages: [] };
+    const relations = REL.items.filter((entry) => entry.from === ticket.id || entry.to === ticket.id).flatMap((entry) => {
+      const other = relationTicket(account, otherEnd(entry, ticket.id));
+      return other === null ? [] : [{ id: entry.id, direction: directionOf(entry, ticket.id), ticket: other, linkedAt: entry.createdAt, linkedBy: entry.createdBy }];
+    });
+    const reader = may(account, 'wiki.read', ticket.projectId);
+    const pages = REL.pages.filter((entry) => entry.ticketId === ticket.id).map((entry) => {
+      const page = wiki.pages.find((candidate) => candidate.id === entry.pageId);
+      const title = reader && page ? wikiTitleIn(page, language, false) : null;
+      return { pageId: entry.pageId, title, archived: reader && page?.archived === true, available: title !== null, linkedAt: entry.createdAt, linkedBy: entry.createdBy };
+    });
+    return { ticketId: ticket.id, read: true, edit: may(account, 'ticket.edit', ticket.projectId) && field(account, ticket.projectId, RELATIONS_FIELD, 'write'),
+      blocked: relations.filter((entry) => entry.direction === 'blocked_by' && !entry.ticket.done).length, relations, pages };
+  };
+  function relationRoute(account, method, p, query, body) {
+    if (account.kind === 'portal') return problem(403, 'auth.forbidden');
+    const language = query.get('language');
+    if (language !== null && !['de', 'en'].includes(language)) return problem(400, 'request.invalid', { violations: ['language.invalid'] });
+    const onPage = p.match(/^\/relations\/pages\/([^/]+)\/tickets$/);
+    if (onPage && method === 'GET') {
+      const page = wiki.pages.find((entry) => entry.id === onPage[1]);
+      if (!page || !may(account, 'wiki.read', page.projectId)) return problem(404, 'relation.page_not_found');
+      const tickets = REL.pages.filter((entry) => entry.pageId === page.id).flatMap((entry) => {
+        const ticket = state.tickets.find((candidate) => candidate.id === entry.ticketId);
+        if (!ticket || ticket.projectId !== page.projectId || !field(account, ticket.projectId, RELATIONS_FIELD, 'read')) return [];
+        const shown = relationTicket(account, ticket.id);
+        return shown === null ? [] : [{ ticket: shown, linkedAt: entry.createdAt }];
+      }).sort((a, b) => a.ticket.key.localeCompare(b.ticket.key) || a.ticket.number - b.ticket.number);
+      return ok({ pageId: page.id, tickets });
+    }
+    const match = p.match(/^\/relations\/projects\/([^/]+)\/tickets\/(\d+)(?:\/(pages)(?:\/([^/]+))?|\/([^/]+))?$/);
+    if (!match) return problem(404, 'resource.not_found');
+    const [, projectId, numberText, pages, pageId, relationId] = match;
+    if (!may(account, 'ticket.read', projectId)) return problem(404, 'project.not_found');
+    const ticket = state.tickets.find((entry) => entry.projectId === projectId && entry.number === Number(numberText));
+    if (!ticket) return problem(404, 'ticket.not_found');
+    if (method === 'GET') return pages || relationId ? problem(404, 'resource.not_found') : ok(relationView(account, ticket, language));
+    // A change needs ticket.edit with the write rule of the field.
+    if (!may(account, 'ticket.edit', projectId) || !field(account, projectId, RELATIONS_FIELD, 'write')) return problem(403, 'auth.forbidden');
+    if (pages && method === 'POST') {
+      if (typeof body?.pageId !== 'string') return problem(400, 'request.invalid', { violations: ['pageId.invalid'] });
+      const page = wiki.pages.find((entry) => entry.id === body.pageId && entry.projectId === projectId);
+      if (!page || !may(account, 'wiki.read', projectId) || page.archived || wikiTitleIn(page, language, false) === null) {
+        return problem(400, 'request.invalid', { violations: ['pageId.unknown'] });
+      }
+      if (REL.pages.some((entry) => entry.ticketId === ticket.id && entry.pageId === page.id)) return problem(409, 'relation.exists');
+      if (REL.pages.filter((entry) => entry.ticketId === ticket.id).length >= 50) return problem(409, 'relation.too_many');
+      REL.pages.push({ ticketId: ticket.id, pageId: page.id, createdAt: now(), createdBy: account.id });
+      relationHistory(account, ticket, null, `wiki:${page.id}:${wikiTitleIn(page, language, false)}`);
+      return ok(relationView(account, ticket, language));
+    }
+    if (pages && method === 'DELETE') {
+      const link = REL.pages.find((entry) => entry.ticketId === ticket.id && entry.pageId === pageId);
+      if (!link) return problem(404, 'relation.not_found');
+      REL.pages.splice(REL.pages.indexOf(link), 1);
+      const page = wiki.pages.find((entry) => entry.id === pageId);
+      const title = page && may(account, 'wiki.read', projectId) ? wikiTitleIn(page, language, false) : null;
+      relationHistory(account, ticket, `wiki:${pageId}:${title ?? ''}`, null);
+      return ok(relationView(account, ticket, language));
+    }
+    if (relationId && method === 'DELETE') {
+      const relation = REL.items.find((entry) => entry.id === relationId && (entry.from === ticket.id || entry.to === ticket.id));
+      if (!relation || relationTicket(account, otherEnd(relation, ticket.id), false) === null) return problem(404, 'relation.not_found');
+      REL.items.splice(REL.items.indexOf(relation), 1);
+      const other = state.tickets.find((entry) => entry.id === otherEnd(relation, ticket.id));
+      relationHistory(account, ticket, `${directionOf(relation, ticket.id)}:${other.id}:${other.key}`, null);
+      relationHistory(account, other, `${directionOf(relation, other.id)}:${ticket.id}:${ticket.key}`, null);
+      return ok(relationView(account, ticket, language));
+    }
+    if (!pages && !relationId && method === 'POST') {
+      const violations = [];
+      if (!RELATION_DIRECTIONS.includes(body?.kind)) violations.push('kind.invalid');
+      if (typeof body?.ticketId !== 'string') violations.push('ticketId.invalid');
+      if (violations.length > 0) return problem(400, 'request.invalid', { violations });
+      if (body.ticketId === ticket.id) return problem(400, 'request.invalid', { violations: ['ticketId.self'] });
+      const other = state.tickets.find((entry) => entry.id === body.ticketId);
+      if (!other || !may(account, 'ticket.read', other.projectId)) return problem(400, 'request.invalid', { violations: ['ticketId.unknown'] });
+      const kind = body.kind === 'blocked_by' ? 'blocks' : body.kind === 'has_duplicate' ? 'duplicate_of' : body.kind;
+      const forward = body.kind !== 'blocked_by' && body.kind !== 'has_duplicate';
+      let [from, to] = forward ? [ticket.id, other.id] : [other.id, ticket.id];
+      if (kind === 'related' && from > to) [from, to] = [to, from];
+      if (REL.items.some((entry) => entry.kind === kind && entry.from === from && entry.to === to)) return problem(409, 'relation.exists');
+      const count = (id) => REL.items.filter((entry) => entry.from === id || entry.to === id).length;
+      if (count(ticket.id) >= 50 || count(other.id) >= 50) return problem(409, 'relation.too_many');
+      if (kind === 'duplicate_of' && REL.items.some((entry) => entry.kind === 'duplicate_of' && entry.from === from)) return problem(409, 'relation.has_original');
+      if (kind !== 'related') {
+        // A cycle: the end already reaches the start over relations of this kind.
+        const seen = new Set([to]);
+        const queue = [to];
+        while (queue.length > 0) {
+          const current = queue.shift();
+          for (const entry of REL.items) {
+            if (entry.kind === kind && entry.from === current && !seen.has(entry.to)) { seen.add(entry.to); queue.push(entry.to); }
+          }
+        }
+        if (seen.has(from)) return problem(409, 'relation.cycle');
+      }
+      const relation = { id: uuid(), kind, from, to, createdAt: now(), createdBy: account.id };
+      REL.items.push(relation);
+      relationHistory(account, ticket, null, `${directionOf(relation, ticket.id)}:${other.id}:${other.key}`);
+      relationHistory(account, other, null, `${directionOf(relation, other.id)}:${ticket.id}:${ticket.key}`);
+      return ok(relationView(account, ticket, language));
+    }
     return problem(404, 'resource.not_found');
   }
 
@@ -1241,11 +1390,12 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (tail === '/ai' || tail.startsWith('/ai/')) return assistRoute(account, item, ticket, method, tail, body);
     if (tail.startsWith('/sla')) return ticketSlaRoute(account, item, ticket, method, tail, body);
     if (tail === '/history') {
-      const shown = [...readable(account, item.id), ...[...HELPDESK_FIELDS, PRIORITY_FIELD].filter((name) => field(account, item.id, name, 'read')), ...(customReadable(account, item.id) ? customFieldsOf(item.id).map((entry) => `custom.${entry.key}`) : []), ...(field(account, item.id, TAG_FIELD, 'read') ? [TAG_FIELD] : []), ...(field(account, item.id, ATTACHMENT_FIELD, 'read') ? [ATTACHMENT_FIELD] : []), ...(field(account, item.id, GIT_FIELD, 'read') ? [GIT_FIELD] : []), ...(field(account, item.id, COMMENT_FIELD, 'read') ? [COMMENT_FIELD] : []),
+      const shown = [...readable(account, item.id), ...[...HELPDESK_FIELDS, PRIORITY_FIELD].filter((name) => field(account, item.id, name, 'read')), ...(customReadable(account, item.id) ? customFieldsOf(item.id).map((entry) => `custom.${entry.key}`) : []), ...(field(account, item.id, TAG_FIELD, 'read') ? [TAG_FIELD] : []), ...(field(account, item.id, ATTACHMENT_FIELD, 'read') ? [ATTACHMENT_FIELD] : []), ...(field(account, item.id, GIT_FIELD, 'read') ? [GIT_FIELD] : []), ...(field(account, item.id, COMMENT_FIELD, 'read') ? [COMMENT_FIELD] : []), ...(field(account, item.id, RELATIONS_FIELD, 'read') ? [RELATIONS_FIELD] : []),
         // TASK-097: links of requirements only for readers of the requirements of the project.
         ...(may(account, 'requirement.read', item.id) ? ['requirements'] : [])];
       return ok(state.history.filter((entry) => entry.ticket === ticket.id)
-        .map(({ ticket: _ticket, ...entry }) => ({ ...entry, changes: entry.changes.filter((change) => shown.includes(change.field)) }))
+        .map(({ ticket: _ticket, ...entry }) => ({ ...entry, changes: entry.changes.filter((change) => shown.includes(change.field))
+          .map((change) => (change.field === RELATIONS_FIELD ? relationChange(account, change) : change)).filter((change) => change !== null) }))
         .filter((entry) => entry.changes.length > 0));
     }
     if (tail === '/comments' || tail.startsWith('/comments/')) return commentRoute(account, item, ticket, method, tail, headers, body);
@@ -1422,7 +1572,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       const company = may(account, 'permissions.manage');
       return ok({
         actions: PROJECT_ACTIONS.filter((action) => company || may(account, action, projectId)),
-        fields: [{ resourceType: 'ticket', fields: [...[...FIELDS, TAG_FIELD, ATTACHMENT_FIELD, GIT_FIELD, COMMENT_FIELD].sort(), ...customFieldsOf(projectId).map((entry) => `custom.${entry.key}`)].filter((name) => company || field(account, projectId, name, 'write')) },
+        fields: [{ resourceType: 'ticket', fields: [...[...FIELDS, TAG_FIELD, ATTACHMENT_FIELD, GIT_FIELD, COMMENT_FIELD, RELATIONS_FIELD].sort(), ...customFieldsOf(projectId).map((entry) => `custom.${entry.key}`)].filter((name) => company || field(account, projectId, name, 'write')) },
           { resourceType: 'requirement', fields: [...REQUIREMENT_FIELDS, GIT_FIELD, ...requirementFieldsOf(projectId).map((entry) => `custom.${entry.key}`)]
             .filter((name) => company || requirementField(account, projectId, name, 'write')) }],
         groups: state.groups.map((group) => ({ id: group.id, name: group.name,
@@ -1433,7 +1583,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     const delegated = method === 'PUT' && /^\/permissions\/groups\/[^/]+\/(actions|fields)$/.test(p) && body?.projectId && managesProject(account, body.projectId);
     if (!may(account, 'permissions.manage') && !delegated) return problem(403, 'auth.forbidden');
     const detail = (group) => ({ id: group.id, name: group.name, members: [...group.members], actions: group.actions.map((rule) => ({ ...rule })), fields: group.fields.map((rule) => ({ ...rule })) });
-    if (p === '/permissions/catalog') return ok({ companyActions: COMPANY_ACTIONS, projectActions: PROJECT_ACTIONS, fields: [{ resourceType: 'ticket', fields: [...FIELDS, TAG_FIELD, ATTACHMENT_FIELD, GIT_FIELD, COMMENT_FIELD].sort() },
+    if (p === '/permissions/catalog') return ok({ companyActions: COMPANY_ACTIONS, projectActions: PROJECT_ACTIONS, fields: [{ resourceType: 'ticket', fields: [...FIELDS, TAG_FIELD, ATTACHMENT_FIELD, GIT_FIELD, COMMENT_FIELD, RELATIONS_FIELD].sort() },
       { resourceType: 'requirement', fields: [...REQUIREMENT_FIELDS, GIT_FIELD] }] });
     if (p === '/permissions/groups' && method === 'GET') return ok(state.groups.map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)));
     if (p === '/permissions/groups' && method === 'POST') {
@@ -3649,6 +3799,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     return ok(found.slice(offset, offset + limit).map((ticket) => {
       const deadline = deadlines ? deadlineOf(ticket) : null;
       return { ...ticketView(account, ticket), ...(priorities ? { priority: priorityOf(ticket) } : {}), ...(tags ? { tags: tagsOf(ticket) } : {}),
+        ...(field(account, item.id, RELATIONS_FIELD, 'read') ? { blocked: openBlockers(account, ticket) } : {}),
         ...(deadline?.due ? { due: deadline.due } : {}), ...(deadline ? { overdue: deadline.overdue } : {}) };
     }));
   }
