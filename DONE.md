@@ -27,6 +27,26 @@ Jeder Eintrag enthält:
 
 Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen erzeugen neue, verknüpfte Aufgaben in TODO.md. Sachliche Berichtigungen werden als datierter Nachtrag kenntlich gemacht. Eine erledigte Spezifikationsaufgabe wird nicht als erledigte Produktfunktion bezeichnet.
 
+## TASK-198 Benachrichtigungen: Konflikthinweis bleibt stehen
+
+**Bezug:** REQ-TKT-005; DEC-197 (Schnellablauf); Befund F8 der Codex Prüfung und F4 der Claude Prüfung von TASK-194, Teil von Punkt 7 der TASK-196, und Holgers „Ja“ vom 29. Dezember 2026 auf den Vorschlag, das vorab im Schnellablauf zu beheben. **Verantwortlich:** claude-20261229-notifyreview-01. **Abgeschlossen:** 2026-12-29.
+
+**Abnahmekriterien:** (1) Nach einem Versionskonflikt beim Speichern bleibt der Hinweis sichtbar, auch nachdem das Formular den neuen Stand zeigt; (2) der Browsertest wartet auf den neuen Stand, prüft dann den Hinweis und ist ohne die Änderung rot.
+
+**Umfang:** `frontend/src/pages/NotificationsPage.tsx` (der Hinweis liegt bei der Seite statt im neu aufgebauten Formular), Browsertest `notifications`. Ohne Vertrag, Migration, Rechte und Verhalten des Servers.
+
+**Ergebnis:** Der Hinweis „Die Einstellungen wurden inzwischen geändert.“ verschwindet nicht mehr beim Laden der aktuellen Fassung; „Aktualisieren“ räumt ihn weg. Der Browsertest, der auf main zeitabhängig rot war, ist damit stabil.
+
+**Grenzen:** Fokus nach dem Speichern, Erfolgshinweis und die übrigen Ausgänge aus Punkt 7 bleiben in TASK-196.
+
+**Prüfungen:** Gezielt, Autor, Chromium und Playwright: `notifications` dreimal 7 von 7 grün; ohne die Änderung dreimal rot; `tsc --noEmit`; `tests/*.test.ts` (187); `vite build`. Nicht gelaufen: übrige Browsertests und Backend Suiten, die übernimmt die CI.
+
+**Review:** Keine getrennte KI Prüfung angefordert (Schnellablauf).
+
+**Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197).
+
+**Referenz:** PR aus Branch claude/project-thread-j61yc0; Folge zu TASK-194.
+
 ## TASK-192 Kommentare und interne Notizen an Tickets
 
 **Bezug:** REQ-TKT-003, REQ-ACL-003, REQ-ACL-004; DEC-205, DEC-206. **Abhängigkeiten:** keine. **Arbeitsstand:** Branch claude/project-thread-1ny51l, Claim PR #469, Ergebnis PR #471. Der schnelle Ablauf galt nicht (neues fachliches Verhalten, Migration, Vertrag, Rechte). **Verantwortlich:** claude-20261228-comments-01. **Abgeschlossen:** 2026-12-29.

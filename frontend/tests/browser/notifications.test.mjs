@@ -89,7 +89,9 @@ describe('mail notifications', () => {
       await form.getByLabel('Sprache der Mails').selectOption('en');
       Object.assign(backend.state.notifications, { language: 'de', version: 5 });
       await form.getByRole('button', { name: 'Speichern' }).click();
-      await page.getByText('Die Einstellungen wurden inzwischen geändert.').waitFor();
+      // The notice must still be there once the current settings have replaced the draft (TASK-198).
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="notification-settings"] select')].some((select) => select.value === 'de'));
+      await page.getByText('Die Einstellungen wurden inzwischen geändert.').waitFor({ timeout: 5000 });
       assert.equal(backend.state.notifications.version, 5, 'nothing was stored');
     });
   });

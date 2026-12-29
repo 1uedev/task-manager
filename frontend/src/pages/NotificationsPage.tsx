@@ -26,15 +26,17 @@ export function NotificationsPage() {
   const { api } = useBrand();
   const [loaded, reload, replace] = useLoad(() => readNotificationSettings(api), [api]);
   const [round, setRound] = useState(0);
+  // Kept by the page: the form is built anew with each version, and the notice about a conflict has to outlast that (TASK-198).
+  const [notice, setNotice] = useState<Notice | null>(null);
   return (
     <>
       <PageHead title={t('notifications.title')} intro={t('notifications.intro')}>
-        <button type="button" className="secondary" onClick={() => { reload(); setRound((value) => value + 1); }}>{t('notifications.refresh')}</button>
+        <button type="button" className="secondary" onClick={() => { setNotice(null); reload(); setRound((value) => value + 1); }}>{t('notifications.refresh')}</button>
       </PageHead>
       <LoadedView loaded={loaded} retry={reload}>
         {(settings, etag) => (
           <SettingsForm key={settings.version} settings={settings} etag={etag ?? `"${settings.version}"`} onConflict={reload}
-            onSaved={(next) => replace(next)} />
+            onSaved={(next) => replace(next)} notice={notice} setNotice={setNotice} />
         )}
       </LoadedView>
       <NotificationList round={round} />
@@ -42,11 +44,13 @@ export function NotificationsPage() {
   );
 }
 
-function SettingsForm({ settings, etag, onSaved, onConflict }: {
+function SettingsForm({ settings, etag, onSaved, onConflict, notice, setNotice }: {
   readonly settings: NotificationSettings;
   readonly etag: string;
   readonly onSaved: (next: { readonly value: NotificationSettings; readonly etag: string | null }) => void;
   readonly onConflict: () => void;
+  readonly notice: Notice | null;
+  readonly setNotice: (notice: Notice | null) => void;
 }) {
   const { t } = useI18n();
   const { api } = useBrand();
@@ -55,7 +59,6 @@ function SettingsForm({ settings, etag, onSaved, onConflict }: {
   const [language, setLanguage] = useState<'de' | 'en'>(settings.language);
   const [on, setOn] = useState<Readonly<Record<Kind, boolean>>>({ assignment: settings.assignment, answer: settings.answer, escalation: settings.escalation });
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
   const noticeRef = useRef<HTMLDivElement | null>(null);
   const ids = { kinds: useId() };
   const dirty = mailbox !== (settings.mailboxId ?? NO_SENDER) || language !== settings.language || KINDS.some((kind) => on[kind] !== settings[kind]);
