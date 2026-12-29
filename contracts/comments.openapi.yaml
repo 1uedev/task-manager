@@ -1,0 +1,251 @@
+openapi: 3.1.1
+info:
+  title: Task Manager API, interne Notizen an Tickets (TASK-192)
+  version: 0.1.0
+  description: |
+    Interne Notizen („Kommentare“) an Tickets (REQ-TKT-003, DEC-206). Eine Notiz ist Klartext einer Person an einem Ticket und
+    für Kundinnen und Kunden nie sichtbar. Die kundenlesbare Kommunikation bleibt die Mailantwort und der Beitrag des
+    Portalgesprächs (Helpdesk Vertrag); beides sind keine Notizen. Jeder Endpunkt verlangt eine vollständige Anmeldung (vor dem
+    Passwortwechsel 403 `auth.password_change_required`). Portalkonten erreichen keinen dieser Endpunkte (404), auch wenn eine
+    Gruppe ihnen Rechte dafür gäbe.
+
+    Lesen verlangt `ticket.read` und die Leseregel des Ticketfelds `comments`. Fehlt `ticket.read` (oder die Mitgliedschaft),
+    antwortet der Server 404 `project.not_found`; fehlt die Leseregel des Felds, 404 `ticket.not_found`, wie für ein
+    unbekanntes Ticket, damit niemand erfährt, dass es Notizen gibt. Schreiben verlangt die Projektaktion `ticket.comment` und
+    die Schreibregel des Felds `comments` (sie setzt die Leseregel voraus); ohne sie 403 `auth.forbidden`. Die Liste nennt
+    mit `writable`, ob die Person schreiben darf.
+
+    Ändern und Zurückziehen darf nur die Autorin oder der Autor (sonst 403 `comments.not_author`), und nur mit der Version aus
+    `If-Match` (fehlt sie, 428 `comments.precondition_required`; passt sie nicht, 412 `comments.version_conflict`). Eine
+    zurückgezogene Notiz ist nicht mehr zu ändern (409 `comments.retracted`) und zeigt in der Liste keinen Text (`body` ist
+    leer). Eine Notiz wird nie gelöscht: jeder Text bleibt als Fassung erhalten und ist über `revisions` für alle lesbar, die
+    das Feld lesen dürfen. Dasselbe Wort noch einmal zu speichern ändert nichts (200, gleiche Version).
+
+    Der Text hat 1 bis 20.000 Zeichen, Zeilenumbrüche werden zu `\n`, Leerraum am Anfang und Ende entfällt. Steuerzeichen
+    außer Zeilenumbruch und Tabulator sind nicht erlaubt (400 `request.invalid`, `violations` mit `body.invalid`).
+
+    Die Tickethistorie (`GET /projects/{projectId}/tickets/{number}/history`) nennt jede Notiz mit dem Feld `comments`
+    und dem Wert `added:<id>`, `edited:<id>` oder `retracted:<id>`, nie den Text, sichtbar mit der Leseregel des Felds; die Version
+    des Tickets ändert sich nicht. Ist die Datenbank kurz belegt, antwortet der Server mit 503 `comments.busy` und `Retry-After`.
+    Sitzung, CSRF und `Cache-Control: no-store` gelten wie im Identitätsvertrag.
+servers:
+  - url: /api/v1
+security:
+  - sessionCookie: []
+paths:
+  /projects/{projectId}/tickets/{number}/comments:
+    get:
+      operationId: listTicketComments
+      summary: Notizen des Tickets, älteste zuerst
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/Number'
+      responses:
+        '200':
+          description: Die Notizen und ob die Person schreiben darf
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CommentList'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: addTicketComment
+      summary: Interne Notiz hinzufügen (ticket.comment)
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/Number'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TextRequest'}
+      responses:
+        '201':
+          description: Die neue Notiz, Version 1
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Comment'}
+        '400':
+          description: Ungültiger Text, `violations` mit body.invalid.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /projects/{projectId}/tickets/{number}/comments/{id}:
+    put:
+      operationId: editTicketComment
+      summary: Eigene Notiz ändern (If-Match)
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/Number'
+        - $ref: '#/components/parameters/CommentId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TextRequest'}
+      responses:
+        '200':
+          description: Die Notiz mit neuer Version; bei gleichem Text unverändert
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Comment'}
+        '400':
+          description: Ungültiger Text, `violations` mit body.invalid.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+        '428': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /projects/{projectId}/tickets/{number}/comments/{id}/retract:
+    post:
+      operationId: retractTicketComment
+      summary: Eigene Notiz zurückziehen (If-Match)
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/Number'
+        - $ref: '#/components/parameters/CommentId'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Die zurückgezogene Notiz mit neuer Version, ohne Text
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Comment'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+        '428': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /projects/{projectId}/tickets/{number}/comments/{id}/revisions:
+    get:
+      operationId: listTicketCommentRevisions
+      summary: Alle Fassungen einer Notiz, älteste zuerst
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/Number'
+        - $ref: '#/components/parameters/CommentId'
+      responses:
+        '200':
+          description: Die Fassungen mit Person, Zeitpunkt und Text, auch einer zurückgezogenen Notiz
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Revision'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-tm-session
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    Number:
+      name: number
+      in: path
+      required: true
+      description: Nummer des Tickets im Projekt
+      schema: {type: integer, format: int64}
+    CommentId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Version aus dem ETag
+      schema: {type: string}
+  responses:
+    Problem:
+      description: |
+        Problem nach RFC 9457. Codes dieses Bereichs: request.invalid, comments.not_found, comments.not_author,
+        comments.retracted, comments.version_conflict, comments.precondition_required, comments.busy, project.not_found,
+        ticket.not_found, auth.required, auth.forbidden, auth.csrf_invalid, auth.password_change_required.
+      headers:
+        X-Correlation-Id: {schema: {type: string, format: uuid}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+  schemas:
+    Problem:
+      type: object
+      required: [title, status, instance, code, correlationId]
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        instance: {type: string}
+        code: {type: string}
+        correlationId: {type: string, format: uuid}
+        violations:
+          type: array
+          items: {type: string}
+      additionalProperties: true
+    TextRequest:
+      type: object
+      required: [body]
+      properties:
+        body: {type: string, description: Klartext, 1 bis 20.000 Zeichen}
+    Comment:
+      type: object
+      required: [id, authorId, body, createdAt, updatedAt, edited, retracted, retractedAt, retractedBy, version, own, changeable]
+      properties:
+        id: {type: string, format: uuid}
+        authorId: {type: string, format: uuid, description: Namen liefert das Kontenverzeichnis}
+        body: {type: [string, 'null'], description: Leer bei einer zurückgezogenen Notiz}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        edited: {type: boolean, description: Die Notiz wurde nach dem Anlegen geändert}
+        retracted: {type: boolean}
+        retractedAt: {type: [string, 'null'], format: date-time}
+        retractedBy: {type: [string, 'null'], format: uuid}
+        version: {type: integer, format: int64}
+        own: {type: boolean, description: Die Notiz stammt von der anfragenden Person}
+        changeable: {type: boolean, description: Die Person darf die Notiz jetzt ändern oder zurückziehen}
+    CommentList:
+      type: object
+      required: [comments, writable]
+      properties:
+        comments:
+          type: array
+          items: {$ref: '#/components/schemas/Comment'}
+        writable: {type: boolean, description: Die Person darf Notizen schreiben (ticket.comment und Schreibregel)}
+    Revision:
+      type: object
+      required: [revision, kind, occurredAt, actorId, body]
+      properties:
+        revision: {type: integer}
+        kind: {type: string, enum: [created, edited, retracted]}
+        occurredAt: {type: string, format: date-time}
+        actorId: {type: string, format: uuid}
+        body: {type: string}

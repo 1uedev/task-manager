@@ -160,6 +160,22 @@ class JdbcTicketAccess implements TicketAccess {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
+    public void recordCommentChange(UUID ticketId, Instant occurredAt, UUID actor, String added) {
+        if (added == null) {
+            throw new IllegalArgumentException("nothing changed");
+        }
+        long version = tickets.lockShared(ticketId);
+        tickets.change(ticketId, version, occurredAt, actor, COMMENTS_FIELD, null, added);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockForCommentChange(UUID ticketId) {
+        tickets.lockShared(ticketId);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public void recordGitChange(UUID ticketId, Instant occurredAt, UUID actor, String removed, String added) {
         if (removed == null && added == null) {
             throw new IllegalArgumentException("nothing changed");

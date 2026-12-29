@@ -95,6 +95,8 @@ describe('ticket page', () => {
       const activity = page.getByRole('tab', { name: 'Aktivität' });
       await activity.focus();
       await page.keyboard.press('ArrowRight');
+      assert.equal(await page.getByRole('tab', { name: 'Interne Notizen' }).getAttribute('aria-selected'), 'true');
+      await page.keyboard.press('ArrowRight');
       assert.equal(await page.getByRole('tab', { name: 'Anhänge' }).getAttribute('aria-selected'), 'true');
       await page.keyboard.press('ArrowRight');
       assert.equal(await activity.getAttribute('aria-selected'), 'true', 'no time tab without a time right');
