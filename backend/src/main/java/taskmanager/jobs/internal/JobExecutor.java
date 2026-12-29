@@ -281,7 +281,7 @@ class JobExecutor {
     /**
      * How many worker threads the attempts of one concurrency group may occupy at once: all but one, so that a group of jobs that
      * wait for a mail server never keeps the recurring tasks and the other jobs from running (TASK-196). With a single worker
-     * thread there is nothing to spare.
+     * thread there is nothing to spare and the group may take it; the promise holds from two threads on.
      */
     static int groupLimit(int workerThreads) {
         return Math.max(1, workerThreads - 1);

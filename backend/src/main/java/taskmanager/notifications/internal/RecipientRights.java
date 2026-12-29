@@ -14,7 +14,7 @@ import taskmanager.tickets.TicketAccess;
  * than the application tells the person who gets it.
  *
  * <ul>
- *   <li>{@code assignment}: the action {@code ticket.read}; the title in the mail needs the read rule of {@code title}.</li>
+ *   <li>{@code assignment}: the action {@code ticket.read} with the read rule of {@code assignee}; the title in the mail needs the read rule of {@code title}.</li>
  *   <li>{@code answer} by mail: as for the list of new customer answers and the reply, the action {@code helpdesk.reply} and
  *       {@code ticket.read} with the read rules of {@code mail} and {@code contact}.</li>
  *   <li>{@code answer} of the customer portal: as for the conversation in the ticket, {@code ticket.read} with the read rule
@@ -31,6 +31,8 @@ class RecipientRights {
     private static final String READ = "ticket.read";
     private static final String REPLY = "helpdesk.reply";
     static final String TITLE = "title";
+    /** The field a mail about an assignment tells: the application shows who is responsible only to a reader of it. */
+    static final String ASSIGNEE = "assignee";
     /** The kind of answer in {@link Item#detail()}: a mail or a post of the portal. */
     static final String PORTAL = "portal";
     static final String MAIL = "mail";
@@ -53,8 +55,9 @@ class RecipientRights {
     Verdict check(UUID companyId, UUID projectId, UUID person, String kind, String detail) {
         return switch (kind) {
             case Item.ASSIGNMENT -> {
-                Decision read = read(companyId, projectId, person, Set.of(TITLE));
-                yield read.allowed() ? new Verdict(true, null, read.readableFields().contains(TITLE)) : Verdict.no("no_read_right");
+                Decision read = read(companyId, projectId, person, Set.of(TITLE, ASSIGNEE));
+                yield read.allowed() && read.readableFields().contains(ASSIGNEE)
+                    ? new Verdict(true, null, read.readableFields().contains(TITLE)) : Verdict.no("no_read_right");
             }
             case Item.ESCALATION -> {
                 Decision read = read(companyId, projectId, person, Set.of(TITLE, TicketAccess.CUSTOMER_FIELD, TicketAccess.PRIORITY_FIELD));

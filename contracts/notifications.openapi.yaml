@@ -25,7 +25,7 @@ info:
     so gehalten (Code `notifications.restored`) und nie gesendet. Die Verwaltung kann eine unklare Benachrichtigung als geklärt
     vermerken (`POST /notifications/items/{id}/clear`); sie bleibt `uncertain` und wird nie gesendet. Ein Ausfall des Mailservers
     hält keine Änderung an einem Ticket, kein Einlesen von Mails und keine Überwachung der Servicefristen auf: die Aufträge
-    des Mailversands belegen nie alle Arbeitsfäden eines Ausführers. Sitzung, CSRF und `Cache-Control: no-store` gelten wie im
+    des Mailversands belegen ab zwei Arbeitsfäden je Ausführer nie alle (bei einem Faden gibt es nichts zu verschonen). Sitzung, CSRF und `Cache-Control: no-store` gelten wie im
     Identitätsvertrag. Eine nicht rechtzeitig erhaltene Datenbanksperre oder ein Deadlock antwortet an jedem Endpunkt, auch bei der
     Prüfung des Rechts selbst, 503 `notifications.busy` mit `Retry-After`.
 servers:

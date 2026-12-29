@@ -1172,11 +1172,46 @@ class NotificationApiTest {
             assertEquals(entry.getKey().replaceAll("#\\d", ""), outcome(ticket, person.id), entry.getValue().toString());
         }
 
-        // --- assignment: ticket.read, and the title only with its read rule
+        // --- assignment: ticket.read with the read rule of the assignee (the mail tells who is responsible), the title only with its rule
         enable(setup, true, false, false, "de");
-        Browser lacking = reader(setup, "READ:*");
-        long assigned = ticket(setup, lacking.id);
-        assertEquals("skipped/no_read_right", outcome(ticketId(setup, assigned), lacking.id));
+        Map<String, List<String>> assignmentCases = new LinkedHashMap<>();
+        assignmentCases.put("sent/", List.of("ticket.read", "READ:*"));
+        assignmentCases.put("sent/#2", List.of("ticket.read", "READ:assignee"));
+        assignmentCases.put("skipped/no_read_right", List.of("READ:*"));
+        assignmentCases.put("skipped/no_read_right#2", List.of("ticket.read", "READ:title"));
+        assignmentCases.put("skipped/no_read_right#3", List.of("ticket.read"));
+        for (var entry : assignmentCases.entrySet()) {
+            Browser person = reader(setup, entry.getValue().toArray(String[]::new));
+            long assigned = ticket(setup, person.id);
+            assertEquals(entry.getKey().replaceAll("#\\d", ""), outcome(ticketId(setup, assigned), person.id), entry.getValue().toString());
+            assertEquals(entry.getKey().startsWith("sent") ? 1 : 0, receivedBy(person.username + "@firma.example").size(), entry.getValue().toString());
+        }
+        // The title stays out of a mail to a reader of the assignee who may not read it.
+        Browser withoutTitle = reader(setup, "ticket.read", "READ:assignee");
+        long untitled = ticket(setup, withoutTitle.id);
+        assertEquals("sent/", outcome(ticketId(setup, untitled), withoutTitle.id));
+        assertFalse(body(receivedBy(withoutTitle.username + "@firma.example").get(0)).contains("Drucker im Lager"));
+    }
+
+    @Test
+    void aChangeOfTheAssigneeOrTheSwitchWhilePreparationWaitsForItsLocksDecidesTheSending() throws Exception {
+        Setup setup = setup();
+        Browser lea = reader(setup);
+        Browser other = reader(setup);
+        enable(setup, true, false, false, "de");
+        UUID moved = ticketId(setup, ticket(setup, lea.id));
+        Object changed = itemFor(moved, lea.id).get("id");
+        blockedPreparation(changed, "select revision from permissions_revision for update", new Object[] {}, () ->
+            jdbc.update("update ticket set assignee = ? where id = ?", other.id, moved));
+        assertEquals("skipped", state(changed));
+        assertEquals("no_longer_assigned", reason(changed));
+        UUID switched = ticketId(setup, ticket(setup, lea.id));
+        Object off = itemFor(switched, lea.id).get("id");
+        blockedPreparation(off, "select revision from permissions_revision for update", new Object[] {}, () ->
+            jdbc.update("update notifications_setting set assignment_enabled = false"));
+        assertEquals("skipped", state(off));
+        assertEquals("switched_off", reason(off));
+        assertEquals(List.of(), receivedBy(lea.username + "@firma.example"), "nothing was sent in either case");
     }
 
     @Test

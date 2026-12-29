@@ -454,6 +454,8 @@ class JobExecutorTest {
     void attemptsOfOneGroupNeverOccupyEveryWorkerThread() {
         assertEquals(2, JobExecutor.groupLimit(3));
         assertEquals(1, JobExecutor.groupLimit(2));
+        assertEquals(1, JobExecutor.groupLimit(1), "with one thread there is nothing to spare, and the documented promise starts at two threads");
+        assertEquals(7, JobExecutor.groupLimit(8));
         assertEquals(1, JobExecutor.groupLimit(1));
         transaction.executeWithoutResult(status -> {
             for (int i = 0; i < 4; i++) {

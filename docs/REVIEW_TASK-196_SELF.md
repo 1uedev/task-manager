@@ -4,7 +4,7 @@ Gegenprüfung im Stil der Codex Berichte gegen den fertigen Stand des Branches `
 
 ## Ergebnis
 
-Keine offenen Befunde im Umfang. Jede der acht Klassen ist über alle in der Tabelle genannten Varianten durch einen Test belegt, und je Klasse zeigt mindestens eine Gegenprobe, dass der Test ohne die Behebung rot wird (18 Gegenproben, 17 gefangen, eine nicht unterscheidend, siehe unten). Benannte Grenzen und eine Abweichung vom Vorgehen stehen am Ende und brauchen Holgers Kenntnis.
+Keine offenen Befunde im Umfang. Jede der acht Klassen ist über alle in der Tabelle genannten Varianten durch einen Test belegt, und je Klasse zeigt mindestens eine Gegenprobe, dass der Test ohne die Behebung rot wird (19 Gegenproben, 18 gefangen, eine nicht unterscheidend, siehe unten). Benannte Grenzen und eine Abweichung vom Vorgehen stehen am Ende und brauchen Holgers Kenntnis.
 
 ## 1. Rücksicherung (Claude F1, Kriterium 1)
 
@@ -100,7 +100,7 @@ Gegenproben: FM1 (Hinweis verschwindet nach 0,7 Sekunden) rot, FM2 (kein Fokus) 
 
 ## Was lief
 
-- Backend gezielt: `NotificationApiTest` 28, `AfterRestoreCommandTest` 8, `JobExecutorTest` 27, `ModuleStructureTest` 3, `NotificationAddressMigrationTest` 2, `NotificationContractTest` 1, `DatabaseFoundationTest` 4, `IdentityContractTest` 1, `HelpdeskApiTest` 51, `PortalConversationApiTest` 8, `IdentityBusyApiTest` 29, `PermissionContextsProbeTest` 1, `AdministrationRightsApiTest` 10, alle grün (PostgreSQL 16.16 lokal).
+- Backend gezielt: `NotificationApiTest` 29, `AfterRestoreCommandTest` 8, `JobExecutorTest` 27, `ModuleStructureTest` 3, `NotificationAddressMigrationTest` 2, `NotificationContractTest` 1, `DatabaseFoundationTest` 4, `IdentityContractTest` 1, `HelpdeskApiTest` 51, `PortalConversationApiTest` 8, `IdentityBusyApiTest` 29, `PermissionContextsProbeTest` 1, `AdministrationRightsApiTest` 10, alle grün (PostgreSQL 16.16 lokal).
 - Oberfläche: `npm run verify` (Typen, Einheitstests, Build), `notifications.test.mjs` 21 Tests.
 - Gegenproben: 13 Backend Mutationen (M1 bis M13) und 5 Oberflächen Mutationen (FM1 bis FM5) einzeln gegen den jeweils nächsten Test, danach der Quelltext zurückgesetzt und geprüft.
 - Nicht gelaufen: die vollständigen Backend, Browser, Lifecycle und Image Läufe (CI), `SlaApiTest` und der Probelauf der Rücksicherung mit Docker.
@@ -113,3 +113,18 @@ Gegenproben: FM1 (Hinweis verschwindet nach 0,7 Sekunden) rot, FM2 (kein Fokus) 
 4. **Portalprofil.** Eine Portalantwort braucht `ticket.read` und das lesbare Feld `mail`, nicht `helpdesk.reply`: so zeigt die Anwendung die Konversation. Das ist eine Auslegung; Holger kann sie ändern.
 5. **Bestandsadressen.** V0079 löscht gespeicherte Kontoadressen, die die gemeinsame Regel verletzen. Sie lassen sich in der Kontenverwaltung neu eintragen.
 6. **Nicht Teil** (wie beauftragt): erneutes Senden, Portalbeiträge in „Neue Kundenantworten“ (TASK-197), die übrigen Hinweise beider Berichte, der Beispielabsender der Demodaten, Vorprüfungen in den Verwaltungsendpunkten anderer Module.
+
+## Nach der getrennten Claude Prüfung ([REVIEW_TASK-196_CLAUDE.md](REVIEW_TASK-196_CLAUDE.md))
+
+Empfehlung dort: nachbessern, klein. Alle drei Befunde sind behoben, die Hinweise nach Ermessen bearbeitet.
+
+| Punkt | Behebung | Beleg |
+| --- | --- | --- |
+| F1 Zuweisungsmail ohne Leseregel `assignee` | `RecipientRights` verlangt für die Zuweisung `ticket.read` mit lesbarem Feld `assignee`, sonst `no_read_right`; der Titel steht nur bei lesbarem `title` | Fälle in `everyKindMailsOnlyPersonsWhomTheApplicationShowsExactlyThatInformation` (alle Regeln, nur `assignee`, nur `title`, nur `ticket.read`, ohne `ticket.read`, Titel fehlt in der Mail); Gegenprobe M14 (Regel entfernt) rot |
+| F2 fehlende Tests für Zuständigkeit und Schalter | beide Fälle als Test (Vorlage der Prüfung) | `aChangeOfTheAssigneeOrTheSwitchWhilePreparationWaitsForItsLocksDecidesTheSending` |
+| F3 Zusage zu den Arbeitsfäden zu absolut | kleinere Lösung: Zusage auf „ab zwei Arbeitsfäden“ eingeschränkt in README, Vertrag und Javadoc; die gemeinsame Gruppe und der Preis für Mailantworten bei hängender Strecke stehen im README; die Grenze `groupLimit` ist für einen und acht Fäden mit Test belegt | `JobExecutorTest.attemptsOfOneGroupNeverOccupyEveryWorkerThread`; ein echter hängender SMTP Server ist weiter nicht Teil des Nachweises (benannt) |
+| H1 Seite | der Ladefehler der Liste ist im Browsertest belegt (`a list load that fails ...`, Antwort per `page.route`); die Reihenfolge der Meldung beim Konflikt und der Sprung des Fokus bleiben als bekannte Eigenschaft | `notifications.test.mjs` |
+| H2 `sla.watch` nach Rücksicherung | ein Satz in `docs/BACKUP_RESTORE.md` | Doku |
+| H3 Grenze über 200 | als Grenze im README (Sperren in der Transaktion des Aufrufers, Rest nur im Log) | Doku |
+| H4 V0079 | Hinweis im README zum Migrationsprotokoll und zu Kontaktadressen über 64 Zeichen | Doku |
+| H5 Altzeilen ohne `detail` | im README als Randfall beim Update benannt | Doku |
