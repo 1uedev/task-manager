@@ -743,7 +743,8 @@ export const NOTIFICATION_STATES: readonly NotificationItem['state'][] = ['pendi
 const isNotificationSettings = (v: unknown) => record(v) && typeof v.version === 'number' && typeof v.senderUsable === 'boolean' && Array.isArray(v.senders)
   && (v.language === 'de' || v.language === 'en') && typeof v.assignment === 'boolean' && typeof v.answer === 'boolean' && typeof v.escalation === 'boolean';
 const isNotificationItem = (v: unknown) => hasStrings(v, 'id', 'kind', 'state', 'createdAt') && typeof (v as NotificationItem).position === 'number'
-  && NOTIFICATION_STATES.includes((v as NotificationItem).state);
+  && NOTIFICATION_STATES.includes((v as NotificationItem).state)
+  && ((v as NotificationItem).clearedAt === null || typeof (v as NotificationItem).clearedAt === 'string');
 export const readNotificationSettings = (api: ServerApi) =>
   run(() => api.notifications.GET('/notifications/settings'), one<NotificationSettings>(isNotificationSettings));
 export const saveNotificationSettings = (api: ServerApi, etag: string, body: NotificationSettingsRequest) =>
@@ -752,6 +753,9 @@ export const saveNotificationSettings = (api: ServerApi, etag: string, body: Not
 export const listNotifications = (api: ServerApi, before: number | null) =>
   run(() => api.notifications.GET('/notifications/items', { params: { query: { limit: NOTIFICATIONS_PAGE, ...(before === null ? {} : { before }) } } }),
     listOf<NotificationItem>(isNotificationItem));
+// Marks an uncertain notification as looked at; nothing is sent again (TASK-196).
+export const clearNotification = (api: ServerApi, id: string) =>
+  run(() => api.notifications.POST('/notifications/items/{id}/clear', { params: { path: { id } } }), one<NotificationItem>(isNotificationItem));
 export const changeAccountEmail = (api: ServerApi, id: string, email: string | null) =>
   run(() => api.identity.PUT('/accounts/{accountId}/email', { params: { path: { accountId: id } }, body: { email } }), one<Account>(isAccount));
 

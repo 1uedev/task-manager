@@ -9,6 +9,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -58,7 +60,12 @@ class NotificationController {
     }
 
     record ItemBody(UUID id, long position, String kind, String state, String reason, String recipient, int attempts, Instant createdAt,
-            Instant sentAt) {
+            Instant sentAt, Instant clearedAt) {
+        static ItemBody of(NotificationService.Entry entry) {
+            Item item = entry.item();
+            return new ItemBody(item.id(), item.seq(), item.kind(), item.state(), item.reason(), entry.recipientName(), item.attempts(),
+                item.createdAt(), item.sentAt(), item.clearedAt());
+        }
     }
 
     @GetMapping("/settings")
@@ -84,11 +91,17 @@ class NotificationController {
     List<ItemBody> items(@RequestParam(required = false) Long before, @RequestParam(required = false) Integer limit) {
         administrator();
         int size = limit == null ? DEFAULT_LIMIT : limit;
-        return busy(() -> notifications.list(before, size)).stream().map(entry -> {
-            Item item = entry.item();
-            return new ItemBody(item.id(), item.seq(), item.kind(), item.state(), item.reason(), entry.recipientName(), item.attempts(),
-                item.createdAt(), item.sentAt());
-        }).toList();
+        return busy(() -> notifications.list(before, size)).stream().map(ItemBody::of).toList();
+    }
+
+    /**
+     * Marks an uncertain notification as cleared without sending it (TASK-196). Nothing else changes: the state stays
+     * {@code uncertain}. 404 for an unknown notification, 409 {@code notifications.not_uncertain} for any other state.
+     */
+    @PostMapping("/items/{id}/clear")
+    ItemBody clear(@PathVariable UUID id) {
+        AccessContext actor = administrator();
+        return ItemBody.of(busy(() -> notifications.clear(actor, id)));
     }
 
     private static ResponseEntity<SettingsBody> body(NotificationService.Settings settings) {
@@ -116,7 +129,8 @@ class NotificationController {
             throw ApiProblemException.of(403, "auth.password_change_required");
         }
         var port = AdministrationRights.unique(rights);
-        if (port == null || !port.held().contains(AdministrationRight.NOTIFICATIONS_MANAGE)) {
+        // The check waits for the rights row like every other read of it; a held row is the same retryable answer as later on (TASK-196, F3).
+        if (port == null || !busy(port::held).contains(AdministrationRight.NOTIFICATIONS_MANAGE)) {
             throw ApiProblemException.of(403, "auth.forbidden");
         }
         return context;

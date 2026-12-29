@@ -552,6 +552,9 @@ class NotificationApiTest {
     @Test
     void theAddressOfAnAccountIsCleanedKeptByTheAccountAdministrationAndNeverAudited() {
         Setup setup = setup();
+        // Other tests of this class change addresses too: the audit is counted from here.
+        int changedBefore = jdbc.queryForObject("select count(*) from identity_audit_event where event = 'account.email_changed'", Integer.class);
+        int removedBefore = jdbc.queryForObject("select count(*) from identity_audit_event where event = 'account.email_removed'", Integer.class);
         Browser person = person();
         Browser nobody = person();
         String path = "/api/v1/accounts/" + person.id + "/email";
@@ -560,7 +563,7 @@ class NotificationApiTest {
         assertEquals(200, set.status(), set.body());
         assertEquals("lea.lang@firma.example", set.json().get("email").asString());
         assertEquals("lea.lang@firma.example", jdbc.queryForObject("select email from identity_account where id = ?", String.class, person.id));
-        for (String bad : List.of("kein-at", "a@b", "a b@firma.example", "a@@firma.example", "<a@firma.example>", "a@firma.example, b@firma.example",
+        for (String bad : List.of("kein-at", "a b@firma.example", "a@@firma.example", "<a@firma.example>", "a@firma.example, b@firma.example",
                 "\"a\"@firma.example", "a@firma.example\r\nBcc: x@firma.example")) {
             Response refused = setup.admin().send("PUT", path, Map.of("email", bad), null);
             assertEquals(400, refused.status(), bad);
@@ -572,14 +575,14 @@ class NotificationApiTest {
             "a refused address changes nothing");
         // The address list of the accounts shows it; the audit names the change but never the address.
         assertEquals("lea.lang@firma.example", findAccount(setup.admin(), person.id).get("email").asString());
-        assertEquals(1, jdbc.queryForObject("select count(*) from identity_audit_event where event = 'account.email_changed'", Integer.class));
+        assertEquals(changedBefore + 1, jdbc.queryForObject("select count(*) from identity_audit_event where event = 'account.email_changed'", Integer.class));
         assertEquals(0, jdbc.queryForObject("select count(*) from identity_audit_event where coalesce(detail, '') like '%firma.example%'", Integer.class));
         // The same address again writes nothing; an empty value removes it.
         assertEquals(200, setup.admin().send("PUT", path, Map.of("email", "lea.lang@firma.example"), null).status());
-        assertEquals(1, jdbc.queryForObject("select count(*) from identity_audit_event where event = 'account.email_changed'", Integer.class));
+        assertEquals(changedBefore + 1, jdbc.queryForObject("select count(*) from identity_audit_event where event = 'account.email_changed'", Integer.class));
         Response removed = setup.admin().send("PUT", path, java.util.Collections.singletonMap("email", null), null);
         assertTrue(removed.json().get("email").isNull(), removed.body());
-        assertEquals(1, jdbc.queryForObject("select count(*) from identity_audit_event where event = 'account.email_removed'", Integer.class));
+        assertEquals(removedBefore + 1, jdbc.queryForObject("select count(*) from identity_audit_event where event = 'account.email_removed'", Integer.class));
         assertEquals(404, setup.admin().send("PUT", "/api/v1/accounts/" + UUID.randomUUID() + "/email", Map.of("email", "x@firma.example"), null).status());
     }
 
@@ -765,7 +768,7 @@ class NotificationApiTest {
     @Test
     void aCustomerAnswerMailsTheAssigneeOnceAndNeverRepeatsForTheSameEntry() {
         Setup setup = setup();
-        Browser lea = reader(setup);
+        Browser lea = reader(setup, "ticket.read", "helpdesk.reply", "READ:*");
         String address = address(lea);
         enable(setup, false, true, false, "de");
         long number = ticket(setup, lea.id);
@@ -794,7 +797,7 @@ class NotificationApiTest {
         long moved = ticket(setup, lea.id);
         UUID movedTicket = ticketId(setup, moved);
         publish(new CustomerAnswered(company(), setup.project(), movedTicket, Instant.now(), UUID.randomUUID()));
-        Browser tom = reader(setup);
+        Browser tom = reader(setup, "ticket.read", "helpdesk.reply", "READ:*");
         assertEquals(200, assign(setup, moved, tom.id).status());
         Object movedItem = itemFor(movedTicket, lea.id).get("id");
         assertNull(run(movedItem, 1));
@@ -1068,5 +1071,523 @@ class NotificationApiTest {
         // found it sent; either way exactly one mail left.
         assertTrue(List.of("sent", "uncertain").contains(state(id)), state(id));
         assertEquals(1, receivedBy(lea.username + "@firma.example").size());
+    }
+
+    // ================================================================ TASK-196: fixes after the reviews of TASK-194
+
+    /** Rules of the escalation stages 50 and 100 percent of the first response for the group; the ticket of the customer starts its clock. */
+    private void escalationRule(Setup setup, UUID group) {
+        Map<String, Object> rule = new LinkedHashMap<>();
+        rule.put("name", "Stufen " + COUNTER.incrementAndGet());
+        rule.put("projectId", setup.project());
+        rule.put("customerId", null);
+        rule.put("ticketType", null);
+        rule.put("calendarId", setup.calendar());
+        Map<String, Object> budgets = new LinkedHashMap<>();
+        for (String priority : List.of("low", "normal", "high", "critical")) {
+            budgets.put(priority, Map.of("firstResponse", 60, "resolution", 240));
+        }
+        rule.put("budgets", budgets);
+        rule.put("escalations", List.of(Map.of("clock", "first_response", "percent", 50, "groupId", group),
+            Map.of("clock", "first_response", "percent", 100, "groupId", group)));
+        assertEquals(201, setup.admin().send("POST", "/api/v1/sla/rules", rule, null).status());
+    }
+
+    /** A ticket of the customer; its clock started at {@code created_at}, which the test may move into the past before. */
+    private long customerTicket(Setup setup, Instant createdAt) {
+        long number = ticket(setup, null);
+        if (createdAt != null) {
+            jdbc.update("update ticket set created_at = ? where id = ?", java.sql.Timestamp.from(createdAt), ticketId(setup, number));
+        }
+        Map<String, Object> customer = new LinkedHashMap<>();
+        customer.put("customerId", setup.customer());
+        customer.put("contactId", null);
+        assertEquals(200, setup.agent().send("PUT", "/api/v1/projects/" + setup.project() + "/tickets/" + number + "/helpdesk/customer", customer, null).status());
+        return number;
+    }
+
+    private Instant clockStart(Setup setup, long number) {
+        return Instant.parse(setup.agent().get("/api/v1/projects/" + setup.project() + "/tickets/" + number + "/sla").json()
+            .get("cycles").get(0).get("startedAt").asString());
+    }
+
+    /** Runs the job of the person's notification of the ticket and returns its state and reason as {@code state/reason}. */
+    private String outcome(UUID ticket, UUID person) {
+        Object id = itemFor(ticket, person).get("id");
+        if ("pending".equals(state(id))) {
+            assertNull(run(id, 1));
+        }
+        return state(id) + "/" + (reason(id) == null ? "" : reason(id));
+    }
+
+    @Test
+    void everyKindMailsOnlyPersonsWhomTheApplicationShowsExactlyThatInformation() {
+        Setup setup = setup();
+        // --- escalation: the rules of the list "SLA Eskalationen" are the read rules of the customer and the priority
+        Browser full = reader(setup, "ticket.read", "READ:*");
+        Browser noPriority = reader(setup, "ticket.read", "READ:title", "READ:customer");
+        Browser noCustomer = reader(setup, "ticket.read", "READ:title", "READ:priority");
+        Browser neither = reader(setup, "ticket.read", "READ:title");
+        UUID leads = group(full.id, noPriority.id, noCustomer.id, neither.id);
+        enable(setup, false, true, true, "de");
+        escalationRule(setup, leads);
+        long number = customerTicket(setup, null);
+        UUID escalated = ticketId(setup, number);
+        context.getBean(SlaWatch.class).watch(clockStart(setup, number).plusSeconds(31 * 60));
+        assertEquals("sent/", outcome(escalated, full.id));
+        assertEquals("skipped/no_deadline_right", outcome(escalated, noPriority.id));
+        assertEquals("skipped/no_deadline_right", outcome(escalated, noCustomer.id));
+        assertEquals("skipped/no_deadline_right", outcome(escalated, neither.id));
+        assertEquals(1, receivedBy(full.username + "@firma.example").size());
+        for (Browser refused : List.of(noPriority, noCustomer, neither)) {
+            assertEquals(List.of(), receivedBy(refused.username + "@firma.example"), "no mail without the read rules of the deadlines");
+        }
+
+        // --- customer answer by mail: as the list "Neue Kundenantworten" and the reply, helpdesk.reply with mail and contact readable
+        Map<String, List<String>> mailCases = new LinkedHashMap<>();
+        mailCases.put("sent/", List.of("ticket.read", "helpdesk.reply", "READ:*"));
+        mailCases.put("skipped/no_answer_right", List.of("ticket.read", "READ:*"));
+        mailCases.put("skipped/no_answer_right#2", List.of("ticket.read", "helpdesk.reply", "READ:title"));
+        mailCases.put("skipped/no_answer_right#3", List.of("ticket.read", "helpdesk.reply", "READ:title", "READ:mail"));
+        mailCases.put("skipped/no_answer_right#4", List.of("ticket.read", "helpdesk.reply", "READ:title", "READ:contact"));
+        mailCases.put("skipped/no_read_right", List.of("helpdesk.reply", "READ:*"));
+        for (var entry : mailCases.entrySet()) {
+            Browser person = reader(setup, entry.getValue().toArray(String[]::new));
+            UUID ticket = ticketId(setup, ticket(setup, person.id));
+            publish(new CustomerAnswered(company(), setup.project(), ticket, Instant.now(), UUID.randomUUID()));
+            assertEquals(entry.getKey().replaceAll("#\\d", ""), outcome(ticket, person.id), entry.getValue().toString());
+            assertEquals(entry.getKey().startsWith("sent") ? 1 : 0, receivedBy(person.username + "@firma.example").size(), entry.getValue().toString());
+        }
+
+        // --- customer answer of the portal: as the conversation in the ticket, ticket.read with mail readable, no reply right needed
+        Map<String, List<String>> portalCases = new LinkedHashMap<>();
+        portalCases.put("sent/", List.of("ticket.read", "READ:*"));
+        portalCases.put("skipped/no_answer_right", List.of("ticket.read", "READ:title"));
+        portalCases.put("skipped/no_answer_right#2", List.of("ticket.read", "helpdesk.reply", "READ:title", "READ:contact"));
+        portalCases.put("skipped/no_read_right", List.of("READ:*"));
+        for (var entry : portalCases.entrySet()) {
+            Browser person = reader(setup, entry.getValue().toArray(String[]::new));
+            UUID ticket = ticketId(setup, ticket(setup, person.id));
+            publish(new CustomerAnswered(company(), setup.project(), ticket, Instant.now(), UUID.randomUUID(), null, true));
+            assertEquals(entry.getKey().replaceAll("#\\d", ""), outcome(ticket, person.id), entry.getValue().toString());
+        }
+
+        // --- assignment: ticket.read, and the title only with its read rule
+        enable(setup, true, false, false, "de");
+        Browser lacking = reader(setup, "READ:*");
+        long assigned = ticket(setup, lacking.id);
+        assertEquals("skipped/no_read_right", outcome(ticketId(setup, assigned), lacking.id));
+    }
+
+    @Test
+    void theActingPersonIsNeverMailedAboutTheirOwnActionForAnyKind() {
+        Setup setup = setup();
+        Browser lea = reader(setup, "ticket.read", "helpdesk.reply", "READ:*");
+        Browser tom = reader(setup, "ticket.read", "helpdesk.reply", "READ:*");
+        enable(setup, true, true, true, "de");
+        long number = ticket(setup, lea.id);
+        UUID ticket = ticketId(setup, number);
+        assertEquals(1, items(ticket).size(), "the assignment to Lea");
+        // An answer that the assignee made join the ticket (the review queue) does not mail the assignee; one somebody else made does.
+        publish(new CustomerAnswered(company(), setup.project(), ticket, Instant.now(), UUID.randomUUID(), lea.id, false));
+        assertEquals(1, items(ticket).size(), "the answer attached by Lea");
+        publish(new CustomerAnswered(company(), setup.project(), ticket, Instant.now(), UUID.randomUUID(), tom.id, false));
+        assertEquals(2, items(ticket).size(), "the answer attached by Tom mails Lea");
+        publish(new CustomerAnswered(company(), setup.project(), ticket, Instant.now(), UUID.randomUUID(), lea.id, true));
+        assertEquals(2, items(ticket).size(), "a post of the portal made to join by Lea");
+
+        // A stage that a person's own change of the priority reached mails the others of the group, never that person.
+        UUID leads = group(lea.id, setup.agent().id);
+        escalationRule(setup, leads);
+        long late = customerTicket(setup, Instant.now().minusSeconds(2 * 3600));
+        UUID lateTicket = ticketId(setup, late);
+        assertEquals(List.of(), items(lateTicket), "nothing before the watch or a change");
+        Response changed = setup.agent().send("PUT", "/api/v1/projects/" + setup.project() + "/tickets/" + late + "/sla/priority",
+            Map.of("priority", "high"), null);
+        assertEquals(200, changed.status(), changed.body());
+        List<Map<String, Object>> stage = items(lateTicket);
+        assertEquals(1, stage.size(), stage.toString());
+        assertEquals(lea.id, stage.get(0).get("recipient_id"), "the agent who made the change gets nothing, the other member does");
+    }
+
+    @Test
+    void aGroupLargerThanTheLimitKeepsTheMembersWhoMayReadWhateverTheOrderOfTheirIdentifiers() {
+        Setup setup = setup();
+        Browser lea = reader(setup, "ticket.read", "READ:*");
+        UUID leads = group(lea.id);
+        int offset = COUNTER.incrementAndGet() * 1000;
+        String tag = "t" + offset;
+        // 230 reachable members without any right whose identifiers sort before every random one, the first 200 of them fill the old limit.
+        jdbc.update("""
+                insert into identity_account (id, username, password_hash, password_change_required, active, created_at, updated_at, email)
+                select ('00000000-0000-0000-0000-' || lpad((n + ?)::text, 12, '0'))::uuid, 'filler' || n || '-' || ?, 'x', false, true, now(), now(),
+                    'filler' || n || '-' || ? || '@firma.example' from generate_series(1, 230) n
+                """, offset, tag, tag);
+        jdbc.update("""
+                insert into permissions_membership(company_id, group_id, user_id) select ?, ?, id from identity_account where username like ?
+                """, company(), leads, "filler%-" + tag);
+        jdbc.update("update permissions_revision set revision = revision + 1");
+        enable(setup, false, false, true, "de");
+        escalationRule(setup, leads);
+        long number = customerTicket(setup, null);
+        UUID ticket = ticketId(setup, number);
+        context.getBean(SlaWatch.class).watch(clockStart(setup, number).plusSeconds(31 * 60));
+        assertEquals("pending", itemFor(ticket, lea.id).get("state"), "the reader behind 230 members without rights is notified");
+        assertEquals(200, items(ticket).stream().filter(row -> "skipped".equals(row.get("state")) && "no_read_right".equals(row.get("reason"))).count(),
+            "the visible rows of persons without rights are limited too");
+        assertEquals(201, items(ticket).size());
+        assertNull(run(itemFor(ticket, lea.id).get("id"), 1));
+        assertEquals(1, receivedBy(lea.username + "@firma.example").size());
+    }
+
+    @Test
+    void everythingThePreparationDecidesOnIsReadAfterItsLocksWereTaken() throws Exception {
+        Setup setup = setup();
+        // The address changes while the preparation waits for the lock of the account: the mail goes to the address valid after it.
+        Browser lea = reader(setup);
+        enable(setup, true, false, false, "de");
+        long number = ticket(setup, lea.id);
+        Object id = items(ticketId(setup, number)).get(0).get("id");
+        blockedPreparation(id, "select id from identity_account where id = ? for update", new Object[] {lea.id}, () ->
+            jdbc.update("update identity_account set email = ? where id = ?", "neu-" + lea.username + "@firma.example", lea.id));
+        assertEquals("sent", state(id));
+        assertEquals(1, receivedBy("neu-" + lea.username + "@firma.example").size(), "the address read after the lock");
+        assertEquals(List.of(), receivedBy(lea.username + "@firma.example"), "never the old address");
+
+        // The address is removed meanwhile: nobody is written to.
+        long second = ticket(setup, lea.id);
+        Object removed = items(ticketId(setup, second)).get(0).get("id");
+        blockedPreparation(removed, "select id from identity_account where id = ? for update", new Object[] {lea.id}, () ->
+            jdbc.update("update identity_account set email = null where id = ?", lea.id));
+        assertEquals("skipped", state(removed));
+        assertEquals("recipient_unavailable", reason(removed));
+
+        // The member leaves the group of an escalation while the preparation waits for the rights lock.
+        Browser kim = reader(setup);
+        UUID leads = group(kim.id);
+        enable(setup, false, false, true, "de");
+        escalationRule(setup, leads);
+        long stage = customerTicket(setup, null);
+        context.getBean(SlaWatch.class).watch(clockStart(setup, stage).plusSeconds(31 * 60));
+        Object member = itemFor(ticketId(setup, stage), kim.id).get("id");
+        blockedPreparation(member, "select revision from permissions_revision for update", new Object[] {}, () -> {
+            jdbc.update("delete from permissions_membership where group_id = ? and user_id = ?", leads, kim.id);
+            jdbc.update("update permissions_revision set revision = revision + 1");
+        });
+        assertEquals("skipped", state(member));
+        assertEquals("no_longer_in_group", reason(member));
+        assertEquals(List.of(), receivedBy(kim.username + "@firma.example"));
+    }
+
+    /**
+     * Runs the job of the notification while another transaction holds the lock the preparation needs first, applies the change
+     * in that transaction only after the job waits for the lock, and lets the job go on after the commit.
+     */
+    private void blockedPreparation(Object item, String lockSql, Object[] args, Runnable change) throws Exception {
+        CountDownLatch locked = new CountDownLatch(1);
+        Future<?> holder = POOL.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            jdbc.queryForList(lockSql, args);
+            locked.countDown();
+            awaitLockWaiter();
+            change.run();
+        }));
+        assertTrue(locked.await(15, TimeUnit.SECONDS));
+        Future<RuntimeException> job = POOL.submit((Callable<RuntimeException>) () -> run(item, 1));
+        holder.get(60, TimeUnit.SECONDS);
+        assertNull(job.get(60, TimeUnit.SECONDS));
+    }
+
+    /** Waits until some session of the database waits for a lock: the job under test is held by the transaction of the test. */
+    private void awaitLockWaiter() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        while (jdbc.queryForObject("select count(*) from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()",
+                Integer.class) == 0) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("The job did not wait for the lock");
+            }
+            try {
+                Thread.sleep(25);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(interrupted);
+            }
+        }
+    }
+
+    @Test
+    void bothSendersShareOneConcurrencyGroupSoTheyNeverTakeEveryThread() {
+        List<String> groups = context.getBeansOfType(JobHandler.class).values().stream()
+            .filter(handler -> handler.kind().equals("notifications.send") || handler.kind().equals("helpdesk.reply"))
+            .map(JobHandler::concurrencyGroup).toList();
+        assertEquals(List.of("mail.send", "mail.send"), groups);
+        assertTrue(context.getBeansOfType(JobHandler.class).values().stream()
+            .filter(handler -> !handler.kind().equals("notifications.send") && !handler.kind().equals("helpdesk.reply"))
+            .allMatch(handler -> handler.concurrencyGroup() == null), "no other job waits for a mail server");
+    }
+
+    // ---------------------------------------------------------------- held locks
+
+    @Test
+    void aHeldRightsRowAnswersRetryableBusyAtEveryEndpointOfTheNotifications() throws Exception {
+        Setup setup = setup();
+        UUID company = company();
+        Browser lea = reader(setup);
+        enable(setup, true, false, false, "de");
+        Object uncertain = items(ticketId(setup, ticket(setup, lea.id))).get(0).get("id");
+        jdbc.update("update notifications_item set state = 'uncertain', reason = 'notifications.send_interrupted' where id = ?", uncertain);
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> holder = POOL.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            // Holds the rights row like a long running change of the rights administration (SQLSTATE 55P03 for the others).
+            jdbc.queryForList("select revision from permissions_revision where company_id = ? for update", Long.class, company);
+            locked.countDown();
+            try {
+                assertTrue(release.await(60, TimeUnit.SECONDS));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        try {
+            assertTrue(locked.await(15, TimeUnit.SECONDS));
+            List<Future<Response>> answers = List.of(
+                POOL.submit(() -> setup.admin().get("/api/v1/notifications/settings")),
+                POOL.submit(() -> setup.admin().send("PUT", "/api/v1/notifications/settings",
+                    Map.of("language", "en", "assignment", false, "answer", false, "escalation", false), "\"1\"")),
+                POOL.submit(() -> setup.admin().get("/api/v1/notifications/items")),
+                POOL.submit(() -> setup.admin().send("POST", "/api/v1/notifications/items/" + uncertain + "/clear", null, null)));
+            for (Future<Response> future : answers) {
+                Response busy = future.get(60, TimeUnit.SECONDS);
+                assertEquals(503, busy.status(), busy.body());
+                assertEquals("notifications.busy", busy.code());
+                assertEquals("1", busy.retryAfter());
+            }
+        } finally {
+            release.countDown();
+            holder.get(30, TimeUnit.SECONDS);
+        }
+        assertEquals(200, setup.admin().get("/api/v1/notifications/settings").status(), "the same call after the lock was released");
+        assertNull(jdbc.queryForObject("select cleared_at from notifications_item where id = ?", java.sql.Timestamp.class, uncertain));
+    }
+
+    /** Holds {@code sql} (a {@code select ... for update}) in an open transaction until the returned runnable is run. */
+    private Runnable hold(String sql, Object... args) throws Exception {
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> holder = POOL.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            jdbc.queryForList(sql, args);
+            locked.countDown();
+            try {
+                assertTrue(release.await(60, TimeUnit.SECONDS));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        assertTrue(locked.await(15, TimeUnit.SECONDS));
+        return () -> {
+            release.countDown();
+            try {
+                holder.get(30, TimeUnit.SECONDS);
+            } catch (Exception failure) {
+                throw new AssertionError(failure);
+            }
+        };
+    }
+
+    @Test
+    void aHeldSettingsRowOrItemRowIsBusyWhereTheEndpointLocksItAndTheOtherEndpointsStillAnswer() throws Exception {
+        Setup setup = setup();
+        Browser lea = reader(setup);
+        enable(setup, true, false, false, "de");
+        Object uncertain = items(ticketId(setup, ticket(setup, lea.id))).get(0).get("id");
+        jdbc.update("update notifications_item set state = 'uncertain', reason = 'notifications.send_interrupted' where id = ?", uncertain);
+        long version = jdbc.queryForObject("select version from notifications_setting where company_id = ?", Long.class, company());
+        Map<String, Object> change = Map.of("language", "en", "assignment", true, "answer", false, "escalation", false);
+        String settings = "/api/v1/notifications/settings";
+        String clear = "/api/v1/notifications/items/" + uncertain + "/clear";
+
+        Runnable release = hold("select version from notifications_setting where company_id = ? for update", company());
+        try {
+            Response busy = setup.admin().send("PUT", settings, change, "\"" + version + "\"");
+            assertEquals(503, busy.status(), busy.body());
+            assertEquals("notifications.busy", busy.code());
+            assertEquals("1", busy.retryAfter());
+            // The reads and the mark do not wait for the settings row.
+            assertEquals(200, setup.admin().get(settings).status());
+            assertEquals(200, setup.admin().get("/api/v1/notifications/items").status());
+            assertEquals(200, setup.admin().send("POST", clear, null, null).status());
+        } finally {
+            release.run();
+        }
+
+        jdbc.update("update notifications_item set state = 'uncertain', cleared_at = null, cleared_by = null where id = ?", uncertain);
+        release = hold("select id from notifications_item where id = ? for update", uncertain);
+        try {
+            Response busy = setup.admin().send("POST", clear, null, null);
+            assertEquals(503, busy.status(), busy.body());
+            assertEquals("notifications.busy", busy.code());
+            assertEquals("1", busy.retryAfter());
+            assertNull(jdbc.queryForObject("select cleared_at from notifications_item where id = ?", java.sql.Timestamp.class, uncertain));
+            assertEquals(200, setup.admin().get(settings).status());
+            assertEquals(200, setup.admin().get("/api/v1/notifications/items").status());
+        } finally {
+            release.run();
+        }
+        assertEquals(200, setup.admin().send("POST", clear, null, null).status(), "the same call after the lock was released");
+    }
+
+    // ---------------------------------------------------------------- the one address rule
+
+    @Test
+    void theAccountTheDatabaseAndTheSenderAcceptExactlyTheSameAddresses() {
+        Setup setup = setup();
+        Browser person = person();
+        String path = "/api/v1/accounts/" + person.id + "/email";
+        String label63 = "b".repeat(63);
+        String local64 = "a".repeat(64);
+        String max254 = local64 + "@" + label63 + "." + label63 + "." + "c".repeat(61);
+        assertEquals(254, max254.length());
+        List<String> accepted = List.of("lea@firma.example", "a.b+c@sub.firma.example", "a@b", local64 + "@firma.example", "lea@x." + label63 + ".example",
+            "lea@" + label63 + ".example", max254, "a@b.c", "1@2.3", "a-b@c-d.example", "a" + ".a".repeat(30) + "@firma.example", "!#$%&'*+/=?^_`{|}~-@firma.example");
+        List<String> refused = List.of("lea@" + label63 + "b.example", "lea@x." + label63 + "b.example", "a" + local64 + "@firma.example",
+            "a".repeat(65) + ".b@firma.example", max254 + "d", "lea@-firma.example", "lea@firma-.example", "lea@firma..example", "lea@.firma.example",
+            "lea@firma.example.", ".lea@firma.example", "lea.@firma.example", "le..a@firma.example", "lea@", "@firma.example", "lea", "lea@@firma.example",
+            "lea@firma.exämple", "léa@firma.example", "lea@[127.0.0.1]", "\"le a\"@firma.example", "le a@firma.example", "lea@firma.example>",
+            "lea@firma_example.example", "", "x@");
+        for (String address : accepted) {
+            assertEquals(address, taskmanager.platform.MailAddress.normalize(address), "the rule accepts " + address);
+            Response put = setup.admin().send("PUT", path, Map.of("email", address), null);
+            assertEquals(200, put.status(), "the account accepts " + address + " " + put.body());
+            assertEquals(address, jdbc.queryForObject("select email from identity_account where id = ?", String.class, person.id));
+        }
+        for (String address : refused) {
+            if (address.isEmpty()) {
+                continue;
+            }
+            assertEquals(null, taskmanager.platform.MailAddress.normalize(address), "the rule refuses " + address);
+            Response put = setup.admin().send("PUT", path, Map.of("email", address), null);
+            assertEquals(400, put.status(), "the account refuses " + address);
+            assertEquals(List.of(address.length() > 254 ? "email.too_long" : "email.invalid"), JSON.convertValue(put.json().get("violations"), List.class), address);
+            // The database refuses the same values, whatever path stores them.
+            assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> jdbc.update("update identity_account set email = ? where id = ?", address.toLowerCase(), person.id), "the database refuses " + address);
+        }
+        for (String address : accepted) {
+            jdbc.update("update identity_account set email = ? where id = ?", address, person.id);
+        }
+    }
+
+    @Test
+    void anAddressTheAccountAcceptsIsSentTo() {
+        Setup setup = setup();
+        enable(setup, true, false, false, "de");
+        String local64 = "a".repeat(64);
+        for (String address : List.of(local64 + "@firma.example", "lea@" + "b".repeat(63) + ".example")) {
+            Browser lea = reader(setup);
+            assertEquals(200, setup.admin().send("PUT", "/api/v1/accounts/" + lea.id + "/email", Map.of("email", address), null).status());
+            UUID ticket = ticketId(setup, ticket(setup, lea.id));
+            Object id = items(ticket).get(0).get("id");
+            assertNull(run(id, 1));
+            assertEquals("sent", state(id), address);
+            assertEquals(1, receivedBy(address).size(), address);
+        }
+    }
+
+    // ---------------------------------------------------------------- clearing an uncertain notification
+
+    @Test
+    void anUncertainNotificationIsMarkedAsClearedWithoutSendingAndOnlyThen() {
+        Setup setup = setup();
+        Browser lea = reader(setup);
+        enable(setup, true, false, false, "de");
+        UUID ticket = ticketId(setup, ticket(setup, lea.id));
+        Object id = items(ticket).get(0).get("id");
+        String path = "/api/v1/notifications/items/" + id + "/clear";
+        // Only an uncertain notification can be cleared; the others answer 409 and stay as they are.
+        for (String state : List.of("pending", "sending", "sent", "skipped", "failed")) {
+            jdbc.update("update notifications_item set state = ? where id = ?", state, id);
+            Response refused = setup.admin().send("POST", path, null, null);
+            assertEquals(409, refused.status(), state);
+            assertEquals("notifications.not_uncertain", refused.code(), state);
+            assertNull(jdbc.queryForObject("select cleared_at from notifications_item where id = ?", java.sql.Timestamp.class, id), state);
+        }
+        jdbc.update("update notifications_item set state = 'uncertain', reason = 'notifications.send_interrupted' where id = ?", id);
+        assertEquals(403, person().send("POST", path, null, null).status(), "without the right");
+        assertEquals(404, setup.admin().send("POST", "/api/v1/notifications/items/" + UUID.randomUUID() + "/clear", null, null).status());
+        Response cleared = setup.admin().send("POST", path, null, null);
+        assertEquals(200, cleared.status(), cleared.body());
+        assertEquals("uncertain", cleared.json().get("state").asString(), "it stays uncertain");
+        assertEquals("notifications.send_interrupted", cleared.json().get("reason").asString());
+        assertFalse(cleared.json().get("clearedAt").isNull());
+        assertEquals(setup.admin().id, jdbc.queryForObject("select cleared_by from notifications_item where id = ?", UUID.class, id));
+        assertEquals(1, jdbc.queryForObject("select count(*) from notifications_audit_event where event = 'notification.cleared'", Integer.class));
+        assertEquals(0, jdbc.queryForObject("select count(*) from notifications_audit_event where coalesce(detail, '') like '%@%'", Integer.class));
+        // Clearing again changes nothing and is audited once; the list shows the mark; a run of the job sends nothing.
+        assertEquals(200, setup.admin().send("POST", path, null, null).status());
+        assertEquals(1, jdbc.queryForObject("select count(*) from notifications_audit_event where event = 'notification.cleared'", Integer.class));
+        Response list = setup.admin().get("/api/v1/notifications/items?limit=100");
+        JsonNode row = null;
+        for (JsonNode item : list.json()) {
+            if (item.get("id").asString().equals(id.toString())) {
+                row = item;
+            }
+        }
+        assertFalse(row.get("clearedAt").isNull());
+        assertNull(run(id, 2));
+        assertEquals("uncertain", state(id));
+        assertEquals(List.of(), receivedBy(lea.username + "@firma.example"));
+        // The database allows the mark on an uncertain notification only.
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+            () -> jdbc.update("update notifications_item set state = 'sent' where id = ?", id));
+    }
+
+    @Test
+    void aRestoreHoldsEveryOpenNotificationAndTheirJobsSendNothingWhileANewEventStillMails() {
+        Setup setup = setup();
+        Browser lea = reader(setup);
+        enable(setup, true, false, false, "de");
+        // Waiting with its job queued, waiting after a failed attempt (its job waits to try again) and being sent.
+        Object queued = items(ticketId(setup, ticket(setup, lea.id))).get(0).get("id");
+        int closed;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            closed = socket.getLocalPort();
+        } catch (IOException unavailable) {
+            throw new AssertionError(unavailable);
+        }
+        smtp(setup.mailbox(), setup.key().toLowerCase() + "@firma.example", closed);
+        Object retrying = items(ticketId(setup, ticket(setup, lea.id))).get(0).get("id");
+        assertTrue(assertInstanceOf(JobFailure.class, run(retrying, 1)) != null);
+        assertEquals("pending", state(retrying));
+        smtp(setup.mailbox(), setup.key().toLowerCase() + "@firma.example", MAIL.getSmtp().getPort());
+        Object sending = items(ticketId(setup, ticket(setup, lea.id))).get(0).get("id");
+        jdbc.update("update notifications_item set state = 'sending', attempts = 1 where id = ?", sending);
+        Object sent = items(ticketId(setup, ticket(setup, lea.id))).get(0).get("id");
+        assertNull(run(sent, 1));
+        assertEquals("sent", state(sent));
+        int before = receivedBy(lea.username + "@firma.example").size();
+
+        // Rows of other tests of this class may still be open; the command holds every one of them, ours among them.
+        int open = jdbc.queryForObject("select count(*) from notifications_item where state in ('pending', 'sending')", Integer.class);
+        assertTrue(open >= 3);
+        int held = new TransactionTemplate(transactions).execute(status ->
+            context.getBean(taskmanager.notifications.NotificationsRestore.class).holdOpenNotifications(Instant.now()));
+        assertEquals(open, held);
+        assertEquals(0, jdbc.queryForObject("select count(*) from notifications_item where state in ('pending', 'sending')", Integer.class));
+        for (Object id : List.of(queued, retrying, sending)) {
+            assertEquals("uncertain", state(id));
+            assertEquals("notifications.restored", reason(id));
+        }
+        assertEquals("sent", state(sent), "a notification that went out stays as it is");
+        // The jobs that came back with the restored database run now: they find nothing to send, in every attempt.
+        for (Object id : List.of(queued, retrying, sending)) {
+            assertNull(run(id, 1));
+            assertNull(run(id, 2));
+            assertEquals("uncertain", state(id));
+        }
+        assertEquals(before, receivedBy(lea.username + "@firma.example").size(), "nothing was sent after the restore");
+        // A new event after the restore is mailed as usual.
+        Object fresh = items(ticketId(setup, ticket(setup, lea.id))).get(0).get("id");
+        assertNull(run(fresh, 1));
+        assertEquals("sent", state(fresh));
+        assertEquals(before + 1, receivedBy(lea.username + "@firma.example").size());
     }
 }

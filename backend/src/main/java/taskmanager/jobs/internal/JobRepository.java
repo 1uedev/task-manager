@@ -72,15 +72,21 @@ public class JobRepository {
      * cannot end a later one (TASK-065).
      */
     Optional<Claimed> claim(String owner, Instant now, Instant leaseUntil) {
+        return claim(owner, now, leaseUntil, List.of());
+    }
+
+    /** As above, but never a job of one of the excluded kinds: those belong to a group that holds its share of the threads (TASK-196). */
+    Optional<Claimed> claim(String owner, Instant now, Instant leaseUntil, List<String> excludedKinds) {
         String lease = owner + "#" + UUID.randomUUID();
         return jdbc.sql("""
                 with next as (
                     select id, started_at is not null as ran from job where state = 'queued' and run_at <= ?
+                    and kind <> all(?::text[])
                     order by run_at, seq limit 1 for update skip locked)
                 update job set state = 'running', attempts = attempts + 1, lease_owner = ?, lease_until = ?, started_at = ?
                 from next where job.id = next.id
                 returning job.id, job.company_id, job.kind, job.attempts, job.max_attempts, next.ran""")
-            .params(ts(now), lease, ts(leaseUntil), ts(now))
+            .params(ts(now), excludedKinds.toArray(String[]::new), lease, ts(leaseUntil), ts(now))
             .query((rs, row) -> new Claimed(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class), rs.getString("kind"),
                 rs.getInt("attempts"), rs.getInt("max_attempts"), rs.getBoolean("ran"), lease))
             .optional();

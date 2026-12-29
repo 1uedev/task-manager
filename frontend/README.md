@@ -110,7 +110,7 @@ Kurzer Wegweiser; die Regeln stehen in der jeweiligen Aufgabe in DONE.md oder TO
 | Konten | Einmalpasswort, Anzeigename, Protokoll, Wartezeit beenden, LDAP Anbindung, Umstellen auf lokal, Portalkonten | TASK-045 bis TASK-050, TASK-075 |
 | Anhänge | Bereich Anhänge im Ticket mit Ablegen, Herunterladen und Entfernen, Sichtbarkeit für Kunden | TASK-051, TASK-053, TASK-076 |
 | Hintergrundaufträge | Zustand der Warteschlange, Liste, Wiederholen und Abbrechen | TASK-054 bis TASK-056, TASK-065, TASK-066 |
-| Benachrichtigungen | Absenderpostfach, Sprache, Schalter je Anlass und Liste der letzten Benachrichtigungen; nur mit `notifications.manage`; die Mailadresse einer Person steht in der Kontenliste | TASK-194 |
+| Benachrichtigungen | Absenderpostfach, Sprache, Schalter je Anlass und Liste der letzten Benachrichtigungen; jeder Ausgang des Speicherns hat einen bleibenden Hinweis mit Fokus, unsichere Benachrichtigungen lassen sich als geklärt vermerken; nur mit `notifications.manage`; die Mailadresse einer Person steht in der Kontenliste | TASK-194, TASK-196 |
 | Betrieb | Betriebszustand mit Stufen für Datenbank, Dateispeicher, Aufträge, Antworten, Postfächer und Sicherung; nur mit `operations.read` | TASK-133 |
 | Helpdesk | Postfächer, Kunden, Kontakte, Prüfwarteschlange, neue Kundenantworten, Antwort per Mail mit Prüfung und Bestätigung | TASK-057 bis TASK-067, TASK-088, TASK-091 |
 | Servicefristen | Kalender, Regeln mit Eskalationsstufen, Priorität und Fristen am Ticket, Liste SLA Eskalationen | TASK-068, TASK-070, TASK-071 |

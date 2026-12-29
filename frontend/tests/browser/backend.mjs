@@ -175,7 +175,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     // The background jobs (TASK-054), newest last, and how many executors report; `jobConflict` makes the next action fail like a concurrent change.
     jobs: [],
     // The settings and the list of the mail notifications (TASK-194).
-    notifications: { mailboxId: null, language: 'de', assignment: false, answer: false, escalation: false, version: 0, items: [] },
+    // `busy` counts the next answers of a held lock: 503 notifications.busy with Retry-After, like the server (TASK-196).
+    notifications: { mailboxId: null, language: 'de', assignment: false, answer: false, escalation: false, version: 0, items: [], busy: 0 },
     // The operating state (TASK-133): the report the page shows; `storageFull` makes uploads answer 507 like the server from 90 percent.
     operations: null,
     storageFull: false,
@@ -1657,8 +1658,11 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     const view = () => ({ mailboxId: note.mailboxId, senderUsable: note.mailboxId !== null && senders().some((entry) => entry.id === note.mailboxId),
       language: note.language, assignment: note.assignment, answer: note.answer, escalation: note.escalation, senders: senders(), version: note.version,
       updatedAt: note.version === 0 ? null : now() });
-    if (p === '/notifications/settings' && method === 'GET') return ok(view(), `"${note.version}"`);
+    const held = () => (note.busy > 0 ? (note.busy -= 1, { ...problem(503, 'notifications.busy'), headers: { 'Retry-After': '1' } }) : null);
+    if (p === '/notifications/settings' && method === 'GET') return held() ?? ok(view(), `"${note.version}"`);
     if (p === '/notifications/settings' && method === 'PUT') {
+      const failure = held();
+      if (failure) return failure;
       if (!headers['if-match']) return problem(428, 'notifications.precondition_required');
       if (headers['if-match'] !== `"${note.version}"`) return problem(412, 'notifications.version_conflict');
       if (!['de', 'en'].includes(body.language)) return problem(400, 'notifications.language_invalid');
@@ -1676,7 +1680,18 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       const limit = query.get('limit') === null ? 50 : Number(query.get('limit'));
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) return problem(400, 'notifications.limit_invalid');
       const before = Number(query.get('before') ?? Infinity);
-      return ok(note.items.filter((item) => item.position < before).sort((a, b) => b.position - a.position).slice(0, limit));
+      return ok(note.items.filter((item) => item.position < before).sort((a, b) => b.position - a.position).slice(0, limit).map((item) => ({ clearedAt: null, ...item })));
+    }
+    // Marking an uncertain notification as cleared changes nothing but the note; every other state is refused (TASK-196).
+    const clear = /^\/notifications\/items\/([^/]+)\/clear$/.exec(p);
+    if (clear && method === 'POST') {
+      const failure = held();
+      if (failure) return failure;
+      const item = note.items.find((entry) => entry.id === clear[1]);
+      if (!item) return problem(404, 'notifications.item_not_found');
+      if (item.state !== 'uncertain') return problem(409, 'notifications.not_uncertain');
+      if (!item.clearedAt) item.clearedAt = now();
+      return ok({ clearedAt: null, ...item });
     }
     return problem(404, 'request.not_found');
   }

@@ -12,7 +12,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 class NotificationRepository {
     private static final String ITEM_COLUMNS = "id, seq, company_id, project_id, ticket_id, kind, event_key, recipient_id, group_id, detail, state, "
-        + "reason, job_id, attempts, created_at, updated_at, sent_at";
+        + "reason, job_id, attempts, created_at, updated_at, sent_at, cleared_at, cleared_by";
 
     private final JdbcClient jdbc;
 
@@ -35,7 +35,8 @@ class NotificationRepository {
         return new Item(rs.getObject("id", UUID.class), rs.getLong("seq"), rs.getObject("company_id", UUID.class),
             rs.getObject("project_id", UUID.class), rs.getObject("ticket_id", UUID.class), rs.getString("kind"), rs.getString("event_key"),
             rs.getObject("recipient_id", UUID.class), rs.getObject("group_id", UUID.class), rs.getString("detail"), rs.getString("state"), rs.getString("reason"),
-            rs.getObject("job_id", UUID.class), rs.getInt("attempts"), instant(rs, "created_at"), instant(rs, "updated_at"), instant(rs, "sent_at"));
+            rs.getObject("job_id", UUID.class), rs.getInt("attempts"), instant(rs, "created_at"), instant(rs, "updated_at"), instant(rs, "sent_at"), instant(rs, "cleared_at"),
+            rs.getObject("cleared_by", UUID.class));
     }
 
     /** The stored settings, or the defaults. Without a lock. */
@@ -96,6 +97,21 @@ class NotificationRepository {
     List<UUID> unsettled(Instant before, UUID after, int limit) {
         return jdbc.sql("select id from notifications_item where state in ('pending', 'sending') and updated_at < ? and (?::uuid is null or id > ?) "
             + "order by id limit ?").params(Timestamp.from(before), after, after, limit).query(UUID.class).list();
+    }
+
+    /**
+     * Sets every notification that waits or is being sent to uncertain with the code, whatever the state of its job is, and
+     * returns the company of each (TASK-196).
+     */
+    List<UUID> holdOpen(String code, Instant now) {
+        return jdbc.sql("update notifications_item set state = 'uncertain', reason = ?, updated_at = ? where state in ('pending', 'sending') "
+            + "returning company_id").params(code, Timestamp.from(now)).query(UUID.class).list();
+    }
+
+    /** Marks an uncertain notification as cleared; the row must be locked and uncertain. */
+    void clear(UUID id, UUID by, Instant now) {
+        jdbc.sql("update notifications_item set cleared_at = ?, cleared_by = ?, updated_at = ? where id = ? and state = 'uncertain' and cleared_at is null")
+            .params(Timestamp.from(now), by, Timestamp.from(now), id).update();
     }
 
     void audit(UUID companyId, UUID actorId, String actor, String event, String detail, Instant now) {

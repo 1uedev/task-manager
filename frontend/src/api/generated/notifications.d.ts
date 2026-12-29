@@ -57,6 +57,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notifications/items/{id}/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Eine unklare Benachrichtigung als geklärt vermerken (Recht notifications.manage)
+         * @description Vermerkt, wer sich eine Benachrichtigung ansah, deren Annahme durch den Mailserver unklar blieb, und wann. Die Benachrichtigung
+         *     bleibt `uncertain` und wird nie gesendet; geändert wird nur der Vermerk (`clearedAt`), mit Eintrag im Protokoll der
+         *     Benachrichtigungen (ohne Adresse). Die Zeile ist während des Vermerks gesperrt. Wiederholt ändert der Aufruf nichts. Jeder
+         *     andere Zustand antwortet 409 `notifications.not_uncertain`, eine unbekannte Kennung 404 `notifications.item_not_found`.
+         */
+        post: operations["clearNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -124,7 +147,8 @@ export interface components {
              */
             state: "pending" | "sending" | "sent" | "skipped" | "failed" | "uncertain";
             /**
-             * @description Bei `skipped`: switched_off, no_sender, recipient_unavailable, ticket_unavailable, no_longer_assigned, no_longer_in_group, no_read_right.
+             * @description Bei `skipped`: switched_off, no_sender, recipient_unavailable, ticket_unavailable, no_longer_assigned, no_longer_in_group,
+             *     no_read_right, no_answer_right, no_deadline_right.
              *     Bei `failed` und `uncertain` ein stabiler Code des Versands, ohne Text des Mailservers. Sonst null.
              */
             reason: string | null;
@@ -134,13 +158,18 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             sentAt: string | null;
+            /**
+             * Format: date-time
+             * @description Wann die Verwaltung die unklare Benachrichtigung als geklärt vermerkte; nur bei `uncertain`, sonst null.
+             */
+            clearedAt: string | null;
         };
     };
     responses: {
         /**
          * @description Problem nach RFC 9457. Codes dieses Bereichs: notifications.precondition_required, notifications.version_conflict,
          *     notifications.sender_required, notifications.sender_invalid, notifications.language_invalid, notifications.switch_missing,
-         *     notifications.limit_invalid, auth.required, auth.forbidden, auth.csrf_invalid, auth.password_change_required.
+         *     notifications.limit_invalid, notifications.item_not_found, notifications.not_uncertain, auth.required, auth.forbidden, auth.csrf_invalid, auth.password_change_required.
          */
         Problem: {
             headers: {
@@ -252,6 +281,33 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
+        };
+    };
+    clearNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Die Benachrichtigung mit dem Vermerk */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationItem"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             503: components["responses"]["Busy"];
         };
     };

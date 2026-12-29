@@ -578,6 +578,7 @@ class IdentityBusyApiTest {
         String audit = "select count(*) from identity_audit_event";
         List<Call> calls = List.of(
             new Call("rename", () -> admin.browser().put("/api/v1/accounts/" + target, Map.of("displayName", "Neuer Name"))),
+            new Call("change the mail address", () -> admin.browser().put("/api/v1/accounts/" + target + "/email", Map.of("email", "busy@firma.example"))),
             new Call("clear login delay", () -> admin.browser().post("/api/v1/accounts/" + target + "/clear-login-delay", Map.of())),
             new Call("deactivate", () -> admin.browser().post("/api/v1/accounts/" + target + "/deactivate", Map.of())),
             new Call("reactivate", () -> admin.browser().post("/api/v1/accounts/" + target + "/reactivate", Map.of())),
@@ -592,6 +593,7 @@ class IdentityBusyApiTest {
         }
         assertEquals(events, jdbc.queryForObject(audit, Integer.class), "no refused call wrote an entry of the audit trail");
         assertEquals(hash, jdbc.queryForObject("select password_hash from identity_account where id = ?", String.class, target));
+        assertNull(jdbc.queryForObject("select email from identity_account where id = ?", String.class, target), "the refused change stored no address");
         assertEquals(200, admin.browser().post("/api/v1/accounts/" + target + "/password-reset", Map.of()).status());
     }
 

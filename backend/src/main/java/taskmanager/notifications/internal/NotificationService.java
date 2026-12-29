@@ -123,6 +123,28 @@ public class NotificationService {
         return items.stream().map(item -> new Entry(item, names.get(item.recipientId()))).toList();
     }
 
+    /**
+     * Marks an uncertain notification as cleared (TASK-196, F7 of the Codex review of TASK-194): somebody looked at it and
+     * decided that nothing is to be done. It stays uncertain and nobody sends it. Only an uncertain notification can be cleared;
+     * clearing it again changes nothing. The row is locked, so the mark and a send attempt of the job never overlap.
+     */
+    @Transactional
+    public Entry clear(AccessContext actor, UUID id) {
+        UUID companyId = requireRight();
+        Item item = repository.lock(id).filter(found -> found.companyId().equals(companyId))
+            .orElseThrow(() -> ApiProblemException.of(404, "notifications.item_not_found"));
+        if (!item.state().equals(Item.UNCERTAIN)) {
+            throw ApiProblemException.of(409, "notifications.not_uncertain");
+        }
+        if (item.clearedAt() == null) {
+            Instant now = clock.instant();
+            repository.clear(id, actor.accountId(), now);
+            repository.audit(companyId, actor.accountId(), actor.username(), "notification.cleared", "{\"item\":\"" + id + "\"}", now);
+        }
+        Item cleared = repository.lock(id).orElseThrow();
+        return new Entry(cleared, accounts.names(List.of(cleared.recipientId())).get(cleared.recipientId()));
+    }
+
     /** The authoritative check before anything else of the transaction; returns the company. */
     private UUID requireRight() {
         var port = AdministrationRights.unique(rights);

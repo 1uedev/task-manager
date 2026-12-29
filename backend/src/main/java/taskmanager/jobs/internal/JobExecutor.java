@@ -69,6 +69,11 @@ class JobExecutor {
     private interface Target {
         Duration timeout();
 
+        /** The concurrency group of the kind, or {@code null} (TASK-196). */
+        default String group() {
+            return null;
+        }
+
         void run(JobExecution execution) throws Exception;
     }
 
@@ -89,6 +94,8 @@ class JobExecutor {
     /** What happens after an error that leaves the virtual machine in doubt; tests replace it. */
     Consumer<Error> fatal = JobExecutor::exit;
     private final Object idle = new Object();
+    /** The group of every reservation that runs right now and belongs to one; guarded by itself (TASK-196). */
+    private final Map<String, String> grouped = new HashMap<>();
     private final List<Thread> workers = new ArrayList<>();
     private volatile boolean running;
     private ScheduledExecutorService maintenance;
@@ -109,6 +116,10 @@ class JobExecutor {
             register(handler.kind(), new Target() {
                 public Duration timeout() {
                     return handler.timeout();
+                }
+
+                public String group() {
+                    return handler.concurrencyGroup();
                 }
 
                 public void run(JobExecution execution) throws Exception {
@@ -244,7 +255,7 @@ class JobExecutor {
             Optional<JobRepository.Claimed> claimed;
             try {
                 Instant now = clock.instant();
-                claimed = transaction.execute(status -> jobs.claim(owner, now, now.plus(properties.lease())));
+                claimed = reserve(now);
             } catch (RuntimeException failure) {
                 LOG.warn("The job executor {} could not reserve a job: {}", owner, failure.toString());
                 pause();
@@ -261,7 +272,48 @@ class JobExecutor {
                 LOG.error("The job executor {} ends its process after {}.", owner, error.toString(), error);
                 fatal.accept(error);
                 return;
+            } finally {
+                free(claimed.get());
             }
+        }
+    }
+
+    /**
+     * How many worker threads the attempts of one concurrency group may occupy at once: all but one, so that a group of jobs that
+     * wait for a mail server never keeps the recurring tasks and the other jobs from running (TASK-196). With a single worker
+     * thread there is nothing to spare.
+     */
+    static int groupLimit(int workerThreads) {
+        return Math.max(1, workerThreads - 1);
+    }
+
+    /**
+     * Reserves the next due job. The check of the groups and the reservation are one step, so two worker threads never both take
+     * the last share of a group; a job of a group that holds its share waits for the next free slot (TASK-196).
+     */
+    private Optional<JobRepository.Claimed> reserve(Instant now) {
+        synchronized (grouped) {
+            Map<String, Integer> held = new HashMap<>();
+            grouped.values().forEach(group -> held.merge(group, 1, Integer::sum));
+            int limit = groupLimit(properties.workerThreads());
+            List<String> excluded = targets.entrySet().stream()
+                .filter(entry -> entry.getValue().group() != null && held.getOrDefault(entry.getValue().group(), 0) >= limit)
+                .map(Map.Entry::getKey).toList();
+            Optional<JobRepository.Claimed> claimed = transaction.execute(status -> jobs.claim(owner, now, now.plus(properties.lease()), excluded));
+            if (claimed != null && claimed.isPresent()) {
+                Target target = targets.get(claimed.get().kind());
+                if (target != null && target.group() != null) {
+                    grouped.put(claimed.get().lease(), target.group());
+                }
+            }
+            return claimed;
+        }
+    }
+
+    /** Gives back the share of a group that the reservation held. */
+    private void free(JobRepository.Claimed job) {
+        synchronized (grouped) {
+            grouped.remove(job.lease());
         }
     }
 

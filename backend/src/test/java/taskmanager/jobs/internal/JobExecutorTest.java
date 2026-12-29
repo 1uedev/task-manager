@@ -87,6 +87,10 @@ class JobExecutorTest {
     /** The runs of {@code test.gate} in their order: each signals its start and waits until the test lets it end (TASK-065). */
     static final List<Gate> GATES = java.util.Collections.synchronizedList(new ArrayList<>());
     static final AtomicInteger GATE_RUNS = new AtomicInteger();
+    /** The attempts of the group {@code test.mail} that run right now, the most at once and the latch that lets them end (TASK-196). */
+    static final AtomicInteger GROUP_RUNNING = new AtomicInteger();
+    static final AtomicInteger GROUP_PEAK = new AtomicInteger();
+    static volatile CountDownLatch GROUP_RELEASE = new CountDownLatch(1);
 
     /** One run of {@code test.gate}: how it ends ({@code ok}, {@code fail} or {@code permanent}) once the test released it. */
     record Gate(CountDownLatch entered, CountDownLatch release, java.util.concurrent.atomic.AtomicReference<String> outcome) {
@@ -211,6 +215,39 @@ class JobExecutorTest {
         }
 
         @Bean
+        JobHandler groupHandlerA() {
+            return grouped("test.group.a");
+        }
+
+        @Bean
+        JobHandler groupHandlerB() {
+            return grouped("test.group.b");
+        }
+
+        /** A kind of the group {@code test.mail} that waits until the test releases it, like an attempt that waits for a mail server (TASK-196). */
+        static JobHandler grouped(String kind) {
+            return new JobHandler() {
+                public String kind() {
+                    return kind;
+                }
+
+                public String concurrencyGroup() {
+                    return "test.mail";
+                }
+
+                public void handle(JobExecution execution) throws Exception {
+                    GROUP_RUNNING.incrementAndGet();
+                    GROUP_PEAK.accumulateAndGet(GROUP_RUNNING.get(), Math::max);
+                    try {
+                        GROUP_RELEASE.await();
+                    } finally {
+                        GROUP_RUNNING.decrementAndGet();
+                    }
+                }
+            };
+        }
+
+        @Bean
         RecurringTask tick() {
             return new RecurringTask() {
                 public String name() {
@@ -284,6 +321,9 @@ class JobExecutorTest {
         cleanUp = new CountDownLatch(1);
         GATES.clear();
         GATE_RUNS.set(0);
+        GROUP_RUNNING.set(0);
+        GROUP_PEAK.set(0);
+        GROUP_RELEASE = new CountDownLatch(1);
         for (int i = 0; i < 3; i++) {
             GATES.add(new Gate());
         }
@@ -404,6 +444,36 @@ class JobExecutorTest {
         }
         assertEquals(0, OVERLAPS.get());
         assertEquals(150, jdbc.queryForObject("select count(*) from job where kind = 'test.count' and attempts = 1", Integer.class));
+    }
+
+    /**
+     * TASK-196 (F4 of the Codex review): attempts of one concurrency group that wait for a mail server never occupy every worker
+     * thread of an executor, also when the group has several kinds; other jobs and recurring tasks keep running.
+     */
+    @Test
+    void attemptsOfOneGroupNeverOccupyEveryWorkerThread() {
+        assertEquals(2, JobExecutor.groupLimit(3));
+        assertEquals(1, JobExecutor.groupLimit(2));
+        assertEquals(1, JobExecutor.groupLimit(1));
+        transaction.executeWithoutResult(status -> {
+            for (int i = 0; i < 4; i++) {
+                jobs.enqueue(NewJob.of(null, i % 2 == 0 ? "test.group.a" : "test.group.b"));
+            }
+        });
+        started();
+        await("two attempts of the group wait", () -> GROUP_RUNNING.get() == 2);
+        // A recurring task, such as the watch of the service deadlines, is due and runs while the group waits.
+        await("the recurring task ran while the group waits", () -> TICKS.get() >= 1);
+        assertEquals(2, GROUP_RUNNING.get());
+        UUID other = enqueue(NewJob.of(null, "test.count"));
+        await("another job runs while the group waits", () -> "succeeded".equals(state(other)));
+        UUID second = enqueue(NewJob.of(null, "test.count"));
+        await("a second other job runs", () -> "succeeded".equals(state(second)));
+        assertEquals(2, GROUP_RUNNING.get(), "the waiting attempts hold two of three threads and no more");
+        assertEquals(2, jdbc.queryForObject("select count(*) from job where kind like 'test.group.%' and state = 'queued'", Integer.class));
+        GROUP_RELEASE.countDown();
+        await("all attempts of the group ended", () -> jdbc.queryForObject("select count(*) from job where kind like 'test.group.%' and state = 'succeeded'", Integer.class) == 4);
+        assertEquals(2, GROUP_PEAK.get(), "never more than the limit at the same time");
     }
 
     @Test
