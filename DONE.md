@@ -27,6 +27,43 @@ Jeder Eintrag enthält:
 
 Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen erzeugen neue, verknüpfte Aufgaben in TODO.md. Sachliche Berichtigungen werden als datierter Nachtrag kenntlich gemacht. Eine erledigte Spezifikationsaufgabe wird nicht als erledigte Produktfunktion bezeichnet.
 
+## TASK-192 Kommentare und interne Notizen an Tickets
+
+**Bezug:** REQ-TKT-003, REQ-ACL-003, REQ-ACL-004; DEC-205, DEC-206. **Abhängigkeiten:** keine. **Arbeitsstand:** Branch claude/project-thread-1ny51l, Claim PR #469, Ergebnis PR #471. Der schnelle Ablauf galt nicht (neues fachliches Verhalten, Migration, Vertrag, Rechte). **Verantwortlich:** claude-20261228-comments-01. **Abgeschlossen:** 2026-12-29.
+
+**Entscheidung zur offenen Frage aus DEC-205:** Ein Kommentar ist eine interne Notiz und nie kundensichtbar. Die kundenlesbare Kommunikation bleibt die Mailantwort und der Beitrag des Portalgesprächs; sie tragen die Prüfung vor dem Versand, die Bindung an die Kundenorganisation (TASK-079) und die Zielgruppen der Anhänge und werden nicht ein zweites Mal als Kommentar abgebildet. Die Beiträge des Portalgesprächs sind also keine Kommentare. Die Ticketseite zeigt beides getrennt und klar gekennzeichnet.
+
+**Umfang:**
+1. Das Modul `comments` mit Notizen an Tickets: Klartext mit Zeilenumbrüchen von 1 bis 20.000 Zeichen, mit Autorin oder Autor, Zeit und Version.
+2. Das Ticketfeld `comments` im Feldrechtemodell (Lesen und Schreiben getrennt) und die Projektaktion `ticket.comment` zum Schreiben. Portalkonten erhalten beides nie; die feste Feldliste der Portalregeln bleibt unverändert.
+3. Ändern und Zurückziehen nur durch die Autorin oder den Autor, mit If-Match auf die Version. Frühere Fassungen bleiben erhalten und sind für Leser des Felds sichtbar; ein Löschen gibt es nicht.
+4. Einträge in der Tickethistorie („Notiz hinzugefügt“, „geändert“, „zurückgezogen“) nur mit Art und Kennung, nie mit Text, sichtbar mit der Leseregel des Felds `comments`; die Version des Tickets bleibt.
+5. Der Abschnitt „Interne Notizen“ auf der Ticketseite mit dem Hinweis „Nur intern, Kunden sehen das nicht“ vor dem Speichern, getrennt vom Abschnitt der Kundenkommunikation.
+6. Migration V0075, Vertrag mit erzeugten Typen, README und Dokumentation (PERMISSIONS, DEMO, FUNCTION_INVENTORY), zwei Beispielnotizen in den Demodaten.
+
+**Nicht Teil:** Kundensichtbare Kommentare, Dateien an einer Notiz (Anhänge bleiben am Ticket mit ihrer Zielgruppe), Erwähnungen von Personen, Benachrichtigungen (eigenes Paket danach), Suche in Notizen, Notizen als Quelle der KI Funktionen (die Antwortentwürfe an Kunden dürfen sie nicht kennen), Formatierung über Klartext hinaus, Löschen.
+
+**Abnahmekriterien:**
+1. Vor dem Speichern ist erkennbar, dass die Notiz nur intern ist; eine Notiz erscheint auf keinem Weg für ein Portalkonto (Portalendpunkte, Ticketantwort, Zeitleiste, Verlauf, Suche, KI Quellen), nachgewiesen je Weg. Einen Export von Notizen gibt es nicht.
+2. Schreiben verlangt `ticket.comment` und die Schreibregel des Felds; ein Leseverbot des Felds verbirgt Notizen, Fassungen und Historieneinträge zugleich; fehlendes Recht antwortet wie ein unbekanntes Ticket.
+3. Ändern und Zurückziehen nur durch die Autorin oder den Autor; ein zweiter gleichzeitiger Versuch auf dieselbe Version endet mit 412; Rechte, Sitzung und Konto werden am Commit erneut geprüft; ein gehaltenes Schloss antwortet 503 `comments.busy`.
+4. Die Historie enthält nie den Text; die Ticketversion ändert sich nicht. Ein eigenes Prüfprotokoll gibt es nicht: die Fassungen mit Person und Zeit sind der Nachweis.
+5. Leere, zu lange und ungültige Texte antworten 400 mit benannten Gründen; ein Ticket eines anderen Projekts oder Unternehmens ist nicht erreichbar.
+6. Das Konto der Autorin oder des Autors kann deaktiviert werden; die Notizen bleiben mit ihrem Namen lesbar.
+7. Gezielte Backend und Browser Tests; die übrigen Läufe übernimmt CI.
+
+**Ergebnis:** Umgesetzt wie im Umfang beschrieben, Migration V0075 (`ticket_comment`, `ticket_comment_revision`), Vertrag `contracts/comments.openapi.yaml` mit `CommentContractTest` und erzeugten Typen, Oberfläche als Reiter „Interne Notizen“ der Ticketseite (Hinweis zur Zielgruppe vor dem Speichern, Ändern, Zurückziehen nach Rückfrage, Fassungen, Einträge ohne Text in der Historie), Rechtekatalog (`ticket.comment`, Feld `comments`), Stand in des Browsertests, Demodaten (Rechte der drei Gruppen, zwei Beispielnotizen an HELP-1, Prüfungen in `verify`) und README. Die Beiträge des Portalgesprächs und die Mailantworten sind keine Notizen (siehe Entscheidung oben).
+
+**Grenzen:** Keine kundensichtbaren Kommentare, keine Dateien an Notizen, keine Erwähnungen, keine Benachrichtigungen, keine Suche in Notizen, keine Notizen als KI Quelle, kein Löschen. Ein zurückgezogener Text bleibt in den Fassungen für Leser des Felds lesbar (gewollt, Nachvollziehbarkeit). Die Reihenfolge der Reiter der Ticketseite hat sich geändert (Notizen vor Anhängen); der Browsertest der Pfeiltasten ist angepasst. Die Claude Prüfung nennt dazu: Die Notizen sind in docs/FUNCTION_INVENTORY.md und docs/RELEASE_V1.md noch nicht nachgeführt (H1), optisch leere Notizen aus unsichtbaren Zeichen werden gespeichert (H2), Zahlen und Wahrheitswerte werden als Text angenommen und ein einzelnes Ersatzzeichen wird verändert gespeichert (H3), eine 400 Antwort fehlt im Vertrag (H5) und der Testersatz antwortet ohne `ticket.read` mit einem anderen Code (H6).
+
+**Prüfungen:** `CommentApiTest` (11 Fälle: Lebenslauf mit Versionen und Fassungen, nur die Autorin oder der Autor, Rechtematrix mit Leseverbot und Schreibverbot, Texte, Entzug, gleichzeitige Änderung, deaktiviertes Konto, Verlust der Schreibregel, gehaltene Schlösser für Hinzufügen, Ändern und Zurückziehen, Katalog, Suche), `CommentRequestsTest`, `CommentServicePortalGateTest`, `CommentContractTest`, `PortalAccountsApiTest#theInternalEndpointsStayClosed` (ein Portalkonto, auch mit ausdrücklich gegebenen Rechten, erreicht auf keiner Route eine Notiz und sieht keinen Text in Ticket, Gespräch oder Liste), `ModuleStructureTest` (kein Modul hängt von `comments` ab, daher keine Notiz in Suche, KI Quellen, Helpdesk oder Portal), `ApplicationLifecycleTest`, `DatabaseFoundationTest`, `MigrationConventionTest`, `PermissionsApiTest`, `PermissionsContractTest`; Frontend: Typprüfung, Einheitstests (187), Build, `comments.test.mjs` (9 Fälle) und die berührten Browserdateien (ticket-page, app, attachments, portal, helpdesk, accounts); `demo.py seed` und `verify` gegen die gepackte Anwendung mit PostgreSQL 16 (alle Prüfungen zu Notizen grün). Vier Gegenproben liefen rot (Autorenprüfung entfernt, Leseregel des Felds entfernt, Historienfilter entfernt, Text eines zurückgezogenen Eintrags in der Liste); die fünfte, das Portalgatter des Dienstes entfernt, überlebte alle API Tests, weil die Rechteprüfung des Kerns ein Portalkonto an dieser Stelle ohnehin abweist. Dafür gibt es jetzt `CommentServicePortalGateTest` mit einem Port, der alles erlaubt; mit entferntem Gatter ist er rot. Nicht gelaufen: die gesamten Backend und Browser Suiten, Mutationswerkzeug, Docker Image, CI übernimmt sie. CI auf dem Merge Commit `c4edba2`: alle sieben Prüfungen grün (backend, frontend, image, update, restore, repository-checks, qualification).
+
+**Review:** Getrennte Claude Schlussprüfung am 29. Dezember 2026 (docs/REVIEW_TASK-192_PR-471.md, PR #473): annehmen, sechs Hinweise ohne Pflicht (H1 bis H6), kein Befund. Den Hinweis H4 (Text beim Zurückziehen) hat TASK-195 mit deutlicheren Texten aufgenommen (PR #475).
+
+**Abnahme:** Holger, 2026-12-29, im Projektgespräch: „Abgenommen“; bestätigt durch Merge dieses PR. Die Hinweise H1, H2, H3, H5 und H6 sind damit nicht beauftragt.
+
+**Referenz:** Claim PR #469, Ergebnis PR #471 (Commit `c4edba2`), Prüfbericht PR #473.
+
 ## TASK-193 Beziehungen zwischen Tickets und Verknüpfung mit Wikiseiten
 
 **Bezug:** REQ-TKT-002, REQ-ACL-004; DEC-205, DEC-207. **Abhängigkeiten:** keine; TASK-097 und TASK-112 sind die Vorbilder für Feld, Historie und Rechte, die gleichzeitige Aufgabe „Kommentare an Tickets“ (DEC-205) läuft parallel und teilt sich nur TODO.md, AGENTS.md, CLAUDE.md und die Nummer der Migration. **Arbeitsstand:** Branch claude/project-thread-o3bome, Claim PR #470, Ergebnis PR #474. Der schnelle Ablauf galt nicht (neues fachliches Verhalten, Migration, Vertrag). **Verantwortlich:** claude-20261228-relations-01. **Abgeschlossen:** 2026-12-29.
