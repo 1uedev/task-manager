@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 2 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -30,6 +30,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
+| [TASK-192](#task-192-kommentare-und-interne-notizen-an-tickets) | Kommentare und interne Notizen an Tickets | claude-20261228-comments-01 | 2026-12-28 |
 | [TASK-193](#task-193-beziehungen-zwischen-tickets-und-verknüpfung-mit-wikiseiten) | Beziehungen zwischen Tickets und Verknüpfung mit Wikiseiten | claude-20261228-relations-01 | 2026-12-28 |
 
 ### Blockiert – BLOCKIERT
@@ -53,6 +54,35 @@ Neue Aufgaben verwenden die nächste freie TASK-ID. Pflichtangaben sind Status, 
 ## Vorgemerkte Entwicklung nach gesonderter Beauftragung
 
 Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-021 als isolierten Nachweis, DEC-055 die Backendgrundlage aus TASK-022, DEC-056 die React-Grundfläche aus TASK-023 und DEC-057 das Berechtigungsmodul aus TASK-025; die weiteren Implementierungsaufgaben bleiben Vorschläge, keine laufenden Aufträge. **BLOCKIERT** bedeutet: Implementierung noch nicht beauftragt und jeweils genannte Entscheidungen/Abhängigkeiten noch nicht erfüllt. TASK-024 ist inzwischen durch Claim-PR #73 für claude-20261018-identity-01 reserviert; TASK-026 bis TASK-031 haben weiterhin keinen Besitzer oder Arbeitsbranch. Nach ausdrücklicher Freigabe hebt die Koordination den passenden Blocker auf; dann gilt die normale Claim-PR-Regel. Umfang, Detailverträge und Folgeabhängigkeiten sind vor der Reservierung gegen die tatsächliche Entscheidung zu prüfen. Ein Merge allein ersetzt keine Abnahme.
+
+## TASK-192 Kommentare und interne Notizen an Tickets
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261228-comments-01 · **Aktualisiert:** 2026-12-28
+
+**Bezug:** REQ-TKT-003, REQ-ACL-003, REQ-ACL-004; DEC-205, DEC-206. **Abhängigkeiten:** keine; das Paket „Beziehungen zwischen Tickets“ läuft parallel; die Migrationsnummern sind abgestimmt (diese Aufgabe nimmt V0075, die parallele Aufgabe die nächste). **Arbeitsstand:** Branch claude/project-thread-1ny51l. Der schnelle Ablauf gilt nicht (neues fachliches Verhalten, Migration, Vertrag, Rechte).
+
+**Entscheidung zur offenen Frage aus DEC-205:** Ein Kommentar ist eine interne Notiz und nie kundensichtbar. Die kundenlesbare Kommunikation bleibt die Mailantwort und der Beitrag des Portalgesprächs; sie tragen die Prüfung vor dem Versand, die Bindung an die Kundenorganisation (TASK-079) und die Zielgruppen der Anhänge und werden nicht ein zweites Mal als Kommentar abgebildet. Die Beiträge des Portalgesprächs sind also keine Kommentare. Die Ticketseite zeigt beides getrennt und klar gekennzeichnet.
+
+**Umfang:**
+1. Das Modul `comments` mit Notizen an Tickets: Klartext mit Zeilenumbrüchen von 1 bis 20.000 Zeichen, mit Autorin oder Autor, Zeit und Version.
+2. Das Ticketfeld `comments` im Feldrechtemodell (Lesen und Schreiben getrennt) und die Projektaktion `ticket.comment` zum Schreiben. Portalkonten erhalten beides nie; die feste Feldliste der Portalregeln bleibt unverändert.
+3. Ändern und Zurückziehen nur durch die Autorin oder den Autor, mit If-Match auf die Version. Frühere Fassungen bleiben erhalten und sind für Leser des Felds sichtbar; ein Löschen gibt es nicht.
+4. Einträge in der Tickethistorie („Notiz hinzugefügt“, „geändert“, „zurückgezogen“) nur mit Art und Kennung, nie mit Text, sichtbar mit der Leseregel des Felds `comments`; die Version des Tickets bleibt.
+5. Der Abschnitt „Interne Notizen“ auf der Ticketseite mit dem Hinweis „Nur intern, Kunden sehen das nicht“ vor dem Speichern, getrennt vom Abschnitt der Kundenkommunikation.
+6. Migration V0075, Audit, Vertrag mit erzeugten Typen, README und Dokumentation (PERMISSIONS, DEMO, FUNCTION_INVENTORY), zwei Beispielnotizen in den Demodaten.
+
+**Nicht Teil:** Kundensichtbare Kommentare, Dateien an einer Notiz (Anhänge bleiben am Ticket mit ihrer Zielgruppe), Erwähnungen von Personen, Benachrichtigungen (eigenes Paket danach), Suche in Notizen, Notizen als Quelle der KI Funktionen (die Antwortentwürfe an Kunden dürfen sie nicht kennen), Formatierung über Klartext hinaus, Löschen.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Vor dem Speichern ist erkennbar, dass die Notiz nur intern ist; eine Notiz erscheint in keiner Ansicht und auf keinem Weg für ein Portalkonto (Portalendpunkte, Ticketantwort, Zeitleiste, Verlauf, Suche, Export, KI Quellen), nachgewiesen je Weg.
+2. Schreiben verlangt `ticket.comment` und das Lesen des Felds; ein Leseverbot des Felds verbirgt Notizen, Fassungen und Historieneinträge zugleich; fehlendes Recht antwortet wie ein unbekanntes Ticket.
+3. Ändern und Zurückziehen nur durch die Autorin oder den Autor; ein zweiter gleichzeitiger Versuch auf dieselbe Version endet mit 412; Rechte, Sitzung und Konto werden am Commit erneut geprüft.
+4. Historie und Audit enthalten nie den Text; die Ticketversion ändert sich nicht.
+5. Leere, zu lange und ungültige Texte antworten 400 mit benannten Gründen; ein Ticket eines anderen Projekts oder Unternehmens ist nicht erreichbar.
+6. Das Konto der Autorin oder des Autors kann deaktiviert werden; die Notizen bleiben mit ihrem Namen lesbar.
+7. Gezielte Backend und Browser Tests; die übrigen Läufe übernimmt CI.
+
+**Nächster Schritt:** Umsetzung nach dem Merge der Reservierung.
 
 ## TASK-193 Beziehungen zwischen Tickets und Verknüpfung mit Wikiseiten
 
