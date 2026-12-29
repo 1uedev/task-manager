@@ -62,6 +62,7 @@ Jedes direkte Unterpaket von `taskmanager` ist ein Modul. Spring Modulith prüft
 | `time` | Zeiterfassung mit Korrektur, Storno, Auswertung und CSV Export (TASK-069) | platform, identity, permissions, projects, tickets |
 | `wiki` | Wikiseiten mit Entwurf, Revisionen, Veröffentlichung und Sprachfassungen (TASK-093, TASK-094) | platform, identity, permissions, projects, files |
 | `requirements` | Anforderungen mit Kriterien, Revisionen, Freigabe, Verknüpfungen und eigenen Feldern (TASK-096 bis TASK-098) | platform, identity, permissions, projects, tickets, wiki |
+| `relations` | Beziehungen von Tickets und Verknüpfung mit Wikiseiten (TASK-193) | platform, identity, permissions, projects, tickets, wiki |
 | `git` | Git Instanzen, Verbindungen über OAuth, Freigaben und Verknüpfungen (TASK-111, TASK-112) | platform, identity, permissions, projects, tickets, requirements |
 | `ai` | KI Anbieter, Modelle, Skills, Grenzen und Vorschläge (TASK-125) | platform, identity, permissions, projects, jobs |
 | `assist` | KI Unterstützung an Ticket, Antwort, Anforderung und Wikiseite (TASK-126, TASK-127) | platform, identity, permissions, projects, tickets, helpdesk, sla, requirements, wiki, ai |
@@ -582,6 +583,24 @@ Paket A13 Teil 2 (DEC-127, Regeln 1 bis 5 in TODO.md). Migration V0059 mit `requ
 **Lesen.** `GET /api/v1/requirements/{id}/links?language=de|en` liefert die lesbaren Tickets mit Titel und Status nach ihren Leseregeln, `newerRevision` und die Zählung `summary` (Tickets, davon erledigt nach der Kategorie `done` des lesbaren Status) sowie die Seiten. `GET /api/v1/requirements/projects/{projectId}/tickets/{number}` ist das Feld „Anforderungen“ des Tickets: verlangt `ticket.read`, ohne `requirement.read` leer. Die Historie der Anforderung zeigt Ereignisse von Tickets nur mit `ticket.read` und nennt in `pageTitles` die lesbaren Seitentitel.
 
 **Grenzen.** Keine projektübergreifenden Verknüpfungen, keine Git Objekte, keine Abnahme je Kriterium, keine Beziehungen zwischen Anforderungen. Höchstens 200 Tickets und 200 Seiten je Anforderung. Eine verworfene Anforderung erhält keine neue Verknüpfung und keine Umstellung.
+
+## Beziehungen von Tickets (TASK-193)
+
+Paket 2 der Entscheidung DEC-205, DEC-207. Modul `relations`, Migration V0076 mit `ticket_relation` (Art `related`, `blocks`, `duplicate_of`, Von, Nach) und `ticket_wiki_link`. Vertrag: [contracts/relations.openapi.yaml](../contracts/relations.openapi.yaml), Routen unter `/api/v1/relations`; Tests in `RelationsApiTest` und `RelationsContractTest`.
+
+**Arten.** Gespeichert wird eine Zeile je Beziehung. „Blockiert“ und „Duplikat von“ zeigen von einem Ticket zum anderen; „verwandt mit“ hat keine Richtung und speichert das Paar mit dem kleineren Bezeichner zuerst (Vergleich als Zeichenkette, weil Java und PostgreSQL UUIDs verschieden ordnen). Jede Seite sieht die Beziehung in ihrer Richtung: verwandt, blockiert, blockiert durch, Duplikat von, hat Duplikat. Ein Ticket hat höchstens 50 Beziehungen (von beiden Seiten gezählt) und höchstens 50 Wikiseiten; ein Ticket ist höchstens von einem Original das Duplikat.
+
+**Rechte.** Anlegen und Lösen verlangen `ticket.edit` und die Schreibregel des Ticketfelds `relations` am bearbeiteten Ticket und `ticket.read` am anderen. Lesen verlangt `ticket.read` und die Leseregel `relations`. Ein Ticket, das die Person nicht lesen darf, wird weder aufgeführt noch gezählt und wie ein unbekanntes behandelt; Titel und Status zeigen nur mit ihren Leseregeln. Eine Wikiseite zeigt ihren Titel nur mit `wiki.read`, sonst steht dort „Seite nicht verfügbar“. Portalkonten haben keinen Zugang (403). Das Ticketfeld `relations` hat keine Regel für bestehende Gruppen; sie muss eine Gruppe ausdrücklich erhalten.
+
+**Kreise und Duplikate.** „Blockiert“ und „Duplikat von“ bilden keinen Kreis (rekursive Prüfung, 409 `relation.cycle`); ein zweites Original wird mit 409 `relation.has_original` abgelehnt, die gleiche Beziehung zweimal mit 409 `relation.exists`, das Ticket selbst mit 400 `ticketId.self`.
+
+**Wikiseiten.** Verknüpft werden veröffentlichte, nicht archivierte Seiten desselben Projekts. Wird eine Seite später archiviert, bleibt die Verknüpfung mit der Kennzeichnung „archiviert“. Die Seite zeigt ihre Tickets über `GET /api/v1/relations/pages/{pageId}/tickets` nur für Tickets mit gelesenem Feld `relations`.
+
+**Sperren.** Rechte (bis zum Commit gehalten), danach die Sperre des Unternehmens `pg_advisory_xact_lock` für Beziehungen, danach beide Ticketzeilen `FOR SHARE` in fester Reihenfolge (Zeichenvergleich der Bezeichner). Eine Beziehung ändert die Versionen beider Tickets nicht. Läuft die Sperrzeit von 5 Sekunden ab oder erkennt PostgreSQL einen Deadlock, antwortet der Dienst 503 `relation.busy` mit `Retry-After`.
+
+**Historie.** `TicketAccess.recordRelationChange` schreibt in beide Historien einen Eintrag im Feld `relations` (`Richtung:Ticket:Schlüssel` oder `wiki:Seite:Titel`); das Ticketmodul zeigt ihn nur mit der Leseregel `relations`, lässt Einträge über nicht lesbare Tickets weg und leert den Titel einer Seite ohne `wiki.read`. Die Ticketliste trägt `blocked` (offene Blocker, die die Person lesen darf) nur mit der Leseregel `relations`.
+
+**Grenzen.** Keine Unteraufgaben, keine Beziehungen zu Anforderungen, Zeiteinträgen oder Git Objekten, keine Suche oder Filter nach Beziehungen, kein Sperren von Statusübergängen, keine Benachrichtigungen, nichts im Kundenportal. Die Kreisprüfung kann schwach verraten, dass ein verborgener Pfad existiert (sie läuft über alle Beziehungen, nicht nur die lesbaren). Ein Blocker mit nicht lesbarem Status gilt als offen.
 
 ## Eigene Felder für Anforderungen (TASK-098)
 

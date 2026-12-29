@@ -473,8 +473,9 @@ components:
             beziehungsweise Anhänge über ihre eigenen Endpunkte ändern darf (Befund F1 der Prüfung von TASK-051). `customer` und
             `contact` erscheinen mit ihrer Schreibregel und werden über den Helpdeskvertrag geändert; `mail` ist nie änderbar (TASK-057).
             `priority` erscheint mit seiner Schreibregel und wird über den SLA Vertrag geändert (TASK-068). `git` erscheint mit
-            seiner Schreibregel und wird über den Git Vertrag geändert (TASK-112).
-          items: {type: string, pattern: '^(title|description|type|status|assignee|tags|attachments|customer|contact|mail|priority|git|custom\.[a-z][a-z0-9_]{0,39})$'}
+            seiner Schreibregel und wird über den Git Vertrag geändert (TASK-112). `relations` erscheint mit seiner Schreibregel und
+            wird über den Vertrag der Beziehungen geändert (TASK-193).
+          items: {type: string, pattern: '^(title|description|type|status|assignee|tags|attachments|customer|contact|mail|priority|git|relations|custom\.[a-z][a-z0-9_]{0,39})$'}
         createdAt: {type: string, format: date-time}
         createdBy: {type: string, format: uuid}
         updatedAt: {type: string, format: date-time}
@@ -510,6 +511,13 @@ components:
             overdue:
               type: boolean
               description: Ob eine offene Frist überschritten ist; fehlt ohne offene Frist oder ohne Leseregeln.
+            blocked:
+              type: integer
+              minimum: 0
+              description: |
+                Die Zahl der Tickets, die dieses Ticket blockieren, die die Person lesen darf und die nicht erledigt sind
+                (TASK-193); ein Blocker mit nicht lesbarem Status gilt als nicht erledigt. Fehlt ohne die Leseregel des Felds
+                `relations`; 0 heißt nicht blockiert. Nicht lesbare Tickets zählen nicht.
     WorkItem:
       description: |
         Ein Ticket der Startseite (TASK-183). `title`, `status` (Name des Status), `priority`, `due` und `overdue` sind `null`,
@@ -542,12 +550,16 @@ components:
             properties:
               field:
                 type: string
-                pattern: '^(title|description|type|status|assignee|tags|attachments|customer|contact|mail|priority|requirements|git|custom\.[a-z][a-z0-9_]{0,39})$'
+                pattern: '^(title|description|type|status|assignee|tags|attachments|customer|contact|mail|priority|requirements|git|relations|custom\.[a-z][a-z0-9_]{0,39})$'
                 description: |
                   `requirements` (TASK-097): Verknüpfen, Umstellen oder Lösen einer Anforderung mit den Werten `ANF-n:Revision`,
                   als eigener Eintrag, der die Version des Tickets nicht ändert; nur sichtbar mit `requirement.read` im Projekt.
                   `git` (TASK-112): Verknüpfen (`to`) oder Lösen (`from`) eines Git Objekts mit der Objektart als Wert
                   (`repository`, `commit`, `pull_request` oder `merge_request`, seit TASK-114 ohne Kennung), als eigener
                   Eintrag, der die Version nicht ändert; nur sichtbar mit der Leseregel des Felds `git`.
+                  `relations` (TASK-193): Anlegen (`to`) oder Lösen (`from`) einer Beziehung zu einem Ticket oder einer Wikiseite mit
+                  dem Wert `<Sicht>:<Ticket-ID>:<Schlüssel>` beziehungsweise `wiki:<Seiten-ID>:<Titel>`, als eigener Eintrag, der die
+                  Version nicht ändert; sichtbar mit der Leseregel des Felds `relations` und nur, wenn die Person das andere Ticket
+                  lesen darf (eine Wikiseite ohne Titel, wenn sie die Seite nicht lesen darf).
               from: {type: [string, 'null']}
               to: {type: [string, 'null']}

@@ -18,6 +18,7 @@ import type { components as TicketTypes, operations as TicketOperations } from '
 import type { components as TimeTypes } from './generated/time';
 import type { components as WikiTypes } from './generated/wiki';
 import type { components as RequirementTypes } from './generated/requirements';
+import type { components as RelationTypes } from './generated/relations';
 import { readProblem, type ProblemInfo } from './problem.ts';
 import { strip } from '../pages/visibleText.ts';
 
@@ -1109,6 +1110,37 @@ export const readTicketRequirements = (api: ServerApi, projectId: string, number
   run(() => api.requirements.GET('/requirements/projects/{projectId}/tickets/{number}', { params: { path: { projectId, number } } }),
     one<TicketRequirements>(isTicketRequirements));;
 
+// ---------------------------------------------------------------- relations of tickets (TASK-193)
+
+export type RelationDirection = RelationTypes['schemas']['Direction'];
+export type RelationTicket = RelationTypes['schemas']['Ticket'];
+export type TicketRelation = RelationTypes['schemas']['Relation'];
+export type TicketPageLink = RelationTypes['schemas']['Page'];
+export type TicketRelations = RelationTypes['schemas']['TicketRelations'];
+export type PageTickets = RelationTypes['schemas']['PageTickets'];
+
+const isTicketRelations = (v: unknown) => hasStrings(v, 'ticketId') && typeof (v as TicketRelations).read === 'boolean'
+  && Array.isArray((v as TicketRelations).relations) && Array.isArray((v as TicketRelations).pages);
+const isPageTickets = (v: unknown) => hasStrings(v, 'pageId') && Array.isArray((v as PageTickets).tickets);
+
+export const readTicketRelations = (api: ServerApi, projectId: string, number: number, language: LinkLanguage) =>
+  run(() => api.relations.GET('/relations/projects/{projectId}/tickets/{number}', { params: { path: { projectId, number }, query: { language } } }),
+    one<TicketRelations>(isTicketRelations));
+// A relation names no version; it never changes the version of either ticket, only both histories.
+export const addTicketRelation = (api: ServerApi, projectId: string, number: number, kind: RelationDirection, ticketId: string, language: LinkLanguage) =>
+  run(() => api.relations.POST('/relations/projects/{projectId}/tickets/{number}', { params: { path: { projectId, number }, query: { language } },
+    body: { kind, ticketId } }), one<TicketRelations>(isTicketRelations));
+export const removeTicketRelation = (api: ServerApi, projectId: string, number: number, relationId: string, language: LinkLanguage) =>
+  run(() => api.relations.DELETE('/relations/projects/{projectId}/tickets/{number}/{relationId}', { params: { path: { projectId, number, relationId },
+    query: { language } } }), one<TicketRelations>(isTicketRelations));
+export const linkTicketPage = (api: ServerApi, projectId: string, number: number, pageId: string, language: LinkLanguage) =>
+  run(() => api.relations.POST('/relations/projects/{projectId}/tickets/{number}/pages', { params: { path: { projectId, number }, query: { language } },
+    body: { pageId } }), one<TicketRelations>(isTicketRelations));
+export const unlinkTicketPage = (api: ServerApi, projectId: string, number: number, pageId: string, language: LinkLanguage) =>
+  run(() => api.relations.DELETE('/relations/projects/{projectId}/tickets/{number}/pages/{pageId}', { params: { path: { projectId, number, pageId },
+    query: { language } } }), one<TicketRelations>(isTicketRelations));
+export const readPageTickets = (api: ServerApi, pageId: string) =>
+  run(() => api.relations.GET('/relations/pages/{pageId}/tickets', { params: { path: { pageId } } }), one<PageTickets>(isPageTickets));
 
 // ---------------------------------------------------------------- Git (TASK-111)
 

@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 2 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -31,7 +31,6 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
 | [TASK-192](#task-192-kommentare-und-interne-notizen-an-tickets) | Kommentare und interne Notizen an Tickets | claude-20261228-comments-01 | 2026-12-28 |
-| [TASK-193](#task-193-beziehungen-zwischen-tickets-und-verknüpfung-mit-wikiseiten) | Beziehungen zwischen Tickets und Verknüpfung mit Wikiseiten | claude-20261228-relations-01 | 2026-12-28 |
 
 ### Blockiert – BLOCKIERT
 
@@ -42,7 +41,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-193](#task-193-beziehungen-zwischen-tickets-und-verknüpfung-mit-wikiseiten) | Beziehungen zwischen Tickets und Verknüpfung mit Wikiseiten | claude-20261228-relations-01 | 2026-12-29 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -86,7 +87,7 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-193 Beziehungen zwischen Tickets und Verknüpfung mit Wikiseiten
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261228-relations-01 · **Aktualisiert:** 2026-12-28
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261228-relations-01 · **Aktualisiert:** 2026-12-29
 
 **Bezug:** REQ-TKT-002, REQ-ACL-004; DEC-205, DEC-207. **Abhängigkeiten:** keine; TASK-097 und TASK-112 sind die Vorbilder für Feld, Historie und Rechte, die gleichzeitige Aufgabe „Kommentare an Tickets“ (DEC-205) läuft parallel und teilt sich nur TODO.md, AGENTS.md, CLAUDE.md und die Nummer der Migration. **Arbeitsstand:** Branch claude/project-thread-o3bome. Der schnelle Ablauf gilt nicht (neues fachliches Verhalten, Migration, Vertrag).
 
@@ -105,7 +106,9 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 4. Das Verhalten bei Archivierung ist festgelegt: Beziehungen bleiben bestehen; eine archivierte Wikiseite erscheint mit Marke „archiviert“ für Personen mit `wiki.read`.
 5. Gleichzeitige Änderungen derselben Tickets sperren in fester Reihenfolge und antworten bei einem Sperrfehler wiederholbar (503) statt 500; Migration, Vertrag gegen Routen, Backend Tests, Browsertests an Ticketseite, Liste und Wikiseite, Demodaten.
 
-**Nächster Schritt:** Umsetzung nach dem Merge der Reservierung. Die Migration trägt V0076 (V0075 gehört der Aufgabe „Kommentare an Tickets“).
+**Übergabe:** Das Ergebnis liegt im Ergebnis PR dieser Aufgabe vor: Modul `relations` mit Migration V0076, Vertrag `contracts/relations.openapi.yaml`, Ticketfeld `relations` mit Feldrechten, Historie in beiden Tickets ohne Versionsänderung, Zählung `blocked` in der Ticketliste, Abschnitt „Beziehungen“ an der Ticketseite, Abschnitt „Tickets“ an der Wikiseite, Demodaten (HELP-1 blockiert HELP-2, verwandt mit HELP-3, Wikiseite verknüpft), README und DEMO. Eigene Gegenprüfung: docs/REVIEW_TASK-193_SELF.md mit gedeckten Varianten und benannten Grenzen. Ausgeführt wurden nur gezielte Tests (Backend: RelationsApiTest 10, Vertrags und Strukturtests, TicketsApiTest; Frontend: tsc, 187 Unit Tests, Browsertests relations, ticket-list, ticket-page, wiki, requirementLinks); Gesamtläufe, Lifecycle Prüfung und Mutationen laufen in CI und bei Codex.
+
+**Nächster Schritt:** Holger wartet auf grüne CI, setzt den Ergebnis PR auf bereit und führt ihn zusammen; danach unabhängige Prüfung und Abnahme.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 

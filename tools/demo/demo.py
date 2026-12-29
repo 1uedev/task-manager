@@ -225,7 +225,7 @@ def admin_client(args) -> Client:
 
 # ---------------------------------------------------------------------- data building blocks
 
-ALL_FIELDS = ["title", "description", "type", "status", "assignee", "tags", "attachments", "customer", "contact", "priority", "git"]
+ALL_FIELDS = ["title", "description", "type", "status", "assignee", "tags", "attachments", "customer", "contact", "priority", "git", "relations"]
 PROJECT_ACTIONS_FULL = ["project.read", "project.manage", "ticket.read", "ticket.create", "ticket.edit", "tag.create"]
 PROJECT_ACTIONS_EDIT = ["project.read", "ticket.read", "ticket.create", "ticket.edit", "tag.create"]
 PROJECT_ACTIONS_READ = ["project.read", "ticket.read"]
@@ -446,6 +446,7 @@ def seed_demo(args) -> None:
     page = seed_wiki(admin, project_ids["HELP"])
     leads = [admin_id] + [people[u] for u, _, group, _ in DEMO_PEOPLE if group == "Projektleitung"]
     seed_requirements(admin, project_ids["HELP"], page, leads, [people["david"]])
+    seed_relations(admin, project_ids["HELP"], page)
     seed_git(admin)
     print(f"done: {len(DEMO_PEOPLE)} accounts, {len(DEMO_PORTAL)} portal accounts, {len(DEMO_PROJECTS)} projects, {len(jobs)} tickets. "
           "Every demo account uses TASK_MANAGER_DEMO_PASSWORD.")
@@ -549,6 +550,18 @@ def seed_requirements(admin: Client, project: str, page: str, members: list[str]
     admin.call("POST", f"{path}/tickets", {"number": 1})
     admin.call("POST", f"{path}/pages", {"pageId": page})
     admin.call("PATCH", path, {"customFields": {"aufwand": 5}}, headers={"If-Match": approved.headers.get("etag")})
+
+
+def seed_relations(admin: Client, project: str, page: str) -> None:
+    """The relations of tickets in the helpdesk project (TASK-193): ticket 1 blocks ticket 2, ticket 3 is related to ticket 1 and
+    ticket 1 is linked with the wiki page "Serviceanfrage ergänzen". Ticket 2 shows the blocker, the list marks it as long as
+    ticket 1 is not done."""
+    print("relations")
+    ids = {number: admin.call("GET", f"/projects/{project}/tickets/{number}").body["id"] for number in (2, 3)}
+    base = f"/relations/projects/{project}/tickets/1"
+    admin.call("POST", base, {"kind": "blocks", "ticketId": ids[2]})
+    admin.call("POST", base, {"kind": "related", "ticketId": ids[3]})
+    admin.call("POST", f"{base}/pages", {"pageId": page})
 
 
 # The Git instances of the demonstration (TASK-113, rule 3): GitHub.com and GitLab.com without a registered application.
@@ -1097,6 +1110,17 @@ def verify(args) -> None:
         check(git_history(carla.call("GET", f"/projects/{web}/tickets/1/history").body) == [], "carla sees no Git entry in the history of WEB-1")
 
         help_id = next(p["id"] for p in anna.call("GET", "/projects").body if p["key"] == "HELP")
+        # Relations (TASK-193): HELP-1 blocks HELP-2, is related to HELP-3 and linked with one wiki page; the other side shows the same,
+        # and carla, who cannot see HELP, gets no answer about it.
+        side = anna.call("GET", f"/relations/projects/{help_id}/tickets/1").body
+        kinds = sorted((item["direction"], item["ticket"]["key"]) for item in side["relations"])
+        check(side["read"] and kinds == [("blocks", "HELP-2"), ("related", "HELP-3")] and len(side["pages"]) == 1,
+              f"HELP-1 blocks HELP-2, is related to HELP-3 and has one wiki page {kinds}")
+        back = anna.call("GET", f"/relations/projects/{help_id}/tickets/2").body
+        check([(item["direction"], item["ticket"]["key"]) for item in back["relations"]] == [("blocked_by", "HELP-1")],
+              f"HELP-2 shows the blocker the other way round {[(item['direction'], item['ticket']['key']) for item in back['relations']]}")
+        hidden_relations = carla.call("GET", f"/relations/projects/{help_id}/tickets/1", expect=None)
+        check(hidden_relations.status == 404, f"carla cannot see the relations of HELP-1 ({hidden_relations.status})")
         listed = anna.call("GET", f"/requirements/projects/{help_id}/requirements").body
         first = next((item for item in (listed["items"] if isinstance(listed, dict) else listed) if item["number"] == 1), None)
         check(first is not None, "anna finds ANF-1 in HELP")

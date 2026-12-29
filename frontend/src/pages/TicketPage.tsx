@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   assignTicketTag, assignTicketTagByName, listMembers, lookupAllTags, readHistory, readProject, readTicket, removeTicketTag, SLA_PRIORITIES, ticketTags, updateTicket,
-  type CustomValues, type Project, type Result, type Tag, type Ticket, type TicketChange,
+  type CustomValues, type Project, type RelationDirection, type Result, type Tag, type Ticket, type TicketChange,
 } from '../api/product.ts';
 import {
   CUSTOM_PREFIX, customFieldsOf, formText, nextStatuses, parseViolation, requiredFor, sendValue, statusKeysOf, type CustomField,
@@ -22,6 +22,7 @@ import { TicketAttachments } from './TicketAttachments.tsx';
 import { GitLinksPanel, useGitHistoryText } from './GitLinks.tsx';
 import { TicketAiSummary } from './TicketAi.tsx';
 import { TicketHelpdesk } from './TicketHelpdesk.tsx';
+import { DIRECTIONS, TicketRelations } from './TicketRelations.tsx';
 import { TicketRequirements } from './TicketRequirements.tsx';
 import { TicketSla } from './TicketSla.tsx';
 import { TicketTime } from './TimePage.tsx';
@@ -412,6 +413,7 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
             onLoad={sources.reports.sla} factsSlot={factsSlot} />
           <div className="slot" ref={setCustomerSlot} />
           <TicketTags key={`tags-${refusals}`} project={project} ticket={ticket} round={round} />
+          <TicketRelations key={`relations-${refusals}`} project={project} ticket={ticket} round={round} onChanged={() => setAttachmentChanges((value) => value + 1)} />
           <TicketRequirements key={`requirements-${refusals}`} project={project} ticket={ticket} round={round} onChanged={() => setAttachmentChanges((value) => value + 1)} />
           <GitLinksPanel key={`git-${refusals}`} target={{ kind: 'ticket', projectId: project.id, number: ticket.number }} round={round}
             onChanged={() => setAttachmentChanges((value) => value + 1)} />
@@ -584,6 +586,20 @@ function History({ project, ticket, round }: { readonly project: Project; readon
     return t('history.requirementSwitched', { key: after.key, from: before.revision, to: after.revision });
   };
 
+  // A relation as the server keeps it in the history (TASK-193): view, ticket id and key separated by colons; a wiki page has the word wiki, the page id and the title.
+  const relationText = (from: string | null | undefined, to: string | null | undefined) => {
+    const raw = to ?? from ?? '';
+    const parts = raw.split(':');
+    const kind = parts[0] ?? '';
+    const label = parts.slice(2).join(':');
+    const added = to !== null && to !== undefined;
+    if (kind === 'wiki') {
+      return t(added ? 'history.pageLinked' : 'history.pageUnlinked', { title: label === '' ? t('history.pageUnavailable') : label });
+    }
+    const direction = (DIRECTIONS as readonly string[]).includes(kind) ? t(`relations.direction.${kind as RelationDirection}`) : kind;
+    return t(added ? 'history.relationAdded' : 'history.relationRemoved', { label: direction, key: label });
+  };
+
   // Customer and contact as the server keeps them in the history: a JSON text with the name they had then (TASK-057).
   const referenceText = (raw: string | null | undefined) => parseReference(raw)?.name ?? t('field.empty');
   const mailText = (raw: string | null | undefined) => {
@@ -609,6 +625,8 @@ function History({ project, ticket, round }: { readonly project: Project; readon
                         ? t(change.to ? 'history.tagAdded' : 'history.tagRemoved', { tag: value('tags', change.to ?? change.from) })
                         : change.field === 'requirements'
                         ? requirementText(change.from, change.to)
+                        : change.field === 'relations'
+                        ? relationText(change.from, change.to)
                         : change.field === 'git'
                         ? gitText(change.from, change.to)
                         : change.field === 'attachments'

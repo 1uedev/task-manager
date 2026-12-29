@@ -251,7 +251,8 @@ export interface components {
              *     beziehungsweise Anhänge über ihre eigenen Endpunkte ändern darf (Befund F1 der Prüfung von TASK-051). `customer` und
              *     `contact` erscheinen mit ihrer Schreibregel und werden über den Helpdeskvertrag geändert; `mail` ist nie änderbar (TASK-057).
              *     `priority` erscheint mit seiner Schreibregel und wird über den SLA Vertrag geändert (TASK-068). `git` erscheint mit
-             *     seiner Schreibregel und wird über den Git Vertrag geändert (TASK-112).
+             *     seiner Schreibregel und wird über den Git Vertrag geändert (TASK-112). `relations` erscheint mit seiner Schreibregel und
+             *     wird über den Vertrag der Beziehungen geändert (TASK-193).
              */
             writableFields: string[];
             /** Format: date-time */
@@ -284,6 +285,12 @@ export interface components {
             due?: string;
             /** @description Ob eine offene Frist überschritten ist; fehlt ohne offene Frist oder ohne Leseregeln. */
             overdue?: boolean;
+            /**
+             * @description Die Zahl der Tickets, die dieses Ticket blockieren, die die Person lesen darf und die nicht erledigt sind
+             *     (TASK-193); ein Blocker mit nicht lesbarem Status gilt als nicht erledigt. Fehlt ohne die Leseregel des Felds
+             *     `relations`; 0 heißt nicht blockiert. Nicht lesbare Tickets zählen nicht.
+             */
+            blocked?: number;
         };
         /**
          * @description Ein Ticket der Startseite (TASK-183). `title`, `status` (Name des Status), `priority`, `due` und `overdue` sind `null`,
@@ -315,6 +322,10 @@ export interface components {
                  *     `git` (TASK-112): Verknüpfen (`to`) oder Lösen (`from`) eines Git Objekts mit der Objektart als Wert
                  *     (`repository`, `commit`, `pull_request` oder `merge_request`, seit TASK-114 ohne Kennung), als eigener
                  *     Eintrag, der die Version nicht ändert; nur sichtbar mit der Leseregel des Felds `git`.
+                 *     `relations` (TASK-193): Anlegen (`to`) oder Lösen (`from`) einer Beziehung zu einem Ticket oder einer Wikiseite mit
+                 *     dem Wert `<Sicht>:<Ticket-ID>:<Schlüssel>` beziehungsweise `wiki:<Seiten-ID>:<Titel>`, als eigener Eintrag, der die
+                 *     Version nicht ändert; sichtbar mit der Leseregel des Felds `relations` und nur, wenn die Person das andere Ticket
+                 *     lesen darf (eine Wikiseite ohne Titel, wenn sie die Seite nicht lesen darf).
                  */
                 field: string;
                 from: string | null;

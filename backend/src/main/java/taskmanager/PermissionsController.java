@@ -75,7 +75,7 @@ class PermissionsController {
 
     private static Map<String, List<String>> fields() {
         Map<String, List<String>> fields = new java.util.LinkedHashMap<>();
-        fields.put(TICKET, List.of("assignee", "attachments", "contact", "customer", "description", "git", "mail", "priority", "status", "tags", "title", "type"));
+        fields.put(TICKET, List.of("assignee", "attachments", "contact", "customer", "description", "git", "mail", "priority", "relations", "status", "tags", "title", "type"));
         fields.put(REQUIREMENT, List.of("criteria", "description", "git", "owner", "priority", "title"));
         return java.util.Collections.unmodifiableMap(fields);
     }

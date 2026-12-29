@@ -621,6 +621,35 @@ public class WikiService implements WikiPages, WikiDrafts {
         return titles;
     }
 
+    /** The pages for the links of tickets (TASK-193); see {@link WikiPages#pages}. */
+    @Override
+    @Transactional
+    public Map<UUID, PageInfo> pages(AccessContext actor, UUID projectId, Collection<UUID> pageIds, String language) {
+        Map<UUID, PageInfo> found = new HashMap<>();
+        if (pageIds.isEmpty() || !access(actor, projectId).read()) {
+            return found;
+        }
+        String requested = language != null && LANGUAGES.contains(language) ? language : null;
+        for (UUID pageId : new HashSet<>(pageIds)) {
+            repository.find(actor.companyId(), pageId).filter(page -> page.projectId().equals(projectId)).ifPresent(page -> {
+                Map<String, WikiRepository.Variant> variants = new HashMap<>();
+                repository.variants(page.id()).forEach(variant -> variants.put(variant.language(), variant));
+                String title = shown(page.language(), variants, requested, false, WikiRepository.Variant::published)
+                    .flatMap(variant -> repository.revision(page.id(), variant.language(), variant.publishedRevision()))
+                    .map(WikiRepository.Revision::title).orElse(null);
+                found.put(page.id(), new PageInfo(title, page.archived()));
+            });
+        }
+        return found;
+    }
+
+    /** The project of a page the caller may read (TASK-193); see {@link WikiPages#readableProject}. */
+    @Override
+    @Transactional
+    public Optional<UUID> readableProject(AccessContext actor, UUID pageId) {
+        return repository.find(actor.companyId(), pageId).map(WikiRepository.Page::projectId).filter(projectId -> access(actor, projectId).read());
+    }
+
     /** The paths above the pages as the page view shows them to the caller (TASK-102); see {@link WikiPages#paths}. */
     @Override
     @Transactional
