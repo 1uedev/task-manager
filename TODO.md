@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 2 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -31,6 +31,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
 | [TASK-193](#task-193-beziehungen-zwischen-tickets-und-verknüpfung-mit-wikiseiten) | Beziehungen zwischen Tickets und Verknüpfung mit Wikiseiten | claude-20261228-relations-01 | 2026-12-28 |
+| [TASK-194](#task-194-mail-benachrichtigungen-stufe-1) | Mail Benachrichtigungen Stufe 1 | claude-20261229-notify-01 | 2026-12-29 |
 
 ### Blockiert – BLOCKIERT
 
@@ -113,6 +114,38 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 5. Gleichzeitige Änderungen derselben Tickets sperren in fester Reihenfolge und antworten bei einem Sperrfehler wiederholbar (503) statt 500; Migration, Vertrag gegen Routen, Backend Tests, Browsertests an Ticketseite, Liste und Wikiseite, Demodaten.
 
 **Nächster Schritt:** Umsetzung nach dem Merge der Reservierung. Die Migration trägt V0076 (V0075 gehört der Aufgabe „Kommentare an Tickets“).
+
+## TASK-194 Mail Benachrichtigungen Stufe 1
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261229-notify-01 · **Aktualisiert:** 2026-12-29
+
+**Bezug:** REQ-TKT-005, REQ-HD-005, REQ-ACL-003, REQ-ACL-004; DEC-205, DEC-208. **Abhängigkeiten:** TASK-192 ist auf main (PR #471); TASK-193 läuft parallel und teilt sich nur TODO.md, DECISIONS.md, AGENTS.md, CLAUDE.md und die Migrationslisten (diese Aufgabe nimmt V0077 und V0078, V0076 gehört TASK-193; wer später mergt, löst die Konflikte und behält beide Einträge). **Arbeitsstand:** Branch claude/project-thread-ro84n4. Der schnelle Ablauf gilt nicht (neues fachliches Verhalten, Migration, Vertrag, Rechte, Mail).
+
+**Auslegungen, die dieser Entwurf festlegt (Holger kann sie beim Merge der Reservierung ändern):**
+1. *Empfängeradresse.* Konten haben bisher keine Mailadresse. Das Konto erhält ein optionales Feld „Mailadresse“, das die Verwaltung mit `accounts.manage` setzt und ändert (Kontenliste und Kontoformular, Prüfung des Formats, Eintrag im Prüfprotokoll der Kontenverwaltung). Eine Person ohne Adresse erhält keine Mail; das ist in der Kontenliste und in der Übersicht der Benachrichtigungen erkennbar. Das Lesen eines Mailattributs aus dem Verzeichnis ist nicht Teil (LDAP bleibt wie in DEC-075).
+2. *Absender.* Die Mail geht über den SMTP Zugang einer vorhandenen Helpdesk Mailbox mit eingerichtetem SMTP, die eine Person mit dem neuen Unternehmensrecht `notifications.manage` als Absender der Benachrichtigungen wählt. Ohne Wahl wird nichts gesendet, und die Seite sagt das. Kein neuer Zugang, keine neuen Zugangsdaten.
+3. *Inhalt.* Eine kurze Mail mit Art des Ereignisses, Ticketschlüssel, Projekt und Verweis auf das Ticket (Adresse der Anwendung aus der Mailvorlage, TASK-082). Der Titel erscheint nur, wenn die empfangende Person das Feld `title` lesen darf; der Text einer Kundenmail, einer Notiz oder einer Beschreibung steht nie in einer Benachrichtigung. Die Sprache (Deutsch oder Englisch) ist eine Einstellung des Unternehmens, Voreinstellung Deutsch.
+4. *Empfänger je Ereignis.* Zuweisung: die neue zuständige Person, nicht wenn sie sich selbst zugewiesen hat. Neue Kundenantwort (Mail, die einem bestehenden Ticket zugeordnet wird, TASK-067, und Beitrag des Kunden im Portalgespräch): die zuständige Person des Tickets; ohne zuständige Person geht keine Mail, die Antwort bleibt in der Liste „Neue Kundenantworten“ sichtbar. SLA Eskalation: die lesenden Mitglieder der Gruppe der Stufe, dieselben Personen, die den Hinweis am Ticket sehen (TASK-070), je Stufe und Person eine Mail. Portalkonten, deaktivierte Konten und die handelnde Person selbst erhalten nie eine Mail.
+5. *Einschalten.* Je Ereignisart ein Schalter des Unternehmens (Zuweisung, Kundenantwort, Eskalation), anfangs aus. Einstellungen je Person und eine Anzeige in der Anwendung bleiben die bestätigte Abweichung (Stufe 2, DEC-205).
+
+**Umfang:**
+1. Das Modul `notifications` mit der Warteschlange der Benachrichtigungen: Eine Zeile je Ereignis und Empfänger mit eindeutigem Schlüssel aus Art, Ticket, Ereignisnummer und Person, die im Commit der Änderung entsteht (die Zuweisung, die zugeordnete Kundenantwort, die gespeicherte Eskalationsstufe). Dieselbe Änderung wiederholt erzeugt keine zweite Zeile.
+2. Der Versand als Hintergrundauftrag (TASK-054) mit den Zuständen wartend, gesendet, übersprungen (mit Grund), fehlgeschlagen und unklar, wie bei den Antworten an Kunden (TASK-058, 062 bis 064): Ein unklarer SMTP Zustand wird nicht von selbst wiederholt, sondern erfasst und von der Verwaltung geklärt; ein sicherer Fehlschlag wird begrenzt wiederholt.
+3. Die Rechte werden beim Versand erneut geprüft: Konto aktiv und kein Portalkonto, Leserecht am Ticket, Leseregel der Felder des Inhalts, Schalter an. Wer das Ticket nicht mehr lesen darf, erhält nichts; die Zeile wird übersprungen.
+4. Die Seite „Benachrichtigungen“ in der Verwaltung für `notifications.manage`: Absender wählen, drei Schalter, Sprache, die letzten Benachrichtigungen mit Zustand und Grund, Klärung unklarer Zeilen. Das Feld „Mailadresse“ im Kontoformular.
+5. Migrationen V0077 (Identität: Mailadresse des Kontos) und V0078 (Benachrichtigungen), Vertrag `contracts/notifications.openapi.yaml` und die Erweiterung des Kontovertrags mit erzeugten Typen, Rechtekatalog, README und Dokumentation (PERMISSIONS, DEMO, FUNCTION_INVENTORY), Demodaten (Adresse der Demokonten, Beispielabsender ohne echten Versand).
+
+**Nicht Teil:** Einstellungen je Person und Anzeige in der Anwendung (Stufe 2, bestätigte Abweichung), Benachrichtigungen bei Kommentaren, Erwähnungen, Statuswechseln, Fristen oder anderen Ereignissen, Mail an Kunden oder an Adressen außerhalb der Konten, Zusammenfassungen (Digest), Antworten auf eine Benachrichtigung per Mail, Push, automatische Zuweisung oder Statuswechsel durch die Eskalation, Lesen der Mailadresse aus LDAP, eigene Zugangsdaten für den Versand.
+
+**Abnahmekriterien:** Vorschlag, zur Prüfung:
+1. Eine Zuweisung, eine zugeordnete Kundenantwort und eine gespeicherte Eskalationsstufe erzeugen je Empfänger genau eine Mail mit dem beschriebenen Inhalt; ein wiederholter Lauf der Überwachung, ein erneutes Speichern derselben Zuweisung und eine Wiederholung des Auftrags erzeugen keine zweite Mail (nachgewiesen je Ereignisart).
+2. Kein Empfänger erhält Inhalt, den er nicht lesen darf: ohne Leserecht am Ticket keine Mail, ohne Leserecht am Titel eine Mail ohne Titel; Text von Kundenmails, Portalbeiträgen und Notizen steht nie in einer Mail; ein Entzug der Rechte zwischen Ereignis und Versand verhindert den Versand.
+3. Portalkonten, deaktivierte Konten, Konten ohne Adresse und die handelnde Person erhalten nichts; die Gründe stehen als übersprungen in der Übersicht, ohne Adresse oder Inhalt zu verraten, den die Verwaltung nicht lesen darf.
+4. Ein Fehlschlag vor der Annahme wird begrenzt wiederholt; ein unklarer Zustand bleibt „unklar“ und wird nie von selbst erneut gesendet; die Verwaltung kann ihn klären. Ein Ausfall des Mailservers hält weder die Änderung am Ticket noch die Überwachung `sla.watch` auf.
+5. Ohne gewählten Absender oder mit ausgeschaltetem Schalter wird nichts gesendet, und die Seite zeigt das; Format und Länge der Adresse werden geprüft (400 mit benannten Gründen); gehaltene Schlösser antworten 503 statt 500; Rechte, Sitzung und Konto werden am Commit erneut geprüft.
+6. Gezielte Backend und Browser Tests mit einem Stand in des SMTP Servers; die übrigen Läufe übernimmt CI.
+
+**Nächster Schritt:** Umsetzung nach dem Merge der Reservierung; danach eigene Gegenprüfung aller Wege jeder Ereignisart und Ergebnis PR.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 
