@@ -16,6 +16,7 @@ import type { components as SlaTypes } from './generated/sla';
 import type { components as TagTypes } from './generated/tags';
 import type { components as TicketTypes, operations as TicketOperations } from './generated/tickets';
 import type { components as TimeTypes } from './generated/time';
+import type { components as CommentTypes } from './generated/comments';
 import type { components as WikiTypes } from './generated/wiki';
 import type { components as RequirementTypes } from './generated/requirements';
 import type { components as RelationTypes } from './generated/relations';
@@ -109,6 +110,9 @@ export type SlaStage = SlaTypes['schemas']['Stage'];
 export type SlaReachedStage = SlaTypes['schemas']['ReachedStage'];
 export type SlaEscalation = SlaTypes['schemas']['EscalationItem'];
 export type TicketSla = SlaTypes['schemas']['TicketSla'];
+export type TicketComment = CommentTypes['schemas']['Comment'];
+export type TicketCommentList = CommentTypes['schemas']['CommentList'];
+export type TicketCommentRevision = CommentTypes['schemas']['Revision'];
 export type TimeProject = TimeTypes['schemas']['TimeProject'];
 export type TimeEntry = TimeTypes['schemas']['Entry'];
 export type TimeRevision = TimeTypes['schemas']['Revision'];
@@ -917,6 +921,28 @@ export const cancelTime = (api: ServerApi, id: string, version: number, reason: 
 // The export is a file to save; the browser fetches it with the session cookie like any other download.
 export const timeExportHref = (filter: TimeFilter) => `/api/v1/time/export?${new URLSearchParams(
   Object.entries(timeQuery({ ...filter, cancelled: false, mine: false })).map(([key, value]) => [key, String(value)])).toString()}`;
+
+// ---------------------------------------------------------------- internal notes at tickets (TASK-192)
+
+const isTicketComment = (v: unknown) => hasStrings(v, 'id', 'authorId', 'createdAt', 'updatedAt') && typeof (v as TicketComment).version === 'number'
+  && typeof (v as TicketComment).retracted === 'boolean' && typeof (v as TicketComment).changeable === 'boolean' && typeof (v as TicketComment).own === 'boolean'
+  && typeof (v as TicketComment).edited === 'boolean' && ((v as TicketComment).body === null || typeof (v as TicketComment).body === 'string');
+const isTicketCommentList = (v: unknown) => record(v) && Array.isArray(v.comments) && v.comments.every(isTicketComment) && typeof v.writable === 'boolean';
+const isTicketCommentRevision = (v: unknown) => hasStrings(v, 'kind', 'occurredAt', 'actorId') && typeof (v as TicketCommentRevision).revision === 'number';
+
+export const listTicketComments = (api: ServerApi, projectId: string, number: number) =>
+  run(() => api.comments.GET('/projects/{projectId}/tickets/{number}/comments', { params: { path: { projectId, number } } }), one<TicketCommentList>(isTicketCommentList));
+export const addTicketComment = (api: ServerApi, projectId: string, number: number, body: string) =>
+  run(() => api.comments.POST('/projects/{projectId}/tickets/{number}/comments', { params: { path: { projectId, number } }, body: { body } }), one<TicketComment>(isTicketComment));
+export const editTicketComment = (api: ServerApi, projectId: string, number: number, id: string, version: number, body: string) =>
+  run(() => api.comments.PUT('/projects/{projectId}/tickets/{number}/comments/{id}', { params: { path: { projectId, number, id }, ...ifMatch(`"${version}"`) }, body: { body } }),
+    one<TicketComment>(isTicketComment));
+export const retractTicketComment = (api: ServerApi, projectId: string, number: number, id: string, version: number) =>
+  run(() => api.comments.POST('/projects/{projectId}/tickets/{number}/comments/{id}/retract', { params: { path: { projectId, number, id }, ...ifMatch(`"${version}"`) } }),
+    one<TicketComment>(isTicketComment));
+export const listTicketCommentRevisions = (api: ServerApi, projectId: string, number: number, id: string) =>
+  run(() => api.comments.GET('/projects/{projectId}/tickets/{number}/comments/{id}/revisions', { params: { path: { projectId, number, id } } }),
+    listOf<TicketCommentRevision>(isTicketCommentRevision));
 
 // ---------------------------------------------------------------- wiki (TASK-093)
 

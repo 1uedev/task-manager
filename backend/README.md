@@ -59,6 +59,7 @@ Jedes direkte Unterpaket von `taskmanager` ist ein Modul. Spring Modulith prüft
 | `files` | Dateispeicher und Anhänge von Tickets (TASK-051) | platform, identity, permissions, projects, tickets, jobs |
 | `helpdesk` | Eingang über IMAP, Kunden, Kontakte, Postfächer, Prüfwarteschlange (TASK-057), Antworten über SMTP (TASK-058) und neue Kundenantworten (TASK-067) | platform, identity, permissions, projects, tickets, files, jobs, appearance |
 | `sla` | Kalender, SLA Regeln, Priorität, Fristuhren (TASK-068) und Eskalationen (TASK-070) | platform, identity, permissions, projects, tickets, helpdesk, jobs |
+| `comments` | Interne Notizen an Tickets mit Fassungen (TASK-192) | platform, identity, permissions, projects, tickets |
 | `time` | Zeiterfassung mit Korrektur, Storno, Auswertung und CSV Export (TASK-069) | platform, identity, permissions, projects, tickets |
 | `wiki` | Wikiseiten mit Entwurf, Revisionen, Veröffentlichung und Sprachfassungen (TASK-093, TASK-094) | platform, identity, permissions, projects, files |
 | `requirements` | Anforderungen mit Kriterien, Revisionen, Freigabe, Verknüpfungen und eigenen Feldern (TASK-096 bis TASK-098) | platform, identity, permissions, projects, tickets, wiki |
@@ -559,6 +560,22 @@ Paket A6 (DEC-099). Migration V0053 legt `time_entry` und `time_entry_revision` 
 **Oberfläche.** Am Ticket stehen Summe, Liste und ein Formular zum Buchen, sobald die Person eine Zeitaktion im Projekt hat. Die Seite „Zeiten“ zeigt „Meine Zeiten“ als Woche mit den Summen des Servers je Woche und Tag (`mine=true`, Hinweis bei gekürzter Liste) und die Auswertung mit Filtern, Summen und CSV Link.
 
 **Grenzen.** Keine Unternehmenszeitzone, daher UTC für „heute“ (von Holger bestätigt, DEC-122). Kein Timer, keine Freigaben, keine Abrechnung, keine Suche über Zeiten. Die Regel für archivierte Projekte folgt mit der Archivierung.
+
+## Interne Notizen an Tickets (TASK-192)
+
+Paket 1 der V1 Entscheidungen (DEC-205, DEC-206). Migration V0075 legt `ticket_comment` und `ticket_comment_revision` an. Vertrag: [contracts/comments.openapi.yaml](../contracts/comments.openapi.yaml), Routen unter `/api/v1/projects/{projectId}/tickets/{number}/comments`, geprüft von `CommentContractTest`.
+
+**Was eine Notiz ist.** Eine interne Notiz ist einfacher Text von 1 bis 20.000 Zeichen (Zeilenumbrüche und Tabulatoren erlaubt, andere Steuerzeichen nicht) und für Mitarbeitende bestimmt. Sie ist nie kundensichtbar. Die Gespräche mit Kunden bleiben, was sie sind: Mailantworten des Supports und Beiträge im Portal sind keine Notizen und tauchen hier nicht auf. Die Oberfläche nennt die Zielgruppe schon vor dem Speichern.
+
+**Rechte.** Lesen braucht `ticket.read` und die Leseregel des Ticketfelds `comments`, Schreiben die Projektaktion `ticket.comment` und die Schreibregel des Felds. Wer das Feld nicht lesen darf, bekommt die Antwort eines unbekannten Tickets (404 `ticket.not_found`); ein Portalkonto bekommt sie auf jedem Weg, auch mit einer Regel. Die Portalgruppe erhält das Feld nicht, weil ihre Standardregeln eine feste Feldliste nennen. Ändern und Zurückziehen darf nur die schreibende Person (403 `comments.not_author`). Die Prüfung beim Commit hält das Rechteschloss, sodass ein Entzug zwischen Prüfung und Schreiben gesehen wird.
+
+**Fassungen.** Jede Änderung hängt eine Fassung an (`created`, `edited`, `retracted`); `PUT` mit gleichem Text ändert nichts. Ein Zurückziehen blendet den Text in der Liste aus (`body` ist `null`), die Fassungen bleiben für Leser des Felds unter `/comments/{id}/revisions` lesbar. Ändern und Zurückziehen verlangen If-Match mit der Version (428 ohne, 412 `comments.version_conflict` bei veralteter, 409 `comments.retracted` bei einer zurückgezogenen Notiz). Zwei gleichzeitige Änderungen derselben Version: eine gewinnt, die andere bekommt 412. Ein Sperrfehler der Datenbank antwortet 503 `comments.busy` mit `Retry-After`.
+
+**Historie.** Das Ticket nimmt je Aktion einen Eintrag im Feld `comments` auf (`added:<id>`, `edited:<id>`, `retracted:<id>`), nie den Text. Der Eintrag trägt die aktuelle Version des Tickets und ändert sie nicht; sichtbar ist er mit der Leseregel des Felds. Ein eigenes Prüfprotokoll gibt es nicht: die Fassungen mit Person und Zeit sind der Nachweis.
+
+**Konten.** Die Notizen einer deaktivierten Person bleiben lesbar. Namen liefert das Kontenverzeichnis.
+
+**Grenzen.** Keine kundensichtbaren Kommentare, keine Dateien an Notizen, keine Erwähnungen und Benachrichtigungen, keine Suche über Notizen und keine Notizen als Quelle der KI Funktionen; kein Löschen, nur Zurückziehen.
 
 ## Anforderungen (TASK-096)
 

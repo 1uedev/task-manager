@@ -225,9 +225,9 @@ def admin_client(args) -> Client:
 
 # ---------------------------------------------------------------------- data building blocks
 
-ALL_FIELDS = ["title", "description", "type", "status", "assignee", "tags", "attachments", "customer", "contact", "priority", "git", "relations"]
-PROJECT_ACTIONS_FULL = ["project.read", "project.manage", "ticket.read", "ticket.create", "ticket.edit", "tag.create"]
-PROJECT_ACTIONS_EDIT = ["project.read", "ticket.read", "ticket.create", "ticket.edit", "tag.create"]
+ALL_FIELDS = ["title", "description", "type", "status", "assignee", "tags", "attachments", "customer", "contact", "priority", "git", "comments", "relations"]
+PROJECT_ACTIONS_FULL = ["project.read", "project.manage", "ticket.read", "ticket.create", "ticket.edit", "ticket.comment", "tag.create"]
+PROJECT_ACTIONS_EDIT = ["project.read", "ticket.read", "ticket.create", "ticket.edit", "ticket.comment", "tag.create"]
 PROJECT_ACTIONS_READ = ["project.read", "ticket.read"]
 # The wiki of the demo projects (TASK-093, TASK-094): project leads publish, development edits, everybody else reads.
 WIKI_ACTIONS_FULL = ["wiki.read", "wiki.edit", "wiki.publish"]
@@ -410,7 +410,7 @@ def seed_demo(args) -> None:
     specs = {
         "Projektleitung": GroupSpec("Projektleitung", PROJECT_ACTIONS_FULL + WIKI_ACTIONS_FULL, ALL_FIELDS, ALL_FIELDS),
         "Entwicklung": GroupSpec("Entwicklung", PROJECT_ACTIONS_EDIT + WIKI_ACTIONS_EDIT, ALL_FIELDS,
-                                 ["title", "description", "status", "assignee", "tags", "attachments", "git"]),
+                                 ["title", "description", "status", "assignee", "tags", "attachments", "git", "comments"]),
         "Lesen ohne Beschreibung": GroupSpec("Lesen ohne Beschreibung", PROJECT_ACTIONS_READ + WIKI_ACTIONS_READ, ["title", "type", "status", "tags"], []),
     }
     builder.group(GroupSpec("Verwaltung Demo", PROJECT_ACTIONS_FULL + WIKI_ACTIONS_FULL, ALL_FIELDS, ALL_FIELDS), [admin_id])
@@ -442,6 +442,7 @@ def seed_demo(args) -> None:
     nordwerk = seed_deadlines(admin, project_ids["HELP"])
     seed_portal(admin, project_ids["HELP"], nordwerk, password)
     seed_mail_template(admin)
+    seed_notes(admin, project_ids["HELP"])
     seed_logo(admin)
     page = seed_wiki(admin, project_ids["HELP"])
     leads = [admin_id] + [people[u] for u, _, group, _ in DEMO_PEOPLE if group == "Projektleitung"]
@@ -602,6 +603,18 @@ def seed_mail_template(admin: Client) -> None:
     texts = {code: {"greeting": current.body[code]["builtIn"]["greeting"], "signature": DEMO_SIGNATURE[code],
                     "footer": current.body[code]["builtIn"]["footer"]} for code in ("de", "en")}
     admin.call("PUT", "/appearance/mail-template", {"applicationUrl": None, **texts}, headers={"If-Match": current.headers.get("etag")})
+
+
+DEMO_NOTES = [
+    "Rückruf mit Lea Lang vereinbart, sie meldet sich morgen vormittag. Bis dahin nichts am Gerät ändern.",
+    "Der Drucker wurde vor zwei Wochen schon einmal getauscht, bitte beim Hersteller nach der Garantie fragen.",
+]
+
+
+def seed_notes(admin: Client, project: str) -> None:
+    """Two internal notes at the first ticket of HELP (TASK-192): only for staff, never shown to the customer in the portal."""
+    for text in DEMO_NOTES:
+        admin.call("POST", f"/projects/{project}/tickets/1/comments", {"body": text})
 
 
 def seed_deadlines(admin: Client, project: str) -> str:
@@ -1071,6 +1084,31 @@ def verify(args) -> None:
         check(blocked.status == 415, f"a program is refused ({blocked.status})")
         unseen = carla.call("GET", f"/projects/{web}/tickets/{ticket['number']}/attachments", expect=None)
         check(unseen.status == 403, f"carla has no read rule for attachments ({unseen.status})")
+
+        # Internal notes (TASK-192): the author changes the own note, others see it unchanged, a person without the read rule of the
+        # field and the portal account of the customer get the answer of an unknown ticket and never see the text.
+        written = ben.call("POST", f"{path}/comments", {"body": "Prüfnotiz für die Vorführung"}, expect=None)
+        check(written.status == 201 and isinstance(written.body, dict), f"ben writes an internal note ({written.status})")
+        note = written.body if isinstance(written.body, dict) else {}
+        edited = ben.call("PUT", f"{path}/comments/{note.get('id')}", {"body": "Prüfnotiz geändert"}, headers={"If-Match": '"1"'}, expect=None)
+        check(edited.status == 200 and isinstance(edited.body, dict) and edited.body.get("edited") is True, f"the author changes the own note ({edited.status})")
+        listed = ben.call("GET", f"{path}/comments").body
+        check(isinstance(listed, dict) and listed.get("writable") is True and any(c["body"] == "Prüfnotiz geändert" and c["own"] for c in listed["comments"]),
+              "the list shows the changed note as an own note")
+        history = ben.call("GET", f"{path}/history").body
+        check(not any("Prüfnotiz" in json.dumps(entry) for entry in history), "the ticket history never carries the text of a note")
+        hidden = carla.call("GET", f"/projects/{web}/tickets/{ticket['number']}/comments", expect=None)
+        check(hidden.status == 404, f"carla has no read rule for notes ({hidden.status})")
+        help_project = next(p["id"] for p in anna.call("GET", "/projects").body if p["key"] == "HELP")
+        seeded = anna.call("GET", f"/projects/{help_project}/tickets/1/comments").body
+        check(isinstance(seeded, dict) and [c["body"] for c in seeded["comments"]] == DEMO_NOTES, "anna sees the two example notes at HELP-1")
+        lea = Client(args.url)
+        lea.login(DEMO_PORTAL[0][0], password)
+        closed = lea.call("GET", f"/projects/{help_project}/tickets/1/comments", expect=None)
+        check(closed.status == 404, f"the portal account of the customer cannot reach the notes ({closed.status})")
+        conversation = lea.call("GET", f"/portal/projects/{help_project}/tickets/1/conversation", expect=None)
+        check(conversation.status == 200 and not any(text[:30] in json.dumps(conversation.body) for text in DEMO_NOTES),
+              "the portal conversation shows no text of a note")
 
         # Git (TASK-113, TASK-115 F5): the two instances without application, the example links of tools/demo/git-examples.sql
         # at WEB-1 and ANF-1 only with kind and reason as long as anna has no connection, their history entries with the

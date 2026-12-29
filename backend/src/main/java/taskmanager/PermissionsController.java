@@ -67,7 +67,7 @@ class PermissionsController {
         "permissions.audit.read", "permissions.manage", "projects.manage", "session_duration.manage", "sla.manage");
     /** For one project, or for every project the account is a member of when granted without a project. */
     static final List<String> PROJECT_ACTIONS = List.of("ai.use", "helpdesk.reply", "helpdesk.review", "portal.answer", "project.manage", "project.read", "requirement.approve", "requirement.edit", "requirement.read", "tag.create", "tags.manage",
-        "ticket.create", "ticket.edit", "ticket.read", "time.book", "time.manage", "time.read", "wiki.edit", "wiki.publish", "wiki.read");
+        "ticket.comment", "ticket.create", "ticket.edit", "ticket.read", "time.book", "time.manage", "time.read", "wiki.edit", "wiki.publish", "wiki.read");
     // Tickets first, then requirements (TASK-096): a fixed order, so catalog and project rights list the kinds of objects alike.
     static final Map<String, List<String>> FIELDS = fields();
     private static final String MANAGE = "permissions.manage";
@@ -75,7 +75,7 @@ class PermissionsController {
 
     private static Map<String, List<String>> fields() {
         Map<String, List<String>> fields = new java.util.LinkedHashMap<>();
-        fields.put(TICKET, List.of("assignee", "attachments", "contact", "customer", "description", "git", "mail", "priority", "relations", "status", "tags", "title", "type"));
+        fields.put(TICKET, List.of("assignee", "attachments", "comments", "contact", "customer", "description", "git", "mail", "priority", "relations", "status", "tags", "title", "type"));
         fields.put(REQUIREMENT, List.of("criteria", "description", "git", "owner", "priority", "title"));
         return java.util.Collections.unmodifiableMap(fields);
     }
