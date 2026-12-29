@@ -12,6 +12,7 @@ import type { paths as JobsPaths } from './generated/jobs';
 import type { paths as OperationsPaths } from './generated/operations';
 import type { paths as SlaPaths } from './generated/sla';
 import type { paths as TimePaths } from './generated/time';
+import type { paths as CommentPaths } from './generated/comments';
 import type { paths as WikiPaths } from './generated/wiki';
 import type { paths as RequirementsPaths } from './generated/requirements';
 import type { paths as PortalPaths } from './generated/portal';
@@ -154,6 +155,7 @@ export function createServerApi(fetcher: typeof fetch = (...args) => globalThis.
     helpdesk: createClient<HelpdeskPaths>({ baseUrl, fetch }),
     sla: createClient<SlaPaths>({ baseUrl, fetch }),
     time: createClient<TimePaths>({ baseUrl, fetch }),
+    comments: createClient<CommentPaths>({ baseUrl, fetch }),
     wiki: createClient<WikiPaths>({ baseUrl, fetch }),
     requirements: createClient<RequirementsPaths>({ baseUrl, fetch }),
     portal: createClient<PortalPaths>({ baseUrl, fetch }),

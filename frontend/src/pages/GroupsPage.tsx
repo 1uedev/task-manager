@@ -157,6 +157,7 @@ export const ACTION_LABEL: Readonly<Record<string, MessageKey>> = {
   'tag.create': 'right.tag.create',
   'tags.manage': 'right.tags.manage',
   'ticket.create': 'right.ticket.create',
+  'ticket.comment': 'right.ticket.comment',
   'ticket.edit': 'right.ticket.edit',
   'ticket.read': 'right.ticket.read',
   'time.book': 'right.time.book',
@@ -172,7 +173,7 @@ export const ACTION_LABEL: Readonly<Record<string, MessageKey>> = {
 
 export const FIELD_LABEL: Readonly<Record<string, MessageKey>> = {
   title: 'field.title', description: 'field.description', type: 'field.type', status: 'field.status', assignee: 'field.assignee', tags: 'field.tags', attachments: 'field.attachments',
-  customer: 'field.customer', contact: 'field.contact', mail: 'field.mail', priority: 'field.priority', git: 'field.git',
+  customer: 'field.customer', contact: 'field.contact', mail: 'field.mail', priority: 'field.priority', git: 'field.git', comments: 'field.comments',
 };
 
 export const FIELD_RESOURCES: readonly FieldResource[] = ['ticket', 'requirement'];

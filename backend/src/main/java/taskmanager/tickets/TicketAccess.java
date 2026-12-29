@@ -95,6 +95,17 @@ public interface TicketAccess {
     /** Locks the ticket row {@code FOR SHARE} before the caller takes the time of a Git link change. */
     void lockForGitChange(UUID ticketId);
 
+    /**
+     * Records in the history that an internal note was added, changed or retracted (TASK-192). {@code added} names the kind and
+     * the identifier of the note as {@code added:<id>}, {@code edited:<id>} or {@code retracted:<id>}, never its text. Like a
+     * tag change it leaves the version of the ticket as it is and holds the ticket row {@code FOR SHARE} until the commit; the
+     * entries are shown with the read rule of the field {@link #COMMENTS_FIELD}.
+     */
+    void recordCommentChange(UUID ticketId, Instant occurredAt, UUID actor, String added);
+
+    /** Locks the ticket row {@code FOR SHARE} before the caller takes the time of a note change. */
+    void lockForCommentChange(UUID ticketId);
+
     /** What the deadlines of a ticket depend on (TASK-068): project, type, status and when the ticket was created. */
     record State(UUID companyId, UUID projectId, long number, String type, String status, Instant createdAt) {
     }
@@ -134,6 +145,9 @@ public interface TicketAccess {
 
     /** The priority of the ticket for service deadlines (TASK-068): low, normal, high or critical. */
     String PRIORITY_FIELD = "priority";
+
+    /** The internal notes of the ticket (TASK-192); kept by the comments module, only its changes are in the history. */
+    String COMMENTS_FIELD = "comments";
 
     /** The requirements linked to the ticket (TASK-097); kept by the requirements module, only its changes are in the history. */
     String REQUIREMENTS_FIELD = "requirements";

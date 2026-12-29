@@ -220,7 +220,7 @@ class PortalAccountsApiTest {
         UUID second = project(admin, "PB" + n, agent);
         UUID internal = project(admin, "PI" + n, agent);
         for (UUID project : List.of(shared, second, internal)) {
-            grant(agent.id, project, "ticket.read", "ticket.create", "ticket.edit", "READ:*", "WRITE:*");
+            grant(agent.id, project, "ticket.read", "ticket.create", "ticket.edit", "ticket.comment", "READ:*", "WRITE:*", "READ:comments", "WRITE:comments");
         }
         UUID nordwerk = customer(admin, "Nordwerk " + n, List.of(shared, second));
         UUID suedtechnik = customer(admin, "Südtechnik " + n, List.of(shared));
@@ -359,6 +359,29 @@ class PortalAccountsApiTest {
         }
         Response attachments = lea.get(ticket + "/attachments");
         assertEquals(404, attachments.status(), attachments.body());
+        // An internal note exists at the request, and a portal account neither reads, writes nor changes one (TASK-192).
+        Response note = setup.agent().send("POST", ticket + "/comments", Map.of("body", "Nur intern: Kunde ist schwierig"), null);
+        assertEquals(201, note.status(), note.body());
+        String noteId = note.json().get("id").asString();
+        // Not even a group that grants the portal account the note rights (a wrong setting) opens them: a portal account is external.
+        for (boolean granted : List.of(false, true)) {
+            if (granted) {
+                grant(lea.id, setup.shared(), "ticket.read", "ticket.comment", "READ:comments", "WRITE:comments");
+            }
+            for (Response closed : List.of(lea.get(ticket + "/comments"), lea.get(ticket + "/comments/" + noteId + "/revisions"),
+                    lea.send("POST", ticket + "/comments", Map.of("body", "Antwort"), null),
+                    lea.send("PUT", ticket + "/comments/" + noteId, Map.of("body", "Geändert"), "\"1\""),
+                    lea.send("POST", ticket + "/comments/" + noteId + "/retract", null, "\"1\""))) {
+                assertEquals(404, closed.status(), closed.body());
+                assertFalse(closed.body().contains("schwierig"));
+            }
+        }
+        assertEquals(1, setup.agent().get(ticket + "/comments").json().get("comments").size());
+        for (String path : List.of("/api/v1/portal/projects/" + setup.shared() + "/tickets/" + own,
+                "/api/v1/portal/projects/" + setup.shared() + "/tickets/" + own + "/conversation", "/api/v1/portal/projects/" + setup.shared() + "/tickets")) {
+            Response portal = lea.get(path);
+            assertFalse(portal.body().contains("schwierig") || portal.body().contains(noteId), path + " " + portal.body());
+        }
         Response search = lea.get("/api/v1/search/tickets?q=Drucker");
         // The search is closed as a whole for portal accounts; nothing of a request shows.
         assertEquals(403, search.status(), search.body());

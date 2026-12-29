@@ -12,6 +12,8 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000
 const FIELDS = ['title', 'description', 'type', 'status', 'assignee'];
 const TAG_FIELD = 'tags';
 const ATTACHMENT_FIELD = 'attachments';
+// The field of the internal notes of tickets (TASK-192); kept by the notes routes, like tags and attachments.
+const COMMENT_FIELD = 'comments';
 const HELPDESK_FIELDS = ['customer', 'contact', 'mail'];
 const PRIORITY_FIELD = 'priority';
 const PRIORITIES = ['low', 'normal', 'high', 'critical'];
@@ -21,7 +23,7 @@ export const MAIL_INTAKE = '00000000-0000-0000-0000-00004d41494c';
 const NAME_EDGES = /^[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+|[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+$/gu;
 const NAME_FORBIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\u{110bd}\u{110cd}\u{13430}-\u{1343f}\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0001}\u{e0020}-\u{e007f}\ud800-\udfff]/u;
 const COMPANY_ACTIONS = ['accounts.manage', 'appearance.manage', 'helpdesk.manage', 'jobs.manage', 'operations.read', 'permissions.audit.read', 'permissions.manage', 'projects.manage', 'session_duration.manage', 'sla.manage', 'git.manage', 'ai.manage'];
-const PROJECT_ACTIONS = ['ai.use', 'helpdesk.reply', 'helpdesk.review', 'project.manage', 'project.read', 'tag.create', 'tags.manage', 'ticket.create', 'ticket.edit', 'ticket.read', 'time.book', 'time.manage', 'time.read', 'wiki.edit', 'wiki.publish', 'wiki.read', 'requirement.approve', 'requirement.edit', 'requirement.read'];
+const PROJECT_ACTIONS = ['ai.use', 'helpdesk.reply', 'helpdesk.review', 'project.manage', 'project.read', 'tag.create', 'tags.manage', 'ticket.comment', 'ticket.create', 'ticket.edit', 'ticket.read', 'time.book', 'time.manage', 'time.read', 'wiki.edit', 'wiki.publish', 'wiki.read', 'requirement.approve', 'requirement.edit', 'requirement.read'];
 // The fields of requirements in the rights core (TASK-096).
 const REQUIREMENT_FIELDS = ['criteria', 'description', 'owner', 'priority', 'title'];
 // The field of Git links of tickets and requirements (TASK-112); kept by the Git routes, like tags and attachments for tickets.
@@ -146,9 +148,11 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     // The attachments of tickets (TASK-051); `limit` is the largest file the stand in accepts, small so that tests can reach it.
     attachments: [],
     attachmentLimit: 1000,
+    // The internal notes of tickets (TASK-192) with all their versions, oldest first; a retracted note keeps its versions.
+    comments: [],
     groups: [
-      { id: uuid(), name: 'Unternehmensverwaltung', members: [anna.id], actions: [...ADMIN_RIGHTS, 'project.read', 'ticket.read', 'ticket.create', 'ticket.edit', 'tag.create'].map((action) => ({ action, projectId: null })),
-        fields: [...FIELDS, TAG_FIELD, ATTACHMENT_FIELD].flatMap((field) => ['read', 'write'].map((operation) => ({ resourceType: 'ticket', field, projectId: null, operation, effect: 'allow' }))) },
+      { id: uuid(), name: 'Unternehmensverwaltung', members: [anna.id], actions: [...ADMIN_RIGHTS, 'project.read', 'ticket.read', 'ticket.create', 'ticket.edit', 'ticket.comment', 'tag.create'].map((action) => ({ action, projectId: null })),
+        fields: [...FIELDS, TAG_FIELD, ATTACHMENT_FIELD, COMMENT_FIELD].flatMap((field) => ['read', 'write'].map((operation) => ({ resourceType: 'ticket', field, projectId: null, operation, effect: 'allow' }))) },
       { id: uuid(), name: 'Lesen', members: [ben.id, nora.id], actions: ['project.read', 'ticket.read'].map((action) => ({ action, projectId: null })),
         fields: ['title', 'type', 'status', 'assignee', TAG_FIELD, ATTACHMENT_FIELD].map((field) => ({ resourceType: 'ticket', field, projectId: null, operation: 'read', effect: 'allow' })) },
     ],
@@ -453,6 +457,69 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       configuration: manageable ? configuration : { ...configuration, requirementFields: [] }, manageable };
   };
   const summary = (account, item) => ({ id: item.id, key: item.key, name: item.name, description: item.description, version: item.version, manageable: projectView(account, item).manageable });
+  // The internal notes of a ticket (TASK-192), modelled like the server: a portal account and a person without the read rule of the
+  // field `comments` get the answer of an unknown ticket; writing needs `ticket.comment` and the write rule; only the author changes
+  // or retracts a note at the version seen; the history names kind and identifier, never the text; the ticket version stays.
+  const commentRoute = (account, item, ticket, method, tail, headers, body) => {
+    if (account.kind === 'portal' || !field(account, item.id, COMMENT_FIELD, 'read')) return problem(404, 'ticket.not_found');
+    const writableNotes = may(account, 'ticket.comment', item.id) && field(account, item.id, COMMENT_FIELD, 'write');
+    const mine = state.comments.filter((entry) => entry.ticket === ticket.id);
+    const edits = (entry) => entry.revisions.filter((revision) => revision.kind === 'edited').length;
+    const view = (entry) => ({ id: entry.id, authorId: entry.authorId, body: entry.retractedAt === null ? entry.body : null, createdAt: entry.createdAt, updatedAt: entry.updatedAt,
+      edited: edits(entry) > 0, retracted: entry.retractedAt !== null, retractedAt: entry.retractedAt, retractedBy: entry.retractedBy, version: entry.version,
+      own: entry.authorId === account.id, changeable: entry.authorId === account.id && writableNotes && entry.retractedAt === null });
+    const cleaned = (raw) => {
+      const text = String(raw ?? '').replace(/\r\n?/g, '\n').replace(/^[\s\u00a0]+|[\s\u00a0]+$/g, '');
+      return text === '' || [...text].length > 20000 || /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(text) ? null : text;
+    };
+    const record = (entry, kind, at, actor, text) => entry.revisions.push({ revision: entry.revisions.length + 1, kind, occurredAt: at, actorId: actor, body: text });
+    const history = (at, actor, stored) => state.history.push({ ticket: ticket.id, version: ticket.version, occurredAt: at, actor, changes: [{ field: COMMENT_FIELD, from: null, to: stored }] });
+    const parts = tail.split('/');
+    const id = parts[2];
+    if (id === undefined) {
+      if (method === 'GET') return ok({ comments: mine.map(view), writable: writableNotes });
+      if (method !== 'POST') return problem(405, 'request.method_not_allowed');
+      if (!writableNotes) return problem(403, 'auth.forbidden');
+      const text = cleaned(body?.body);
+      if (text === null) return problem(400, 'request.invalid', { violations: ['body.invalid'] });
+      const at = now();
+      const entry = { id: uuid(), ticket: ticket.id, authorId: account.id, body: text, createdAt: at, updatedAt: at, retractedAt: null, retractedBy: null, version: 1, revisions: [] };
+      record(entry, 'created', at, account.id, text);
+      state.comments.push(entry);
+      history(at, account.id, `added:${entry.id}`);
+      return { status: 201, body: view(entry), etag: '"1"' };
+    }
+    const retract = parts[3] === 'retract' && method === 'POST';
+    const edit = parts[3] === undefined && method === 'PUT';
+    if (!retract && !edit && !(parts[3] === 'revisions' && method === 'GET')) return problem(404, 'resource.not_found');
+    // Like the server the right is checked before the note is looked up.
+    if ((retract || edit) && !writableNotes) return problem(403, 'auth.forbidden');
+    const entry = mine.find((candidate) => candidate.id === id);
+    if (!entry) return problem(404, 'comments.not_found');
+    if (!retract && !edit) return ok(entry.revisions.map((revision) => ({ ...revision })));
+    if (!headers['if-match']) return problem(428, 'comments.precondition_required');
+    if (entry.authorId !== account.id) return problem(403, 'comments.not_author');
+    if (headers['if-match'] !== `"${entry.version}"`) return problem(412, 'comments.version_conflict');
+    if (entry.retractedAt !== null) return problem(409, 'comments.retracted');
+    const at = now();
+    if (retract) {
+      entry.retractedAt = at;
+      entry.retractedBy = account.id;
+      record(entry, 'retracted', at, account.id, entry.body);
+    } else {
+      const text = cleaned(body?.body);
+      if (text === null) return problem(400, 'request.invalid', { violations: ['body.invalid'] });
+      if (text !== entry.body) {
+        entry.body = text;
+        record(entry, 'edited', at, account.id, text);
+      } else return ok(view(entry), `"${entry.version}"`);
+    }
+    entry.version += 1;
+    entry.updatedAt = at;
+    history(at, account.id, `${retract ? 'retracted' : 'edited'}:${entry.id}`);
+    return ok(view(entry), `"${entry.version}"`);
+  };
+
   // An account as the administration sees it (TASK-045): the state of the one time password and a running waiting time.
   const accountView = ({ password: _password, delayedUntil, ...rest }) => ({ authKind: 'local', kind: 'internal', organizationId: null, contactId: null, ...rest,
     oneTimePasswordState: rest.passwordChangeRequired ? 'open' : 'none', oneTimePasswordExpiresAt: rest.passwordChangeRequired ? '2026-10-24T08:00:00Z' : null,
@@ -1174,13 +1241,14 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     if (tail === '/ai' || tail.startsWith('/ai/')) return assistRoute(account, item, ticket, method, tail, body);
     if (tail.startsWith('/sla')) return ticketSlaRoute(account, item, ticket, method, tail, body);
     if (tail === '/history') {
-      const shown = [...readable(account, item.id), ...[...HELPDESK_FIELDS, PRIORITY_FIELD].filter((name) => field(account, item.id, name, 'read')), ...(customReadable(account, item.id) ? customFieldsOf(item.id).map((entry) => `custom.${entry.key}`) : []), ...(field(account, item.id, TAG_FIELD, 'read') ? [TAG_FIELD] : []), ...(field(account, item.id, ATTACHMENT_FIELD, 'read') ? [ATTACHMENT_FIELD] : []), ...(field(account, item.id, GIT_FIELD, 'read') ? [GIT_FIELD] : []),
+      const shown = [...readable(account, item.id), ...[...HELPDESK_FIELDS, PRIORITY_FIELD].filter((name) => field(account, item.id, name, 'read')), ...(customReadable(account, item.id) ? customFieldsOf(item.id).map((entry) => `custom.${entry.key}`) : []), ...(field(account, item.id, TAG_FIELD, 'read') ? [TAG_FIELD] : []), ...(field(account, item.id, ATTACHMENT_FIELD, 'read') ? [ATTACHMENT_FIELD] : []), ...(field(account, item.id, GIT_FIELD, 'read') ? [GIT_FIELD] : []), ...(field(account, item.id, COMMENT_FIELD, 'read') ? [COMMENT_FIELD] : []),
         // TASK-097: links of requirements only for readers of the requirements of the project.
         ...(may(account, 'requirement.read', item.id) ? ['requirements'] : [])];
       return ok(state.history.filter((entry) => entry.ticket === ticket.id)
         .map(({ ticket: _ticket, ...entry }) => ({ ...entry, changes: entry.changes.filter((change) => shown.includes(change.field)) }))
         .filter((entry) => entry.changes.length > 0));
     }
+    if (tail === '/comments' || tail.startsWith('/comments/')) return commentRoute(account, item, ticket, method, tail, headers, body);
     if (tail.startsWith('/attachments')) {
       if (!field(account, item.id, ATTACHMENT_FIELD, 'read')) return problem(403, 'auth.forbidden');
       const id = tail.split('/')[2];
@@ -1354,7 +1422,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       const company = may(account, 'permissions.manage');
       return ok({
         actions: PROJECT_ACTIONS.filter((action) => company || may(account, action, projectId)),
-        fields: [{ resourceType: 'ticket', fields: [...[...FIELDS, TAG_FIELD, ATTACHMENT_FIELD, GIT_FIELD].sort(), ...customFieldsOf(projectId).map((entry) => `custom.${entry.key}`)].filter((name) => company || field(account, projectId, name, 'write')) },
+        fields: [{ resourceType: 'ticket', fields: [...[...FIELDS, TAG_FIELD, ATTACHMENT_FIELD, GIT_FIELD, COMMENT_FIELD].sort(), ...customFieldsOf(projectId).map((entry) => `custom.${entry.key}`)].filter((name) => company || field(account, projectId, name, 'write')) },
           { resourceType: 'requirement', fields: [...REQUIREMENT_FIELDS, GIT_FIELD, ...requirementFieldsOf(projectId).map((entry) => `custom.${entry.key}`)]
             .filter((name) => company || requirementField(account, projectId, name, 'write')) }],
         groups: state.groups.map((group) => ({ id: group.id, name: group.name,
@@ -1365,7 +1433,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     const delegated = method === 'PUT' && /^\/permissions\/groups\/[^/]+\/(actions|fields)$/.test(p) && body?.projectId && managesProject(account, body.projectId);
     if (!may(account, 'permissions.manage') && !delegated) return problem(403, 'auth.forbidden');
     const detail = (group) => ({ id: group.id, name: group.name, members: [...group.members], actions: group.actions.map((rule) => ({ ...rule })), fields: group.fields.map((rule) => ({ ...rule })) });
-    if (p === '/permissions/catalog') return ok({ companyActions: COMPANY_ACTIONS, projectActions: PROJECT_ACTIONS, fields: [{ resourceType: 'ticket', fields: [...FIELDS, TAG_FIELD, ATTACHMENT_FIELD, GIT_FIELD].sort() },
+    if (p === '/permissions/catalog') return ok({ companyActions: COMPANY_ACTIONS, projectActions: PROJECT_ACTIONS, fields: [{ resourceType: 'ticket', fields: [...FIELDS, TAG_FIELD, ATTACHMENT_FIELD, GIT_FIELD, COMMENT_FIELD].sort() },
       { resourceType: 'requirement', fields: [...REQUIREMENT_FIELDS, GIT_FIELD] }] });
     if (p === '/permissions/groups' && method === 'GET') return ok(state.groups.map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)));
     if (p === '/permissions/groups' && method === 'POST') {

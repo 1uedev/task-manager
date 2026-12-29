@@ -68,7 +68,8 @@ public class TicketService {
      * attachments the files module records (TASK-051), the customer, the contact and the mails the helpdesk records (TASK-057) and the priority the SLA module records (TASK-068).
      */
     private static final Set<String> SEPARATE_FIELDS = Set.of(TicketAccess.TAGS_FIELD, TicketAccess.ATTACHMENTS_FIELD,
-        TicketAccess.CUSTOMER_FIELD, TicketAccess.CONTACT_FIELD, TicketAccess.MAIL_FIELD, TicketAccess.PRIORITY_FIELD, TicketAccess.GIT_FIELD);
+        TicketAccess.CUSTOMER_FIELD, TicketAccess.CONTACT_FIELD, TicketAccess.MAIL_FIELD, TicketAccess.PRIORITY_FIELD, TicketAccess.GIT_FIELD,
+        TicketAccess.COMMENTS_FIELD);
     private static final Set<String> HISTORY_FIELDS = union(FIELDS, SEPARATE_FIELDS);
     private static final int TITLE_MAX = 200;
     private static final int DESCRIPTION_MAX = 20_000;

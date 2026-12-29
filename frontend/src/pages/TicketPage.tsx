@@ -19,6 +19,7 @@ import { useI18n } from '../i18n/I18nProvider.tsx';
 import type { MessageKey } from '../i18n/index.ts';
 import { CUSTOM_ERROR, CustomFieldInput, useCustomText } from './CustomFieldInput.tsx';
 import { TicketAttachments } from './TicketAttachments.tsx';
+import { TicketComments } from './TicketComments.tsx';
 import { GitLinksPanel, useGitHistoryText } from './GitLinks.tsx';
 import { TicketAiSummary } from './TicketAi.tsx';
 import { TicketHelpdesk } from './TicketHelpdesk.tsx';
@@ -37,9 +38,9 @@ type Field = (typeof FIELDS)[number];
 type Draft = Record<Field, string>;
 // The text of every custom field control by field key.
 type CustomDraft = Readonly<Record<string, string>>;
-const FIELD_LABEL: Record<Field | 'tags' | 'attachments' | 'customer' | 'contact' | 'mail' | 'priority', MessageKey> = {
+const FIELD_LABEL: Record<Field | 'tags' | 'attachments' | 'customer' | 'contact' | 'mail' | 'priority' | 'comments', MessageKey> = {
   title: 'field.title', description: 'field.description', type: 'field.type', status: 'field.status', assignee: 'field.assignee', tags: 'field.tags',
-  attachments: 'field.attachments', customer: 'field.customer', contact: 'field.contact', mail: 'field.mail', priority: 'field.priority',
+  attachments: 'field.attachments', customer: 'field.customer', contact: 'field.contact', mail: 'field.mail', priority: 'field.priority', comments: 'field.comments',
 };
 
 function customDraftOf(ticket: Ticket, fields: readonly CustomField[]): CustomDraft {
@@ -150,6 +151,7 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
   // Tabs the person has no content for are left out; unknown until the part behind it has its answer.
   const [hasTime, setHasTime] = useState(true);
   const [hasAttachments, setHasAttachments] = useState(true);
+  const [hasNotes, setHasNotes] = useState(true);
   const [discarding, setDiscarding] = useState(false);
   const conflictBox = useRef<HTMLDivElement>(null);
   // The refusal of an empty title belongs to its field (review of waves 2 and 3, H4); the success message is brought into view,
@@ -370,6 +372,12 @@ function TicketView({ project, limited, ticket, etag, round, refusals, onChanged
               ),
             },
             {
+              id: 'notes', label: t('ticket.tab.notes'), hidden: !hasNotes, content: (
+                <TicketComments key={`notes-${refusals}`} project={project} ticket={ticket} round={round + attachmentChanges}
+                  onChanged={() => setAttachmentChanges((value) => value + 1)} onAvailable={setHasNotes} />
+              ),
+            },
+            {
               id: 'attachments', label: t('ticket.tab.attachments'), hidden: !hasAttachments, content: (
                 <TicketAttachments key={`attachments-${refusals}`} project={project} ticket={ticket} round={round}
                   onChanged={() => setAttachmentChanges((value) => value + 1)} onAvailable={setHasAttachments} />
@@ -584,6 +592,8 @@ function History({ project, ticket, round }: { readonly project: Project; readon
     return t('history.requirementSwitched', { key: after.key, from: before.revision, to: after.revision });
   };
 
+  // An internal note as the server keeps it in the history: only the kind and the identifier, never the text (TASK-192).
+  const commentText = (stored: string | null) => t(stored?.startsWith('edited:') ? 'history.commentEdited' : stored?.startsWith('retracted:') ? 'history.commentRetracted' : 'history.commentAdded');
   // Customer and contact as the server keeps them in the history: a JSON text with the name they had then (TASK-057).
   const referenceText = (raw: string | null | undefined) => parseReference(raw)?.name ?? t('field.empty');
   const mailText = (raw: string | null | undefined) => {
@@ -611,6 +621,8 @@ function History({ project, ticket, round }: { readonly project: Project; readon
                         ? requirementText(change.from, change.to)
                         : change.field === 'git'
                         ? gitText(change.from, change.to)
+                        : change.field === 'comments'
+                        ? commentText(change.to ?? change.from)
                         : change.field === 'attachments'
                         ? attachmentText(change.to, change.from)
                         : change.field === 'mail'
