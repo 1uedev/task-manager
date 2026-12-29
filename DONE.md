@@ -27,6 +27,26 @@ Jeder Eintrag enthält:
 
 Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen erzeugen neue, verknüpfte Aufgaben in TODO.md. Sachliche Berichtigungen werden als datierter Nachtrag kenntlich gemacht. Eine erledigte Spezifikationsaufgabe wird nicht als erledigte Produktfunktion bezeichnet.
 
+## TASK-195 Interne Notizen: Hinweistexte zum Zurückziehen deutlicher machen
+
+**Bezug:** REQ-TKT-003; DEC-197 (Schnellablauf); Hinweis H4 der Prüfung von TASK-192 (docs/REVIEW_TASK-192_PR-471.md) und Holgers Antwort „H4 das was du empfiehlst“ vom 29. Dezember 2026. **Verantwortlich:** claude-20261229-commentsreview-01. **Abgeschlossen:** 2026-12-29.
+
+**Abnahmekriterien:** (1) Die Rückfrage vor dem Zurückziehen sagt, dass der Text in der Liste ausgeblendet wird, für alle Leser des Felds unter „Fassungen anzeigen“ lesbar bleibt und sich nicht löschen lässt; (2) die zurückgezogene Notiz sagt dasselbe kürzer; (3) das Eingabefeld für neue Notizen weist vorab auf das Fehlen des Löschens und auf Passwörter hin; (4) Deutsch und Englisch; (5) der Browsertest hält die Texte fest und ist mit den alten Texten rot.
+
+**Umfang:** `frontend/src/i18n/de.ts` und `en.ts` (drei Texte), Browsertest `comments` (zwei Prüfungen im Test zum Zurückziehen). Ohne Vertrag, Migration, Rechte und Verhalten des Servers; das Zurückziehen blendet weiter nur aus (Grenze aus TASK-192 bleibt).
+
+**Ergebnis:** Wer eine Notiz zurückzieht, erfährt vorher, dass der Text für andere Leser weiter in den Fassungen steht und nicht entfernt werden kann; wer eine Notiz schreibt, sieht das schon im Hinweis unter dem Feld.
+
+**Grenzen:** Ein Weg, eine Notiz endgültig zu entfernen, besteht weiter nicht und wäre eine eigene Aufgabe auf Holgers Auftrag.
+
+**Prüfungen:** Gezielt, Autor, Chromium und Playwright: `comments` (9 Fälle grün); mit den alten Texten ist der Test zum Zurückziehen rot; `tsc --noEmit`; Testdateien `tests/*.test.ts` (187); `vite build`. Nicht gelaufen: übrige Browsertests und Backend Suiten, die übernimmt die CI.
+
+**Review:** Keine getrennte KI Prüfung angefordert (Schnellablauf).
+
+**Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197).
+
+**Referenz:** PR aus Branch claude/project-thread-59d2ua; Folge zu TASK-192.
+
 ## TASK-001 Erste zentrale Spezifikation erstellen und prüfen
 
 **GitHub:** [Issue #1](https://github.com/1uedev/task-manager/issues/1)
