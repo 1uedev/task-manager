@@ -132,10 +132,13 @@ describe('internal notes of a ticket', () => {
       await section.getByTestId('note-add').click();
       await section.getByTestId('note-retract').click();
       await section.getByTestId('note-retract-ask').waitFor();
+      // The question says plainly that the text stays readable in the versions and cannot be deleted.
+      assert.match(await section.getByTestId('note-retract-ask').textContent(), /unter „Fassungen anzeigen“ lesen.*nicht löschen/);
       assert.equal(backend.writes().filter((request) => request.path.endsWith('/retract')).length, 0, 'nothing is sent before the confirmation');
       await section.getByTestId('note-retract-confirm').click();
       await section.getByText('Die Notiz wurde zurückgezogen.').waitFor();
       await section.getByTestId('note-retracted-text').waitFor();
+      assert.match(await section.getByTestId('note-retracted-text').textContent(), /in den Fassungen aber weiter lesbar/);
       assert.doesNotMatch(await section.getByTestId('note').textContent(), /Vertraulicher Hinweis/, 'the list shows no text of a retracted note');
       assert.equal(await section.getByTestId('note-edit').count(), 0, 'a retracted note is not changed any more');
       await section.getByTestId('note-versions').click();
