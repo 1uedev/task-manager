@@ -42,6 +42,12 @@ public enum AdministrationRight {
      */
     OPERATIONS_READ("operations.read"),
     /**
+     * Choose the mailbox that sends the notifications, switch the kinds of notification on or off and look at the notifications
+     * that were sent or skipped (TASK-194, DEC-208). Gives no access to the tickets they speak of; every mail is checked against the
+     * read rules of its recipient when it is sent.
+     */
+    NOTIFICATIONS_MANAGE("notifications.manage"),
+    /**
      * Manage the mailboxes of the helpdesk, the customer organizations and their contacts (TASK-057). Gives no access to the
      * mails of a mailbox; the review queue needs the project action {@code helpdesk.review}.
      */

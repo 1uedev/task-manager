@@ -34,4 +34,7 @@ public interface MailTemplates {
 
     /** The reply with the template that is valid now, in the language given or German. */
     RenderedMail reply(String language, ReplyValues values, String body);
+
+    /** The address of the application for links in mails, set with the template, or empty while none is set (TASK-194). */
+    java.util.Optional<String> applicationUrl();
 }

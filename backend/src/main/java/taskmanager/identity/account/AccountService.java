@@ -109,6 +109,34 @@ public class AccountService {
     }
 
     /**
+     * Sets or clears the mail address of an internal account (TASK-194, DEC-208); an empty one removes it. {@code authorize} runs
+     * after the serialization and before the account is locked, like for the other changes of an account. The account may come
+     * from the directory: the directory attribute is not read, the administration keeps the address. A portal account has none.
+     * A change that keeps the address writes nothing; the audit names the event, never the address.
+     */
+    @Transactional
+    public AccountRecord changeEmail(String actor, UUID id, String rawEmail, Runnable authorize) {
+        boolean blank = rawEmail == null || rawEmail.isBlank();
+        String address = blank ? null : MailAddresses.normalize(rawEmail);
+        if (!blank && address == null) {
+            throw ApiProblemException.withViolations(400, "request.invalid", List.of(rawEmail.strip().length() > MailAddresses.MAX_LENGTH
+                ? "email.too_long" : "email.invalid"));
+        }
+        accounts.serializeAdministration();
+        authorize.run();
+        AccountRecord account = lock(id);
+        if (account.portal()) {
+            throw ApiProblemException.withViolations(400, "request.invalid", List.of("email.not_for_portal"));
+        }
+        if (!java.util.Objects.equals(account.email(), address)) {
+            Instant now = clock.instant();
+            accounts.setEmail(id, address, now);
+            accounts.audit(actor, address == null ? "account.email_removed" : "account.email_changed", id, null, now);
+        }
+        return accounts.findById(id).orElseThrow();
+    }
+
+    /**
      * Ends the waiting time after failed logins of the account and forgets its failures, so the next attempt counts from zero.
      * The counters of source addresses stay, because one account must not be able to reset them (TASK-045).
      */

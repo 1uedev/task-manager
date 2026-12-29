@@ -87,6 +87,12 @@ public class MailTemplateService implements MailTemplates {
         return current();
     }
 
+    @Override
+    @Transactional
+    public java.util.Optional<String> applicationUrl() {
+        return java.util.Optional.ofNullable(current().applicationUrl());
+    }
+
     Template current() {
         return jdbc.sql("select * from appearance_mail_template where id = 1").query((rs, row) -> {
             List<Language> languages = new ArrayList<>();

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { ProblemInfo } from '../api/problem.ts';
 import {
-  ACCOUNT_AUDIT_PAGE, clearLoginDelay, convertAccountToLocal, createAccount, deactivateAccount, listAccounts, reactivateAccount, readAccountAudit, renameAccount, resetPassword,
+  ACCOUNT_AUDIT_PAGE, changeAccountEmail, clearLoginDelay, convertAccountToLocal, createAccount, deactivateAccount, listAccounts, reactivateAccount, readAccountAudit, renameAccount, resetPassword,
   type Account, type AccountAuditEntry, type IssuedAccount,
 } from '../api/product.ts';
 import { useBrand } from '../brand/BrandProvider.tsx';
@@ -41,6 +41,13 @@ export function AccountsPage() {
   const [notice, setNotice] = useState<Notice | null>(null);
   // The account whose display name is being changed, with the text typed so far.
   const [editing, setEditing] = useState<{ readonly id: string; readonly value: string } | null>(null);
+  // The account whose mail address for the notifications is being changed, with the text typed so far (TASK-194).
+  const [editingEmail, setEditingEmail] = useState<{ readonly id: string; readonly value: string; readonly error: string | null } | null>(null);
+  const emailField = useRef<HTMLInputElement>(null);
+  const editingEmailId = editingEmail?.id ?? null;
+  useEffect(() => {
+    if (editingEmailId !== null) emailField.current?.focus();
+  }, [editingEmailId]);
   // The directory account whose conversion to a local account waits for the confirmation.
   const [converting, setConverting] = useState<string | null>(null);
   // Whether the dialog for a new account is open.
@@ -54,7 +61,7 @@ export function AccountsPage() {
     if (editingId !== null) renameField.current?.focus();
   }, [editingId]);
   // Leaving with input asks first; a successful creation empties the form and so releases the guard.
-  useUnsavedGuard(username !== '' || displayName !== '' || editing !== null);
+  useUnsavedGuard(username !== '' || displayName !== '' || editing !== null || editingEmail !== null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -97,6 +104,20 @@ export function AccountsPage() {
     setEditing(null);
     reloadDirectory();
     setNotice({ kind: 'success', text: t('accounts.renamed', { name: account.username }) });
+  }
+
+  async function changeEmail(account: Account, value: string, list: readonly Account[]) {
+    setNotice(null);
+    const address = javaTrim(value);
+    const result = await changeAccountEmail(api, account.id, address === '' ? null : address);
+    if (result.kind !== 'ok') {
+      const message = text(result.problem, { 'request.invalid': 'accounts.error.email' });
+      setEditingEmail((current) => (current?.id === account.id ? { ...current, error: message } : current));
+      return emailField.current?.focus();
+    }
+    replace({ value: list.map((item) => (item.id === account.id ? result.data.value : item)), etag: null });
+    setEditingEmail(null);
+    setNotice({ kind: 'success', text: t('accounts.emailSaved', { name: account.username }) });
   }
 
   async function convert(account: Account, list: readonly Account[]) {
@@ -167,6 +188,9 @@ export function AccountsPage() {
     if (editing?.id !== account.id && account.authKind !== 'ldap') {
       items.push({ key: 'rename', label: t('accounts.rename', name), onSelect: () => setEditing({ id: account.id, value: account.displayName ?? '' }) });
     }
+    if (editingEmail?.id !== account.id && account.kind !== 'portal') {
+      items.push({ key: 'email', label: t('accounts.emailChange', name), onSelect: () => setEditingEmail({ id: account.id, value: account.email ?? '', error: null }) });
+    }
     if (account.loginDelayedUntil) items.push({ key: 'delay', label: t('accounts.clearDelay', name), onSelect: () => void endDelay(account, list) });
     if (account.authKind !== 'ldap') items.push({ key: 'reset', label: t('accounts.reset', name), onSelect: () => void act(account, 'reset', list) });
     if (account.authKind === 'ldap') items.push({ key: 'convert', label: t('accounts.convert', name), onSelect: () => setConverting(account.id) });
@@ -216,6 +240,17 @@ export function AccountsPage() {
               <button type="submit" className="secondary">{t('settings.save')}</button>
               <button type="button" className="tertiary" onClick={() => setEditing(null)}>{t('accounts.cancel')}</button>
             </form>
+          ) : null} emailEditor={(account) => editingEmail?.id === account.id ? (
+            <form className="inline-form" onSubmit={(event) => {
+              event.preventDefault();
+              void changeEmail(account, editingEmail.value, list);
+            }}>
+              <TextField label={t('accounts.emailOf', { name: account.username })} hint={t('accounts.emailHint')} value={editingEmail.value} maxLength={254}
+                inputRef={emailField} error={editingEmail.error} autoComplete="off"
+                onChange={(value) => setEditingEmail({ id: account.id, value, error: null })} />
+              <button type="submit" className="secondary">{t('settings.save')}</button>
+              <button type="button" className="tertiary" onClick={() => setEditingEmail(null)}>{t('accounts.cancel')}</button>
+            </form>
           ) : null} />
         )}
       </LoadedView>
@@ -237,17 +272,20 @@ interface StateMark {
   readonly tone: '' | 'neutral' | 'warning' | 'danger';
 }
 
-function AccountTable({ list, stateMarks, actions, editor }: {
+function AccountTable({ list, stateMarks, actions, editor, emailEditor }: {
   readonly list: readonly Account[];
   readonly stateMarks: (account: Account) => readonly StateMark[];
   readonly actions: (account: Account) => readonly MenuItem[];
   /** The form that takes the place of the display name of the account being edited. */
   readonly editor: (account: Account) => ReactNode;
+  /** The form that takes the place of the mail address of the account being edited. */
+  readonly emailEditor: (account: Account) => ReactNode;
 }) {
   const { t } = useI18n();
-  const { sorted, sort, toggle } = useSort<Account, 'username' | 'displayName' | 'state'>(list, {
+  const { sorted, sort, toggle } = useSort<Account, 'username' | 'displayName' | 'email' | 'state'>(list, {
     username: (account) => account.username,
     displayName: (account) => account.displayName ?? '',
+    email: (account) => account.email ?? '',
     state: (account) => stateMarks(account).map((mark) => mark.text).join(' '),
   });
   return (
@@ -257,6 +295,7 @@ function AccountTable({ list, stateMarks, actions, editor }: {
           <tr>
             <SortHeader column="username" sort={sort} onToggle={toggle}>{t('accounts.username')}</SortHeader>
             <SortHeader column="displayName" sort={sort} onToggle={toggle}>{t('accounts.displayName')}</SortHeader>
+            <SortHeader column="email" sort={sort} onToggle={toggle}>{t('accounts.email')}</SortHeader>
             <SortHeader column="state" sort={sort} onToggle={toggle}>{t('accounts.state')}</SortHeader>
             <th scope="col" className="menu-cell"><span className="visually-hidden">{t('accounts.actions')}</span></th>
           </tr>
@@ -266,6 +305,7 @@ function AccountTable({ list, stateMarks, actions, editor }: {
             <tr key={account.id}>
               <td>{account.username}</td>
               <td>{editor(account) ?? account.displayName ?? ''}</td>
+              <td data-column="email">{emailEditor(account) ?? account.email ?? (account.kind === 'portal' ? '' : <span className="hint">{t('accounts.emailNone')}</span>)}</td>
               <td><span className="marks">{stateMarks(account).map((mark) => <span key={mark.text} className={mark.tone === '' ? 'badge' : `badge ${mark.tone}`}>{mark.text}</span>)}</span></td>
               <td className="menu-cell"><RowMenu label={t('accounts.rowActions', { name: account.username })} items={actions(account)} /></td>
             </tr>

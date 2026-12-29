@@ -546,6 +546,8 @@ class PortalConversationApiTest {
         assertEquals(201, posted.status(), posted.body());
         assertEquals("rechnung.pdf", posted.json().get("attachments").get(0).get("name").asString());
         assertEquals(1, Events.of(taskmanager.helpdesk.CustomerAnswered.class, ticket).size(), "a post counts as answer of the customer");
+        assertEquals(posted.json().get("id").asString(), Events.of(taskmanager.helpdesk.CustomerAnswered.class, ticket).get(0).entryId().toString(),
+            "the event names the post as its entry, which is the dedup key of the notification (TASK-194)");
         Response again = portal.send("POST", conversation, Map.of("body", "Nochmal", "attachmentIds", List.of(ownId)), null);
         assertEquals(400, again.status(), "a file belongs to one post");
         Response tooLong = portal.send("POST", conversation, Map.of("body", "x".repeat(100_001)), null);

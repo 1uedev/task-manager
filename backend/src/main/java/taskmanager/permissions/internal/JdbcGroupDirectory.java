@@ -28,4 +28,10 @@ class JdbcGroupDirectory implements GroupDirectory {
         return new HashSet<>(jdbc.queryForList("select group_id from permissions_membership where company_id = ? and user_id = ?", UUID.class,
             companyId, accountId));
     }
+
+    @Override
+    public Set<UUID> membersOf(UUID companyId, UUID groupId) {
+        return new HashSet<>(jdbc.queryForList("select user_id from permissions_membership where company_id = ? and group_id = ?", UUID.class,
+            companyId, groupId));
+    }
 }

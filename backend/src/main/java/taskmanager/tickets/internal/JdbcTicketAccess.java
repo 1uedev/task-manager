@@ -217,6 +217,11 @@ class JdbcTicketAccess implements TicketAccess {
         return tickets.byId(ticketId).map(ticket -> ticket.title());
     }
 
+    @Override
+    public Optional<UUID> assignee(UUID ticketId) {
+        return tickets.byId(ticketId).map(ticket -> ticket.assignee());
+    }
+
     /** Without the NUL character, which PostgreSQL cannot store, and without surrounding space; blank is {@code null}. */
     private static String clean(String text) {
         if (text == null) {

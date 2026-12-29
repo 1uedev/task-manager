@@ -1,0 +1,201 @@
+openapi: 3.1.1
+info:
+  title: Task Manager API, Mail Benachrichtigungen (TASK-194)
+  version: 0.1.0
+  description: |
+    Verwaltung der Mail Benachrichtigungen der Stufe 1 (DEC-208, DEC-205): eine Mail an eine Person, wenn ihr ein Ticket zugewiesen
+    wird, wenn eine Kundin oder ein Kunde an ihrem Ticket antwortet und wenn eine SLA Eskalationsstufe die Gruppe der Person
+    anspricht. Jeder Endpunkt verlangt eine vollständige Anmeldung und das Unternehmensrecht `notifications.manage` (sonst 403
+    `auth.forbidden`, vor dem Passwortwechsel 403 `auth.password_change_required`). Die Mailadresse einer Person pflegt die
+    Kontenverwaltung (`PUT /accounts/{accountId}/email` im Identitätsvertrag).
+
+    Regeln, die nicht in den Endpunkten stehen: Jedes Ereignis wird je Person genau einmal gespeichert; eine wiederholte Verarbeitung
+    derselben Änderung, Antwort oder Stufe erzeugt keine zweite Mail. Beim Versand prüft der Server die Rechte der Person erneut:
+    ohne Leserecht für das Ticket entfällt die Mail, der Titel steht nur bei Leserecht für das Feld `title` in der Mail, und nie ein Text
+    einer Kundenmail, eines Portalbeitrags oder einer Notiz. Wer die Änderung selbst auslöst, bekommt keine Mail. Ohne gewähltes
+    Postfach oder bei ausgeschalteter Art entsteht nichts. Eine Mail, deren Annahme unklar bleibt, wird nie von selbst wiederholt
+    (`uncertain`). Ein Ausfall des Mailservers hält keine Änderung an einem Ticket, kein Einlesen von Mails und keine Überwachung der
+    Servicefristen auf. Sitzung, CSRF und `Cache-Control: no-store` gelten wie im Identitätsvertrag. Eine nicht rechtzeitig erhaltene
+    Datenbanksperre oder ein Deadlock antwortet 503 `notifications.busy` mit `Retry-After`.
+servers:
+  - url: /api/v1
+security:
+  - sessionCookie: []
+paths:
+  /notifications/settings:
+    get:
+      operationId: getNotificationSettings
+      summary: Einstellungen lesen (Recht notifications.manage)
+      description: |
+        Ohne gespeicherte Einstellungen liefert der Server die Vorgabe: kein Postfach, Deutsch, alle Schalter aus, Version 0. Die
+        Version ist der ETag. `senders` nennt die Postfächer, die jetzt senden können (aktiv, mit SMTP Server und einfacher Adresse).
+        `senderUsable` sagt, ob das gewählte Postfach dazu gehört.
+      responses:
+        '200':
+          description: Einstellungen
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NotificationSettings'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
+    put:
+      operationId: changeNotificationSettings
+      summary: Einstellungen ändern (Recht notifications.manage)
+      description: |
+        Verlangt `If-Match` mit der gelesenen Version (428 `notifications.precondition_required` ohne, 412
+        `notifications.version_conflict` bei abweichender oder unlesbarer Version). Alle Felder werden gesetzt. Ein Schalter lässt sich nur
+        einschalten, wenn ein Postfach gewählt ist (400 `notifications.sender_required`); das Postfach muss jetzt senden können (400
+        `notifications.sender_invalid`). Sprache `de` oder `en` (400 `notifications.language_invalid`), die drei Schalter sind Pflicht (400
+        `notifications.switch_missing`). Die Änderung steht im Protokoll, je geänderter Einstellung ein Eintrag, ohne Adressen. Ändert sich
+        nichts, bleiben Version und Protokoll gleich.
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NotificationSettingsRequest'}
+      responses:
+        '200':
+          description: Gespeichert
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NotificationSettings'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '412': {$ref: '#/components/responses/Problem'}
+        '428': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
+  /notifications/items:
+    get:
+      operationId: listNotifications
+      summary: Benachrichtigungen, neueste zuerst (Recht notifications.manage)
+      description: |
+        Zeigt Art, Zustand, Grund, den angezeigten Namen der Person und die Zeiten, nie eine Adresse, ein Ticket oder einen Text. Die
+        nächste Seite beginnt unterhalb der kleinsten `position` der letzten Seite. Ein Name fehlt (`null`), wenn das Konto nicht mehr
+        bekannt ist.
+      parameters:
+        - name: before
+          in: query
+          required: false
+          schema: {type: integer, format: int64}
+        - name: limit
+          in: query
+          required: false
+          description: Standard 50, höchstens 100; sonst 400 `notifications.limit_invalid`.
+          schema: {type: integer, minimum: 1, maximum: 100}
+      responses:
+        '200':
+          description: Eine Seite
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/NotificationItem'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-tm-session
+  responses:
+    Problem:
+      description: |
+        Problem nach RFC 9457. Codes dieses Bereichs: notifications.precondition_required, notifications.version_conflict,
+        notifications.sender_required, notifications.sender_invalid, notifications.language_invalid, notifications.switch_missing,
+        notifications.limit_invalid, auth.required, auth.forbidden, auth.csrf_invalid, auth.password_change_required.
+      headers:
+        X-Correlation-Id: {schema: {type: string, format: uuid}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Busy:
+      description: Eine Sperre wurde nicht rechtzeitig erhalten oder ein Deadlock trat auf (`notifications.busy`); die Anfrage darf wiederholt werden.
+      headers:
+        Retry-After: {schema: {type: integer}}
+        X-Correlation-Id: {schema: {type: string, format: uuid}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+  schemas:
+    Problem:
+      type: object
+      required: [title, status, instance, code, correlationId]
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        instance: {type: string}
+        code: {type: string}
+        correlationId: {type: string, format: uuid}
+        violations:
+          type: array
+          items: {type: string}
+      additionalProperties: true
+    NotificationSender:
+      type: object
+      required: [id, name, address]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        address: {type: string, description: 'Absenderadresse des Postfachs'}
+    NotificationSettings:
+      type: object
+      required: [mailboxId, senderUsable, language, assignment, answer, escalation, senders, version]
+      properties:
+        mailboxId: {type: [string, 'null'], format: uuid, description: 'Das gewählte Postfach, dessen SMTP Zugang sendet'}
+        senderUsable: {type: boolean}
+        language: {type: string, enum: [de, en]}
+        assignment: {type: boolean, description: 'Mail an die neue zuständige Person, wenn ein Ticket zugewiesen wird'}
+        answer: {type: boolean, description: 'Mail an die zuständige Person, wenn eine Kundenantwort an ihrem Ticket eingeht'}
+        escalation: {type: boolean, description: 'Mail an die Mitglieder der Gruppe einer erreichten Eskalationsstufe, die das Ticket lesen dürfen'}
+        senders:
+          type: array
+          items: {$ref: '#/components/schemas/NotificationSender'}
+        version: {type: integer, format: int64}
+        updatedAt: {type: [string, 'null'], format: date-time}
+    NotificationSettingsRequest:
+      type: object
+      additionalProperties: false
+      required: [language, assignment, answer, escalation]
+      properties:
+        mailboxId: {type: [string, 'null'], format: uuid}
+        language: {type: string, enum: [de, en]}
+        assignment: {type: boolean}
+        answer: {type: boolean}
+        escalation: {type: boolean}
+    NotificationItem:
+      type: object
+      required: [id, position, kind, state, reason, recipient, attempts, createdAt, sentAt]
+      properties:
+        id: {type: string, format: uuid}
+        position: {type: integer, format: int64}
+        kind: {type: string, enum: [assignment, answer, escalation]}
+        state:
+          type: string
+          enum: [pending, sending, sent, skipped, failed, uncertain]
+          description: |
+            `pending` wartet, `sending` ist dem Mailserver übergeben, `sent` wurde angenommen, `skipped` wurde absichtlich nicht gesendet,
+            `failed` wurde sicher nicht angenommen, `uncertain` wurde vielleicht angenommen und wird nie von selbst wiederholt.
+        reason:
+          type: [string, 'null']
+          description: |
+            Bei `skipped`: switched_off, no_sender, recipient_unavailable, ticket_unavailable, no_longer_assigned, no_longer_in_group, no_read_right.
+            Bei `failed` und `uncertain` ein stabiler Code des Versands, ohne Text des Mailservers. Sonst null.
+        recipient: {type: [string, 'null']}
+        attempts: {type: integer}
+        createdAt: {type: string, format: date-time}
+        sentAt: {type: [string, 'null'], format: date-time}

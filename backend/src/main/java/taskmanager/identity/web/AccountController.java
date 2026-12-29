@@ -49,21 +49,25 @@ class AccountController {
     record RenameRequest(String displayName) {
     }
 
+    record EmailRequest(String email) {
+    }
+
     /**
      * An account as the administration sees it. {@code oneTimePasswordState} is {@code none}, {@code open}, {@code expired} or
      * {@code used}; {@code oneTimePasswordExpiresAt} is set while a one time password was issued and not replaced.
      * {@code loginDelayedUntil} is set while a waiting time after failed logins runs (TASK-045). {@code authKind} is {@code local} or
      * {@code ldap}; the password and the display name of an {@code ldap} account belong to the directory (TASK-046). {@code kind} is
      * {@code internal} or {@code portal}; a portal account carries its customer organization and optionally its contact (TASK-075).
+     * {@code email} is the optional mail address of an internal account for the notifications (TASK-194), otherwise {@code null}.
      */
     record AccountBody(UUID id, String username, String displayName, boolean active, boolean passwordChangeRequired,
             String oneTimePasswordState, Instant oneTimePasswordExpiresAt, Instant loginDelayedUntil, Instant createdAt, String authKind,
-            String kind, UUID organizationId, UUID contactId) {
+            String kind, UUID organizationId, UUID contactId, String email) {
         static AccountBody of(AccountRecord account, Instant now, Instant delayedUntil) {
             return new AccountBody(account.id(), account.username(), account.displayName(), account.active(),
                 account.passwordChangeRequired(), account.oneTimeState(now).name().toLowerCase(java.util.Locale.ROOT),
                 account.passwordChangeRequired() ? account.oneTimeExpiresAt() : null, delayedUntil, account.createdAt(), account.authKind(),
-                account.kind(), account.organizationId(), account.contactId());
+                account.kind(), account.organizationId(), account.contactId(), account.email());
         }
     }
 
@@ -122,6 +126,15 @@ class AccountController {
         var actor = AdministrationRequests.actor(request);
         administration.early(AdministrationRight.ACCOUNTS_MANAGE);
         return body(accounts.rename(actor.view().username(), id, body == null ? null : body.displayName(),
+            () -> administration.require(AdministrationRight.ACCOUNTS_MANAGE)));
+    }
+
+    /** Sets or clears the mail address of an internal account for the notifications (TASK-194); an empty one removes it. */
+    @PutMapping("/{id}/email")
+    AccountBody changeEmail(@PathVariable UUID id, @RequestBody(required = false) EmailRequest body, HttpServletRequest request) {
+        var actor = AdministrationRequests.actor(request);
+        administration.early(AdministrationRight.ACCOUNTS_MANAGE);
+        return body(accounts.changeEmail(actor.view().username(), id, body == null ? null : body.email(),
             () -> administration.require(AdministrationRight.ACCOUNTS_MANAGE)));
     }
 

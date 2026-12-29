@@ -17,4 +17,7 @@ public interface GroupDirectory {
 
     /** The groups the account is a member of. */
     Set<UUID> groupsOf(UUID companyId, UUID accountId);
+
+    /** The accounts that are members of the group (TASK-194), whatever their state; the caller checks what it needs of each. */
+    Set<UUID> membersOf(UUID companyId, UUID groupId);
 }

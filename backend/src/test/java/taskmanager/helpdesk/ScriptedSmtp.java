@@ -18,11 +18,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Every mail it read to its end line counts as handed over; a mail it dropped or whose connection ended before counts as
  * broken.
  */
-final class ScriptedSmtp implements AutoCloseable {
+public final class ScriptedSmtp implements AutoCloseable {
     /** How long the server checks a mail in {@link Mode#SLOW_ACCEPT}. */
     static final java.time.Duration SLOW = java.time.Duration.ofSeconds(6);
 
-    enum Mode {
+    public enum Mode {
         /** Answers 250 to everything and takes the mail. */
         ACCEPT,
         /** Reads the whole mail and closes the connection without an answer to its end. */
@@ -57,7 +57,7 @@ final class ScriptedSmtp implements AutoCloseable {
     private volatile Socket current;
     private final java.util.concurrent.CountDownLatch gate = new java.util.concurrent.CountDownLatch(1);
 
-    ScriptedSmtp(Mode mode) throws IOException {
+    public ScriptedSmtp(Mode mode) throws IOException {
         this.mode = mode;
         this.server = new ServerSocket(0);
         this.thread = new Thread(this::serve, "scripted-smtp");
@@ -65,30 +65,30 @@ final class ScriptedSmtp implements AutoCloseable {
         this.thread.start();
     }
 
-    int port() {
+    public int port() {
         return server.getLocalPort();
     }
 
-    void mode(Mode value) {
+    public void mode(Mode value) {
         mode = value;
     }
 
-    int connections() {
+    public int connections() {
         return connections.get();
     }
 
     /** Lets a {@link Mode#HELD} server answer. */
-    void release() {
+    public void release() {
         gate.countDown();
     }
 
     /** The mails whose connection ended before their end line; the server holds none of them. */
-    List<String> broken() {
+    public List<String> broken() {
         return broken;
     }
 
     /** The mails the server read to their end line, whatever it answered. */
-    List<String> handedOver() {
+    public List<String> handedOver() {
         return handedOver;
     }
 

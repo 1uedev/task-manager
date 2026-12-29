@@ -31,4 +31,13 @@ public interface Permissions {
      * For lists whose entries need no action of their own, such as the projects of a portal account.
      */
     boolean current(AccessContext actor);
+
+    /**
+     * The decision for another person who has no session in this request, such as the recipient of a notification (TASK-194,
+     * DEC-208). The same rules as {@link #inspect}: the shared rights lock, the locking identity check of the account and the
+     * resource supplier, which must be built for {@code accountId}, all held until the commit of the caller's transaction. Instead of
+     * a session the account must be an active internal account of the company; a portal account, a deactivated one and an unknown
+     * one are denied. The answer is a read snapshot and never a capability for a later write. Needs an existing transaction.
+     */
+    Decision inspectAccount(UUID companyId, UUID accountId, Supplier<ResourceContext> resource, String action, Set<String> fields);
 }

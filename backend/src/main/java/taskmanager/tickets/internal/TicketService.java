@@ -30,6 +30,7 @@ import taskmanager.projects.ProjectAccess;
 import taskmanager.projects.ProjectConfiguration;
 import taskmanager.projects.ProjectConfiguration.CustomField;
 import taskmanager.tickets.TicketAccess;
+import taskmanager.tickets.TicketAssigned;
 import taskmanager.tickets.TicketListPlanning;
 import taskmanager.tickets.TicketListPlanning.Deadline;
 import taskmanager.tickets.TicketListTags;
@@ -485,6 +486,9 @@ public class TicketService {
             }
         });
         events.publishEvent(ticket.changed(configuration));
+        if (assignee != null) {
+            events.publishEvent(new TicketAssigned(ticket.companyId(), projectId, ticket.id(), number, ticket.version(), null, assignee, actor.userId()));
+        }
         return view(ticket, readableFields(actor, resource, projectId), writable(actor, resource, projectId));
     }
 
@@ -613,6 +617,10 @@ public class TicketService {
             tickets.change(ticket.id(), changed.version(), now, actor.userId(), field, before.get(field), after.get(field));
         }
         events.publishEvent(changed.changed(configuration));
+        if (assignee != null && !assignee.equals(ticket.assignee())) {
+            events.publishEvent(new TicketAssigned(changed.companyId(), projectId, changed.id(), number, changed.version(), ticket.assignee(), assignee,
+                actor.userId()));
+        }
         return view(changed, readableFields(actor, resource, projectId), writable(actor, resource, projectId));
     }
 

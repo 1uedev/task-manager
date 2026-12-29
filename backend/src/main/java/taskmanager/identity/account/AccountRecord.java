@@ -18,7 +18,8 @@ public record AccountRecord(
         String externalId,
         String kind,
         UUID organizationId,
-        UUID contactId) {
+        UUID contactId,
+        String email) {
 
     public static final String LOCAL = "local";
     public static final String LDAP = "ldap";
@@ -35,7 +36,15 @@ public record AccountRecord(
             Instant oneTimeExpiresAt, Instant oneTimeUsedAt, boolean active, Instant createdAt, Instant updatedAt, String authKind,
             String externalId) {
         this(id, username, displayName, passwordHash, passwordChangeRequired, oneTimeExpiresAt, oneTimeUsedAt, active, createdAt,
-            updatedAt, authKind, externalId, INTERNAL, null, null);
+            updatedAt, authKind, externalId, INTERNAL, null, null, null);
+    }
+
+    /** An account without a mail address, the form every account had before TASK-194. */
+    public AccountRecord(UUID id, String username, String displayName, String passwordHash, boolean passwordChangeRequired,
+            Instant oneTimeExpiresAt, Instant oneTimeUsedAt, boolean active, Instant createdAt, Instant updatedAt, String authKind,
+            String externalId, String kind, UUID organizationId, UUID contactId) {
+        this(id, username, displayName, passwordHash, passwordChangeRequired, oneTimeExpiresAt, oneTimeUsedAt, active, createdAt,
+            updatedAt, authKind, externalId, kind, organizationId, contactId, null);
     }
 
     /** True for an account of the portal (TASK-075). */

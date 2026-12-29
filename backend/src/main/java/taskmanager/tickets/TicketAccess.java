@@ -131,6 +131,12 @@ public interface TicketAccess {
     Optional<String> title(UUID ticketId);
 
     /**
+     * The current assignee of the ticket (TASK-194), or empty for an unassigned or unknown ticket. Needs no lock; read it in the
+     * transaction of the change that needs it.
+     */
+    Optional<UUID> assignee(UUID ticketId);
+
+    /**
      * Every ticket of the company with its five fields, to rebuild a projection (TASK-029). Needs a transaction; the fields
      * must not be shown without the read rules of the reader.
      */

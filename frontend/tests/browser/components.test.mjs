@@ -101,7 +101,7 @@ describe('the account table', () => {
       assert.equal(await head('Anmeldename').getAttribute('aria-sort'), 'descending');
       assert.deepEqual(await names(page), collate(loaded).reverse());
 
-      for (const [label, column] of [['Anzeigename', 2], ['Zustand', 3]]) {
+      for (const [label, column] of [['Anzeigename', 2], ['Mailadresse', 3], ['Zustand', 4]]) {
         await head(label).getByRole('button').click();
         assert.equal(await head(label).getAttribute('aria-sort'), 'ascending');
         assert.equal(await head('Anmeldename').getAttribute('aria-sort'), null, 'only one column is sorted');

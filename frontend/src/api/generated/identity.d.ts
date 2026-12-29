@@ -152,6 +152,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{accountId}/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mailadresse für Benachrichtigungen setzen oder entfernen (Recht accounts.manage)
+         * @description Die Adresse gehört nur zum Konto einer Person der Anwendung und dient allein den Benachrichtigungen (TASK-194). Sie wird
+         *     ohne Rand getrimmt und in Kleinbuchstaben gespeichert; ein leerer Wert entfernt sie. Eine einfache Adresse `name@domain`
+         *     mit höchstens 254 Zeichen, ohne Leerraum, Steuerzeichen und die Zeichen `<>",;()[]\` (400 mit `email.invalid` oder
+         *     `email.too_long`). Ein Portalkonto bekommt keine (400 mit `email.not_for_portal`). Der Server liest keine Adresse aus dem
+         *     Verzeichnis. Das Protokoll hält nur fest, dass eine Adresse gesetzt oder entfernt wurde (`account.email_changed`,
+         *     `account.email_removed`), nie die Adresse. Bleibt sie gleich, wird nichts geschrieben.
+         */
+        put: operations["changeAccountEmail"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{accountId}/clear-login-delay": {
         parameters: {
             query?: never;
@@ -391,7 +418,7 @@ export interface components {
              *     Sitzung (GET /session), leer bei eingeschränkter Sitzung und bei einer Installation ohne Unternehmen; in Antworten auf
              *     Anmeldung und Passwortwechsel fehlt sie, der Client liest danach den Zustand. Ein Hinweis, was die Oberfläche zeigt, nie eine Berechtigung.
              */
-            rights?: ("accounts.manage" | "ai.manage" | "appearance.manage" | "git.manage" | "helpdesk.manage" | "jobs.manage" | "operations.read" | "permissions.manage" | "projects.manage" | "session_duration.manage" | "sla.manage" | "tags.manage")[];
+            rights?: ("accounts.manage" | "ai.manage" | "appearance.manage" | "git.manage" | "helpdesk.manage" | "jobs.manage" | "notifications.manage" | "operations.read" | "permissions.manage" | "projects.manage" | "session_duration.manage" | "sla.manage" | "tags.manage")[];
             /**
              * @description `ldap`: das Passwort gehört dem Verzeichnis, die Oberfläche bietet keinen Passwortwechsel an.
              * @enum {string|null}
@@ -431,6 +458,8 @@ export interface components {
             id: string;
             username: string;
             displayName?: string | null;
+            /** @description Mailadresse für Benachrichtigungen (TASK-194); null ohne Adresse und immer null bei Portalkonten */
+            email?: string | null;
             active: boolean;
             passwordChangeRequired: boolean;
             /**
@@ -564,7 +593,7 @@ export interface components {
          *     request.invalid (mit violations), auth.required, auth.session_expired, auth.invalid_credentials,
          *     auth.one_time_password_expired, auth.one_time_password_used, auth.password_change_required, auth.csrf_invalid, auth.forbidden,
          *     password.current_incorrect, password.policy_violation (mit violations), account.not_found,
-         *     account.username_taken, account.last_administrator, account.not_administrator, account.directory_managed, account.already_local, ldap.not_configured,
+         *     account.username_taken, email.invalid, email.too_long, email.not_for_portal, account.last_administrator, account.not_administrator, account.directory_managed, account.already_local, ldap.not_configured,
          *     auth.directory_unavailable (503, das Verzeichnis antwortet nicht), auth.busy (503 mit Retry-After, siehe `Busy`). Gründe in `violations` der Konten: username.invalid,
          *     username.required, displayName.too_long, displayName.invalid, paging.invalid.
          */
@@ -844,6 +873,39 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            503: components["responses"]["Busy"];
+        };
+    };
+    changeAccountEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    email?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Geändert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             503: components["responses"]["Busy"];
         };
     };
