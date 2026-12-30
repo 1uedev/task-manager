@@ -29,7 +29,7 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 ## TASK-199 Browsertest des Portals wartet auf die geladenen Daten
 
-**Bezug:** REQ-PORTAL-001; DEC-197 (Schnellablauf); in der CI von PR #480 rot gewordener Browsertest `portal` (`0 !== 1` bei den Zeilen der Anfragenliste). **Verantwortlich:** claude-20261230-portaltest-01. **Abgeschlossen:** 2026-12-30.
+**Bezug:** REQ-PORTAL-001; DEC-197 (Schnellablauf); in der CI von PR #480 rot gewordener Browsertest `portal` (`0 !== 1` bei den Zeilen der Anfragenliste) und Holgers „Ja“ vom 30. Dezember 2026 auf den Vorschlag, das als kleinen PR zu beheben. **Verantwortlich:** claude-20261230-portaltest-01. **Abgeschlossen:** 2026-12-30.
 
 **Abnahmekriterien:** (1) Der Test liest die Anfragenliste, die Breite der Seite und die Tagauswahl erst, wenn sie geladen sind, und ist auch mit verzögerten Antworten grün; (2) wo er erwartet, dass etwas fehlt, ist die zugehörige Antwort vorher da.
 
@@ -45,7 +45,7 @@ Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen er
 
 **Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197).
 
-**Referenz:** PR aus Branch claude/project-thread-j61yc0.
+**Referenz:** PR #482, Branch claude/project-thread-j61yc0.
 
 ## TASK-198 Benachrichtigungen: Konflikthinweis bleibt stehen
 
