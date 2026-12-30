@@ -27,6 +27,26 @@ Jeder Eintrag enthält:
 
 Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen erzeugen neue, verknüpfte Aufgaben in TODO.md. Sachliche Berichtigungen werden als datierter Nachtrag kenntlich gemacht. Eine erledigte Spezifikationsaufgabe wird nicht als erledigte Produktfunktion bezeichnet.
 
+## TASK-199 Browsertest des Portals wartet auf die geladenen Daten
+
+**Bezug:** REQ-PORTAL-001; DEC-197 (Schnellablauf); in der CI von PR #480 rot gewordener Browsertest `portal` (`0 !== 1` bei den Zeilen der Anfragenliste). **Verantwortlich:** claude-20261230-portaltest-01. **Abgeschlossen:** 2026-12-30.
+
+**Abnahmekriterien:** (1) Der Test liest die Anfragenliste, die Breite der Seite und die Tagauswahl erst, wenn sie geladen sind, und ist auch mit verzögerten Antworten grün; (2) wo er erwartet, dass etwas fehlt, ist die zugehörige Antwort vorher da.
+
+**Umfang:** Nur `frontend/tests/browser/portal.test.mjs`. Kein Produktcode, kein Testersatz, kein Vertrag.
+
+**Ergebnis:** Die Überschrift der Seite ist vor den Listen da, die jeweils eigene Anfragen an den Server sind. Der Test wartet jetzt an vier Stellen auf den gelesenen Inhalt (Zeilen der Liste, Breite erst nach der Liste, zweimal die Tagauswahl) und an zwei Stellen auf die Antwort, bevor er ein Fehlen prüft (Markierung „neu“, interner Anhang). Die beiden letzten waren nie rot, hätten aber auch bei einem Fehler grün sein können. Im Produkt wurde kein Fehler gefunden: während des Ladens zeigt die Seite die Ladeanzeige und keinen falschen leeren Stand.
+
+**Grenzen:** Andere Browsertests wurden nicht auf dasselbe Muster geprüft. Die Fälle, die eine verspätete Antwort mit fester Wartezeit von 300 Millisekunden prüfen, bleiben unverändert.
+
+**Prüfungen:** Gezielt, Autor, Chromium und Playwright: Die Probe verzögert jeweils eine Art von Leseanfragen um 1,5 Sekunden. Vor der Änderung wurden damit vier Fälle rot, nach der Änderung sind mit verzögerten Listen, Tags, Aktivität, Anhängen, Gespräch und Sitzung sowie mit 0,6 Sekunden auf allen Leseanfragen 24 von 24 grün. Mit absichtlich falschem Testersatz (Markierung immer „neu“, interner Anhang im Portal) blieben die alten Prüfungen grün und die neuen werden rot. Ohne Probe dreimal 24 von 24 grün. Nicht gelaufen: übrige Browsertests und Backend Suiten, die übernimmt die CI.
+
+**Review:** Keine getrennte KI Prüfung angefordert (Schnellablauf).
+
+**Abnahme:** Holger durch Merge dieses PR (Schnellablauf, DEC-197).
+
+**Referenz:** PR aus Branch claude/project-thread-j61yc0.
+
 ## TASK-198 Benachrichtigungen: Konflikthinweis bleibt stehen
 
 **Bezug:** REQ-TKT-005; DEC-197 (Schnellablauf); Befund F8 der Codex Prüfung und F4 der Claude Prüfung von TASK-194, Teil von Punkt 7 der TASK-196, und Holgers „Ja“ vom 29. Dezember 2026 auf den Vorschlag, das vorab im Schnellablauf zu beheben. **Verantwortlich:** claude-20261229-notifyreview-01. **Abgeschlossen:** 2026-12-29.

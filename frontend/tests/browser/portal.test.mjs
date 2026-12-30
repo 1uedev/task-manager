@@ -35,6 +35,15 @@ async function session(backend, as, hash) {
   return open(browser, `${base()}${hash}`, { locale: 'de-DE', setup: (context, page) => backend.install(context, page, { as }) });
 }
 
+// The heading of a page is there before its lists (each has a read of its own), so a test waits for what it reads. Where it
+// expects that something is absent there is nothing to wait for: this waits for the answer of that read and two frames of the page.
+async function afterRead(page, pathEnd, action) {
+  const answer = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(pathEnd));
+  await action();
+  await (await answer).finished();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+}
+
 async function finish(opened) {
   try {
     assert.deepEqual(opened.problems.filter((text) => !/Failed to load resource/.test(text)), [], 'no console warnings, errors or page errors');
@@ -109,6 +118,7 @@ describe('portal accounts', () => {
     await page.getByRole('heading', { name: 'Ihre Anfragen' }).waitFor();
     assert.equal(await page.locator('.sidebar').count(), 0, 'no internal navigation');
     const rows = page.getByTestId('portal-tickets').locator('tbody tr');
+    await rows.first().waitFor();
     assert.equal(await rows.count(), 1);
     assert.match(await rows.first().innerText(), /Anmeldung prüfen/);
     await page.getByRole('button', { name: 'Anmeldung prüfen' }).click();
@@ -212,7 +222,7 @@ describe('portal conversation', () => {
     const conversation = page.getByTestId('portal-conversation');
     await conversation.waitFor();
     assert.match(await conversation.innerText(), /Support[\s\S]*Ein Techniker kommt morgen\./);
-    await page.getByRole('button', { name: 'Zurück zur Übersicht' }).click();
+    await afterRead(page, '/activity', () => page.getByRole('button', { name: 'Zurück zur Übersicht' }).click());
     await page.getByTestId('portal-tickets').waitFor();
     assert.equal(await page.getByTestId('portal-unread').count(), 0, 'opened, so no longer new');
     await finish(portal);
@@ -233,6 +243,7 @@ describe('portal conversation', () => {
 
     const portal = await session(backend, { username: 'lea.lang' }, '#/');
     const page = portal.page;
+    await page.getByTestId('portal-tickets').waitFor();
     const list = await page.locator('main').boundingBox();
     assert.ok(list.width > 700, `the portal list uses the width of the window, not a narrow column (was ${list.width}px)`);
     await page.getByTestId('portal-tickets').getByRole('button', { name: 'Anmeldung prüfen' }).click();
@@ -341,7 +352,7 @@ describe('portal conversation', () => {
     backend.state.attachments.push({ id: '00000000-0000-4000-8000-0000000000f1', ticket: ticket.id, name: 'handbuch.pdf', size: 4, sha256: 'a'.repeat(64),
       uploadedAt: '2026-11-02T08:00:00Z', uploadedBy: backend.anna.id, content: Buffer.from('%PDF'), removed: false, visibility: 'internal' });
     const portalBefore = await session(backend, { username: 'lea.lang' }, '#/');
-    await portalBefore.page.getByRole('button', { name: 'Anmeldung prüfen' }).click();
+    await afterRead(portalBefore.page, '/attachments', () => portalBefore.page.getByRole('button', { name: 'Anmeldung prüfen' }).click());
     await portalBefore.page.getByTestId('portal-conversation').or(portalBefore.page.getByText('Noch keine Nachrichten.')).first().waitFor();
     assert.equal(await portalBefore.page.getByTestId('portal-attachments').count(), 0);
     await finish(portalBefore);
@@ -455,6 +466,7 @@ describe('portal tags', () => {
     await rows.first().waitFor();
     assert.equal(await rows.count(), 2);
     const filter = page.getByLabel('Tag', { exact: true });
+    await filter.locator('option', { hasText: 'Wartung' }).waitFor({ state: 'attached' });
     assert.deepEqual(await filter.locator('option').allInnerTexts(), ['Alle Tags', 'Wartung'], 'no internal tag offered');
     await filter.selectOption({ label: 'Wartung' });
     await page.waitForFunction(() => document.querySelectorAll('[data-testid="portal-tickets"] tbody tr').length === 1);
@@ -576,6 +588,7 @@ describe('portal review findings of TASK-076 to TASK-078', () => {
     const rows = page.getByTestId('portal-tickets').locator('tbody tr');
     await rows.first().waitFor();
     const filter = page.getByLabel('Tag', { exact: true });
+    await filter.locator('option').nth(20).waitFor({ state: 'attached' });
     assert.equal(await filter.locator('option').count(), 21, 'all tags and the first twenty suggestions');
     assert.equal((await filter.locator('option').allInnerTexts()).includes('A11 Tag 21'), false);
     await page.getByLabel('Tag suchen').fill('tag 21');
