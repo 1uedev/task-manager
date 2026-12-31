@@ -79,6 +79,12 @@ class ReplySender implements JobHandler {
         return timeout;
     }
 
+    /** Both senders share one group: together they never occupy every worker thread of an executor (TASK-196). */
+    @Override
+    public String concurrencyGroup() {
+        return "mail.send";
+    }
+
     /** What an attempt does after the first transaction: send this mail with this password, or nothing. */
     private record Prepared(Mailbox mailbox, String password, MailSender.Outgoing mail, UUID by) {
     }

@@ -10,13 +10,24 @@ info:
     Kontenverwaltung (`PUT /accounts/{accountId}/email` im Identitätsvertrag).
 
     Regeln, die nicht in den Endpunkten stehen: Jedes Ereignis wird je Person genau einmal gespeichert; eine wiederholte Verarbeitung
-    derselben Änderung, Antwort oder Stufe erzeugt keine zweite Mail. Beim Versand prüft der Server die Rechte der Person erneut:
-    ohne Leserecht für das Ticket entfällt die Mail, der Titel steht nur bei Leserecht für das Feld `title` in der Mail, und nie ein Text
-    einer Kundenmail, eines Portalbeitrags oder einer Notiz. Wer die Änderung selbst auslöst, bekommt keine Mail. Ohne gewähltes
+    derselben Änderung, Antwort oder Stufe erzeugt keine zweite Mail. Beim Versand prüft der Server die Rechte der Person erneut,
+    und zwar genau die, mit denen die Anwendung der Person diese Information selbst zeigt: Zuweisung `ticket.read` (der Titel
+    steht nur bei Leserecht für das Feld `title` in der Mail), Kundenantwort per Mail wie die Liste „Neue Kundenantworten“
+    (`ticket.read`, Aktion `helpdesk.reply` und Leseregeln für `mail` und `contact`), Kundenantwort des Portals wie das Gespräch im
+    Ticket (`ticket.read` und Leseregel für `mail`), SLA Eskalation wie die Liste „SLA Eskalationen“ (`ticket.read` und Leseregeln
+    für `customer` und `priority`). Fehlt eine Regel, entfällt die Mail (`skipped` mit `no_read_right`, `no_answer_right` oder
+    `no_deadline_right`). Nie steht ein Text einer Kundenmail, eines Portalbeitrags oder einer Notiz in der Mail. Wer die Änderung
+    selbst auslöst, bekommt für keine Art eine Mail, auch nicht für eine Eskalationsstufe, die seine eigene Änderung erreicht hat.
+    Eine Eskalation erreicht höchstens 200 Personen der Gruppe; hat die Gruppe mehr erreichbare Mitglieder, zählt die Grenze erst
+    nach der Rechteprüfung, und höchstens 200 Zeilen von Personen ohne Mail werden gespeichert. Ohne gewähltes
     Postfach oder bei ausgeschalteter Art entsteht nichts. Eine Mail, deren Annahme unklar bleibt, wird nie von selbst wiederholt
-    (`uncertain`). Ein Ausfall des Mailservers hält keine Änderung an einem Ticket, kein Einlesen von Mails und keine Überwachung der
-    Servicefristen auf. Sitzung, CSRF und `Cache-Control: no-store` gelten wie im Identitätsvertrag. Eine nicht rechtzeitig erhaltene
-    Datenbanksperre oder ein Deadlock antwortet 503 `notifications.busy` mit `Retry-After`.
+    (`uncertain`); auch nach einer Rücksicherung (Befehl `after-restore`) werden wartende und gerade versendete Benachrichtigungen
+    so gehalten (Code `notifications.restored`) und nie gesendet. Die Verwaltung kann eine unklare Benachrichtigung als geklärt
+    vermerken (`POST /notifications/items/{id}/clear`); sie bleibt `uncertain` und wird nie gesendet. Ein Ausfall des Mailservers
+    hält keine Änderung an einem Ticket, kein Einlesen von Mails und keine Überwachung der Servicefristen auf: die Aufträge
+    des Mailversands belegen ab zwei Arbeitsfäden je Ausführer nie alle (bei einem Faden gibt es nichts zu verschonen). Sitzung, CSRF und `Cache-Control: no-store` gelten wie im
+    Identitätsvertrag. Eine nicht rechtzeitig erhaltene Datenbanksperre oder ein Deadlock antwortet an jedem Endpunkt, auch bei der
+    Prüfung des Rechts selbst, 503 `notifications.busy` mit `Retry-After`.
 servers:
   - url: /api/v1
 security:
@@ -105,6 +116,31 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Busy'}
+  /notifications/items/{id}/clear:
+    post:
+      operationId: clearNotification
+      summary: Eine unklare Benachrichtigung als geklärt vermerken (Recht notifications.manage)
+      description: |
+        Vermerkt, wer sich eine Benachrichtigung ansah, deren Annahme durch den Mailserver unklar blieb, und wann. Die Benachrichtigung
+        bleibt `uncertain` und wird nie gesendet; geändert wird nur der Vermerk (`clearedAt`), mit Eintrag im Protokoll der
+        Benachrichtigungen (ohne Adresse). Die Zeile ist während des Vermerks gesperrt. Wiederholt ändert der Aufruf nichts. Jeder
+        andere Zustand antwortet 409 `notifications.not_uncertain`, eine unbekannte Kennung 404 `notifications.item_not_found`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Die Benachrichtigung mit dem Vermerk
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NotificationItem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Busy'}
 components:
   securitySchemes:
     sessionCookie:
@@ -116,7 +152,7 @@ components:
       description: |
         Problem nach RFC 9457. Codes dieses Bereichs: notifications.precondition_required, notifications.version_conflict,
         notifications.sender_required, notifications.sender_invalid, notifications.language_invalid, notifications.switch_missing,
-        notifications.limit_invalid, auth.required, auth.forbidden, auth.csrf_invalid, auth.password_change_required.
+        notifications.limit_invalid, notifications.item_not_found, notifications.not_uncertain, auth.required, auth.forbidden, auth.csrf_invalid, auth.password_change_required.
       headers:
         X-Correlation-Id: {schema: {type: string, format: uuid}}
       content:
@@ -179,7 +215,7 @@ components:
         escalation: {type: boolean}
     NotificationItem:
       type: object
-      required: [id, position, kind, state, reason, recipient, attempts, createdAt, sentAt]
+      required: [id, position, kind, state, reason, recipient, attempts, createdAt, sentAt, clearedAt]
       properties:
         id: {type: string, format: uuid}
         position: {type: integer, format: int64}
@@ -193,9 +229,14 @@ components:
         reason:
           type: [string, 'null']
           description: |
-            Bei `skipped`: switched_off, no_sender, recipient_unavailable, ticket_unavailable, no_longer_assigned, no_longer_in_group, no_read_right.
+            Bei `skipped`: switched_off, no_sender, recipient_unavailable, ticket_unavailable, no_longer_assigned, no_longer_in_group,
+            no_read_right, no_answer_right, no_deadline_right.
             Bei `failed` und `uncertain` ein stabiler Code des Versands, ohne Text des Mailservers. Sonst null.
         recipient: {type: [string, 'null']}
         attempts: {type: integer}
         createdAt: {type: string, format: date-time}
         sentAt: {type: [string, 'null'], format: date-time}
+        clearedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Wann die Verwaltung die unklare Benachrichtigung als geklärt vermerkte; nur bei `uncertain`, sonst null.

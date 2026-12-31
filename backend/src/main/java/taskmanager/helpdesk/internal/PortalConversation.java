@@ -214,7 +214,7 @@ public class PortalConversation {
             PortalRepository.Post.CUSTOMER, actor.userId(), body, now, actor.organizationId(), null);
         posts.insert(post);
         carried.forEach(file -> posts.link(post.id(), file.id()));
-        events.publishEvent(new CustomerAnswered(actor.companyId(), projectId, portal.ticketId(), now, post.id()));
+        events.publishEvent(new CustomerAnswered(actor.companyId(), projectId, portal.ticketId(), now, post.id(), actor.userId(), true));
         repository.audit(actor.companyId(), "ticket", portal.ticketId(), "portal.posted",
             JSON.writeValueAsString(new PostDetail(post.id(), carried.size())), actor.userId(), now);
         return new Entry("post", post.id(), now, PortalRepository.Post.CUSTOMER, true, null, body, carried, null);

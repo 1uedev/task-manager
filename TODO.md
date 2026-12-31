@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 2 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-196](#task-196-befunde-der-prüfungen-der-mail-benachrichtigungen-beheben) | Befunde der Prüfungen der Mail Benachrichtigungen beheben | claude-20261229-notifyfix-01 | 2026-12-29 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -45,6 +43,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
 | [TASK-194](#task-194-mail-benachrichtigungen-stufe-1) | Mail Benachrichtigungen Stufe 1 | claude-20261229-notify-01 | 2026-12-29 |
+| [TASK-196](#task-196-befunde-der-prüfungen-der-mail-benachrichtigungen-beheben) | Befunde der Prüfungen der Mail Benachrichtigungen beheben | claude-20261229-notifyfix-01 | 2026-12-29 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -93,7 +92,7 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-196 Befunde der Prüfungen der Mail Benachrichtigungen beheben
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261229-notifyfix-01 · **Aktualisiert:** 2026-12-29
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261229-notifyfix-01 · **Aktualisiert:** 2026-12-29
 
 **Bezug:** TASK-194; REQ-TKT-005, REQ-HD-005, REQ-ACL-003, REQ-ACL-004; DEC-208, DEC-209. **Abhängigkeiten:** Ergebnis von TASK-194 ist auf main (PR #477). **Arbeitsstand:** Branch claude/project-thread-ro84n4. Der schnelle Ablauf gilt nicht (Verhalten, Migration, Vertrag, Rechte, Mail).
 
@@ -122,7 +121,9 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 8. Vermerk „geklärt“ verändert nur unklare Zeilen, löst keinen Versand aus und steht im Protokoll.
 9. Je Befund zuerst ein roter Test, eigene Gegenprüfung aller Varianten, getrennte Claude Prüfung vor dem Ergebnis PR; nur gezielte Tests, die übrigen Läufe übernimmt CI.
 
-**Nächster Schritt:** Nach dem Merge der Reservierung setzt die Sitzung claude-20261229-notifyfix-01 um. Danach Abnahme von TASK-194 und TASK-196 zusammen.
+**Übergabe:** Das Ergebnis liegt im Ergebnis PR dieser Aufgabe vor. Rücksicherung: `after-restore` hält offene Benachrichtigungen als `uncertain` mit dem Grund `notifications.restored` (Port `NotificationsRestore`, Bericht, Audit, docs/BACKUP_RESTORE.md). Rechteprofil je Art in `RecipientRights` mit den Gründen `no_read_right`, `no_answer_right` und `no_deadline_right`. Empfänger: die handelnde Person (Ereignisfeld `actor` oder Person der Anfrage) ist für alle Arten ausgenommen, die Obergrenze von 200 zählt nach der Rechteprüfung, Adresse, Zuständigkeit, Gruppe und Schalter werden nach den Sperren gelesen. Mailaufträge: `JobHandler.concurrencyGroup()` mit der Gruppe `mail.send` und höchstens Fäden minus eins je Ausführer. 503 `notifications.busy` auch bei der Vorprüfung des Rechts. Eine Adressregel in `platform.MailAddress` für Konto, Datenbank und Versand, Migration V0079 (setzt Bestandsadressen, die sie verletzen, auf null, und fügt `cleared_at` und `cleared_by` hinzu). Neuer Endpunkt `POST /notifications/items/{id}/clear` und die Seite mit bleibendem Hinweis, Fokus und der Schaltfläche „Als geklärt vermerken“. Der Konflikthinweis (TASK-198, PR #480) ist mit übernommen. Eigene Gegenprüfung: docs/REVIEW_TASK-196_SELF.md (19 Gegenproben, 18 gefangen) und getrennte Claude Prüfung docs/REVIEW_TASK-196_CLAUDE.md (nachbessern, klein; F1 bis F3 behoben: Zuweisung braucht die Leseregel `assignee`, Tests zu Zuständigkeit und Schalter, die Zusage zu den Arbeitsfäden gilt ab zwei Fäden). Benannte Grenzen: der Probelauf der Rücksicherung schaltet Benachrichtigungen nicht ein, der rote Beleg ist die Gegenprobe auf dem fertigen Stand und kein Lauf auf main, die Rechteprüfung beim Ereignis läuft nur oberhalb von 200 Kandidaten, Bestandsadressen gegen die Regel werden gelöscht, Portalantworten verlangen `ticket.read` und das lesbare Feld `mail` (Auslegung).
+
+**Nächster Schritt:** Holger: grüne CI abwarten, Ergebnis PR auf bereit setzen und zusammenführen; danach Prüfung und Abnahme von TASK-194 und TASK-196 zusammen.
 
 ## TASK-197 Portalbeiträge ohne Zuständigkeit in „Neue Kundenantworten“ zeigen
 

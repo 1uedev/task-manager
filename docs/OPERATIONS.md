@@ -193,7 +193,7 @@ Diese Fälle beschreiben spätere Tests. Jetzt wurden nur Dokumentkonsistenz und
 | O06 WAL-Archivierung erfolgreich, Datei fehlt | Kein vollständiger gemeinsamer Sicherungspunkt; RPO-Überwachung meldet den Rückstand. |
 | O07 Host vollständig verloren | Frische Wiederherstellung einschließlich Dateien, Konfiguration und Schlüsseln; RPO/RTO unter dem gewählten Profil nachweisen. |
 | O08 Sicherung beschädigt / Schlüssel fehlt | Punkt gilt als nicht wiederherstellbar; Alarm und transparenter Rückfall auf älteren geprüften Punkt, keine falsche Zielerfüllung. |
-| O09 Rücksicherung nach erfolgtem Versand | Unklare alte Versandaufträge bleiben angehalten; keine blinde erneute Mailzustellung. |
+| O09 Rücksicherung nach erfolgtem Versand | Unklare alte Versandaufträge bleiben angehalten; keine blinde erneute Mailzustellung. Das gilt für Mailantworten und für Benachrichtigungen (TASK-196). |
 | O10 Rücksicherung nach Rechteentzug oder Löschung | Sitzungen ungültig; bekannte Änderungen vor Freigabe nachziehen; unklare Zugänge gesperrt. |
 | O11 Update / Schemaänderung schlägt fehl | Genau ein Schemaänderungslauf, dokumentierte Rückkehr; kein Start inkompatibler Anwendungsversion. |
 | O12 Speichergrenzen / blockiertes Backupziel | Frühzeitige Warnung und kontrollierte Begrenzung; keine automatische Löschung von Fachinhalten. |

@@ -20,5 +20,15 @@ public interface JobHandler {
         return Duration.ofMinutes(5);
     }
 
+    /**
+     * The group of kinds whose attempts may wait a long time for something outside the application, such as an answer of a
+     * mail server (TASK-196). An executor never lets the attempts of one group occupy all of its worker threads: at least one
+     * thread stays free for the other jobs, so recurring tasks such as the watch of the deadlines keep their beat while a mail
+     * server does not answer. {@code null} means no group.
+     */
+    default String concurrencyGroup() {
+        return null;
+    }
+
     void handle(JobExecution execution) throws Exception;
 }
