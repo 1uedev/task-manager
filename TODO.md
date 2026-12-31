@@ -16,7 +16,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 2 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
@@ -31,6 +31,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
 | [TASK-197](#task-197-portalbeiträge-ohne-zuständigkeit-in-neue-kundenantworten-zeigen) | Portalbeiträge ohne Zuständigkeit in „Neue Kundenantworten“ zeigen | claude-20261231-portalanswers-01 | 2026-12-31 |
+| [TASK-200](#task-200-titel-archivierter-wikiseiten-im-ticket-nur-mit-veröffentlichungsrecht-zeigen) | Titel archivierter Wikiseiten im Ticket nur mit Veröffentlichungsrecht zeigen | claude-20261231-wikititle-01 | 2026-12-31 |
 
 ### Blockiert – BLOCKIERT
 
@@ -53,6 +54,26 @@ Neue Aufgaben verwenden die nächste freie TASK-ID. Pflichtangaben sind Status, 
 ## Vorgemerkte Entwicklung nach gesonderter Beauftragung
 
 Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-021 als isolierten Nachweis, DEC-055 die Backendgrundlage aus TASK-022, DEC-056 die React-Grundfläche aus TASK-023 und DEC-057 das Berechtigungsmodul aus TASK-025; die weiteren Implementierungsaufgaben bleiben Vorschläge, keine laufenden Aufträge. **BLOCKIERT** bedeutet: Implementierung noch nicht beauftragt und jeweils genannte Entscheidungen/Abhängigkeiten noch nicht erfüllt. TASK-024 ist inzwischen durch Claim-PR #73 für claude-20261018-identity-01 reserviert; TASK-026 bis TASK-031 haben weiterhin keinen Besitzer oder Arbeitsbranch. Nach ausdrücklicher Freigabe hebt die Koordination den passenden Blocker auf; dann gilt die normale Claim-PR-Regel. Umfang, Detailverträge und Folgeabhängigkeiten sind vor der Reservierung gegen die tatsächliche Entscheidung zu prüfen. Ein Merge allein ersetzt keine Abnahme.
+
+## TASK-200 Titel archivierter Wikiseiten im Ticket nur mit Veröffentlichungsrecht zeigen
+
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261231-wikititle-01 · **Aktualisiert:** 2026-12-31
+
+**Bezug:** TASK-193; REQ-TKT-002, REQ-ACL-004; DEC-207, DEC-210. **Abhängigkeiten:** keine, TASK-193 ist auf main. **Arbeitsstand:** Branch claude/project-thread-8d73za. Der schnelle Ablauf gilt nicht (ändert, wer etwas sieht).
+
+**Anlass:** Hinweis H2 der [Claude Schlussprüfung von TASK-193](docs/REVIEW_TASK-193_PR-474.md): Das Wikimodul zeigt eine archivierte Seite, ihre Bilder und ihren Pfad nur mit `wiki.publish`. Die Beziehungen zeigen dagegen den veröffentlichten Titel einer archivierten Seite jeder Person mit `wiki.read`. Holger entscheidet am 31. Dezember 2026 mit „ja“, dass der Titel nur mit `wiki.publish` erscheint.
+
+**Umfang:** Ein Ticket nennt den Titel einer archivierten Wikiseite nur Personen mit `wiki.publish` im Projekt der Seite. Alle anderen sehen die Verknüpfung mit der Marke „archiviert“ und ohne Titel, und das Lösen bleibt für jede Person mit Schreibrecht am Feld möglich. Dasselbe gilt für den Titel im Historieneintrag. Die Liste der Tickets einer archivierten Seite (`GET /relations/pages/{id}/tickets`) antwortet ohne `wiki.publish` wie bei einer unbekannten Seite. README, Vertragstext und Tests ziehen mit. Keine Migration, keine neuen Endpunkte, keine Rechteänderung am Wikimodul.
+
+**Nicht Teil:** die übrigen Hinweise H1, H3, H4 und H5 des Berichts, Änderungen an nicht archivierten Seiten, das Verknüpfen archivierter Seiten (bleibt abgelehnt).
+
+**Abnahmekriterien:**
+1. Ohne `wiki.publish` zeigt die Ansicht des Tickets für eine archivierte Seite die Marke und keinen Titel, mit `wiki.publish` den veröffentlichten Titel; nicht archivierte Seiten sind unverändert.
+2. Der Historieneintrag zeigt den Titel einer archivierten Seite nur mit `wiki.publish`.
+3. `GET /relations/pages/{id}/tickets` einer archivierten Seite antwortet ohne `wiki.publish` wie bei einer unbekannten Seite (404), mit `wiki.publish` unverändert.
+4. Das Lösen der Verknüpfung einer archivierten Seite bleibt ohne Recht an der Seite möglich.
+
+**Nächster Schritt:** Holger: Reservierung zusammenführen; danach setzt die Sitzung die Änderung um.
 
 ## TASK-197 Portalbeiträge ohne Zuständigkeit in „Neue Kundenantworten“ zeigen
 
