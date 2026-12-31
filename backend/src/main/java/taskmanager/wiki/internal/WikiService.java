@@ -630,8 +630,14 @@ public class WikiService implements WikiPages, WikiDrafts {
             return found;
         }
         String requested = language != null && LANGUAGES.contains(language) ? language : null;
+        // An archived page is gone for readers, so its title stays with whoever may see archived pages (TASK-200, DEC-210).
+        boolean archivedTitles = access(actor, projectId).publish();
         for (UUID pageId : new HashSet<>(pageIds)) {
             repository.find(actor.companyId(), pageId).filter(page -> page.projectId().equals(projectId)).ifPresent(page -> {
+                if (page.archived() && !archivedTitles) {
+                    found.put(page.id(), new PageInfo(null, true));
+                    return;
+                }
                 Map<String, WikiRepository.Variant> variants = new HashMap<>();
                 repository.variants(page.id()).forEach(variant -> variants.put(variant.language(), variant));
                 String title = shown(page.language(), variants, requested, false, WikiRepository.Variant::published)
@@ -647,7 +653,10 @@ public class WikiService implements WikiPages, WikiDrafts {
     @Override
     @Transactional
     public Optional<UUID> readableProject(AccessContext actor, UUID pageId) {
-        return repository.find(actor.companyId(), pageId).map(WikiRepository.Page::projectId).filter(projectId -> access(actor, projectId).read());
+        return repository.find(actor.companyId(), pageId).filter(page -> {
+            Access access = access(actor, page.projectId());
+            return page.archived() ? access.read() && access.publish() : access.read();
+        }).map(WikiRepository.Page::projectId);
     }
 
     /** The paths above the pages as the page view shows them to the caller (TASK-102); see {@link WikiPages#paths}. */

@@ -586,12 +586,29 @@ class RelationsApiTest {
         assertEquals(List.of("+wiki:" + published + ":"), history(ticketOnly, ticket));
         assertEquals(403, ticketOnly.send("POST", pages, Map.of("pageId", published.toString()), null).status());
 
-        // An archived page keeps the link, with a mark; it can be unlinked without any right on the page.
+        // An archived page keeps the link, with a mark; its title only for people who may see archived pages (TASK-200, DEC-210).
+        Browser reader = member(setup, join(READ, new String[] { "wiki.read" }));
+        Browser publisher = member(setup, join(READ, new String[] { "wiki.read", "wiki.publish" }));
+        assertEquals("Handbuch", view(reader, ticket).get("pages").get(0).get("title").asString(), "a published page shows its title to readers");
+        assertEquals(1, reader.get("/api/v1/relations/pages/" + published + "/tickets").json().get("tickets").size());
         Response archived = editor.send("POST", "/api/v1/wiki/pages/" + published + "/archive",
             Map.of("version", editor.get("/api/v1/wiki/pages/" + published).json().get("version").asLong()), null);
         assertEquals(200, archived.status(), archived.body());
         JsonNode marked = view(editor, ticket).get("pages").get(0);
         assertTrue(marked.get("archived").asBoolean());
+        assertEquals("Handbuch", marked.get("title").asString());
+        assertEquals("Handbuch", view(publisher, ticket).get("pages").get(0).get("title").asString());
+        assertTrue(view(publisher, ticket).get("pages").get(0).get("available").asBoolean());
+        assertEquals(List.of("+wiki:" + published + ":Handbuch"), history(publisher, ticket));
+        assertEquals(1, publisher.get("/api/v1/relations/pages/" + published + "/tickets").json().get("tickets").size());
+        assertEquals(1, editor.get("/api/v1/relations/pages/" + published + "/tickets").json().get("tickets").size());
+        // A reader keeps the link and the mark but learns neither title nor tickets of the archived page.
+        JsonNode hidden = view(reader, ticket).get("pages").get(0);
+        assertTrue(hidden.get("archived").asBoolean());
+        assertTrue(hidden.get("title").isNull());
+        assertFalse(hidden.get("available").asBoolean());
+        assertEquals(List.of("+wiki:" + published + ":"), history(reader, ticket));
+        assertEquals(404, reader.get("/api/v1/relations/pages/" + published + "/tickets").status());
         Browser editOnly = member(setup, join(READ, new String[] { "ticket.edit", "ticket:WRITE:relations" }));
         Response removed = editOnly.send("DELETE", pages + "/" + published, null, null);
         assertEquals(200, removed.status(), removed.body());

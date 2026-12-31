@@ -28,14 +28,15 @@ public interface WikiPages {
     /**
      * The pages of the project that the caller may read for the links of tickets (TASK-193): with {@code wiki.read}, in any state.
      * {@code title} is the published title in {@code language} or the fallback of TASK-094, never a draft, and {@code null}
-     * without a published version. A page of another project, an unknown page and every page of a caller without
+     * without a published version and for an archived page unless the caller holds {@code wiki.publish} (TASK-200, DEC-210). A page of another project, an unknown page and every page of a caller without
      * {@code wiki.read} are missing from the answer.
      */
     Map<UUID, PageInfo> pages(AccessContext actor, UUID projectId, Collection<UUID> pageIds, String language);
 
     /**
      * The project of a page the caller may read (TASK-193, DEC-207): the page exists in the company and the caller holds
-     * {@code wiki.read} in its project. Any state counts, also an archived page or one without a published version. Empty for an
+     * {@code wiki.read} in its project. Any state counts, also one without a published version, but an archived page only with
+     * {@code wiki.publish} (TASK-200, DEC-210). Empty for an
      * unknown page and for a caller without the right, so the two cannot be told apart.
      */
     Optional<UUID> readableProject(AccessContext actor, UUID pageId);
