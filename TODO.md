@@ -18,7 +18,7 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
 | Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 2 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -40,10 +40,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-194](#task-194-mail-benachrichtigungen-stufe-1) | Mail Benachrichtigungen Stufe 1 | claude-20261229-notify-01 | 2026-12-29 |
-| [TASK-196](#task-196-befunde-der-prüfungen-der-mail-benachrichtigungen-beheben) | Befunde der Prüfungen der Mail Benachrichtigungen beheben | claude-20261229-notifyfix-01 | 2026-12-29 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -55,75 +52,6 @@ Neue Aufgaben verwenden die nächste freie TASK-ID. Pflichtangaben sind Status, 
 ## Vorgemerkte Entwicklung nach gesonderter Beauftragung
 
 Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-021 als isolierten Nachweis, DEC-055 die Backendgrundlage aus TASK-022, DEC-056 die React-Grundfläche aus TASK-023 und DEC-057 das Berechtigungsmodul aus TASK-025; die weiteren Implementierungsaufgaben bleiben Vorschläge, keine laufenden Aufträge. **BLOCKIERT** bedeutet: Implementierung noch nicht beauftragt und jeweils genannte Entscheidungen/Abhängigkeiten noch nicht erfüllt. TASK-024 ist inzwischen durch Claim-PR #73 für claude-20261018-identity-01 reserviert; TASK-026 bis TASK-031 haben weiterhin keinen Besitzer oder Arbeitsbranch. Nach ausdrücklicher Freigabe hebt die Koordination den passenden Blocker auf; dann gilt die normale Claim-PR-Regel. Umfang, Detailverträge und Folgeabhängigkeiten sind vor der Reservierung gegen die tatsächliche Entscheidung zu prüfen. Ein Merge allein ersetzt keine Abnahme.
-
-## TASK-194 Mail Benachrichtigungen Stufe 1
-
-**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261229-notify-01 · **Aktualisiert:** 2026-12-29
-
-**Bezug:** REQ-TKT-005, REQ-HD-005, REQ-ACL-003, REQ-ACL-004; DEC-205, DEC-208. **Abhängigkeiten:** TASK-192 ist auf main (PR #471); TASK-193 ist mit V0076 auf main (PR #474); diese Aufgabe nimmt V0077 und V0078. **Arbeitsstand:** Branch claude/project-thread-ro84n4. Der schnelle Ablauf gilt nicht (neues fachliches Verhalten, Migration, Vertrag, Rechte, Mail).
-
-**Auslegungen, die dieser Entwurf festlegt (Holger kann sie beim Merge der Reservierung ändern):**
-1. *Empfängeradresse.* Konten haben bisher keine Mailadresse. Das Konto erhält ein optionales Feld „Mailadresse“, das die Verwaltung mit `accounts.manage` setzt und ändert (Kontenliste und Kontoformular, Prüfung des Formats, Eintrag im Prüfprotokoll der Kontenverwaltung). Eine Person ohne Adresse erhält keine Mail; das ist in der Kontenliste und in der Übersicht der Benachrichtigungen erkennbar. Das Lesen eines Mailattributs aus dem Verzeichnis ist nicht Teil (LDAP bleibt wie in DEC-075).
-2. *Absender.* Die Mail geht über den SMTP Zugang einer vorhandenen Helpdesk Mailbox mit eingerichtetem SMTP, die eine Person mit dem neuen Unternehmensrecht `notifications.manage` als Absender der Benachrichtigungen wählt. Ohne Wahl wird nichts gesendet, und die Seite sagt das. Kein neuer Zugang, keine neuen Zugangsdaten.
-3. *Inhalt.* Eine kurze Mail mit Art des Ereignisses, Ticketschlüssel, Projekt und Verweis auf das Ticket (Adresse der Anwendung aus der Mailvorlage, TASK-082). Der Titel erscheint nur, wenn die empfangende Person das Feld `title` lesen darf; der Text einer Kundenmail, einer Notiz oder einer Beschreibung steht nie in einer Benachrichtigung. Die Sprache (Deutsch oder Englisch) ist eine Einstellung des Unternehmens, Voreinstellung Deutsch.
-4. *Empfänger je Ereignis.* Zuweisung: die neue zuständige Person, nicht wenn sie sich selbst zugewiesen hat. Neue Kundenantwort (Mail, die einem bestehenden Ticket zugeordnet wird, TASK-067, und Beitrag des Kunden im Portalgespräch): die zuständige Person des Tickets; ohne zuständige Person geht keine Mail, die Antwort bleibt in der Liste „Neue Kundenantworten“ sichtbar. SLA Eskalation: die lesenden Mitglieder der Gruppe der Stufe, dieselben Personen, die den Hinweis am Ticket sehen (TASK-070), je Stufe und Person eine Mail. Portalkonten, deaktivierte Konten und die handelnde Person selbst erhalten nie eine Mail.
-5. *Einschalten.* Je Ereignisart ein Schalter des Unternehmens (Zuweisung, Kundenantwort, Eskalation), anfangs aus. Einstellungen je Person und eine Anzeige in der Anwendung bleiben die bestätigte Abweichung (Stufe 2, DEC-205).
-
-**Umfang:**
-1. Das Modul `notifications` mit der Warteschlange der Benachrichtigungen: Eine Zeile je Ereignis und Empfänger mit eindeutigem Schlüssel aus Art, Ticket, Ereignisnummer und Person, die im Commit der Änderung entsteht (die Zuweisung, die zugeordnete Kundenantwort, die gespeicherte Eskalationsstufe). Dieselbe Änderung wiederholt erzeugt keine zweite Zeile.
-2. Der Versand als Hintergrundauftrag (TASK-054) mit den Zuständen wartend, gesendet, übersprungen (mit Grund), fehlgeschlagen und unklar, wie bei den Antworten an Kunden (TASK-058, 062 bis 064): Ein unklarer SMTP Zustand wird nicht von selbst wiederholt, sondern erfasst und von der Verwaltung geklärt; ein sicherer Fehlschlag wird begrenzt wiederholt.
-3. Die Rechte werden beim Versand erneut geprüft: Konto aktiv und kein Portalkonto, Leserecht am Ticket, Leseregel der Felder des Inhalts, Schalter an. Wer das Ticket nicht mehr lesen darf, erhält nichts; die Zeile wird übersprungen.
-4. Die Seite „Benachrichtigungen“ in der Verwaltung für `notifications.manage`: Absender wählen, drei Schalter, Sprache, die letzten Benachrichtigungen mit Zustand und Grund, Klärung unklarer Zeilen. Das Feld „Mailadresse“ im Kontoformular.
-5. Migrationen V0077 (Identität: Mailadresse des Kontos) und V0078 (Benachrichtigungen), Vertrag `contracts/notifications.openapi.yaml` und die Erweiterung des Kontovertrags mit erzeugten Typen, Rechtekatalog, README und Dokumentation (PERMISSIONS, DEMO, FUNCTION_INVENTORY), Demodaten (Adresse der Demokonten, Beispielabsender ohne echten Versand).
-
-**Nicht Teil:** Einstellungen je Person und Anzeige in der Anwendung (Stufe 2, bestätigte Abweichung), Benachrichtigungen bei Kommentaren, Erwähnungen, Statuswechseln, Fristen oder anderen Ereignissen, Mail an Kunden oder an Adressen außerhalb der Konten, Zusammenfassungen (Digest), Antworten auf eine Benachrichtigung per Mail, Push, automatische Zuweisung oder Statuswechsel durch die Eskalation, Lesen der Mailadresse aus LDAP, eigene Zugangsdaten für den Versand.
-
-**Abnahmekriterien:** Vorschlag, zur Prüfung:
-1. Eine Zuweisung, eine zugeordnete Kundenantwort und eine gespeicherte Eskalationsstufe erzeugen je Empfänger genau eine Mail mit dem beschriebenen Inhalt; ein wiederholter Lauf der Überwachung, ein erneutes Speichern derselben Zuweisung und eine Wiederholung des Auftrags erzeugen keine zweite Mail (nachgewiesen je Ereignisart).
-2. Kein Empfänger erhält Inhalt, den er nicht lesen darf: ohne Leserecht am Ticket keine Mail, ohne Leserecht am Titel eine Mail ohne Titel; Text von Kundenmails, Portalbeiträgen und Notizen steht nie in einer Mail; ein Entzug der Rechte zwischen Ereignis und Versand verhindert den Versand.
-3. Portalkonten, deaktivierte Konten, Konten ohne Adresse und die handelnde Person erhalten nichts; die Gründe stehen als übersprungen in der Übersicht, ohne Adresse oder Inhalt zu verraten, den die Verwaltung nicht lesen darf.
-4. Ein Fehlschlag vor der Annahme wird begrenzt wiederholt; ein unklarer Zustand bleibt „unklar“ und wird nie von selbst erneut gesendet; die Verwaltung kann ihn klären. Ein Ausfall des Mailservers hält weder die Änderung am Ticket noch die Überwachung `sla.watch` auf.
-5. Ohne gewählten Absender oder mit ausgeschaltetem Schalter wird nichts gesendet, und die Seite zeigt das; Format und Länge der Adresse werden geprüft (400 mit benannten Gründen); gehaltene Schlösser antworten 503 statt 500; Rechte, Sitzung und Konto werden am Commit erneut geprüft.
-6. Gezielte Backend und Browser Tests mit einem Stand in des SMTP Servers; die übrigen Läufe übernimmt CI.
-
-**Übergabe:** Das Ergebnis liegt im Ergebnis PR dieser Aufgabe vor: Modul `notifications` mit Migration V0078 (Einstellungen, Warteschlange, Protokoll), Migration V0077 (Mailadresse am Konto mit `PUT /accounts/{id}/email`), Vertrag `contracts/notifications.openapi.yaml` und Erweiterung des Identitätsvertrags, Unternehmensrecht `notifications.manage`, die Ereignisse `TicketAssigned`, `CustomerAnswered` mit `entryId` und `EscalationReached`, der Versand als Auftrag `notifications.send` über den SMTP Zugang eines Helpdesk Postfachs mit den Zuständen wartend, gesendet, übersprungen, fehlgeschlagen und unklar, die Überwachung `notifications.watch`, die Prüfung der Rechte der Person beim Senden (`Permissions.inspectAccount`), die Seite „Benachrichtigungen“, die Mailadresse in der Kontenliste und synthetische Adressen der Demokonten, README, PERMISSIONS und DEMO. Eigene Gegenprüfung: docs/REVIEW_TASK-194_SELF.md mit gedeckten Varianten je Ereignisart und benannten Grenzen. Zwei Abweichungen vom Entwurf brauchen Holgers Urteil: keine Aktion „klären“ oder „erneut senden“ für unklare Zeilen (sie bleiben sichtbar und werden nie von selbst wiederholt) und kein Beispielabsender in den Demodaten (das Vorführimage hat keinen SMTP Server). Ausgeführt wurden nur gezielte Tests (Backend: NotificationApiTest 17, Vertrags und Strukturtests, Identitäts, Rechte, SLA, Ticket, Helpdesk und Portaltests der berührten Stellen; Frontend: tsc, 187 Unit Tests, Build, Browsertests notifications, accounts, navigation, jobs; Python: test_demo_tool); Gesamtläufe, Lifecycle Prüfung und Mutationen laufen in CI und bei Codex.
-
-**Nächster Schritt:** Holger wartet auf grüne CI, setzt den Ergebnis PR auf bereit und führt ihn zusammen; danach unabhängige Prüfung und Abnahme.
-
-## TASK-196 Befunde der Prüfungen der Mail Benachrichtigungen beheben
-
-**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261229-notifyfix-01 · **Aktualisiert:** 2026-12-29
-
-**Bezug:** TASK-194; REQ-TKT-005, REQ-HD-005, REQ-ACL-003, REQ-ACL-004; DEC-208, DEC-209. **Abhängigkeiten:** Ergebnis von TASK-194 ist auf main (PR #477). **Arbeitsstand:** Branch claude/project-thread-ro84n4. Der schnelle Ablauf gilt nicht (Verhalten, Migration, Vertrag, Rechte, Mail).
-
-**Grundlage:** [Codex Prüfung](docs/REVIEW_TASK-194_PR-477.md) und [Claude Prüfung mit Abgleich](docs/REVIEW_TASK-194_CLAUDE.md). Dort stehen Fundstellen, Abläufe und Folgen je Befund.
-
-**Umfang:** Je Punkt die ganze Befundklasse.
-1. *Rücksicherung* (Claude F1): `after-restore` hält Benachrichtigungen in `pending` und `sending`, auch mit eingereihtem, laufendem oder auf Wiederholung wartendem Auftrag, und nimmt sie nie von selbst wieder auf. Bericht, Audit, docs/BACKUP_RESTORE.md (Tabelle, Prüffall O09, Probe) und der Hinweis auf den erneuten Mailabruf.
-2. *Rechte je Ereignisart* (Codex F1, Claude F2): Eine Mail geht nur an Personen, denen die Anwendung genau diese Auskunft selbst zeigt. Eskalation: die Leseregeln der SLA Ansicht (`customer`, `priority`). Kundenantwort per Mail und per Portalbeitrag: die Rechte, mit denen die Anwendung diesen Eintrag zeigt (bei Mails wie die Liste „Neue Kundenantworten“). Zuweisung: `ticket.read` und die Leseregel `title` für den Titel.
-3. *Empfängerauswahl* (Codex F2, F5, F6): Die handelnde Person erhält bei keiner Ereignisart eine Mail, auch nicht bei selbst zugeordneter Kundenmail oder selbst ausgelöster Eskalation. Keine Obergrenze schließt eine berechtigte Person vor der Rechteprüfung aus. Adresse, Zuständigkeit, Gruppenmitgliedschaft und Schalter werden nach den Sperren gelesen.
-4. *Ausfall des Mailservers* (Codex F4): Versandaufträge (Benachrichtigungen und Mailantworten) belegen zusammen nie alle Ausführer, auch bei einem Server, der die Verbindung annimmt und nicht antwortet; `sla.watch`, Mailabruf und andere Aufträge laufen weiter.
-5. *Gehaltene Sperren* (Codex F3): Alle Endpunkte der Benachrichtigungen antworten 503 `notifications.busy` mit `Retry-After`, auch wenn schon die Vorprüfung des Rechts auf die gehaltene Rechtezeile wartet.
-6. *Adresse* (Claude F3, Codex H2): Eine Regel für Konto, Datenbank und Versand (unter anderem höchstens 63 Zeichen je Namensteil). Bestandswerte, die sie verletzen, lassen die Migration nicht scheitern und sind benannt behandelt.
-7. *Seite* (Claude F4, Codex F8): Jeder Ausgang des Speicherns (gespeichert, unverändert, Konflikt, Ablehnung, 503, Ladefehler) zeigt einen bleibenden Hinweis mit Fokus und passender Art. Der Browsertest zum Konflikt prüft, dass der Hinweis bleibt, und ist stabil.
-8. *Klären* (Codex F7): Eine unklare Zeile kann mit `notifications.manage` als geklärt vermerkt werden, ohne erneuten Versand, mit Versions oder Sperrschutz, Audit und Anzeige.
-
-**Nicht Teil:** erneutes Senden aus der Verwaltung, Portalbeiträge in „Neue Kundenantworten“ (TASK-197), die übrigen Hinweise beider Berichte, der Beispielabsender in den Demodaten (Holger entscheidet bei der Abnahme von TASK-194), dieselbe Vorprüfung der Rechte in den Verwaltungsendpunkten anderer Module.
-
-**Abnahmekriterien:** Vorschlag, zur Prüfung:
-1. Nach Sicherungspunkt, Versand, Rücksicherung und `after-restore` geht keine Benachrichtigung ein zweites Mal hinaus; nachgewiesen je Zustand der Zeile.
-2. Je Ereignisart ist für jede fehlende Regel des Rechteprofils nachgewiesen, dass keine Mail geht, und mit allen Regeln, dass sie geht.
-3. Handelnde Person, mehr als 200 Gruppenmitglieder und eine Änderung während der Vorbereitung sind je Fall nachgewiesen.
-4. Mit hängendem SMTP Server und wartenden Versandaufträgen läuft `sla.watch` innerhalb seines Takts.
-5. Gehaltene Rechtezeile und gehaltene Einstellungszeile antworten an jedem Endpunkt der Benachrichtigungen 503.
-6. Grenzfälle der Adresse (63 und 64 Zeichen) sind an Konto und Datenbank nachgewiesen; was das Konto annimmt, nimmt der Versand an.
-7. Jeder Ausgang der Seite ist im Browser nachgewiesen, mit Warten nach dem Erscheinen des Hinweises.
-8. Vermerk „geklärt“ verändert nur unklare Zeilen, löst keinen Versand aus und steht im Protokoll.
-9. Je Befund zuerst ein roter Test, eigene Gegenprüfung aller Varianten, getrennte Claude Prüfung vor dem Ergebnis PR; nur gezielte Tests, die übrigen Läufe übernimmt CI.
-
-**Übergabe:** Das Ergebnis liegt im Ergebnis PR dieser Aufgabe vor. Rücksicherung: `after-restore` hält offene Benachrichtigungen als `uncertain` mit dem Grund `notifications.restored` (Port `NotificationsRestore`, Bericht, Audit, docs/BACKUP_RESTORE.md). Rechteprofil je Art in `RecipientRights` mit den Gründen `no_read_right`, `no_answer_right` und `no_deadline_right`. Empfänger: die handelnde Person (Ereignisfeld `actor` oder Person der Anfrage) ist für alle Arten ausgenommen, die Obergrenze von 200 zählt nach der Rechteprüfung, Adresse, Zuständigkeit, Gruppe und Schalter werden nach den Sperren gelesen. Mailaufträge: `JobHandler.concurrencyGroup()` mit der Gruppe `mail.send` und höchstens Fäden minus eins je Ausführer. 503 `notifications.busy` auch bei der Vorprüfung des Rechts. Eine Adressregel in `platform.MailAddress` für Konto, Datenbank und Versand, Migration V0079 (setzt Bestandsadressen, die sie verletzen, auf null, und fügt `cleared_at` und `cleared_by` hinzu). Neuer Endpunkt `POST /notifications/items/{id}/clear` und die Seite mit bleibendem Hinweis, Fokus und der Schaltfläche „Als geklärt vermerken“. Der Konflikthinweis (TASK-198, PR #480) ist mit übernommen. Eigene Gegenprüfung: docs/REVIEW_TASK-196_SELF.md (19 Gegenproben, 18 gefangen) und getrennte Claude Prüfung docs/REVIEW_TASK-196_CLAUDE.md (nachbessern, klein; F1 bis F3 behoben: Zuweisung braucht die Leseregel `assignee`, Tests zu Zuständigkeit und Schalter, die Zusage zu den Arbeitsfäden gilt ab zwei Fäden). Benannte Grenzen: der Probelauf der Rücksicherung schaltet Benachrichtigungen nicht ein, der rote Beleg ist die Gegenprobe auf dem fertigen Stand und kein Lauf auf main, die Rechteprüfung beim Ereignis läuft nur oberhalb von 200 Kandidaten, Bestandsadressen gegen die Regel werden gelöscht, Portalantworten verlangen `ticket.read` und das lesbare Feld `mail` (Auslegung).
-
-**Nächster Schritt:** Holger: grüne CI abwarten, Ergebnis PR auf bereit setzen und zusammenführen; danach Prüfung und Abnahme von TASK-194 und TASK-196 zusammen.
 
 ## TASK-197 Portalbeiträge ohne Zuständigkeit in „Neue Kundenantworten“ zeigen
 
