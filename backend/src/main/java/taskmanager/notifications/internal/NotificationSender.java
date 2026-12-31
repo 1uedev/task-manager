@@ -4,7 +4,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,9 +16,7 @@ import taskmanager.identity.AccountMails;
 import taskmanager.jobs.JobExecution;
 import taskmanager.jobs.JobFailure;
 import taskmanager.jobs.JobHandler;
-import taskmanager.permissions.Decision;
 import taskmanager.permissions.GroupDirectory;
-import taskmanager.permissions.Permissions;
 import taskmanager.projects.ProjectAccess;
 import taskmanager.tickets.TicketAccess;
 
@@ -52,7 +49,7 @@ class NotificationSender implements JobHandler {
     private final NotificationRepository repository;
     private final NotificationMail mail;
     private final AccountMails accounts;
-    private final Permissions permissions;
+    private final RecipientRights rights;
     private final ProjectAccess projects;
     private final TicketAccess tickets;
     private final GroupDirectory groups;
@@ -60,13 +57,13 @@ class NotificationSender implements JobHandler {
     private final Clock clock;
     private final TransactionTemplate transaction;
 
-    NotificationSender(NotificationRepository repository, NotificationMail mail, AccountMails accounts, Permissions permissions,
+    NotificationSender(NotificationRepository repository, NotificationMail mail, AccountMails accounts, RecipientRights rights,
             ProjectAccess projects, TicketAccess tickets, GroupDirectory groups, MailTemplates templates, Clock clock,
             PlatformTransactionManager transactions) {
         this.repository = repository;
         this.mail = mail;
         this.accounts = accounts;
-        this.permissions = permissions;
+        this.rights = rights;
         this.projects = projects;
         this.tickets = tickets;
         this.groups = groups;
@@ -84,6 +81,12 @@ class NotificationSender implements JobHandler {
     @Override
     public Duration timeout() {
         return Duration.ofMinutes(10);
+    }
+
+    /** Both senders share one group: together they never occupy every worker thread of an executor (TASK-196). */
+    @Override
+    public String concurrencyGroup() {
+        return "mail.send";
     }
 
     /** What an attempt does after the first transaction: send this mail through this mailbox, or nothing. */
@@ -139,6 +142,14 @@ class NotificationSender implements JobHandler {
         if (!item.state().equals(Item.PENDING)) {
             return Optional.empty();
         }
+        // The locks come first (TASK-196, F2 of the Codex review): the rights lock and the lock of the account of the recipient are
+        // held until the commit, and everything below is read under them: the switch, the sender, the address, the assignee, the
+        // membership of the group and the title. A change of one of them waits for this transaction or is seen by it.
+        TicketAccess.Location located = tickets.locate(item.ticketId()).orElse(null);
+        if (located == null) {
+            return skip(item, "ticket_unavailable", now);
+        }
+        RecipientRights.Verdict verdict = rights.check(item.companyId(), located.projectId(), item.recipientId(), item.kind(), item.detail());
         Setting setting = repository.setting(item.companyId());
         if (!setting.enabled(item.kind())) {
             return skip(item, "switched_off", now);
@@ -152,20 +163,17 @@ class NotificationSender implements JobHandler {
             return skip(item, "recipient_unavailable", now);
         }
         TicketAccess.Location where = tickets.locate(item.ticketId()).orElse(null);
-        String projectKey = where == null ? null : projects.key(where.projectId()).orElse(null);
+        String projectKey = where == null || !where.projectId().equals(located.projectId()) ? null : projects.key(where.projectId()).orElse(null);
         if (projectKey == null) {
             return skip(item, "ticket_unavailable", now);
         }
         if (!stillTheirs(item)) {
             return skip(item, item.kind().equals(Item.ESCALATION) ? "no_longer_in_group" : "no_longer_assigned", now);
         }
-        Decision decision = permissions.inspectAccount(item.companyId(), item.recipientId(),
-            projects.resource(item.companyId(), where.projectId(), item.recipientId(), TicketAccess.RESOURCE_TYPE, false), "ticket.read",
-            Set.of("title"));
-        if (!decision.allowed()) {
-            return skip(item, "no_read_right", now);
+        if (!verdict.allowed()) {
+            return skip(item, verdict.reason(), now);
         }
-        String title = decision.readableFields().contains("title") ? tickets.title(item.ticketId()).orElse(null) : null;
+        String title = verdict.title() ? tickets.title(item.ticketId()).orElse(null) : null;
         String ticketKey = projectKey + "-" + where.number();
         String link = templates.applicationUrl().map(url -> url.replaceAll("/+$", "") + "/#/projects/" + where.projectId() + "/tickets/" + where.number())
             .orElse(null);

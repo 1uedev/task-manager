@@ -166,8 +166,12 @@ export interface paths {
          * Mailadresse für Benachrichtigungen setzen oder entfernen (Recht accounts.manage)
          * @description Die Adresse gehört nur zum Konto einer Person der Anwendung und dient allein den Benachrichtigungen (TASK-194). Sie wird
          *     ohne Rand getrimmt und in Kleinbuchstaben gespeichert; ein leerer Wert entfernt sie. Eine einfache Adresse `name@domain`
-         *     mit höchstens 254 Zeichen, ohne Leerraum, Steuerzeichen und die Zeichen `<>",;()[]\` (400 mit `email.invalid` oder
-         *     `email.too_long`). Ein Portalkonto bekommt keine (400 mit `email.not_for_portal`). Der Server liest keine Adresse aus dem
+         *     in der einen Regel der Anwendung (TASK-196), die auch die Datenbank prüft und mit der der Mailversand sendet: Punktatome aus
+         *     Buchstaben, Ziffern und den Zeichen ``!#$%&'*+/=?^_`{|}~-`` vor dem `@` (jedes Atom und der ganze lokale Teil höchstens 64
+         *     Zeichen), danach Namensteile aus Buchstaben, Ziffern und Bindestrich von höchstens 63 Zeichen, die nicht mit einem
+         *     Bindestrich beginnen oder enden, die ganze Adresse höchstens 254 Zeichen; ohne Leerraum, Steuerzeichen, Kommentar,
+         *     Anführungszeichen und Gruppe (400 mit `email.invalid` oder `email.too_long`). Was das Konto annimmt, nimmt auch der
+         *     Versand an. Ein Portalkonto bekommt keine (400 mit `email.not_for_portal`). Der Server liest keine Adresse aus dem
          *     Verzeichnis. Das Protokoll hält nur fest, dass eine Adresse gesetzt oder entfernt wurde (`account.email_changed`,
          *     `account.email_removed`), nie die Adresse. Bleibt sie gleich, wird nichts geschrieben.
          */

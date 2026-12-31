@@ -113,6 +113,17 @@ class AfterRestoreCommandTest {
             reply(company, project, ticket, mailbox, contact, account, "pending", "wartet"),
             reply(company, project, ticket, mailbox, contact, account, "sending", "unterwegs"),
             reply(company, project, ticket, mailbox, contact, account, "sent", "raus"),
+            // TASK-196: a notification in every state; the open ones hold a job in every state it can have (queued, running, waiting).
+            notificationJob(company, "n-pending-queued", "queued"),
+            notificationJob(company, "n-pending-waiting", "retry"),
+            notificationJob(company, "n-sending-running", "running"),
+            notification(company, project, ticket, account, "pending", "n-pending-queued", "queued"),
+            notification(company, project, ticket, account, "pending", "n-pending-waiting", "retry"),
+            notification(company, project, ticket, account, "sending", "n-sending-running", "running"),
+            notification(company, project, ticket, account, "sent", "n-sent", null),
+            notification(company, project, ticket, account, "skipped", "n-skipped", null),
+            notification(company, project, ticket, account, "failed", "n-failed", null),
+            notification(company, project, ticket, account, "uncertain", "n-uncertain", null),
             "insert into ai_run (id, company_id, account_id, kind, use_case, language, skill_version, model_key, data_path, state, "
                 + "started_at) values ('" + run + "', '" + company + "', '" + account + "', 'use', 'ticket_summary', 'de', "
                 + "'builtin-1', 'modell', 'local', 'refused', now())",
@@ -131,6 +142,25 @@ class AfterRestoreCommandTest {
             + ticket + "', '" + mailbox + "', '" + contact + "', 'eingang@example.invalid', 'kunde@example.invalid', '" + subject
             + "', 'Text', '<" + subject + "@example.invalid>', '" + state + "', gen_random_uuid(), 1, now(), '" + account
             + "', now(), '" + account + "', 1" + (state.equals("sent") ? ", now()" : "") + ")";
+    }
+
+    /** The job of a notification that waits or is being sent: queued, waiting for a retry (queued again, attempt used) or running. */
+    private static String notificationJob(UUID company, String key, String how) {
+        UUID id = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
+        boolean running = how.equals("running");
+        return "insert into job (id, company_id, kind, payload, dedup_key, state, attempts, max_attempts, run_at, created_at"
+            + (running ? ", lease_owner, lease_until" : "") + ") values ('" + id + "', '" + company + "', 'notifications.send', '{}'::jsonb, '"
+            + key + "', '" + (running ? "running" : "queued") + "', " + (how.equals("queued") ? 0 : 1) + ", 5, now()"
+            + (how.equals("retry") ? " + interval '1 minute'" : "") + ", now()" + (running ? ", 'worker#1', now() + interval '1 minute'" : "") + ")";
+    }
+
+    /** A notification of the given state; {@code job} names the state of its job, or is null when it has none. */
+    private static String notification(UUID company, UUID project, UUID ticket, UUID account, String state, String key, String job) {
+        String jobId = job == null ? "null" : "'" + UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)) + "'";
+        return "insert into notifications_item (id, company_id, project_id, ticket_id, kind, event_key, "
+            + "recipient_id, state, reason, job_id, created_at, updated_at) values (gen_random_uuid(), '" + company + "', '" + project + "', '"
+            + ticket + "', 'assignment', '" + key + "', '" + account + "', '" + state + "', "
+            + (state.equals("uncertain") ? "'notifications.send_interrupted'" : "null") + ", " + jobId + ", now(), now())";
     }
 
     private static String attachment(UUID company, UUID project, UUID ticket, UUID account, UUID id, String name, String content) {
@@ -203,6 +233,7 @@ class AfterRestoreCommandTest {
         assertTrue(result.out().contains("Backup point: 20261123T120000Z"), result.out());
         assertTrue(result.out().contains("Sessions ended: 1"), result.out());
         assertTrue(result.out().contains("Mail replies held as uncertain: 2"), result.out());
+        assertTrue(result.out().contains("Notifications held as uncertain: 3"), result.out());
         assertTrue(result.out().contains("AI suggestions discarded: 1"), result.out());
         assertTrue(result.out().contains("Contents checked: 2"), result.out());
         assertTrue(result.out().contains("missing " + gone), result.out());
@@ -218,14 +249,20 @@ class AfterRestoreCommandTest {
             query(database, "select subject || '|' || state || '|' || coalesce(error_code, '') from helpdesk_reply order by subject"));
         assertEquals(List.of("2"), query(database,
             "select count(*) from helpdesk_audit_event where operation = 'reply.held_after_restore'"));
+        // TASK-196 (F1 of the Claude review): the open notifications, whatever their job does, are uncertain and never sent; the others stay.
+        assertEquals(List.of("n-failed|failed|", "n-pending-queued|uncertain|notifications.restored", "n-pending-waiting|uncertain|notifications.restored",
+                "n-sending-running|uncertain|notifications.restored", "n-sent|sent|", "n-skipped|skipped|", "n-uncertain|uncertain|notifications.send_interrupted"),
+            query(database, "select event_key || '|' || state || '|' || coalesce(reason, '') from notifications_item order by event_key"));
+        assertEquals(List.of("notification.held_after_restore|{\"held\":3}"), query(database,
+            "select event || '|' || detail from notifications_audit_event"));
         assertEquals(List.of("0"), query(database, "select count(*) from ai_suggestion"));
         // The record of the runs stays; only the suggestion is gone.
         assertEquals(List.of("1"), query(database, "select count(*) from ai_run"));
         assertEquals(List.of("0"), query(database, "select count(*) from operations_restore_pending"));
         assertEquals(List.of("restore.released|20261123T120000Z|Betrieb Nord"), query(database,
             "select operation || '|' || point || '|' || operator from operations_audit_event"));
-        assertEquals(List.of("1|2|1|2|1|0"), query(database,
-            "select (detail->>'sessions') || '|' || (detail->>'replies') || '|' || (detail->>'suggestions') || '|' "
+        assertEquals(List.of("1|2|3|1|2|1|0"), query(database,
+            "select (detail->>'sessions') || '|' || (detail->>'replies') || '|' || (detail->>'notifications') || '|' || (detail->>'suggestions') || '|' "
             + "|| (detail->>'contentsChecked') || '|' || (detail->>'contentsMissing') || '|' || (detail->>'contentsDamaged') "
             + "from operations_audit_event"));
     }
@@ -263,6 +300,9 @@ class AfterRestoreCommandTest {
         assertEquals(List.of("raus|sent", "unterwegs|sending", "wartet|pending"),
             query(database, "select subject || '|' || state from helpdesk_reply order by subject"));
         assertEquals(List.of("0"), query(database, "select count(*) from helpdesk_audit_event where operation = 'reply.held_after_restore'"));
+        assertEquals(List.of("0"), query(database, "select count(*) from notifications_audit_event"));
+        assertEquals(List.of("2", "1"), query(database, "select count(*) from notifications_item where state = 'pending' union all "
+            + "select count(*) from notifications_item where state = 'sending'"));
         assertEquals(List.of("1"), query(database, "select count(*) from ai_suggestion"));
         assertEquals(List.of("1"), query(database, "select count(*) from operations_restore_pending"));
         assertEquals(List.of("0"), query(database, "select count(*) from operations_audit_event"));
@@ -273,9 +313,10 @@ class AfterRestoreCommandTest {
         assertEquals(3, result.exitCode(), result.err());
         assertTrue(result.out().contains("Sessions ended: 1"), result.out());
         assertTrue(result.out().contains("Mail replies held as uncertain: 2"), result.out());
+        assertTrue(result.out().contains("Notifications held as uncertain: 3"), result.out());
         assertTrue(result.out().contains("AI suggestions discarded: 1"), result.out());
-        assertEquals(List.of("1|2|1"), query(database,
-            "select (detail->>'sessions') || '|' || (detail->>'replies') || '|' || (detail->>'suggestions') from operations_audit_event"));
+        assertEquals(List.of("1|2|3|1"), query(database,
+            "select (detail->>'sessions') || '|' || (detail->>'replies') || '|' || (detail->>'notifications') || '|' || (detail->>'suggestions') from operations_audit_event"));
     }
 
     @Test

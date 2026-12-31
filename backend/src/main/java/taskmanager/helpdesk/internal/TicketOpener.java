@@ -107,7 +107,7 @@ class TicketOpener {
         repository.processed(message.id(), "ticket", ticket, contact == null ? null : contact.id(), customer == null ? null : customer.id(),
             notes, null, now, actor, message.version() + 1);
         repository.joined(message.id(), now);
-        events.publishEvent(new CustomerAnswered(message.companyId(), message.projectId(), ticket, message.receivedAt(), message.id()));
+        events.publishEvent(new CustomerAnswered(message.companyId(), message.projectId(), ticket, message.receivedAt(), message.id(), actor, false));
         long number = tickets.locate(ticket).map(TicketAccess.Location::number).orElse(0L);
         return new Opened(ticket, number, notes);
     }

@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { ProblemInfo } from '../api/problem.ts';
 import {
-  listNotifications, NOTIFICATIONS_PAGE, readNotificationSettings, saveNotificationSettings,
+  clearNotification, listNotifications, NOTIFICATIONS_PAGE, readNotificationSettings, saveNotificationSettings,
   type NotificationItem, type NotificationSettings,
 } from '../api/product.ts';
 import { useLoad, useUnsavedGuard } from '../app/hooks.ts';
-import { EmptyText, LoadedView, NoticeView, PageHead, SelectField, useProblemText, type Notice } from '../app/ui.tsx';
+import { EmptyText, LoadedView, PageHead, SelectField, useProblemText } from '../app/ui.tsx';
 import { useBrand } from '../brand/BrandProvider.tsx';
 import { de } from '../i18n/de.ts';
 import { formatDateTime } from '../i18n/format.ts';
@@ -21,36 +21,51 @@ const NO_SENDER = '';
 // The mail notifications of stage 1 (TASK-194, DEC-208): the mailbox that sends, the language and one switch per occasion, and
 // the latest notifications with their state and the reason when none was sent. Only for the right notifications.manage; the
 // server checks it again. The list never shows an address or a ticket.
+// What the page tells about the last thing the person did. It belongs to the page and not to the form below it, because the
+// form is built anew with every version of the settings (TASK-198), and it stays until the next action or a refresh (TASK-196).
+type PageNotice = { readonly kind: 'success' | 'info' | 'problem'; readonly text: string; readonly stamp: number };
+type Announce = (kind: PageNotice['kind'], text: string) => void;
+
 export function NotificationsPage() {
   const { t } = useI18n();
   const { api } = useBrand();
   const [loaded, reload, replace] = useLoad(() => readNotificationSettings(api), [api]);
   const [round, setRound] = useState(0);
-  // Kept by the page: the form is built anew with each version, and the notice about a conflict has to outlast that (TASK-198).
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notice, setNotice] = useState<PageNotice | null>(null);
+  const noticeRef = useRef<HTMLDivElement | null>(null);
+  const stamps = useRef(0);
+  const announce: Announce = (kind, text) => setNotice({ kind, text, stamp: ++stamps.current });
+  // Every outcome of an action puts the focus on its notice, also when two outcomes read alike.
+  useEffect(() => { if (notice !== null) noticeRef.current?.focus(); }, [notice?.stamp]);
   return (
     <>
       <PageHead title={t('notifications.title')} intro={t('notifications.intro')}>
         <button type="button" className="secondary" onClick={() => { setNotice(null); reload(); setRound((value) => value + 1); }}>{t('notifications.refresh')}</button>
       </PageHead>
+      <div ref={noticeRef} tabIndex={-1} aria-live="polite" data-testid="notification-notice">
+        {notice !== null && (
+          notice.kind === 'problem'
+            ? <p role="alert" className="field-error" data-kind="problem">{notice.text}</p>
+            : <p role="status" className={notice.kind === 'success' ? 'success' : 'mode-notice'} data-kind={notice.kind}>{notice.text}</p>
+        )}
+      </div>
       <LoadedView loaded={loaded} retry={reload}>
         {(settings, etag) => (
           <SettingsForm key={settings.version} settings={settings} etag={etag ?? `"${settings.version}"`} onConflict={reload}
-            onSaved={(next) => replace(next)} notice={notice} setNotice={setNotice} />
+            onSaved={(next) => replace(next)} announce={announce} />
         )}
       </LoadedView>
-      <NotificationList round={round} />
+      <NotificationList round={round} announce={announce} />
     </>
   );
 }
 
-function SettingsForm({ settings, etag, onSaved, onConflict, notice, setNotice }: {
+function SettingsForm({ settings, etag, onSaved, onConflict, announce }: {
   readonly settings: NotificationSettings;
   readonly etag: string;
   readonly onSaved: (next: { readonly value: NotificationSettings; readonly etag: string | null }) => void;
   readonly onConflict: () => void;
-  readonly notice: Notice | null;
-  readonly setNotice: (notice: Notice | null) => void;
+  readonly announce: Announce;
 }) {
   const { t } = useI18n();
   const { api } = useBrand();
@@ -59,7 +74,6 @@ function SettingsForm({ settings, etag, onSaved, onConflict, notice, setNotice }
   const [language, setLanguage] = useState<'de' | 'en'>(settings.language);
   const [on, setOn] = useState<Readonly<Record<Kind, boolean>>>({ assignment: settings.assignment, answer: settings.answer, escalation: settings.escalation });
   const [busy, setBusy] = useState(false);
-  const noticeRef = useRef<HTMLDivElement | null>(null);
   const ids = { kinds: useId() };
   const dirty = mailbox !== (settings.mailboxId ?? NO_SENDER) || language !== settings.language || KINDS.some((kind) => on[kind] !== settings[kind]);
   useUnsavedGuard(dirty);
@@ -70,22 +84,22 @@ function SettingsForm({ settings, etag, onSaved, onConflict, notice, setNotice }
   async function save(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
-    setNotice(null);
     const result = await saveNotificationSettings(api, etag, {
       mailboxId: senderChosen ? mailbox : null, language, assignment: on.assignment && senderChosen, answer: on.answer && senderChosen, escalation: on.escalation && senderChosen,
     });
     setBusy(false);
     if (result.kind !== 'ok') {
       if (result.problem.code === 'notifications.version_conflict') {
-        setNotice({ kind: 'info', text: t('notifications.error.conflict') });
+        announce('info', t('notifications.error.conflict'));
         return onConflict();
       }
-      setNotice({ kind: 'info', text: text(result.problem, {
+      // The input stays as it was typed; only a conflict replaces it with the stored settings, and says so.
+      return announce('problem', text(result.problem, {
         'notifications.sender_required': 'notifications.error.senderRequired',
         'notifications.sender_invalid': 'notifications.error.senderInvalid',
-      }) });
-      return noticeRef.current?.focus();
+      }));
     }
+    announce('success', t(result.data.value.version === settings.version ? 'notifications.savedUnchanged' : 'notifications.saved'));
     onSaved({ value: result.data.value, etag: result.data.etag });
   }
 
@@ -117,7 +131,6 @@ function SettingsForm({ settings, etag, onSaved, onConflict, notice, setNotice }
         ))}
         {!senderChosen && <p className="hint">{t('notifications.needSender')}</p>}
       </fieldset>
-      <div ref={noticeRef} tabIndex={-1} aria-live="polite"><NoticeView notice={notice} /></div>
       <p className="actions">
         <button type="submit" disabled={busy || !dirty}>{t('notifications.save')}</button>
       </p>
@@ -125,9 +138,10 @@ function SettingsForm({ settings, etag, onSaved, onConflict, notice, setNotice }
   );
 }
 
-function NotificationList({ round }: { readonly round: number }) {
+function NotificationList({ round, announce }: { readonly round: number; readonly announce: Announce }) {
   const { t, language } = useI18n();
   const { api } = useBrand();
+  const text = useProblemText();
   const [items, setItems] = useState<NotificationItem[] | null>(null);
   const [problem, setProblem] = useState<ProblemInfo | null>(null);
   const [more, setMore] = useState(false);
@@ -148,6 +162,25 @@ function NotificationList({ round }: { readonly round: number }) {
   }
   useEffect(() => { void load(null); }, [api, round]);
 
+  // One row at a time: a second click while one is running does nothing. The answer replaces the row, so the note shows at once.
+  const [clearing, setClearing] = useState<string | null>(null);
+  async function clear(item: NotificationItem) {
+    if (clearing !== null) return;
+    setClearing(item.id);
+    const result = await clearNotification(api, item.id);
+    setClearing(null);
+    if (result.kind === 'ok') {
+      setItems((current) => current?.map((entry) => (entry.id === item.id ? result.data.value : entry)) ?? current);
+      return announce('success', t('notifications.cleared'));
+    }
+    // Another state or a vanished row means the list is outdated: load it again and say why.
+    if (result.problem.code === 'notifications.not_uncertain' || result.problem.code === 'notifications.item_not_found') void load(null);
+    announce('problem', text(result.problem, {
+      'notifications.not_uncertain': 'notifications.error.notUncertain',
+      'notifications.item_not_found': 'notifications.error.itemNotFound',
+    }));
+  }
+
   const known = (key: string): key is MessageKey => Object.hasOwn(de, key);
   const reasonText = (item: NotificationItem) => {
     if (!item.reason) return '';
@@ -158,7 +191,7 @@ function NotificationList({ round }: { readonly round: number }) {
   return (
     <section aria-labelledby="notifications-recent" className="panel" data-testid="notification-list">
       <h2 id="notifications-recent">{t('notifications.recent')}</h2>
-      <p className="hint">{t('notifications.recentHint')}</p>
+      <p className="hint">{t('notifications.recentHint')} {t('notifications.clearHint')}</p>
       {problem !== null ? <ProblemView problem={problem} onAction={() => void load(null)} actionLabel="states.retry" />
         : items === null ? <LoadingView />
         : items.length === 0 ? <EmptyText text={t('notifications.empty')} /> : (
@@ -168,7 +201,7 @@ function NotificationList({ round }: { readonly round: number }) {
               <thead>
                 <tr>
                   <th scope="col">{t('notifications.time')}</th><th scope="col">{t('notifications.kind')}</th><th scope="col">{t('notifications.person')}</th>
-                  <th scope="col">{t('notifications.state')}</th><th scope="col">{t('notifications.reason')}</th>
+                  <th scope="col">{t('notifications.state')}</th><th scope="col">{t('notifications.reason')}</th><th scope="col">{t('notifications.action')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -179,6 +212,15 @@ function NotificationList({ round }: { readonly round: number }) {
                     <td>{item.recipient ?? t('notifications.unknownPerson')}</td>
                     <td>{t(`notifications.state.${item.state}` as MessageKey)}</td>
                     <td>{reasonText(item)}</td>
+                    <td>
+                      {item.state === 'uncertain' && item.clearedAt
+                        ? t('notifications.clearedAt', { time: formatDateTime(item.clearedAt, language) })
+                        : item.state === 'uncertain'
+                          ? <button type="button" className="secondary" disabled={clearing !== null} data-testid="notification-clear"
+                              aria-label={t('notifications.clearFor', { person: item.recipient ?? t('notifications.unknownPerson') })}
+                              onClick={() => void clear(item)}>{t('notifications.clear')}</button>
+                          : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>

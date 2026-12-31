@@ -22,6 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import taskmanager.ai.AiRestore;
 import taskmanager.files.FilesRestore;
 import taskmanager.helpdesk.HelpdeskRestore;
+import taskmanager.notifications.NotificationsRestore;
 import taskmanager.identity.IdentityRestore;
 import taskmanager.permissions.CompanyAdministration;
 import taskmanager.platform.CompanyContext;
@@ -56,6 +57,7 @@ class RestoreCommandRunner implements ApplicationRunner, ExitCodeGenerator {
     private final RestoreRepository repository;
     private final IdentityRestore identity;
     private final HelpdeskRestore helpdesk;
+    private final NotificationsRestore notifications;
     private final AiRestore ai;
     private final FilesRestore files;
     private final CompanyAdministration administration;
@@ -66,13 +68,14 @@ class RestoreCommandRunner implements ApplicationRunner, ExitCodeGenerator {
     private final TransactionTemplate transaction;
     private int exitCode;
 
-    RestoreCommandRunner(RestoreRepository repository, IdentityRestore identity, HelpdeskRestore helpdesk, AiRestore ai,
+    RestoreCommandRunner(RestoreRepository repository, IdentityRestore identity, HelpdeskRestore helpdesk, NotificationsRestore notifications, AiRestore ai,
             FilesRestore files, CompanyAdministration administration, CompanyContext companies, Clock clock,
             @Value("${taskmanager.operations-operator:}") String operator,
             @Value("${taskmanager.files.directory:}") String filesDirectory, PlatformTransactionManager transactions) {
         this.repository = repository;
         this.identity = identity;
         this.helpdesk = helpdesk;
+        this.notifications = notifications;
         this.ai = ai;
         this.files = files;
         this.administration = administration;
@@ -150,6 +153,8 @@ class RestoreCommandRunner implements ApplicationRunner, ExitCodeGenerator {
         report.add("Sessions ended: " + sessions);
         int replies = helpdesk.holdOpenReplies(now);
         report.add("Mail replies held as uncertain: " + replies);
+        int held = notifications.holdOpenNotifications(now);
+        report.add("Notifications held as uncertain: " + held);
         int suggestions = ai.discardSuggestions();
         report.add("AI suggestions discarded: " + suggestions);
 
@@ -164,7 +169,7 @@ class RestoreCommandRunner implements ApplicationRunner, ExitCodeGenerator {
         report.add("Accounts with company rights: " + holders.size());
         holders.forEach(line -> report.add("  " + line));
 
-        repository.audit("restore.released", point, operator, detail(sessions, replies, suggestions, check), now);
+        repository.audit("restore.released", point, operator, detail(sessions, replies, held, suggestions, check), now);
         repository.release(point);
         return check.complete() ? Outcome.COMPLETE : Outcome.INCOMPLETE;
     }
@@ -183,10 +188,11 @@ class RestoreCommandRunner implements ApplicationRunner, ExitCodeGenerator {
             .toList();
     }
 
-    private String detail(int sessions, int replies, int suggestions, FilesRestore.Check check) {
+    private String detail(int sessions, int replies, int notificationsHeld, int suggestions, FilesRestore.Check check) {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("sessions", sessions);
         detail.put("replies", replies);
+        detail.put("notifications", notificationsHeld);
         detail.put("suggestions", suggestions);
         detail.put("contentsChecked", check.checked());
         detail.put("contentsMissing", check.missing().size());

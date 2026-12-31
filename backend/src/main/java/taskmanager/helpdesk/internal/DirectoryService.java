@@ -1,16 +1,12 @@
 package taskmanager.helpdesk.internal;
 
-import jakarta.mail.internet.AddressException;
-import jakarta.mail.internet.InternetAddress;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import taskmanager.identity.IdentityVerification;
@@ -27,10 +23,6 @@ public class DirectoryService {
     static final int NAME_MAX = 120;
     static final int ADDRESSES_MAX = 20;
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    /** A dot-atom, the {@code @} and host name labels, in lower case (TASK-062, X-F3). */
-    private static final Pattern PLAIN_ADDRESS = Pattern.compile(
-        "[a-z0-9!#$%&'*+/=?^_`{|}~-]{1,64}(\\.[a-z0-9!#$%&'*+/=?^_`{|}~-]{1,64})*"
-            + "@[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*");
 
     private final HelpdeskRepository repository;
     private final HelpdeskAccess access;
@@ -236,22 +228,8 @@ public class DirectoryService {
      * value can stand alone in a header and as a recipient of SMTP (TASK-062, X-F3).
      */
     static String normalizedAddress(String value) {
-        if (value == null) {
-            return null;
-        }
-        String address = value.strip().toLowerCase(Locale.ROOT);
-        if (address.length() < 3 || address.length() > 254 || !PLAIN_ADDRESS.matcher(address).matches()) {
-            return null;
-        }
-        try {
-            InternetAddress parsed = new InternetAddress(address, true);
-            parsed.validate();
-            return address.equals(parsed.getAddress()) && !parsed.isGroup() ? address : null;
-        } catch (AddressException invalid) {
-            return null;
-        }
+        return taskmanager.platform.MailAddress.normalize(value);
     }
-
 
     private static String describe(Customer customer) {
         return JSON.writeValueAsString(new CustomerDescription(customer.name(), customer.projects()));
