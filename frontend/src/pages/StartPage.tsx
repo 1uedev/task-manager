@@ -165,9 +165,11 @@ function Answers({ projectKey }: { readonly projectKey: (id: string) => string }
             {items.slice(0, SHOWN_ANSWERS).map((answer) => (
               <li key={answer.id}>
                 <a href={hrefFor({ name: 'ticket', projectId: answer.projectId, number: answer.number })}>
-                  {`${projectKey(answer.projectId) === '' ? '#' : `${projectKey(answer.projectId)}-`}${answer.number} · ${answer.subject ?? t('inbox.noSubject')}`}</a>
-                <span className="work-meta hint">{t('inbox.newAnswerFrom', {
-                  from: answer.fromName || answer.fromAddress || t('inbox.noSender'), date: formatDateTime(answer.receivedAt, language) })}</span>
+                  {`${projectKey(answer.projectId) === '' ? '#' : `${projectKey(answer.projectId)}-`}${answer.number} · ${
+                    answer.kind === 'post' ? t('inbox.postTitle') : answer.subject ?? t('inbox.noSubject')}`}</a>
+                <span className="work-meta hint">{answer.kind === 'post' ? t('inbox.newPostAt', { date: formatDateTime(answer.receivedAt, language) })
+                  : t('inbox.newAnswerFrom', { from: answer.fromName || answer.fromAddress || t('inbox.noSender'),
+                    date: formatDateTime(answer.receivedAt, language) })}</span>
               </li>
             ))}
           </ul>

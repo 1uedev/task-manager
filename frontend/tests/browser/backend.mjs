@@ -871,8 +871,9 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         if (!ids.every((fileId) => files.some((file) => file.id === fileId && file.uploadedBy === account.id) && !taken.includes(fileId))) {
           return problem(400, 'request.invalid', { violations: ['attachmentIds.invalid'] });
         }
-        const post = { id: uuid(), ticketId: ticket.id, authorKind: 'customer', authorId: account.id, body: strip(body.body), createdAt: now(), attachmentIds: ids,
-          organizationId: account.organizationId };
+        // Every post of a portal account is a new customer answer until a person marks it as seen (TASK-197).
+        const post = { id: uuid(), ticketId: ticket.id, projectId: ticket.projectId, authorKind: 'customer', authorId: account.id, body: strip(body.body), createdAt: now(), attachmentIds: ids,
+          organizationId: account.organizationId, joinedAt: now(), seenAt: null, seenBy: null, version: 1 };
         portalHd.posts.push(post);
         return { status: 201, body: { kind: 'post', id: post.id, at: post.createdAt, author: 'customer', own: true, subject: null, body: post.body,
           attachments: files.filter((file) => ids.includes(file.id)).map(portalFile), position: null } };
@@ -1104,19 +1105,24 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
         hd.answersDown -= 1;
         return problem(503, 'server.unavailable');
       }
-      const ticketOf = (message) => state.tickets.find((entry) => entry.id === message.ticketId && entry.projectId === message.projectId);
-      return ok(hd.messages.filter((message) => message.joinedAt && !message.seenAt && message.ticketId && mayReply(account, message.projectId))
-        .sort((a, b) => b.joinedAt.localeCompare(a.joinedAt) || b.id.localeCompare(a.id))
+      // Posts of portal accounts (TASK-197) are listed with the mails: each kind cut at 100 first, then merged, ordered again and cut
+      // at 100, every entry only when its ticket still lives in the project of the entry.
+      const ticketOf = (entry) => state.tickets.find((ticket) => ticket.id === entry.ticketId && ticket.projectId === entry.projectId);
+      const newest = (kind, entries) => entries.filter((entry) => entry.joinedAt && !entry.seenAt && entry.ticketId && mayReply(account, entry.projectId))
+        .sort((a, b) => b.joinedAt.localeCompare(a.joinedAt) || b.id.localeCompare(a.id)).slice(0, 100).map((entry) => ({ kind, entry }));
+      return ok([...newest('mail', hd.messages), ...newest('post', hd.posts)]
+        .sort((a, b) => b.entry.joinedAt.localeCompare(a.entry.joinedAt) || b.entry.id.localeCompare(a.entry.id))
         .slice(0, 100)
-        .filter((message) => ticketOf(message))
-        .map((message) => ({ id: message.id, projectId: message.projectId, number: ticketOf(message).number,
-          fromAddress: message.fromAddress, fromName: message.fromName, subject: message.subject, receivedAt: message.receivedAt, version: message.version })));
+        .filter(({ entry }) => ticketOf(entry))
+        .map(({ kind, entry }) => ({ kind, id: entry.id, projectId: entry.projectId, number: ticketOf(entry).number,
+          fromAddress: kind === 'mail' ? entry.fromAddress : null, fromName: kind === 'mail' ? entry.fromName : null, subject: kind === 'mail' ? entry.subject : null,
+          receivedAt: kind === 'mail' ? entry.receivedAt : entry.createdAt, version: entry.version })));
     }
     const seen = p.match(/^\/helpdesk\/answers\/([^/]+)\/seen$/);
     if (seen && method === 'POST') {
       // As the backend: the controller asks for If-Match first; then rights, the ticket in the project of the mail, version, state.
       if (!headers['if-match']) return problem(428, 'helpdesk.precondition_required');
-      const message = hd.messages.find((entry) => entry.id === seen[1]);
+      const message = hd.messages.find((entry) => entry.id === seen[1]) ?? hd.posts.find((entry) => entry.id === seen[1] && entry.projectId !== undefined);
       if (!message || !may(account, 'ticket.read', message.projectId)) return problem(404, 'helpdesk.message_not_found');
       if (!mayReply(account, message.projectId)) return problem(403, 'auth.forbidden');
       if (message.ticketId && !state.tickets.some((entry) => entry.id === message.ticketId && entry.projectId === message.projectId)) {
@@ -3951,6 +3957,7 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     };
     if (tail === '/helpdesk/portal-posts') {
       const postView = (post) => ({ id: post.id, authorKind: post.authorKind, authorId: post.authorId, body: post.body, createdAt: post.createdAt,
+        newAnswer: Boolean(post.joinedAt && !post.seenAt), version: post.version ?? 1,
         attachments: state.attachments.filter((file) => post.attachmentIds.includes(file.id) && !file.removed).map(({ id, name, size, uploadedAt }) => ({ id, name, size, uploadedAt })) });
       if (method === 'GET') {
         if (!readableHere.includes('mail')) return problem(403, 'auth.forbidden');
@@ -3959,8 +3966,8 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
       if (!mayReply(account, item.id)) return problem(403, 'auth.forbidden');
       if (!hd.ticketCustomers.get(ticket.id)?.customerId) return problem(409, 'helpdesk.portal_no_customer');
       if (!present(strip, body.body)) return problem(400, 'request.invalid', { violations: ['body.invalid'] });
-      const post = { id: uuid(), ticketId: ticket.id, authorKind: 'support', authorId: account.id, body: strip(body.body), createdAt: now(), attachmentIds: [],
-        organizationId: hd.ticketCustomers.get(ticket.id).customerId, position: nextPosition(ticket.id) };
+      const post = { id: uuid(), ticketId: ticket.id, projectId: ticket.projectId, authorKind: 'support', authorId: account.id, body: strip(body.body), createdAt: now(), attachmentIds: [],
+        organizationId: hd.ticketCustomers.get(ticket.id).customerId, position: nextPosition(ticket.id), joinedAt: null, seenAt: null, seenBy: null, version: 1 };
       hd.posts.push(post);
       return { status: 201, body: postView(post) };
     }
@@ -5285,8 +5292,15 @@ export function createBackend({ accent = '#f97316', anonymousAppearance = false,
     },
     // An answer of the support through the portal at the next position of its ticket (TASK-080).
     addPortalAnswer: (ticket, body, extra = {}) => {
-      const post = { id: uuid(), ticketId: ticket.id, authorKind: 'support', authorId: anna.id, body, createdAt: now(), attachmentIds: [],
-        organizationId: hd.ticketCustomers.get(ticket.id)?.customerId ?? null, position: nextPosition(ticket.id), ...extra };
+      const post = { id: uuid(), ticketId: ticket.id, projectId: ticket.projectId, authorKind: 'support', authorId: anna.id, body, createdAt: now(), attachmentIds: [],
+        organizationId: hd.ticketCustomers.get(ticket.id)?.customerId ?? null, position: nextPosition(ticket.id), joinedAt: null, seenAt: null, seenBy: null, version: 1, ...extra };
+      hd.posts.push(post);
+      return post;
+    },
+    // A post of a portal account, new until a person marks it as seen (TASK-197).
+    addCustomerPost: (ticket, body, extra = {}) => {
+      const post = { id: uuid(), ticketId: ticket.id, projectId: ticket.projectId, authorKind: 'customer', authorId: uuid(), body, createdAt: now(), attachmentIds: [],
+        organizationId: hd.ticketCustomers.get(ticket.id)?.customerId ?? null, position: null, joinedAt: now(), seenAt: null, seenBy: null, version: 1, ...extra };
       hd.posts.push(post);
       return post;
     },

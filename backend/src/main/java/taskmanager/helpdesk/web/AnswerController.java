@@ -11,12 +11,11 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import taskmanager.helpdesk.internal.AnswerService;
-import taskmanager.helpdesk.internal.Message;
 import taskmanager.permissions.AccessContext;
 
 /**
- * New answers of customers (TASK-067): mails that joined an existing ticket and nobody has marked as seen, in the projects in
- * which the caller may send replies.
+ * New answers of customers (TASK-067, TASK-197): mails that joined an existing ticket and posts of portal accounts, which nobody
+ * has marked as seen, in the projects in which the caller may send replies.
  */
 @RestController
 @RequestMapping("/api/v1/helpdesk/answers")
@@ -29,7 +28,7 @@ class AnswerController {
         this.requests = requests;
     }
 
-    record AnswerBody(UUID id, UUID projectId, long number, String fromAddress, String fromName, String subject, Instant receivedAt,
+    record AnswerBody(String kind, UUID id, UUID projectId, long number, String fromAddress, String fromName, String subject, Instant receivedAt,
             long version) {
     }
 
@@ -39,10 +38,8 @@ class AnswerController {
     @GetMapping
     List<AnswerBody> list() {
         AccessContext actor = requests.actor();
-        return Requests.retrying(() -> answers.list(actor)).stream().map(answer -> {
-            Message m = answer.mail();
-            return new AnswerBody(m.id(), m.projectId(), answer.number(), m.fromAddress(), m.fromName(), m.subject(), m.receivedAt(), m.version());
-        }).toList();
+        return Requests.retrying(() -> answers.list(actor)).stream().map(a -> new AnswerBody(a.kind(), a.id(), a.projectId(), a.number(),
+            a.fromAddress(), a.fromName(), a.subject(), a.receivedAt(), a.version())).toList();
     }
 
     /** Marks a new answer as seen for everybody; needs If-Match with the version of the mail. */
@@ -50,7 +47,7 @@ class AnswerController {
     ResponseEntity<SeenBody> seen(@PathVariable UUID id, @RequestHeader(value = "If-Match", required = false) String ifMatch) {
         AccessContext actor = requests.actor();
         long version = Requests.expectedVersion(ifMatch);
-        Message mail = Requests.retrying(() -> answers.seen(actor, id, version));
-        return ResponseEntity.ok().eTag(Requests.etag(mail.version())).body(new SeenBody(mail.id(), mail.version()));
+        AnswerService.NewAnswer seen = Requests.retrying(() -> answers.seen(actor, id, version));
+        return ResponseEntity.ok().eTag(Requests.etag(seen.version())).body(new SeenBody(seen.id(), seen.version()));
     }
 }

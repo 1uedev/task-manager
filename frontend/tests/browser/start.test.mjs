@@ -49,6 +49,7 @@ function working(backend) {
   backend.state.groups.push({ id: '00000000-0000-4000-8000-000000007301', name: 'Support und Zeiten', members: [backend.anna.id],
     actions: ['helpdesk.reply', 'time.book'].map((action) => ({ action, projectId: null })), fields: [] });
   backend.addMail({ state: 'ticket', reason: null, ticketId: first.id, subject: 'Re: Anmeldung', joinedAt: '2026-10-29T08:00:00Z' });
+  backend.addCustomerPost(backend.state.tickets[1], 'Ein Beitrag im Portal.', { createdAt: '2026-10-29T08:01:00Z', joinedAt: '2026-10-29T08:01:00Z' });
   const at = '2026-10-29T08:00:00Z';
   backend.state.time.push({ id: '00000000-0000-4000-8000-000000007302', projectId: backend.project.id, personId: backend.anna.id, date: today(), minutes: 90,
     description: 'Prüfung', ticketId: null, cancelledAt: null, cancelledBy: null, createdAt: at, createdBy: backend.anna.id, updatedAt: at, updatedBy: backend.anna.id,
@@ -64,6 +65,7 @@ describe('start page', () => {
       assert.match(await card(page, 'Mir zugewiesen').innerText(), /PLAT-1 · Anmeldung prüfen[\s\S]*Neu[\s\S]*Überfällig seit 30\.10\.2026/);
       assert.match(await card(page, 'Fristen in Gefahr').innerText(), /PLAT-1/);
       assert.match(await card(page, 'Neue Kundenantworten').innerText(), /PLAT-1 · Re: Anmeldung/);
+      assert.match(await card(page, 'Neue Kundenantworten').innerText(), /PLAT-2 · Beitrag im Kundenportal[\s\S]*am /);
       assert.equal(await page.getByTestId('start-week-total').getAttribute('data-minutes'), '90');
       assert.match(await card(page, 'Meine Projekte').innerText(), /PLAT · Plattform/);
       assert.equal(await page.getByRole('region', { name: 'Unternehmensauftritt' }).count(), 0);

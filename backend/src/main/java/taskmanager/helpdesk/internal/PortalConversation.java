@@ -105,8 +105,12 @@ public class PortalConversation {
             List<AttachmentLookup.Summary> attachments, Long position) {
     }
 
-    /** A post as the internal ticket view shows it, with its author. */
-    public record PostView(UUID id, String authorKind, UUID authorId, String body, Instant createdAt, List<AttachmentLookup.Summary> attachments) {
+    /**
+     * A post as the internal ticket view shows it, with its author. {@code newAnswer} marks a post of a portal account that nobody has
+     * marked as seen, {@code version} is the version the marking names (TASK-197).
+     */
+    public record PostView(UUID id, String authorKind, UUID authorId, String body, Instant createdAt, List<AttachmentLookup.Summary> attachments,
+            boolean newAnswer, long version) {
     }
 
     /**
@@ -329,7 +333,7 @@ public class PortalConversation {
         events.publishEvent(new ReplySent(actor.companyId(), projectId, ticket, post.id(), now));
         repository.audit(actor.companyId(), "ticket", ticket, "portal.answered", JSON.writeValueAsString(new PostDetail(post.id(), 0)),
             actor.userId(), now);
-        return new PostView(post.id(), post.authorKind(), post.authorId(), body, now, List.of());
+        return new PostView(post.id(), post.authorKind(), post.authorId(), body, now, List.of(), false, 1);
     }
 
     /**
@@ -355,8 +359,11 @@ public class PortalConversation {
             ? attachments.find(ticket, files, false).stream().filter(a -> !a.removed())
                 .collect(Collectors.toMap(AttachmentLookup.Summary::id, Function.identity()))
             : Map.of();
+        // Read with the posts of the ticket, so the flags and versions belong to what the list shows (TASK-197).
+        Set<UUID> fresh = Set.copyOf(posts.newAnswerPostsOfTicket(ticket));
+        Map<UUID, Long> versions = posts.versionsOfTicket(ticket);
         return own.stream().map(p -> new PostView(p.id(), p.authorKind(), p.authorId(), p.body(), p.createdAt(),
-            pick(known, carried.getOrDefault(p.id(), List.of())))).toList();
+            pick(known, carried.getOrDefault(p.id(), List.of())), fresh.contains(p.id()), versions.getOrDefault(p.id(), 1L))).toList();
     }
 
     // ------------------------------------------------------------------------------------------------ rules
