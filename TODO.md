@@ -16,8 +16,8 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
-| Blockiert (BLOCKIERT) | 3 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
+| Durch eine KI reserviert (IN ARBEIT) | 2 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
 | Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
@@ -30,6 +30,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
+| [TASK-197](#task-197-portalbeiträge-ohne-zuständigkeit-in-neue-kundenantworten-zeigen) | Portalbeiträge ohne Zuständigkeit in „Neue Kundenantworten“ zeigen | claude-20261231-portalanswers-01 | 2026-12-31 |
 | [TASK-200](#task-200-titel-archivierter-wikiseiten-im-ticket-nur-mit-veröffentlichungsrecht-zeigen) | Titel archivierter Wikiseiten im Ticket nur mit Veröffentlichungsrecht zeigen | claude-20261231-wikititle-01 | 2026-12-31 |
 
 ### Blockiert – BLOCKIERT
@@ -38,7 +39,6 @@ Derzeit keine Aufgaben in dieser Kategorie.
 |---|---|---|---|
 | [TASK-128](#task-128-ki-prüfsatz-demo-lauf-gegen-echte-anbieter-und-betriebsdokumentation-a16-teil-4) | KI Prüfsatz, Demo, Lauf gegen echte Anbieter und Betriebsdokumentation (A16 Teil 4) | claude-20261117-ai-01 | 2026-11-17 |
 | [TASK-151](#task-151-laufzeit-der-suchprojektion-bei-langen-folgen-großer-sigma-begrenzen) | Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen | — | 2026-12-03 |
-| [TASK-197](#task-197-portalbeiträge-ohne-zuständigkeit-in-neue-kundenantworten-zeigen) | Portalbeiträge ohne Zuständigkeit in „Neue Kundenantworten“ zeigen | — | 2026-12-29 |
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
@@ -77,19 +77,32 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-197 Portalbeiträge ohne Zuständigkeit in „Neue Kundenantworten“ zeigen
 
-**Status:** BLOCKIERT · **Verantwortlich:** — · **Aktualisiert:** 2026-12-29
+**Status:** IN ARBEIT · **Verantwortlich:** claude-20261231-portalanswers-01 · **Aktualisiert:** 2026-12-31
 
-**Bezug:** TASK-067, TASK-076, TASK-194; REQ-HD-005. **Abhängigkeiten:** TASK-196 auf main. **Arbeitsstand:** noch nicht begonnen.
+**Bezug:** TASK-067, TASK-076, TASK-194; REQ-HD-005; DEC-097, DEC-106, DEC-211. **Abhängigkeiten:** TASK-196 auf main (PR #481), erfüllt. **Arbeitsstand:** Branch claude/project-thread-0pnb1a. Der schnelle Ablauf gilt nicht (Migration, Vertragsänderung).
 
-**Anlass:** Ein Beitrag im Portalgespräch an einem Ticket ohne zuständige Person erzeugt keine Mail und steht nicht in „Neue Kundenantworten“, weil die Liste nur Mails liest. Der Entwurf von TASK-194 hatte das Gegenteil angenommen (Codex F9 in [REVIEW_TASK-194_PR-477.md](docs/REVIEW_TASK-194_PR-477.md)).
+**Anlass:** Ein Beitrag im Portalgespräch erzeugt bei einem Ticket ohne zuständige Person keine Mail und steht nicht in „Neue Kundenantworten“, weil die Liste nur Mails liest. Dasselbe gilt für Tickets mit Zuständigkeit: Die Liste kennt Portalbeiträge nicht. Der Entwurf von TASK-194 hatte das Gegenteil angenommen (Codex F9 in [REVIEW_TASK-194_PR-477.md](docs/REVIEW_TASK-194_PR-477.md), Abgleich in [REVIEW_TASK-194_CLAUDE.md](docs/REVIEW_TASK-194_CLAUDE.md)). Die Koordination hat Holgers „Ja“ vom 29. Dezember 2026 so gelesen, dass diese Aufgabe mit vorgemerkt wird; Holger kann bei der Abnahme widersprechen (DEC-211).
 
-**Umfang:** Vorschlag. Die Liste und der Hinweis am Ticket zeigen auch neue Portalbeiträge mit denselben Rechten, mit denen die Anwendung den Beitrag zeigt, und dem Vermerk „gesehen“ wie bei Mails.
+**Umfang:**
+1. Migration V0080: `helpdesk_portal_post` erhält `joined_at`, `seen_at`, `seen_by` und `version` wie `helpdesk_message` in V0052. Beiträge vor der Migration und Antworten des Supports bleiben ohne `joined_at` und zählen nie als neue Antwort; jeder neue Beitrag eines Portalkontos trägt `joined_at`, bis eine Person ihn als gesehen markiert.
+2. `GET /helpdesk/answers` liefert Mails und Portalbeiträge gemeinsam, neueste zuerst, höchstens 100 insgesamt, mit dem neuen Feld `kind` (`mail` oder `post`). Bei einem Beitrag ist `fromName` der Anzeigename des Portalkontos, `fromAddress` und `subject` sind `null`. Es gelten die Rechte der Mails: Mitgliedschaft, `helpdesk.reply`, `ticket.read` und die Leseregeln von `mail` und `contact` (das ist mehr, als die Ticketansicht für die Beiträge verlangt: `ticket.read` mit der Leseregel von `mail`), und das Ticket liegt noch im Projekt des Beitrags.
+3. `POST /helpdesk/answers/{id}/seen` nimmt die Kennung einer Mail oder eines Beitrags an, mit denselben Rechten, If-Match, Fehlerantworten, Sperrreihenfolge (Rechte, Projektzeile, Eintrag, Ticketzeile) und dem Audit `answer.seen`.
+4. Die Ticketansicht nennt die neuen Beiträge in `newAnswers`; `GET …/helpdesk/portal-posts` liefert je Beitrag `newAnswer` und `version`; die Ticketseite zeigt die Marke „Neu“ und den Knopf „Als gesehen markieren“ am Beitrag mit demselben Recht wie bei Mails (`answerSeenAllowed`).
+5. Die Liste der Eingangsseite und die Karte der Startseite zeigen Beiträge mit dem Text „Beitrag im Portal“ statt Betreff.
+6. Vertrag, generierte Typen, README, Testersatz der Oberfläche und die Tests unten.
 
-**Abnahmekriterien:** Vorschlag, bei der Reservierung zu verfeinern:
-1. Ein Portalbeitrag an einem Ticket ohne Zuständigkeit erscheint in der Liste, bis eine berechtigte Person ihn als gesehen vermerkt.
-2. Ohne das Recht, den Beitrag zu lesen, erscheint er nicht.
+**Nicht Teil:** Wiederöffnen von Tickets, Benachrichtigungen (die Mail der Stufe 1 aus TASK-194 bleibt unverändert), SLA, die Anzeige im Portal (das Portal führt seinen eigenen Lesestand), Beiträge des Supports, ein nachträgliches Markieren alter Beiträge, Demodaten.
 
-**Nächster Schritt:** Die Koordination hat Holgers „Ja“ vom 29. Dezember 2026 so gelesen, dass diese Aufgabe mit vorgemerkt wird; Holger kann widersprechen. Nach TASK-196 reservieren.
+**Abnahmekriterien:**
+1. Ein Beitrag eines Portalkontos an einem Ticket mit und ohne zuständige Person erscheint in `GET /helpdesk/answers` als `kind` `post` mit Ticketnummer, Name und Zeit, bis eine berechtigte Person ihn als gesehen markiert; danach erscheint er für niemanden mehr.
+2. Ohne Mitgliedschaft, `helpdesk.reply`, `ticket.read` oder eine der Leseregeln von `mail` und `contact` erscheint der Beitrag nicht, und das Markieren antwortet 404 oder 403 wie bei Mails; ein Beitrag, dessen Ticket das Projekt verlassen hat, erscheint nicht und lässt sich nicht markieren.
+3. Das Markieren braucht If-Match (428), antwortet 412 bei fremder Version, 409 `helpdesk.answer_not_new` beim zweiten Mal und bei Antworten des Supports und alten Beiträgen, 503 `helpdesk.busy` bei Sperrzeit; zwei gleichzeitige Markierungen markieren genau einmal. Das Audit nennt Person und Ticket.
+4. Beiträge vor V0080 und Antworten des Supports erscheinen nie (Test der Migration mit alten Beiträgen; die Datenbank verweigert ein Markieren ohne `joined_at`).
+5. Ticketansicht: neue Beiträge tragen die Marke und lassen sich mit dem Recht der Antwort markieren; Mails bleiben unverändert; die Liste mit Mails und Beiträgen ist nach Zeit geordnet und nach 100 Einträgen gekappt.
+6. Der Beitrag ändert weder Status noch Zuständigkeit, Fristen oder Benachrichtigungen (kein neuer Versandauftrag).
+7. Browsertests der Eingangsseite, des Tickets und der Startseite mit Beitrag und Mail gemischt.
+
+**Nächster Schritt:** Holger: Reservierung zusammenführen (nach PR #484); danach setzt die Sitzung die Änderung um. Abgleich der Befundklassen vor dem Ergebnis PR: alle Wege, die einen Beitrag lesen, zählen oder markieren (Liste, Ticketansicht, Portalbeiträge, Markieren, Migration, Sperren, Rechte je Rolle).
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 
