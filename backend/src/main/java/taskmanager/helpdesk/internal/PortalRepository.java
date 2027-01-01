@@ -83,18 +83,13 @@ class PortalRepository {
             .params(companyId, projects.toArray(UUID[]::new), limit).query(PortalRepository::newAnswerPost).list();
     }
 
-    /** The posts of the ticket that are new answers. */
-    List<UUID> newAnswerPostsOfTicket(UUID ticketId) {
-        return jdbc.sql("select id from helpdesk_portal_post where ticket_id = ? and joined_at is not null and seen_at is null")
-            .param(ticketId).query(UUID.class).list();
-    }
-
-    /** The versions of posts of the ticket, for the list of the ticket view. */
-    Map<UUID, Long> versionsOfTicket(UUID ticketId) {
-        Map<UUID, Long> result = new HashMap<>();
-        jdbc.sql("select id, version from helpdesk_portal_post where ticket_id = ?").param(ticketId)
-            .query((rs, row) -> result.put(rs.getObject(1, UUID.class), rs.getLong(2))).list();
-        return result;
+    /**
+     * All posts of the ticket with their version and state as new answers, oldest first, in one read: the ticket view and the
+     * assistance read each table once per assembly (TASK-197).
+     */
+    List<NewAnswerPost> postsWithAnswerState(UUID ticketId) {
+        return jdbc.sql(NEW_ANSWER_COLUMNS + "where ticket_id = ? order by created_at, id").param(ticketId)
+            .query(PortalRepository::newAnswerPost).list();
     }
 
     /** A person has seen the post; the version moves on. */

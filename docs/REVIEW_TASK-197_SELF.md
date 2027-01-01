@@ -52,6 +52,8 @@ Offen nicht geprüft: eine Sperre der Ticketzeile, die beim Markieren eines Beit
 
 `GET …/helpdesk/portal-posts` nennt `newAnswer` und `version` je Beitrag, die Oberfläche zeigt Marke und Knopf nur mit `answerSeenAllowed`. Belege: erster Test (Flags), Browsertests `a new post is marked in the ticket…` (Marke, Knopf, Hinweis, Fokus, Konflikt) und `a person without the rights of a reply…` (Marke ohne Knopf).
 
+Nachtrag nach dem ersten CI Lauf: `PortalConversation.posts` las die Tabelle zuerst dreimal (Beiträge, Marken, Versionen). Der Lesebericht der KI Assistenz (`AssistApiTest.everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction`) verlangt, dass jede Quelltabelle je Aufbau genau einmal gelesen wird, und wurde rot. Jetzt liest `PortalRepository.postsWithAnswerState` Beiträge, Version und Zustand in einer Anweisung; der Test ist wieder grün. Klasse: jeder Weg, der Portalbeiträge für die Assistenz oder die Ticketansicht liest, geht durch diese eine Methode (nachgesehen: `PortalConversation.posts` ist der einzige Aufrufer, auch für `ConversationReader`).
+
 ## 5. Migration
 
 V0080 lässt bestehende Beiträge ohne `joined_at`, `seen_at` und `seen_by`, die Version steht auf 1: `PortalNewAnswersMigrationTest` (Migration bis V0079, Beiträge anlegen, weiter migrieren, Zeilen prüfen). Die Listen der Migrationen (`lifecycle-check.sh`, `DatabaseFoundationTest`, `ApplicationLifecycleTest`) sind nachgeführt. `MigrationConventionTest`, `ModuleStructureTest` und `DatabaseFoundationTest` liefen.

@@ -352,18 +352,17 @@ public class PortalConversation {
             throw ApiProblemException.of(403, "auth.forbidden");
         }
         UUID ticket = tickets.find(actor.companyId(), projectId, number).orElseThrow(() -> ApiProblemException.of(404, "ticket.not_found"));
-        List<PortalRepository.Post> own = posts.posts(ticket);
+        List<PortalRepository.NewAnswerPost> entries = posts.postsWithAnswerState(ticket);
+        List<PortalRepository.Post> own = entries.stream().map(PortalRepository.NewAnswerPost::post).toList();
         Map<UUID, List<UUID>> carried = posts.attachmentsOf(own.stream().map(PortalRepository.Post::id).toList());
         List<UUID> files = carried.values().stream().flatMap(List::stream).toList();
         Map<UUID, AttachmentLookup.Summary> known = read.readableFields().contains(TicketAccess.ATTACHMENTS_FIELD) && !files.isEmpty()
             ? attachments.find(ticket, files, false).stream().filter(a -> !a.removed())
                 .collect(Collectors.toMap(AttachmentLookup.Summary::id, Function.identity()))
             : Map.of();
-        // Read with the posts of the ticket, so the flags and versions belong to what the list shows (TASK-197).
-        Set<UUID> fresh = Set.copyOf(posts.newAnswerPostsOfTicket(ticket));
-        Map<UUID, Long> versions = posts.versionsOfTicket(ticket);
-        return own.stream().map(p -> new PostView(p.id(), p.authorKind(), p.authorId(), p.body(), p.createdAt(),
-            pick(known, carried.getOrDefault(p.id(), List.of())), fresh.contains(p.id()), versions.getOrDefault(p.id(), 1L))).toList();
+        // The flags and versions come with the posts in the same read, so they belong to what the list shows (TASK-197).
+        return entries.stream().map(e -> new PostView(e.post().id(), e.post().authorKind(), e.post().authorId(), e.post().body(),
+            e.post().createdAt(), pick(known, carried.getOrDefault(e.post().id(), List.of())), e.isNew(), e.version())).toList();
     }
 
     // ------------------------------------------------------------------------------------------------ rules
