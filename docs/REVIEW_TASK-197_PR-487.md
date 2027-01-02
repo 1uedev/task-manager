@@ -14,7 +14,7 @@ Lokal gelaufen (PostgreSQL 16.13, Java 21, nur gezielte Tests, kein Beleg für d
 | `PortalConversationApiTest`, die sieben Methoden von TASK-197 (1 Rechte und Markieren, 2 gemischte Liste, 3 Kappung bei 100, 4 Ticket im anderen Projekt, 5 zwei gleichzeitige Markierungen, 6 gehaltene Sperre, 7 früherer Kunde und Support) | grün |
 | `AssistApiTest#everyReadOfTheSourcesOfATicketRunsInOneRepeatableReadTransaction` und `#aChangedCustomerMakesAPortalDraftFromTheTitleInvalid` | grün |
 
-Nicht gelaufen: die ganzen Suiten und Mutationsläufe (Holgers Regel), `lifecycle-check.sh` (braucht Docker und die gepackte Anwendung). Die Browsertests von TASK-197 konnte ich hier nicht ausführen: der Node Testlauf von `start.test.mjs` bleibt vor dem ersten Test hängen, obwohl Chromium und ein einfacher Seitenaufruf über `localhost` funktionieren. Ich habe sie gelesen und den Testersatz `backend.mjs` gegen den Server verglichen (Prüfpunkt 7). CI: Der Kopf des PR (`a9f36f9`) ist in allen sieben Jobs grün. Der erste Lauf (`6c10554`) war im Job backend rot, das war der Lesebericht der Assistenz, im Nachtrag behoben. Beim Merge Commit `8eafb8f` standen sechs von sieben Jobs grün, backend lief noch (Stand der Abfrage); das Ergebnis ist vor der Abnahme nachzusehen.
+Nicht gelaufen: die ganzen Suiten und Mutationsläufe (Holgers Regel), `lifecycle-check.sh` (braucht Docker und die gepackte Anwendung). Die Browsertests von TASK-197 konnte ich hier nicht ausführen: der Node Testlauf von `start.test.mjs` bleibt vor dem ersten Test hängen, obwohl Chromium und ein einfacher Seitenaufruf über `localhost` funktionieren. Ich habe sie gelesen und den Testersatz `backend.mjs` gegen den Server verglichen (Prüfpunkt 7). CI: Der Kopf des PR (`a9f36f9`) ist in allen sieben Jobs grün. Der erste Lauf (`6c10554`) war im Job backend rot, das war der Lesebericht der Assistenz, im Nachtrag behoben. Beim Merge Commit `8eafb8f` waren zuerst sechs von sieben Jobs grün; der Job backend ist inzwischen ebenfalls grün, damit alle sieben.
 
 ## Prüfpunkte
 
@@ -69,4 +69,4 @@ Zwei Wege, Holgers Wahl: (1) `fromName` mit `AccountNames.shownName(post.authorI
 
 ## Urteil
 
-**Annehmen.** Es gibt keinen Befund an Rechten, Gleichzeitigkeit, Migration oder Lesewegen. F1 ist eine falsche Begründung für eine vertretbare Abweichung und braucht eine Entscheidung, keine Nachbesserung des Verhaltens. Vor der Abnahme sollte der Job backend auf dem Merge Commit grün sein.
+**Annehmen.** Es gibt keinen Befund an Rechten, Gleichzeitigkeit, Migration oder Lesewegen. F1 ist eine falsche Begründung für eine vertretbare Abweichung und braucht eine Entscheidung, keine Nachbesserung des Verhaltens.
