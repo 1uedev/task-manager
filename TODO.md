@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 2 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -31,7 +31,6 @@ Derzeit keine Aufgaben in dieser Kategorie.
 | Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
 |---|---|---|---|
 | [TASK-197](#task-197-portalbeiträge-ohne-zuständigkeit-in-neue-kundenantworten-zeigen) | Portalbeiträge ohne Zuständigkeit in „Neue Kundenantworten“ zeigen | claude-20261231-portalanswers-01 | 2026-12-31 |
-| [TASK-200](#task-200-titel-archivierter-wikiseiten-im-ticket-nur-mit-veröffentlichungsrecht-zeigen) | Titel archivierter Wikiseiten im Ticket nur mit Veröffentlichungsrecht zeigen | claude-20261231-wikititle-01 | 2026-12-31 |
 
 ### Blockiert – BLOCKIERT
 
@@ -42,7 +41,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-200](#task-200-titel-archivierter-wikiseiten-im-ticket-nur-mit-veröffentlichungsrecht-zeigen) | Titel archivierter Wikiseiten im Ticket nur mit Veröffentlichungsrecht zeigen | claude-20261231-wikititle-01 | 2026-12-31 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -57,9 +58,9 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-200 Titel archivierter Wikiseiten im Ticket nur mit Veröffentlichungsrecht zeigen
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261231-wikititle-01 · **Aktualisiert:** 2026-12-31
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261231-wikititle-01 · **Aktualisiert:** 2026-12-31
 
-**Bezug:** TASK-193; REQ-TKT-002, REQ-ACL-004; DEC-207, DEC-210. **Abhängigkeiten:** keine, TASK-193 ist auf main. **Arbeitsstand:** Branch claude/project-thread-8d73za. Der schnelle Ablauf gilt nicht (ändert, wer etwas sieht).
+**Bezug:** TASK-193; REQ-TKT-002, REQ-ACL-004; DEC-207, DEC-210. **Abhängigkeiten:** keine, TASK-193 ist auf main. **Arbeitsstand:** Branch claude/project-thread-8d73za. Der schnelle Ablauf gilt nicht (ändert, wer etwas sieht). Das Ergebnis liegt im Ergebnis PR dieser Aufgabe vor.
 
 **Anlass:** Hinweis H2 der [Claude Schlussprüfung von TASK-193](docs/REVIEW_TASK-193_PR-474.md): Das Wikimodul zeigt eine archivierte Seite, ihre Bilder und ihren Pfad nur mit `wiki.publish`. Die Beziehungen zeigen dagegen den veröffentlichten Titel einer archivierten Seite jeder Person mit `wiki.read`. Holger entscheidet am 31. Dezember 2026 mit „ja“, dass der Titel nur mit `wiki.publish` erscheint.
 
@@ -73,7 +74,9 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 3. `GET /relations/pages/{id}/tickets` einer archivierten Seite antwortet ohne `wiki.publish` wie bei einer unbekannten Seite (404), mit `wiki.publish` unverändert.
 4. Das Lösen der Verknüpfung einer archivierten Seite bleibt ohne Recht an der Seite möglich.
 
-**Nächster Schritt:** Holger: Reservierung zusammenführen; danach setzt die Sitzung die Änderung um.
+**Übergabe:** `WikiService.pages` nennt den Titel einer archivierten Seite nur mit `wiki.publish` im Projekt der Seite (sonst `PageInfo(null, true)`, die Marke bleibt), `WikiService.readableProject` lässt eine archivierte Seite nur mit `wiki.publish` zu. Daraus folgen ohne weiteren Code: Ansicht des Tickets ohne Titel mit Marke, Historieneintrag ohne Titel (`historyValue`), 404 für die Liste der Tickets der Seite, Lösen unverändert ohne Recht an der Seite. Der Test `RelationsApiTest.wikiLinksFollowTheRightsOfTicketAndPage` prüft Leserin, Person mit `wiki.publish` und den Bearbeiter vor und nach dem Archivieren; ohne die Änderung ist er rot (gelaufen gegen main). Vertragstext, README und Javadoc der Ports sind angeglichen, das Schema des Vertrags und die Oberfläche bleiben unverändert (die Ansicht zeigte ohne Titel schon „Seite nicht verfügbar“). Lokal gelaufen: `RelationsApiTest` (10 von 10, PostgreSQL 16, Java 21), `validate_repository.py`, `task_board.py --check`, `git diff --check`; nicht gelaufen: die übrigen Suiten (CI).
+
+**Nächster Schritt:** Holger: grüne CI abwarten, Ergebnis PR auf bereit setzen und zusammenführen; danach Abnahme.
 
 ## TASK-197 Portalbeiträge ohne Zuständigkeit in „Neue Kundenantworten“ zeigen
 

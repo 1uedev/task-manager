@@ -29,14 +29,17 @@ info:
 
     Wikiseiten: Verknüpft wird eine Seite des Projekts des Tickets, die die Person mit `wiki.read` lesen darf, die nicht
     archiviert ist und eine veröffentlichte Fassung hat (400 `pageId.unknown` sonst). Die Verknüpfung einer später archivierten
-    Seite bleibt und trägt `archived`; die einer Seite, die die Person nicht lesen darf oder die keine veröffentlichte Fassung
-    mehr hat, hat `available` falsch und keinen Titel. Das Lösen einer Verknüpfung verlangt kein Recht an der Seite. Die Wikiseite
-    zeigt die Tickets, die die Person lesen darf und deren Feld `relations` sie lesen darf (`GET /pages/{pageId}/tickets`).
+    Seite bleibt und trägt `archived`; den Titel einer archivierten Seite nennt die Antwort nur mit `wiki.publish` im Projekt der
+    Seite (sonst `available` falsch und kein Titel, wie die Wikiseite selbst archivierte Seiten nur diesen Personen zeigt). Das
+    gilt auch für die einer Seite, die die Person nicht lesen darf oder die keine veröffentlichte Fassung mehr hat: `available`
+    falsch und keinen Titel. Das Lösen einer Verknüpfung verlangt kein Recht an der Seite. Die Wikiseite
+    zeigt die Tickets, die die Person lesen darf und deren Feld `relations` sie lesen darf (`GET /pages/{pageId}/tickets`); für
+    eine archivierte Seite antwortet der Endpunkt ohne `wiki.publish` wie bei einer unbekannten Seite (404).
 
     Historie: Jede Änderung steht an beiden Tickets in der Historie mit dem Feld `relations` und dem Wert
     `<Sicht>:<Ticket-ID>:<Schlüssel>` (Wikiseite `wiki:<Seiten-ID>:<Titel>`), ohne die Version zu ändern. Einen Eintrag sieht, wer
     die Leseregel von `relations` hat und das andere Ticket lesen darf; den einer Wikiseite sieht sie ohne Titel, wenn sie die
-    Seite nicht lesen darf.
+    Seite nicht lesen darf oder die Seite archiviert ist und sie `wiki.publish` nicht hat.
 
     Die Ticketliste nennt je Ticket `blocked`, die Zahl lesbarer, nicht erledigter Tickets, die es blockieren (Tickets.openapi.yaml).
 
