@@ -408,14 +408,19 @@ class HelpdeskRepository {
             .param(ticketId).query(UUID.class).list();
     }
 
+    /** A new answer by mail with the time it joined its ticket, the order of the common list (TASK-197). */
+    record JoinedMessage(Message mail, Instant joinedAt) {
+    }
+
     /** The new answers of the projects, the latest first. */
-    List<Message> newAnswers(UUID companyId, Collection<UUID> projects, int limit) {
+    List<JoinedMessage> newAnswers(UUID companyId, Collection<UUID> projects, int limit) {
         if (projects.isEmpty()) {
             return List.of();
         }
-        return jdbc.sql("select " + MESSAGE_COLUMNS + " from helpdesk_message where company_id = ? and project_id = any(?) "
+        return jdbc.sql("select " + MESSAGE_COLUMNS + ", joined_at from helpdesk_message where company_id = ? and project_id = any(?) "
                 + "and joined_at is not null and seen_at is null and ticket_id is not null order by joined_at desc, id desc limit ?")
-            .params(companyId, projects.toArray(UUID[]::new), limit).query(HelpdeskRepository::message).list();
+            .params(companyId, projects.toArray(UUID[]::new), limit)
+            .query((rs, row) -> new JoinedMessage(message(rs, row), instant(rs, "joined_at"))).list();
     }
 
     /** A person has seen the new answer; the version moves on. */

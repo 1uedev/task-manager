@@ -649,4 +649,82 @@ describe('replies to customers', () => {
       assert.ok(answer.seenAt);
     });
   });
+
+  // TASK-197 (DEC-211): a post of a portal account is a new customer answer like a mail.
+  test('a post in the customer portal is listed with the mails as new until somebody marks it as seen (TASK-197)', async () => {
+    let ticket;
+    let mail;
+    let post;
+    await withApp({ as: BEN, hash: '#/inbox', prepare: (backend) => {
+      ticket = withReplier(backend);
+      mail = backend.addMail({ state: 'ticket', reason: null, ticketId: ticket.id, subject: 'Re: Drucker defekt', fromAddress: 'lea@nordwerk.example', fromName: 'Lea Lang',
+        joinedAt: '2026-10-21T08:05:00Z' });
+      post = backend.addCustomerPost(ticket, 'Es druckt immer noch nicht.', { createdAt: '2026-10-21T08:07:00Z', joinedAt: '2026-10-21T08:07:00Z' });
+      backend.addPortalAnswer(ticket, 'Wir schauen nach.', { createdAt: '2026-10-21T08:09:00Z' });
+    } }, async (page, backend) => {
+      const list = page.getByTestId('new-answers');
+      const row = list.locator(`li[data-answer="${post.id}"]`);
+      await row.getByRole('link', { name: 'Beitrag im Kundenportal, Ticket 3' }).waitFor();
+      await row.getByText('am ').waitFor();
+      assert.equal(await list.locator('li').count(), 2, 'the answer of the support is no new answer');
+      assert.deepEqual(await list.locator('li').evaluateAll((items) => items.map((item) => item.getAttribute('data-answer'))), [post.id, mail.id], 'newest first');
+      assert.equal(await row.innerText().then((text) => text.includes('Es druckt immer noch nicht.')), false, 'no text of the post in the list');
+      await row.getByRole('button', { name: 'Gesehen' }).click();
+      await row.waitFor({ state: 'detached' });
+      assert.equal(post.seenBy, backend.ben.id);
+      const call = backend.state.requests.findLast((entry) => entry.method === 'POST' && entry.path.endsWith('/seen'));
+      assert.equal(call.path.endsWith(`/answers/${post.id}/seen`), true);
+      assert.equal(call.ifMatch, '"1"');
+      assert.equal(post.version, 2);
+      await list.getByRole('status').filter({ hasText: 'Die Antwort ist als gesehen markiert.' }).waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'new-answers');
+      assert.equal(await list.locator('li').count(), 1);
+    });
+  });
+
+  test('a new post is marked in the ticket, and a post somebody else marked first is explained (TASK-197)', async () => {
+    let ticket;
+    let first;
+    let second;
+    await withApp({ as: BEN, hash: '#/inbox', prepare: (backend) => {
+      ticket = withReplier(backend);
+      first = backend.addCustomerPost(ticket, 'Erster Beitrag.', { createdAt: '2026-10-21T08:05:00Z', joinedAt: '2026-10-21T08:05:00Z' });
+      second = backend.addCustomerPost(ticket, 'Zweiter Beitrag.', { createdAt: '2026-10-21T08:06:00Z', joinedAt: '2026-10-21T08:06:00Z' });
+      backend.addPortalAnswer(ticket, 'Antwort des Supports.', { createdAt: '2026-10-21T08:07:00Z' });
+    } }, async (page, backend) => {
+      await page.goto(`${base()}#/projects/${backend.project.id}/tickets/${ticket.number}`);
+      const posts = page.getByTestId('ticket-portal-posts');
+      const one = posts.locator(`li[data-entry="${first.id}"]`);
+      const two = posts.locator(`li[data-entry="${second.id}"]`);
+      await one.getByTestId('new-answer').waitFor();
+      assert.equal(await posts.getByTestId('new-answer').count(), 2);
+      assert.equal(await posts.locator('li[data-author="support"]').getByTestId('new-answer').count(), 0, 'no mark at an answer of the support');
+      assert.equal(await posts.locator('li[data-author="support"]').getByTestId('answer-seen').count(), 0);
+      await one.getByTestId('answer-seen').getByRole('button', { name: 'Gesehen' }).click();
+      await one.getByTestId('new-answer').waitFor({ state: 'detached' });
+      assert.ok(first.seenAt);
+      await page.getByRole('status').filter({ hasText: 'Die Antwort ist als gesehen markiert.' }).waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Kundenportal');
+      // Somebody else marks the second one first: the notice says so and the ticket is shown as it is now.
+      Object.assign(second, { seenAt: '2026-10-21T08:08:00Z', seenBy: backend.anna.id, version: second.version + 1 });
+      await two.getByTestId('answer-seen').getByRole('button', { name: 'Gesehen' }).click();
+      await two.getByTestId('new-answer').waitFor({ state: 'detached' });
+      await page.getByRole('status').filter({ hasText: 'Das Ticket ist neu geladen.' }).waitFor();
+      assert.equal(await posts.getByTestId('new-answer').count(), 0);
+    });
+  });
+
+  test('a person without the rights of a reply sees a new post marked but has no button for it (TASK-197)', async () => {
+    let ticket;
+    await withApp({ as: BEN, hash: '#/inbox', prepare: (backend) => {
+      ticket = withReplier(backend);
+      backend.state.groups.find((group) => group.name === 'Antworten').actions = [];
+      backend.addCustomerPost(ticket, 'Nur gelesen.', { createdAt: '2026-10-21T08:05:00Z', joinedAt: '2026-10-21T08:05:00Z' });
+    } }, async (page, backend) => {
+      assert.equal(await page.getByTestId('new-answers').count(), 0, 'no list without the rights of a reply');
+      await page.goto(`${base()}#/projects/${backend.project.id}/tickets/${ticket.number}`);
+      await page.getByTestId('ticket-portal-posts').getByTestId('new-answer').waitFor();
+      assert.equal(await page.getByTestId('answer-seen').count(), 0);
+    });
+  });
 });

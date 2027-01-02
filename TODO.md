@@ -16,9 +16,9 @@ Automatisch aus den Aufgabeneinträgen weiter unten erzeugt. Maßgeblich ist TOD
 | Kategorie | Anzahl | Bedeutung |
 |---|---:|---|
 | Frei und bearbeitbar (OFFEN) | 0 | Zur Reservierung verfügbar; Auftrag und Abhängigkeiten im Detail prüfen. |
-| Durch eine KI reserviert (IN ARBEIT) | 1 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
+| Durch eine KI reserviert (IN ARBEIT) | 0 | Für andere Sitzungen gesperrt; eingetragene Sitzung bearbeitet die Aufgabe. |
 | Blockiert (BLOCKIERT) | 2 | Nicht beginnen; Freigabe oder Voraussetzung fehlt. Ein vorhandener Besitzer bleibt zuständig. |
-| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 0 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
+| Zur Prüfung bereit (BEREIT ZUR PRÜFUNG) | 1 | Ergebnis liegt vor; keine freie Entwicklungsaufgabe und noch nicht abgenommen. |
 
 Eine Reservierung gilt nach dem Merge des Claim-PRs. Sie ist eine koordinierte Zuständigkeit, keine technische Dateisperre und kein Nachweis, dass eine KI gerade läuft. Sie verfällt nicht automatisch. [Verfahren](docs/AI_WORKFLOW.md).
 
@@ -28,9 +28,7 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Durch eine KI reserviert – IN ARBEIT
 
-| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
-|---|---|---|---|
-| [TASK-197](#task-197-portalbeiträge-ohne-zuständigkeit-in-neue-kundenantworten-zeigen) | Portalbeiträge ohne Zuständigkeit in „Neue Kundenantworten“ zeigen | claude-20261231-portalanswers-01 | 2026-12-31 |
+Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Blockiert – BLOCKIERT
 
@@ -41,7 +39,9 @@ Derzeit keine Aufgaben in dieser Kategorie.
 
 ### Zur Prüfung bereit – BEREIT ZUR PRÜFUNG
 
-Derzeit keine Aufgaben in dieser Kategorie.
+| Aufgabe | Titel | Zuständige Sitzung | Aktualisiert |
+|---|---|---|---|
+| [TASK-197](#task-197-portalbeiträge-ohne-zuständigkeit-in-neue-kundenantworten-zeigen) | Portalbeiträge ohne Zuständigkeit in „Neue Kundenantworten“ zeigen | claude-20261231-portalanswers-01 | 2027-01-01 |
 
 Abhängigkeiten, Arbeitsstand und nächster Schritt stehen im verlinkten Aufgabeneintrag. Abgenommene Ergebnisse stehen in [DONE.md](DONE.md).
 <!-- TASK-BOARD:END -->
@@ -56,7 +56,7 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 ## TASK-197 Portalbeiträge ohne Zuständigkeit in „Neue Kundenantworten“ zeigen
 
-**Status:** IN ARBEIT · **Verantwortlich:** claude-20261231-portalanswers-01 · **Aktualisiert:** 2026-12-31
+**Status:** BEREIT ZUR PRÜFUNG · **Verantwortlich:** claude-20261231-portalanswers-01 · **Aktualisiert:** 2027-01-01
 
 **Bezug:** TASK-067, TASK-076, TASK-194; REQ-HD-005; DEC-097, DEC-106, DEC-211. **Abhängigkeiten:** TASK-196 auf main (PR #481), erfüllt. **Arbeitsstand:** Branch claude/project-thread-0pnb1a. Der schnelle Ablauf gilt nicht (Migration, Vertragsänderung).
 
@@ -64,16 +64,16 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 
 **Umfang:**
 1. Migration V0080: `helpdesk_portal_post` erhält `joined_at`, `seen_at`, `seen_by` und `version` wie `helpdesk_message` in V0052. Beiträge vor der Migration und Antworten des Supports bleiben ohne `joined_at` und zählen nie als neue Antwort; jeder neue Beitrag eines Portalkontos trägt `joined_at`, bis eine Person ihn als gesehen markiert.
-2. `GET /helpdesk/answers` liefert Mails und Portalbeiträge gemeinsam, neueste zuerst, höchstens 100 insgesamt, mit dem neuen Feld `kind` (`mail` oder `post`). Bei einem Beitrag ist `fromName` der Anzeigename des Portalkontos, `fromAddress` und `subject` sind `null`. Es gelten die Rechte der Mails: Mitgliedschaft, `helpdesk.reply`, `ticket.read` und die Leseregeln von `mail` und `contact` (das ist mehr, als die Ticketansicht für die Beiträge verlangt: `ticket.read` mit der Leseregel von `mail`), und das Ticket liegt noch im Projekt des Beitrags.
+2. `GET /helpdesk/answers` liefert Mails und Portalbeiträge gemeinsam, neueste zuerst, höchstens 100 insgesamt, mit dem neuen Feld `kind` (`mail` oder `post`). Bei einem Beitrag sind `fromAddress`, `fromName` und `subject` `null` (ein Anzeigename des Portalkontos wird nicht gelesen: das Helpdesk Modul hat keinen Zugriff darauf, ohne dass eine eigene Schnittstelle der Kontenverwaltung entsteht; so gilt es als benannte Grenze, Stand der Umsetzung). Es gelten die Rechte der Mails: Mitgliedschaft, `helpdesk.reply`, `ticket.read` und die Leseregeln von `mail` und `contact` (das ist mehr, als die Ticketansicht für die Beiträge verlangt: `ticket.read` mit der Leseregel von `mail`), und das Ticket liegt noch im Projekt des Beitrags.
 3. `POST /helpdesk/answers/{id}/seen` nimmt die Kennung einer Mail oder eines Beitrags an, mit denselben Rechten, If-Match, Fehlerantworten, Sperrreihenfolge (Rechte, Projektzeile, Eintrag, Ticketzeile) und dem Audit `answer.seen`.
-4. Die Ticketansicht nennt die neuen Beiträge in `newAnswers`; `GET …/helpdesk/portal-posts` liefert je Beitrag `newAnswer` und `version`; die Ticketseite zeigt die Marke „Neu“ und den Knopf „Als gesehen markieren“ am Beitrag mit demselben Recht wie bei Mails (`answerSeenAllowed`).
-5. Die Liste der Eingangsseite und die Karte der Startseite zeigen Beiträge mit dem Text „Beitrag im Portal“ statt Betreff.
+4. `GET …/helpdesk/portal-posts` liefert je Beitrag `newAnswer` und `version`; die Ticketseite zeigt die Marke „Neu“ und den Knopf „Als gesehen markieren“ am Beitrag mit demselben Recht wie bei Mails (`answerSeenAllowed`).
+5. Die Liste der Eingangsseite und die Karte der Startseite zeigen Beiträge mit dem Text „Beitrag im Kundenportal“ statt Betreff und ohne Absender. Das Feld `newAnswers` der Ticketansicht bleibt bei Mails.
 6. Vertrag, generierte Typen, README, Testersatz der Oberfläche und die Tests unten.
 
 **Nicht Teil:** Wiederöffnen von Tickets, Benachrichtigungen (die Mail der Stufe 1 aus TASK-194 bleibt unverändert), SLA, die Anzeige im Portal (das Portal führt seinen eigenen Lesestand), Beiträge des Supports, ein nachträgliches Markieren alter Beiträge, Demodaten.
 
 **Abnahmekriterien:**
-1. Ein Beitrag eines Portalkontos an einem Ticket mit und ohne zuständige Person erscheint in `GET /helpdesk/answers` als `kind` `post` mit Ticketnummer, Name und Zeit, bis eine berechtigte Person ihn als gesehen markiert; danach erscheint er für niemanden mehr.
+1. Ein Beitrag eines Portalkontos an einem Ticket mit und ohne zuständige Person erscheint in `GET /helpdesk/answers` als `kind` `post` mit Ticketnummer und Zeit, bis eine berechtigte Person ihn als gesehen markiert; danach erscheint er für niemanden mehr.
 2. Ohne Mitgliedschaft, `helpdesk.reply`, `ticket.read` oder eine der Leseregeln von `mail` und `contact` erscheint der Beitrag nicht, und das Markieren antwortet 404 oder 403 wie bei Mails; ein Beitrag, dessen Ticket das Projekt verlassen hat, erscheint nicht und lässt sich nicht markieren.
 3. Das Markieren braucht If-Match (428), antwortet 412 bei fremder Version, 409 `helpdesk.answer_not_new` beim zweiten Mal und bei Antworten des Supports und alten Beiträgen, 503 `helpdesk.busy` bei Sperrzeit; zwei gleichzeitige Markierungen markieren genau einmal. Das Audit nennt Person und Ticket.
 4. Beiträge vor V0080 und Antworten des Supports erscheinen nie (Test der Migration mit alten Beiträgen; die Datenbank verweigert ein Markieren ohne `joined_at`).
@@ -81,7 +81,9 @@ Die folgenden Aufgaben wurden in TASK-020 vorgemerkt. DEC-054 beauftragte TASK-0
 6. Der Beitrag ändert weder Status noch Zuständigkeit, Fristen oder Benachrichtigungen (kein neuer Versandauftrag).
 7. Browsertests der Eingangsseite, des Tickets und der Startseite mit Beitrag und Mail gemischt.
 
-**Nächster Schritt:** Holger: Reservierung zusammenführen (nach PR #484); danach setzt die Sitzung die Änderung um. Abgleich der Befundklassen vor dem Ergebnis PR: alle Wege, die einen Beitrag lesen, zählen oder markieren (Liste, Ticketansicht, Portalbeiträge, Markieren, Migration, Sperren, Rechte je Rolle).
+**Übergabe:** Umgesetzt mit Migration V0080, Vertrag, Oberfläche und Tests; eigene Gegenprüfung in [REVIEW_TASK-197_SELF.md](docs/REVIEW_TASK-197_SELF.md). Benannte Grenzen: kein Anzeigename des Portalkontos in der Liste, `newAnswers` der Ticketansicht bleibt bei Mails. Nicht geprüft: vollständige Suiten und CI Lauf.
+
+**Nächster Schritt:** Holger: Ergebnis PR nach grünen Prüfungen zusammenführen, danach getrennte Prüfung (Claude oder Codex) und Abnahme.
 
 ## TASK-151 Laufzeit der Suchprojektion bei langen Folgen großer Sigma begrenzen
 

@@ -323,7 +323,8 @@ export const removePortalTag = (api: ServerApi, projectId: string, number: numbe
 // The conversation of the portal (TASK-076): creating, the entries of a request, posts, the marker of new answers and files.
 const isPortalFile = (v: unknown) => hasStrings(v, 'id', 'name', 'uploadedAt') && typeof (v as PortalFile).size === 'number';
 const isPortalEntry = (v: unknown) => hasStrings(v, 'kind', 'id', 'at', 'author') && Array.isArray((v as PortalEntry).attachments);
-const isPortalPost = (v: unknown) => hasStrings(v, 'id', 'authorKind', 'authorId', 'createdAt') && Array.isArray((v as PortalPost).attachments);
+const isPortalPost = (v: unknown) => hasStrings(v, 'id', 'authorKind', 'authorId', 'createdAt') && Array.isArray((v as PortalPost).attachments)
+  && typeof (v as PortalPost).newAnswer === 'boolean' && typeof (v as PortalPost).version === 'number';
 export const createPortalRequest = (api: ServerApi, projectId: string, body: { type: string; title: string; description: string | null }) =>
   run(() => api.helpdesk.POST('/portal/projects/{projectId}/tickets', { params: { path: { projectId } }, body }),
     one<{ readonly id: string; readonly number: number }>((v) => hasStrings(v, 'id') && typeof (v as { number: unknown }).number === 'number'));
@@ -864,6 +865,7 @@ export const attachMessage = (api: ServerApi, id: string, etag: string) =>
 
 export const readNewAnswers = (api: ServerApi) =>
   run(() => api.helpdesk.GET('/helpdesk/answers'), listOf<NewAnswer>((v) => hasStrings(v, 'id', 'projectId', 'receivedAt')
+    && ((v as NewAnswer).kind === 'mail' || (v as NewAnswer).kind === 'post')
     && typeof (v as NewAnswer).number === 'number' && typeof (v as NewAnswer).version === 'number'));
 export const markAnswerSeen = (api: ServerApi, id: string, version: number) =>
   run(() => api.helpdesk.POST('/helpdesk/answers/{id}/seen', { params: { path: { id }, ...ifMatch(`"${version}"`) } }),

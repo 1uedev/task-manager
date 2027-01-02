@@ -42,10 +42,64 @@ class PortalRepository {
     void insert(Post post) {
         jdbc.sql("""
                 insert into helpdesk_portal_post (id, company_id, project_id, ticket_id, author_kind, author_id, body, created_at,
-                    organization_id, position)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    organization_id, position, joined_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """).params(post.id(), post.companyId(), post.projectId(), post.ticketId(), post.authorKind(), post.authorId(), post.body(),
-                Timestamp.from(post.createdAt()), post.organizationId(), post.position()).update();
+                Timestamp.from(post.createdAt()), post.organizationId(), post.position(),
+                // A post of a portal account always joins a ticket that exists: it is a new answer (TASK-197, V0080).
+                post.authorKind().equals(Post.CUSTOMER) ? Timestamp.from(post.createdAt()) : null).update();
+    }
+
+    // ------------------------------------------------------------------------------------------------ new answers (TASK-197)
+
+    /** A post as a new answer: its version, and when it joined the ticket and who saw it (both empty for an older post). */
+    record NewAnswerPost(Post post, long version, Instant joinedAt, Instant seenAt) {
+        boolean isNew() {
+            return joinedAt != null && seenAt == null;
+        }
+    }
+
+    private static final String NEW_ANSWER_COLUMNS = "select *, version as post_version from helpdesk_portal_post ";
+
+    /** The post of the company, not locked. */
+    java.util.Optional<NewAnswerPost> answerPost(UUID companyId, UUID id) {
+        return jdbc.sql(NEW_ANSWER_COLUMNS + "where company_id = ? and id = ?").params(companyId, id)
+            .query(PortalRepository::newAnswerPost).optional();
+    }
+
+    /** The post of the company, its row locked until the end of the transaction. */
+    java.util.Optional<NewAnswerPost> lockAnswerPost(UUID companyId, UUID id) {
+        return jdbc.sql(NEW_ANSWER_COLUMNS + "where company_id = ? and id = ? for update").params(companyId, id)
+            .query(PortalRepository::newAnswerPost).optional();
+    }
+
+    /** The new answers among the posts of the projects, the latest first. */
+    List<NewAnswerPost> newAnswerPosts(UUID companyId, Collection<UUID> projects, int limit) {
+        if (projects.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql(NEW_ANSWER_COLUMNS + "where company_id = ? and project_id = any(?) and joined_at is not null and seen_at is null "
+                + "order by joined_at desc, id desc limit ?")
+            .params(companyId, projects.toArray(UUID[]::new), limit).query(PortalRepository::newAnswerPost).list();
+    }
+
+    /**
+     * All posts of the ticket with their version and state as new answers, oldest first, in one read: the ticket view and the
+     * assistance read each table once per assembly (TASK-197).
+     */
+    List<NewAnswerPost> postsWithAnswerState(UUID ticketId) {
+        return jdbc.sql(NEW_ANSWER_COLUMNS + "where ticket_id = ? order by created_at, id").param(ticketId)
+            .query(PortalRepository::newAnswerPost).list();
+    }
+
+    /** A person has seen the post; the version moves on. */
+    void answerSeen(UUID id, Instant now, UUID actor) {
+        jdbc.sql("update helpdesk_portal_post set seen_at = ?, seen_by = ?, version = version + 1 where id = ?")
+            .params(Timestamp.from(now), actor, id).update();
+    }
+
+    private static NewAnswerPost newAnswerPost(ResultSet rs, int row) throws SQLException {
+        return new NewAnswerPost(post(rs, row), rs.getLong("post_version"), instant(rs, "joined_at"), instant(rs, "seen_at"));
     }
 
     /**

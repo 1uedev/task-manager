@@ -33,9 +33,10 @@ class PortalAnswerController {
     }
 
     record PostBody(UUID id, String authorKind, UUID authorId, String body, Instant createdAt,
-            List<PortalConversationController.FileBody> attachments) {
+            List<PortalConversationController.FileBody> attachments, boolean newAnswer, long version) {
         static PostBody of(PortalConversation.PostView p) {
-            return new PostBody(p.id(), p.authorKind(), p.authorId(), p.body(), p.createdAt(), PortalConversationController.FileBody.of(p.attachments()));
+            return new PostBody(p.id(), p.authorKind(), p.authorId(), p.body(), p.createdAt(), PortalConversationController.FileBody.of(p.attachments()),
+                p.newAnswer(), p.version());
         }
     }
 
