@@ -452,9 +452,12 @@ paths:
       summary: Neue Kundenantworten an bestehenden Tickets in den Projekten mit helpdesk.reply, neueste zuerst
       description: |
         Mails, die einem schon bestehenden Ticket zugeordnet wurden (selbst als Antwort auf eine Antwort oder über
-        `…/inbox/{id}/attach`) und die noch niemand als gesehen markiert hat, höchstens 100. Nur Projekte, in denen die Person
-        Mitglied ist und `helpdesk.reply`, `ticket.read` sowie die Leseregeln für `mail` und `contact` hat (TASK-067), und nur
-        Mails, deren Ticket noch im Projekt der Mail liegt. Antworten aus dem Kundenportal zählen nicht dazu.
+        `…/inbox/{id}/attach`), und Beiträge von Portalkonten an Tickets (TASK-197), die noch niemand als gesehen markiert hat,
+        zusammen höchstens 100, nach Eingang neueste zuerst. `kind` nennt die Art (`mail` oder `post`). Nur Projekte, in denen
+        die Person Mitglied ist und `helpdesk.reply`, `ticket.read` sowie die Leseregeln für `mail` und `contact` hat (TASK-067),
+        und nur Einträge, deren Ticket noch im Projekt des Eintrags liegt. Beiträge des Supports und Beiträge, die vor der
+        Einführung der Markierung geschrieben wurden, zählen nie dazu. Bei einem Beitrag sind `fromAddress`, `fromName` und
+        `subject` null; das Ticket nennt `projectId` und `number`.
       responses:
         '200':
           description: Neue Kundenantworten
@@ -471,9 +474,11 @@ paths:
       operationId: markAnswerSeen
       summary: Neue Kundenantwort für alle als gesehen markieren (Rechte wie eine Antwort, If-Match)
       description: |
-        Ohne If-Match 428. Ohne `ticket.read` 404 `helpdesk.message_not_found`, ebenso wenn das Ticket der Mail nicht mehr im
-        Projekt der Mail liegt (TASK-088); ohne die Rechte einer Antwort 403; eine Mail, die keine neue Kundenantwort ist, 409
-        `helpdesk.answer_not_new`. Kann eine Sperre nicht rechtzeitig genommen werden, 503 `helpdesk.busy` mit `Retry-After`.
+        Die Nummer ist die `id` eines Eintrags der Liste, eine Mail oder ein Portalbeitrag (TASK-197); bei beiden gilt dasselbe.
+        Ohne If-Match 428. Ohne `ticket.read` 404 `helpdesk.message_not_found`, ebenso wenn das Ticket der Mail oder des Beitrags
+        nicht mehr im Projekt des Eintrags liegt (TASK-088); ohne die Rechte einer Antwort 403; ein Eintrag, der keine neue
+        Kundenantwort ist (auch ein Beitrag des Supports), 409 `helpdesk.answer_not_new`; eine andere Version als `If-Match` 412
+        `helpdesk.version_conflict`. Kann eine Sperre nicht rechtzeitig genommen werden, 503 `helpdesk.busy` mit `Retry-After`.
         Steht mit Person, Zeitpunkt und Ticket im Audit (`answer.seen`).
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -969,13 +974,20 @@ components:
         uploadedAt: {type: string, format: date-time}
     PortalPost:
       type: object
-      required: [id, authorKind, authorId, body, createdAt, attachments]
+      required: [id, authorKind, authorId, body, createdAt, attachments, newAnswer, version]
       properties:
         id: {type: string, format: uuid}
         authorKind: {type: string, enum: [customer, support]}
         authorId: {type: string, format: uuid}
         body: {type: string}
         createdAt: {type: string, format: date-time}
+        newAnswer:
+          type: boolean
+          description: Neue Kundenantwort, die noch niemand als gesehen markiert hat (TASK-197); nie bei Beiträgen des Supports.
+        version:
+          type: integer
+          format: int64
+          description: Version für `If-Match` beim Markieren als gesehen (`POST /helpdesk/answers/{id}/seen`).
         attachments:
           type: array
           items: {$ref: '#/components/schemas/PortalFile'}
@@ -1378,8 +1390,9 @@ components:
         suggestedMailbox: {type: [string, 'null'], format: uuid}
     NewAnswer:
       type: object
-      required: [id, projectId, number, fromAddress, fromName, subject, receivedAt, version]
+      required: [kind, id, projectId, number, fromAddress, fromName, subject, receivedAt, version]
       properties:
+        kind: {type: string, enum: [mail, post], description: 'mail: zugeordnete Mail, post: Beitrag eines Portalkontos (TASK-197)'}
         id: {type: string, format: uuid}
         projectId: {type: string, format: uuid}
         number: {type: integer, format: int64}

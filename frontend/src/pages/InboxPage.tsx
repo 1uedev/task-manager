@@ -319,9 +319,11 @@ function NewAnswers({ round }: { readonly round: number }) {
         {answers.value.map((answer) => (
           <li key={answer.id} data-answer={answer.id}>
             <a href={hrefFor({ name: 'ticket', projectId: answer.projectId, number: answer.number })}>
-              {t('inbox.newAnswer', { subject: answer.subject ?? t('inbox.noSubject'), number: answer.number })}</a>{' '}
-            <span className="hint">{t('inbox.newAnswerFrom', { from: answer.fromName ? `${answer.fromName} <${answer.fromAddress ?? ''}>` : answer.fromAddress ?? t('inbox.noSender'),
-              date: formatDateTime(answer.receivedAt, language) })}</span>{' '}
+              {answer.kind === 'post' ? t('inbox.newPost', { number: answer.number })
+                : t('inbox.newAnswer', { subject: answer.subject ?? t('inbox.noSubject'), number: answer.number })}</a>{' '}
+            <span className="hint">{answer.kind === 'post' ? t('inbox.newPostAt', { date: formatDateTime(answer.receivedAt, language) })
+              : t('inbox.newAnswerFrom', { from: answer.fromName ? `${answer.fromName} <${answer.fromAddress ?? ''}>` : answer.fromAddress ?? t('inbox.noSender'),
+                date: formatDateTime(answer.receivedAt, language) })}</span>{' '}
             <button type="button" className="secondary" disabled={busy === answer.id} onClick={() => void seen(answer.id, answer.version)}>
               {t('inbox.markSeen')}</button>
           </li>

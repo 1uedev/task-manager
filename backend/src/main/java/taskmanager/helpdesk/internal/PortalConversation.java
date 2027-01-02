@@ -105,8 +105,12 @@ public class PortalConversation {
             List<AttachmentLookup.Summary> attachments, Long position) {
     }
 
-    /** A post as the internal ticket view shows it, with its author. */
-    public record PostView(UUID id, String authorKind, UUID authorId, String body, Instant createdAt, List<AttachmentLookup.Summary> attachments) {
+    /**
+     * A post as the internal ticket view shows it, with its author. {@code newAnswer} marks a post of a portal account that nobody has
+     * marked as seen, {@code version} is the version the marking names (TASK-197).
+     */
+    public record PostView(UUID id, String authorKind, UUID authorId, String body, Instant createdAt, List<AttachmentLookup.Summary> attachments,
+            boolean newAnswer, long version) {
     }
 
     /**
@@ -329,7 +333,7 @@ public class PortalConversation {
         events.publishEvent(new ReplySent(actor.companyId(), projectId, ticket, post.id(), now));
         repository.audit(actor.companyId(), "ticket", ticket, "portal.answered", JSON.writeValueAsString(new PostDetail(post.id(), 0)),
             actor.userId(), now);
-        return new PostView(post.id(), post.authorKind(), post.authorId(), body, now, List.of());
+        return new PostView(post.id(), post.authorKind(), post.authorId(), body, now, List.of(), false, 1);
     }
 
     /**
@@ -348,15 +352,17 @@ public class PortalConversation {
             throw ApiProblemException.of(403, "auth.forbidden");
         }
         UUID ticket = tickets.find(actor.companyId(), projectId, number).orElseThrow(() -> ApiProblemException.of(404, "ticket.not_found"));
-        List<PortalRepository.Post> own = posts.posts(ticket);
+        List<PortalRepository.NewAnswerPost> entries = posts.postsWithAnswerState(ticket);
+        List<PortalRepository.Post> own = entries.stream().map(PortalRepository.NewAnswerPost::post).toList();
         Map<UUID, List<UUID>> carried = posts.attachmentsOf(own.stream().map(PortalRepository.Post::id).toList());
         List<UUID> files = carried.values().stream().flatMap(List::stream).toList();
         Map<UUID, AttachmentLookup.Summary> known = read.readableFields().contains(TicketAccess.ATTACHMENTS_FIELD) && !files.isEmpty()
             ? attachments.find(ticket, files, false).stream().filter(a -> !a.removed())
                 .collect(Collectors.toMap(AttachmentLookup.Summary::id, Function.identity()))
             : Map.of();
-        return own.stream().map(p -> new PostView(p.id(), p.authorKind(), p.authorId(), p.body(), p.createdAt(),
-            pick(known, carried.getOrDefault(p.id(), List.of())))).toList();
+        // The flags and versions come with the posts in the same read, so they belong to what the list shows (TASK-197).
+        return entries.stream().map(e -> new PostView(e.post().id(), e.post().authorKind(), e.post().authorId(), e.post().body(),
+            e.post().createdAt(), pick(known, carried.getOrDefault(e.post().id(), List.of())), e.isNew(), e.version())).toList();
     }
 
     // ------------------------------------------------------------------------------------------------ rules

@@ -303,9 +303,12 @@ export interface paths {
         /**
          * Neue Kundenantworten an bestehenden Tickets in den Projekten mit helpdesk.reply, neueste zuerst
          * @description Mails, die einem schon bestehenden Ticket zugeordnet wurden (selbst als Antwort auf eine Antwort oder über
-         *     `…/inbox/{id}/attach`) und die noch niemand als gesehen markiert hat, höchstens 100. Nur Projekte, in denen die Person
-         *     Mitglied ist und `helpdesk.reply`, `ticket.read` sowie die Leseregeln für `mail` und `contact` hat (TASK-067), und nur
-         *     Mails, deren Ticket noch im Projekt der Mail liegt. Antworten aus dem Kundenportal zählen nicht dazu.
+         *     `…/inbox/{id}/attach`), und Beiträge von Portalkonten an Tickets (TASK-197), die noch niemand als gesehen markiert hat,
+         *     zusammen höchstens 100, nach Eingang neueste zuerst. `kind` nennt die Art (`mail` oder `post`). Nur Projekte, in denen
+         *     die Person Mitglied ist und `helpdesk.reply`, `ticket.read` sowie die Leseregeln für `mail` und `contact` hat (TASK-067),
+         *     und nur Einträge, deren Ticket noch im Projekt des Eintrags liegt. Beiträge des Supports und Beiträge, die vor der
+         *     Einführung der Markierung geschrieben wurden, zählen nie dazu. Bei einem Beitrag sind `fromAddress`, `fromName` und
+         *     `subject` null; das Ticket nennt `projectId` und `number`.
          */
         get: operations["listNewAnswers"];
         put?: never;
@@ -327,9 +330,11 @@ export interface paths {
         put?: never;
         /**
          * Neue Kundenantwort für alle als gesehen markieren (Rechte wie eine Antwort, If-Match)
-         * @description Ohne If-Match 428. Ohne `ticket.read` 404 `helpdesk.message_not_found`, ebenso wenn das Ticket der Mail nicht mehr im
-         *     Projekt der Mail liegt (TASK-088); ohne die Rechte einer Antwort 403; eine Mail, die keine neue Kundenantwort ist, 409
-         *     `helpdesk.answer_not_new`. Kann eine Sperre nicht rechtzeitig genommen werden, 503 `helpdesk.busy` mit `Retry-After`.
+         * @description Die Nummer ist die `id` eines Eintrags der Liste, eine Mail oder ein Portalbeitrag (TASK-197); bei beiden gilt dasselbe.
+         *     Ohne If-Match 428. Ohne `ticket.read` 404 `helpdesk.message_not_found`, ebenso wenn das Ticket der Mail oder des Beitrags
+         *     nicht mehr im Projekt des Eintrags liegt (TASK-088); ohne die Rechte einer Antwort 403; ein Eintrag, der keine neue
+         *     Kundenantwort ist (auch ein Beitrag des Supports), 409 `helpdesk.answer_not_new`; eine andere Version als `If-Match` 412
+         *     `helpdesk.version_conflict`. Kann eine Sperre nicht rechtzeitig genommen werden, 503 `helpdesk.busy` mit `Retry-After`.
          *     Steht mit Person, Zeitpunkt und Ticket im Audit (`answer.seen`).
          */
         post: operations["markAnswerSeen"];
@@ -653,6 +658,13 @@ export interface components {
             body: string;
             /** Format: date-time */
             createdAt: string;
+            /** @description Neue Kundenantwort, die noch niemand als gesehen markiert hat (TASK-197); nie bei Beiträgen des Supports. */
+            newAnswer: boolean;
+            /**
+             * Format: int64
+             * @description Version für `If-Match` beim Markieren als gesehen (`POST /helpdesk/answers/{id}/seen`).
+             */
+            version: number;
             attachments: components["schemas"]["PortalFile"][];
         };
         ConversationEntry: {
@@ -1037,6 +1049,11 @@ export interface components {
             suggestedMailbox: string | null;
         };
         NewAnswer: {
+            /**
+             * @description mail: zugeordnete Mail, post: Beitrag eines Portalkontos (TASK-197)
+             * @enum {string}
+             */
+            kind: "mail" | "post";
             /** Format: uuid */
             id: string;
             /** Format: uuid */

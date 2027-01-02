@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
@@ -819,5 +820,317 @@ class PortalConversationApiTest {
             pool.shutdownNow();
         }
         assertEquals(1, jdbc.queryForObject("select count(*) from helpdesk_portal_post_attachment where attachment_id = ?", Integer.class, file));
+    }
+
+    // ---------------------------------------------------------------- TASK-197: posts as new customer answers
+
+    private static final String ANSWERS = "/api/v1/helpdesk/answers";
+
+    private static String internalPosts(UUID project, long number) {
+        return "/api/v1/projects/" + project + "/tickets/" + number + "/helpdesk/portal-posts";
+    }
+
+    private UUID customerPost(Browser portal, UUID project, long number, String text) {
+        Response posted = portal.send("POST", base(project, number) + "/conversation", Map.of("body", text), null);
+        assertEquals(201, posted.status(), posted.body());
+        return jdbc.queryForObject("select id from helpdesk_portal_post where ticket_id = ? and body = ?", UUID.class, ticketId(project, number), text);
+    }
+
+    private long postVersion(UUID post) {
+        return jdbc.queryForObject("select version from helpdesk_portal_post where id = ?", Long.class, post);
+    }
+
+    private static String match(long version) {
+        return "\"" + version + "\"";
+    }
+
+    private List<String> answerOperations(UUID target) {
+        return jdbc.queryForList("select operation from helpdesk_audit_event where target_id = ? order by id", String.class, target);
+    }
+
+    private static List<String> listedIds(Response list) {
+        assertEquals(200, list.status(), list.body());
+        return StreamSupport.stream(list.json().spliterator(), false).map(node -> node.get("id").asString()).toList();
+    }
+
+    /** A person who is a member of the project with the rights of a reply, the way an agent of the support works. */
+    private Browser replier(Setup setup, UUID project) {
+        Browser replier = person();
+        jdbc.update("insert into project_member (project_id, account_id, added_at, added_by) values (?, ?, now(), ?)", project, replier.id, replier.id);
+        grant(replier.id, project, "helpdesk.reply", "ticket.read", "READ:*");
+        return replier;
+    }
+
+    /**
+     * TASK-197 (DEC-211): a post of a portal account is a new customer answer like a mail until a person with the rights of a
+     * reply marks it as seen for everybody, whether the ticket has an assignee or not; posts of the support never are.
+     */
+    @Test
+    void aPortalPostIsANewAnswerUntilSomeoneMarksItAsSeen() {
+        Setup setup = setup();
+        Browser replier = replier(setup, setup.shared());
+        Portal lea = createPortal(setup, setup.nordwerk(), setup.nordwerkContact(), List.of(setup.shared()));
+        Browser portal = portalSession(lea);
+        long number = request(setup, setup.shared(), "Ohne Zuständigkeit", setup.nordwerk());
+        UUID ticket = ticketId(setup.shared(), number);
+        long assigned = request(setup, setup.shared(), "Mit Zuständigkeit", setup.nordwerk());
+        jdbc.update("update ticket set assignee = ? where id = ?", setup.agent().id, ticketId(setup.shared(), assigned));
+        grant(setup.agent().id, setup.shared(), "helpdesk.reply");
+
+        // An answer of the support is no new answer, neither in the list nor in the flags.
+        Response support = setup.agent().send("POST", internalPosts(setup.shared(), number), Map.of("body", "Wir prüfen das."), null);
+        assertEquals(201, support.status(), support.body());
+        UUID supportPost = UUID.fromString(support.json().get("id").asString());
+        assertFalse(support.json().get("newAnswer").asBoolean());
+        assertEquals(List.of(), listedIds(replier.get(ANSWERS)));
+
+        UUID post = customerPost(portal, setup.shared(), number, "Es geht noch nicht.");
+        UUID other = customerPost(portal, setup.shared(), assigned, "Auch hier nicht.");
+        long ticketVersion = jdbc.queryForObject("select version from ticket where id = ?", Long.class, ticket);
+        Response list = replier.get(ANSWERS);
+        assertEquals(List.of(other.toString(), post.toString()), listedIds(list), "newest first");
+        JsonNode entry = list.json().get(1);
+        assertEquals("post", entry.get("kind").asString());
+        assertEquals(setup.shared().toString(), entry.get("projectId").asString());
+        assertEquals(number, entry.get("number").asLong());
+        assertTrue(entry.get("fromAddress").isNull() && entry.get("fromName").isNull() && entry.get("subject").isNull(), entry.toString());
+        assertEquals(postVersion(post), entry.get("version").asLong());
+        assertFalse(entry.get("receivedAt").asString().isBlank());
+        assertFalse(list.body().contains("Es geht noch nicht"), "the text of the post is not in the list");
+
+        // The flags of the ticket: the customer post is new and carries its version, the support post is not.
+        Response posts = replier.get(internalPosts(setup.shared(), number));
+        assertEquals(200, posts.status(), posts.body());
+        assertEquals(List.of(supportPost.toString(), post.toString()), listedIds(posts));
+        assertFalse(posts.json().get(0).get("newAnswer").asBoolean());
+        assertTrue(posts.json().get(1).get("newAnswer").asBoolean());
+        assertEquals(postVersion(post), posts.json().get(1).get("version").asLong());
+
+        // Without the rights of a reply there is neither list nor marking; the rules of mail and contact apply as to a mail.
+        Browser reader = person();
+        jdbc.update("insert into project_member (project_id, account_id, added_at, added_by) values (?, ?, now(), ?)", setup.shared(), reader.id, reader.id);
+        grant(reader.id, setup.shared(), "ticket.read", "READ:*");
+        assertEquals(List.of(), listedIds(reader.get(ANSWERS)));
+        assertEquals(403, reader.send("POST", ANSWERS + "/" + post + "/seen", null, match(postVersion(post))).status());
+        Browser blind = person();
+        jdbc.update("insert into project_member (project_id, account_id, added_at, added_by) values (?, ?, now(), ?)", setup.shared(), blind.id, blind.id);
+        grant(blind.id, setup.shared(), "helpdesk.reply", "ticket.read", "READ:title", "READ:contact");
+        assertEquals(List.of(), listedIds(blind.get(ANSWERS)));
+        assertEquals(403, blind.send("POST", ANSWERS + "/" + post + "/seen", null, match(postVersion(post))).status());
+        Browser unreadable = person();
+        jdbc.update("insert into project_member (project_id, account_id, added_at, added_by) values (?, ?, now(), ?)", setup.shared(), unreadable.id, unreadable.id);
+        grant(unreadable.id, setup.shared(), "helpdesk.reply", "READ:*");
+        assertEquals(List.of(), listedIds(unreadable.get(ANSWERS)), "without ticket.read");
+        assertEquals(404, unreadable.send("POST", ANSWERS + "/" + post + "/seen", null, match(postVersion(post))).status());
+        // The portal account that wrote the post has no way to the internal list or marking.
+        Response portalList = portal.get(ANSWERS);
+        assertTrue(portalList.status() >= 400 || portalList.json().isEmpty(), "no internal list for a portal account: " + portalList.body());
+        assertTrue(portal.send("POST", ANSWERS + "/" + post + "/seen", null, match(postVersion(post))).status() >= 400);
+        assertTrue(postVersion(post) == 1 && answerOperations(post).isEmpty(), "nothing marked by any of them");
+        Browser outside = person();
+        Response unknown = outside.send("POST", ANSWERS + "/" + post + "/seen", null, match(postVersion(post)));
+        assertEquals(404, unknown.status(), unknown.body());
+        assertEquals("helpdesk.message_not_found", unknown.code());
+        assertEquals(404, replier.send("POST", ANSWERS + "/" + UUID.randomUUID() + "/seen", null, "\"1\"").status());
+        assertEquals(List.of(), answerOperations(post));
+
+        // A marking needs the current version; a post of the support cannot be marked.
+        long version = postVersion(post);
+        assertEquals(428, replier.send("POST", ANSWERS + "/" + post + "/seen", null, null).status());
+        assertEquals(412, replier.send("POST", ANSWERS + "/" + post + "/seen", null, match(version + 1)).status());
+        Response refused = replier.send("POST", ANSWERS + "/" + supportPost + "/seen", null, match(postVersion(supportPost)));
+        assertEquals(409, refused.status(), refused.body());
+        assertEquals("helpdesk.answer_not_new", refused.code());
+        Browser colleague = replier(setup, setup.shared());
+        assertEquals(2, listedIds(colleague.get(ANSWERS)).size());
+        Response seen = replier.send("POST", ANSWERS + "/" + post + "/seen", null, match(version));
+        assertEquals(200, seen.status(), seen.body());
+        assertEquals(post.toString(), seen.json().get("id").asString());
+        assertEquals(version + 1, seen.json().get("version").asLong());
+        assertEquals(match(version + 1), seen.etag());
+
+        // It holds for everybody, a second marking is a conflict, the other post stays new, nothing else changed.
+        assertEquals(List.of(other.toString()), listedIds(colleague.get(ANSWERS)));
+        assertFalse(colleague.get(internalPosts(setup.shared(), number)).json().get(1).get("newAnswer").asBoolean());
+        Response again = colleague.send("POST", ANSWERS + "/" + post + "/seen", null, seen.etag());
+        assertEquals(409, again.status(), again.body());
+        assertEquals("helpdesk.answer_not_new", again.code());
+        assertEquals(List.of("answer.seen"), answerOperations(post));
+        assertEquals("post", jdbc.queryForObject("select target_type from helpdesk_audit_event where target_id = ?", String.class, post));
+        assertEquals(replier.id, jdbc.queryForObject("select seen_by from helpdesk_portal_post where id = ?", UUID.class, post));
+        assertEquals(replier.id, jdbc.queryForObject("select actor_account_id from helpdesk_audit_event where target_id = ?", UUID.class, post));
+        assertEquals(ticketVersion, jdbc.queryForObject("select version from ticket where id = ?", Long.class, ticket), "the ticket is not changed");
+        assertEquals(1, jdbc.queryForObject("select count(*) from helpdesk_portal_post where ticket_id = ?", Integer.class, ticket) - 1,
+            "one post of the customer besides the support answer");
+        assertEquals(1, jdbc.queryForObject("select count(*) from helpdesk_portal_post where ticket_id = ? and seen_at is not null", Integer.class, ticket));
+    }
+
+    /** A customer post and a mail of the same ticket are listed together, newest first, and each is marked on its own. */
+    @Test
+    void mailsAndPostsShareOneListInTheOrderOfTheirArrival() {
+        Setup setup = setup();
+        Browser replier = replier(setup, setup.shared());
+        Portal lea = createPortal(setup, setup.nordwerk(), setup.nordwerkContact(), List.of(setup.shared()));
+        Browser portal = portalSession(lea);
+        long number = request(setup, setup.shared(), "Gemischt", setup.nordwerk());
+        UUID ticket = ticketId(setup.shared(), number);
+        UUID mailbox = mailbox(setup, setup.shared());
+        UUID first = customerPost(portal, setup.shared(), number, "Erster Beitrag");
+        UUID mail = UUID.randomUUID();
+        jdbc.update("""
+                insert into helpdesk_message (id, company_id, mailbox_id, project_id, uid_validity, uid, received_at, from_address, subject, body,
+                    size_bytes, state, ticket_id, customer_id, version, joined_at)
+                values (?, ?, ?, ?, 1, 77, now(), 'lea@nordwerk.example', 'Mail dazwischen', 'Text', 10, 'ticket', ?, ?, 1, now())
+                """, mail, companies.find().orElseThrow(), mailbox, setup.shared(), ticket, setup.nordwerk());
+        UUID last = customerPost(portal, setup.shared(), number, "Letzter Beitrag");
+        Response list = replier.get(ANSWERS);
+        assertEquals(List.of(last.toString(), mail.toString(), first.toString()), listedIds(list));
+        assertEquals(List.of("post", "mail", "post"), StreamSupport.stream(list.json().spliterator(), false).map(e -> e.get("kind").asString()).toList());
+        assertEquals("Mail dazwischen", list.json().get(1).get("subject").asString());
+        assertEquals(200, replier.send("POST", ANSWERS + "/" + mail + "/seen", null, match(1)).status());
+        assertEquals(List.of(last.toString(), first.toString()), listedIds(replier.get(ANSWERS)));
+        assertEquals(200, replier.send("POST", ANSWERS + "/" + first + "/seen", null, match(postVersion(first))).status());
+        assertEquals(List.of(last.toString()), listedIds(replier.get(ANSWERS)));
+        assertEquals(List.of("answer.seen"), answerOperations(mail));
+        assertEquals(List.of("answer.seen"), answerOperations(first));
+        assertEquals(List.of(), answerOperations(last));
+    }
+
+    /** Only the newest 100 of mails and posts together are listed, the oldest fall out. */
+    @Test
+    void theListOfNewAnswersStopsAtOneHundredEntriesInAllKinds() {
+        Setup setup = setup();
+        Browser replier = replier(setup, setup.shared());
+        Portal lea = createPortal(setup, setup.nordwerk(), setup.nordwerkContact(), List.of(setup.shared()));
+        Browser portal = portalSession(lea);
+        long number = request(setup, setup.shared(), "Viele", setup.nordwerk());
+        UUID ticket = ticketId(setup.shared(), number);
+        UUID mailbox = mailbox(setup, setup.shared());
+        for (int i = 0; i < 60; i++) {
+            jdbc.update("""
+                    insert into helpdesk_portal_post (id, company_id, project_id, ticket_id, author_kind, author_id, body, created_at, organization_id,
+                        joined_at, version)
+                    select gen_random_uuid(), company_id, project_id, id, 'customer', ?, ?, now() - (? || ' minutes')::interval,
+                        ?, now() - (? || ' minutes')::interval, 1 from ticket where id = ?
+                    """, lea.id(), "Beitrag " + i, 200 - 2 * i, setup.nordwerk(), 200 - 2 * i, ticket);
+            jdbc.update("""
+                    insert into helpdesk_message (id, company_id, mailbox_id, project_id, uid_validity, uid, received_at, from_address, subject, body,
+                        size_bytes, state, ticket_id, customer_id, version, joined_at)
+                    values (?, ?, ?, ?, 1, ?, now() - (? || ' minutes')::interval, 'lea@nordwerk.example', ?, 'Text', 10, 'ticket', ?, ?, 1,
+                        now() - (? || ' minutes')::interval)
+                    """, UUID.randomUUID(), companies.find().orElseThrow(), mailbox, setup.shared(), 1000 + i, 199 - 2 * i, "Mail " + i, ticket,
+                setup.nordwerk(), 199 - 2 * i);
+        }
+        Response list = replier.get(ANSWERS);
+        assertEquals(100, list.json().size(), "a cut of the merged list, not of each kind");
+        List<Instant> times = StreamSupport.stream(list.json().spliterator(), false).map(e -> Instant.parse(e.get("receivedAt").asString())).toList();
+        for (int i = 1; i < times.size(); i++) {
+            assertFalse(times.get(i).isAfter(times.get(i - 1)), "newest first at " + i);
+        }
+        assertEquals(50, StreamSupport.stream(list.json().spliterator(), false).filter(e -> e.get("kind").asString().equals("post")).count());
+    }
+
+    /** A ticket that left its project takes the post out of reach like a mail: unknown, not marked, not audited. */
+    @Test
+    void aPostWhoseTicketLeftTheProjectIsUnknown() {
+        Setup setup = setup();
+        Browser replier = replier(setup, setup.shared());
+        grant(replier.id, setup.internal(), "helpdesk.reply", "ticket.read", "READ:*");
+        jdbc.update("insert into project_member (project_id, account_id, added_at, added_by) values (?, ?, now(), ?)", setup.internal(), replier.id, replier.id);
+        Portal lea = createPortal(setup, setup.nordwerk(), setup.nordwerkContact(), List.of(setup.shared()));
+        Browser portal = portalSession(lea);
+        long number = request(setup, setup.shared(), "Umzug", setup.nordwerk());
+        UUID ticket = ticketId(setup.shared(), number);
+        UUID post = customerPost(portal, setup.shared(), number, "Ich bin noch hier.");
+        long version = postVersion(post);
+        jdbc.update("update ticket set project_id = ?, number = 999 where id = ?", setup.internal(), ticket);
+        assertEquals(List.of(), listedIds(replier.get(ANSWERS)), "the list already leaves it out");
+        Response seen = replier.send("POST", ANSWERS + "/" + post + "/seen", null, match(version));
+        assertEquals(404, seen.status(), seen.body());
+        assertEquals("helpdesk.message_not_found", seen.code());
+        assertEquals(List.of(), answerOperations(post));
+        assertEquals(version, postVersion(post));
+        jdbc.update("update ticket set project_id = ?, number = ? where id = ?", setup.shared(), number, ticket);
+        assertEquals(200, replier.send("POST", ANSWERS + "/" + post + "/seen", null, match(version)).status());
+    }
+
+    /** Two people mark the same post at once: one marking counts, the other gets the conflict of the old version. */
+    @Test
+    void twoPeopleWhoMarkAPostAtOnceLeaveOneMarking() throws Exception {
+        Setup setup = setup();
+        Browser first = replier(setup, setup.shared());
+        Browser second = replier(setup, setup.shared());
+        Portal lea = createPortal(setup, setup.nordwerk(), setup.nordwerkContact(), List.of(setup.shared()));
+        Browser portal = portalSession(lea);
+        long number = request(setup, setup.shared(), "Gleichzeitig markiert", setup.nordwerk());
+        UUID post = customerPost(portal, setup.shared(), number, "Zweimal gesehen?");
+        long before = postVersion(post);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try (java.sql.Connection holder = java.sql.DriverManager.getConnection(DATABASE, TestDatabase.username(), TestDatabase.password())) {
+            holder.setAutoCommit(false);
+            try (var lock = holder.prepareStatement("select 1 from helpdesk_portal_post where id = ? for update")) {
+                lock.setObject(1, post);
+                lock.executeQuery();
+            }
+            var a = pool.submit(() -> first.send("POST", ANSWERS + "/" + post + "/seen", null, match(before)));
+            var b = pool.submit(() -> second.send("POST", ANSWERS + "/" + post + "/seen", null, match(before)));
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20);
+            while (jdbc.queryForObject("select count(*) from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()", Integer.class) < 2) {
+                assertTrue(System.nanoTime() < deadline, "both markings wait for the post");
+                Thread.sleep(20);
+            }
+            holder.rollback();
+            List<Integer> statuses = new ArrayList<>(List.of(a.get(20, java.util.concurrent.TimeUnit.SECONDS).status(),
+                b.get(20, java.util.concurrent.TimeUnit.SECONDS).status()));
+            statuses.sort(null);
+            assertEquals(List.of(200, 412), statuses);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(before + 1, postVersion(post), "one step of the version");
+        assertEquals(List.of("answer.seen"), answerOperations(post));
+    }
+
+    /** A lock that cannot be taken in time answers 503 `helpdesk.busy` with nothing changed; afterwards the marking works. */
+    @Test
+    void aHeldPostAnswersBusyAndIsNotMarked() throws Exception {
+        Setup setup = setup();
+        Browser replier = replier(setup, setup.shared());
+        Portal lea = createPortal(setup, setup.nordwerk(), setup.nordwerkContact(), List.of(setup.shared()));
+        Browser portal = portalSession(lea);
+        long number = request(setup, setup.shared(), "Gehalten", setup.nordwerk());
+        UUID post = customerPost(portal, setup.shared(), number, "Bitte lesen.");
+        long version = postVersion(post);
+        try (java.sql.Connection holder = java.sql.DriverManager.getConnection(DATABASE, TestDatabase.username(), TestDatabase.password())) {
+            holder.setAutoCommit(false);
+            try (var lock = holder.prepareStatement("select 1 from helpdesk_portal_post where id = ? for update")) {
+                lock.setObject(1, post);
+                lock.executeQuery();
+            }
+            Response busy = replier.send("POST", ANSWERS + "/" + post + "/seen", null, match(version));
+            assertEquals(503, busy.status(), busy.body());
+            assertEquals("helpdesk.busy", busy.code());
+            holder.rollback();
+        }
+        assertEquals(version, postVersion(post));
+        assertEquals(List.of(), answerOperations(post));
+        assertEquals(200, replier.send("POST", ANSWERS + "/" + post + "/seen", null, match(version)).status());
+    }
+
+    /** A post a customer writes after a customer change is new for the new organization; support answers stay as they are. */
+    @Test
+    void postsOfAnEarlierCustomerStayNewAndPostsOfTheSupportNeverAre() {
+        Setup setup = setup();
+        Browser replier = replier(setup, setup.shared());
+        grant(setup.agent().id, setup.shared(), "helpdesk.reply");
+        Portal lea = createPortal(setup, setup.nordwerk(), setup.nordwerkContact(), List.of(setup.shared()));
+        Browser portal = portalSession(lea);
+        long number = request(setup, setup.shared(), "Kundenwechsel", setup.nordwerk());
+        UUID ticket = ticketId(setup.shared(), number);
+        UUID post = customerPost(portal, setup.shared(), number, "Vor dem Wechsel");
+        assertEquals(201, setup.agent().send("POST", internalPosts(setup.shared(), number), Map.of("body", "Antwort"), null).status());
+        jdbc.update("update helpdesk_ticket_customer set customer_id = ? where ticket_id = ?", setup.suedtechnik(), ticket);
+        assertEquals(List.of(post.toString()), listedIds(replier.get(ANSWERS)), "the post stays new whatever the customer is now");
+        assertEquals(0, jdbc.queryForObject("select count(*) from helpdesk_portal_post where author_kind = 'support' and joined_at is not null", Integer.class));
     }
 }

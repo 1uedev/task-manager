@@ -91,7 +91,8 @@ export function TicketHelpdesk({ project, ticket, round, onChanged, onLoad, onPo
               onChanged();
             }} />
           )}
-          {readable.has('mail') && <PortalThread project={project} ticket={ticket} round={round + answers} onLoad={onPortalLoad} emptyHint={nothingByMail} />}
+          {readable.has('mail') && <PortalThread project={project} ticket={ticket} round={round + answers} onLoad={onPortalLoad} emptyHint={nothingByMail}
+            answerSeenAllowed={value.answerSeenAllowed} onChanged={onChanged} />}
           {value.portalAnswerAllowed && (
             <PortalAnswer project={project} ticket={ticket} onSent={() => {
               setAnswers((count) => count + 1);
@@ -112,32 +113,47 @@ export function TicketHelpdesk({ project, ticket, round, onChanged, onLoad, onPo
 }
 
 // The posts of the customer portal (TASK-076): posts of portal accounts and answers of the support through the portal, oldest
-// first, with the files a post carries. Shown with the read rule of the mails.
-function PortalThread({ project, ticket, round, onLoad, emptyHint }: {
+// first, with the files a post carries. Shown with the read rule of the mails. A new post of a customer (TASK-197) stays
+// highlighted like a new mail until a person who may reply marks it as seen for everybody.
+function PortalThread({ project, ticket, round, onLoad, emptyHint, answerSeenAllowed, onChanged }: {
   readonly project: Project;
   readonly ticket: Ticket;
   readonly round: number;
   readonly onLoad: ((report: LoadReport) => void) | undefined;
   // No mail either: without portal posts the conversation says that it has no messages yet.
   readonly emptyHint: boolean;
+  readonly answerSeenAllowed: boolean;
+  readonly onChanged: () => void;
 }) {
   const { t, language } = useI18n();
   const { api } = useBrand();
-  const [posts] = useLoad(() => listPortalPosts(api, project.id, ticket.number), [api, project.id, ticket.number, round], onLoad);
+  const [posts, reloadPosts] = useLoad(() => listPortalPosts(api, project.id, ticket.number), [api, project.id, ticket.number, round], onLoad);
+  // The button of a marked post disappears with the reload, so the notice lives here and the focus goes to the heading of the
+  // posts, right above it (as for the mails, TASK-088 F2).
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   if (posts.state !== 'ok') return null;
   if (posts.value.length === 0) return emptyHint ? <p className="hint">{t('ticketHelpdesk.noMessages')}</p> : null;
   return (
     <>
-      <h3>{t('ticketHelpdesk.portal')}</h3>
+      <h3 ref={heading} tabIndex={-1}>{t('ticketHelpdesk.portal')}</h3>
+      <NoticeView notice={notice} />
       <ul className="plain-list" data-testid="ticket-portal-posts">
         {posts.value.map((post) => (
-          <li key={post.id} data-author={post.authorKind} data-entry={post.id}>
+          <li key={post.id} data-author={post.authorKind} data-entry={post.id} className={post.newAnswer ? 'new-answer' : undefined}>
             <p className="label-small">{t(post.authorKind === 'support' ? 'ticketHelpdesk.portalSupport' : 'ticketHelpdesk.portalCustomer',
-              { date: formatDateTime(post.createdAt, language) })}</p>
+              { date: formatDateTime(post.createdAt, language) })}
+              {post.newAnswer && <>{' '}<span className="badge new-answer" data-testid="new-answer">{t('ticketHelpdesk.newAnswer')}</span></>}</p>
             <p className="prewrap mail-body">{post.body}</p>
             {post.attachments.map((file) => (
               <p key={file.id} className="hint">{t('inbox.file', { name: file.name, size: formatBytes(file.size, language) })}</p>
             ))}
+            {post.newAnswer && answerSeenAllowed && <AnswerSeen id={post.id} version={post.version} onDone={(next) => {
+              setNotice(next);
+              heading.current?.focus();
+              reloadPosts();
+              onChanged();
+            }} />}
           </li>
         ))}
       </ul>
