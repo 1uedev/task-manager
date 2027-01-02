@@ -27,6 +27,32 @@ Jeder Eintrag enthält:
 
 Abgeschlossene Einträge bleiben bestehen. Spätere Fehler oder Erweiterungen erzeugen neue, verknüpfte Aufgaben in TODO.md. Sachliche Berichtigungen werden als datierter Nachtrag kenntlich gemacht. Eine erledigte Spezifikationsaufgabe wird nicht als erledigte Produktfunktion bezeichnet.
 
+## TASK-200 Titel archivierter Wikiseiten im Ticket nur mit Veröffentlichungsrecht zeigen
+
+**Bezug:** TASK-193; REQ-TKT-002, REQ-ACL-004; DEC-207, DEC-210. **Abhängigkeiten:** keine, TASK-193 ist auf main. **Arbeitsstand:** Branch claude/project-thread-8d73za. Der schnelle Ablauf galt nicht (ändert, wer etwas sieht). **Verantwortlich:** claude-20261231-wikititle-01. **Abgeschlossen:** 2027-01-02.
+
+**Grundlage:** Hinweis H2 der [Claude Schlussprüfung von TASK-193](docs/REVIEW_TASK-193_PR-474.md) und Holgers „ja“ vom 31. Dezember 2026. Das Wikimodul zeigt eine archivierte Seite, ihre Bilder und ihren Pfad nur mit `wiki.publish`; die Beziehungen zeigten den veröffentlichten Titel einer archivierten Seite bisher jeder Person mit `wiki.read`.
+
+**Umfang:** Ein Ticket nennt den Titel einer archivierten Wikiseite nur Personen mit `wiki.publish` im Projekt der Seite. Alle anderen sehen die Verknüpfung mit der Marke „archiviert“ und ohne Titel, und das Lösen bleibt für jede Person mit Schreibrecht am Feld möglich. Dasselbe gilt für den Titel im Historieneintrag und für die Liste der Tickets einer archivierten Seite. Keine Migration, keine neuen Endpunkte, keine Rechteänderung am Wikimodul. Nicht Teil: die übrigen Hinweise H1, H3, H4 und H5 des Berichts, nicht archivierte Seiten, das Verknüpfen archivierter Seiten (bleibt abgelehnt).
+
+**Abnahmekriterien:**
+1. Ohne `wiki.publish` zeigt die Ansicht des Tickets für eine archivierte Seite die Marke und keinen Titel, mit `wiki.publish` den veröffentlichten Titel; nicht archivierte Seiten sind unverändert.
+2. Der Historieneintrag zeigt den Titel einer archivierten Seite nur mit `wiki.publish`.
+3. `GET /relations/pages/{id}/tickets` einer archivierten Seite antwortet ohne `wiki.publish` wie bei einer unbekannten Seite (404), mit `wiki.publish` unverändert.
+4. Das Lösen der Verknüpfung einer archivierten Seite bleibt ohne Recht an der Seite möglich.
+
+**Ergebnis:** Alle vier Kriterien erfüllt. `WikiService.pages` liefert für eine archivierte Seite ohne `wiki.publish` `PageInfo(null, true)` (Marke bleibt, Titel fehlt), `WikiService.readableProject` lässt eine archivierte Seite nur mit `wiki.publish` zu. Daraus folgen ohne weiteren Code die Ansicht ohne Titel („Seite nicht verfügbar“ mit der Marke), der Historieneintrag ohne Titel (`historyValue`), die Antwort 404 der Liste der Tickets der Seite und das unveränderte Lösen ohne Recht an der Seite. Vertragstext (`contracts/relations.openapi.yaml`), `backend/README.md` und die Javadoc der Ports `WikiPages` und `Relations` sind angeglichen; das Schema des Vertrags, die Oberfläche und die generierten Typen sind unverändert.
+
+**Grenzen:** Frühere Historieneinträge speichern den Titel zum Zeitpunkt des Verknüpfens; er wird beim Lesen nach Rechten gefiltert, nichts wurde umgeschrieben. Der Browsertest der Oberfläche bildet archivierte Seiten nicht nach; die Sichtbarkeit ist im Backendtest belegt. Eine getrennte Prüfung wurde nicht angefordert.
+
+**Prüfungen:** Gezielt: `RelationsApiTest` (10 von 10, PostgreSQL 16, Java 21); der erweiterte Test `wikiLinksFollowTheRightsOfTicketAndPage` ist ohne die Änderung rot (gegen main gelaufen, der Titel der archivierten Seite war für die Leserin nicht leer) und mit ihr grün. `validate_repository.py`, `task_board.py --check`, `git diff --check`. Die übrigen Suiten hat die CI des Ergebnis PR vollständig grün durchlaufen (fünf Prüfungen).
+
+**Review:** Keine getrennte KI Prüfung angefordert; die Änderung ist klein und folgt der Entscheidung zu Hinweis H2.
+
+**Abnahme:** Holger, 2027-01-02, im Projektgespräch: „abnahme eintragen“; bestätigt durch Merge dieses PR.
+
+**Referenz:** Reservierung in PR #484, Ergebnis PR #486 (Commit `17b3b38`).
+
 ## TASK-196 Befunde der Prüfungen der Mail Benachrichtigungen beheben
 
 **Bezug:** TASK-194; REQ-TKT-005, REQ-HD-005, REQ-ACL-003, REQ-ACL-004; DEC-208, DEC-209. **Abhängigkeiten:** Ergebnis von TASK-194 ist auf main (PR #477). **Arbeitsstand:** Branch claude/project-thread-ro84n4. Der schnelle Ablauf gilt nicht (Verhalten, Migration, Vertrag, Rechte, Mail). **Verantwortlich:** claude-20261229-notifyfix-01. **Abgeschlossen:** 2026-12-31.
