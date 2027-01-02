@@ -46,7 +46,8 @@ import taskmanager.wiki.WikiPages;
  *       view, and its history entries are left out. So a relation is visible only to a person who may read both sides.</li>
  *   <li>A page is linked only when it belongs to the project of the ticket, the person may read it ({@code wiki.read}), it is
  *       not archived and has a published version. The link of a page the person may no longer read is shown without a title,
- *       an archived page with a mark; removing a link needs no right on the page.</li>
+ *       an archived page with a mark and its title only for people with {@code wiki.publish} like the wiki module itself
+ *       (TASK-200, DEC-210); removing a link needs no right on the page.</li>
  * </ol>
  *
  * <p>Locks, in this order: the rights of the edited ticket and of the other ticket (held until the commit), the company wide
